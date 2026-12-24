@@ -1,13 +1,13 @@
 {
-  "note": "Independent source rejudgment against full Section 5 and the Section 4.2 local-role prerequisite. TestOTCEgressWireBytesCheck supplies a real OTC attribute, a source with no role configuration and no role metadata, and complementary locally configured Provider/Peer/RS/Customer destination relationships. Exact false outcomes for remote Provider, Peer and RS therefore isolate the existing-wire-OTC rule from source export-set and metadata suppression. True Customer and OTC-absent Provider controls reject blanket dropping. OTCEgressFilter calls checkOTCEgress before operator export-set evaluation. The added local destination configurations establish applicability without changing wire input or outcome assertions. There is no existing discrimination record for this requirement to count as current proof; corrected runtime execution remains owed to the parent.",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5, egress rule 2. The test change is only the cleanup of testRun. Forbidden: a route with OTC sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressWireBytesCheck, three exact refusals, when checkOTCEgress drops one of the three roles. The source has no role config and no metadata and the destination has no LocalAS, so the source-role rule, the export set and the Private Use boundary cannot give the refusal. The negatives, OTC to a Customer and no OTC to a Provider, are accepted, and are red on a refusal that ignores the role or the OTC. Not proved here: the withdrawal of an earlier version the destination holds, which ForwardUpdate sends on a policy reject.",
   "requirement_sha": "041f5055e7ddc27a",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "cb38b5c5f2ca8ffc"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "b90b4d8be463dcf7"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "f2c10a173f25e209",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "f2c10a173f25e209"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b411e1b498be4f63",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "b411e1b498be4f63"
   },
   "verdict": "enforced"
 }

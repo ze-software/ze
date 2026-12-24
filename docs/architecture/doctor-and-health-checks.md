@@ -3203,6 +3203,15 @@ Run `ze show system subsystem list` to check the recipient.
 <!-- source: internal/component/bgp/server/events.go -- reportProcessWriteFailure -->
 <!-- test: internal/component/bgp/server/events_process_doctor_test.go TestOnMessageReceivedWriteFailureReportsUndelivered -->
 
+A plugin that validates OPENs and starts while sessions are up is given their
+OPENs. When it refuses one, the session stays up and Ze raises
+`doctor-bgp-repeated-open-refused` in recent events, once per minute for each peer
+and plugin. The issue names the plugin, the peer and the reason.
+Run `ze show bgp peer | limit ip <address>`, then correct the peer's configuration
+that the plugin checks: the peer's next session is refused.
+<!-- source: internal/component/bgp/reactor/repeated_open.go -- reportRepeatedOpenRefused -->
+<!-- test: internal/component/bgp/reactor/repeated_open_test.go TestRepeatedOpenRefusalEndsNoSession -->
+
 BGP identifier forwarding records `doctor-bgp-forward-path-origin` in the bounded
 recent-event ring when an original source receipt, stable owner, physical
 connection or SourceID does not resolve. The refused operation guesses no source

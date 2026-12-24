@@ -1,11 +1,11 @@
 {
-  "note": "Independent source rejudgment 2026-11-25 against RFC 9234 Section 5 (rfc/full/rfc9234.txt): \"The OTC Attribute is considered malformed if the length value is not 4. An UPDATE message with a malformed OTC Attribute SHALL be handled using the approach of \\\"treat-as-withdraw\\\" [RFC7606].\" Verified all changes since 5063e0e84d: all four Go units (rfc9234_otc_malformed_test.go, rfc9234_otc_test.go) are unchanged; 065e6e2d16 migrated test/plugin/role-otc-malformed-treat-as-withdraw.ci from plugin/attach blocks to bus (bgp-rib, fib dummy, static routes) and added a second synchronization barrier (198.51.100.0/24) so dest confirms receipt of the valid length-4 OTC announcement before source sends the malformed length-3 OTC UPDATE, preventing coalescing before wire flush; 1f82b2727d reworded only the Linux-only netlink comment. Both wire assertions are unchanged: length-4 OTC 65001 reaches dest as an announcement containing C023040000FDE9180A0000 (negative), and length-3 OTC reaches dest as exact withdrawal FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A00000000 (positive). Verdict unchanged: enforced. Source rejudgment only; no test or gate executed.",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5: 'An UPDATE message with a malformed OTC Attribute SHALL be handled using the approach of treat-as-withdraw'. The sentence names no role. Every tagged test uses a peer with a role, and the code obeys only there: otcInsertions puts otc-ingress on role peers alone, decideOTCIngress returns before findOTC when the peer has no role config, and attrValidators in message/rfc7606.go has no entry for code 35, though the flags of OTC are judged on every session. So a unicast UPDATE with an OTC of another length from a peer with no role is accepted, and no tagged test shows it. On egress findOTC reports it as absent, so checkOTCEgress does not withhold it from a Provider. Proved for a role peer: lengths 0, 3, 5 and 8 answer FilterWithdraw with no set, length 4 does not, and role-otc-malformed-treat-as-withdraw.ci shows the exact withdrawal and the kept announcement on the wire. To close: judge the length on every session, as the flags are, with a tagged test of a peer with no role. The earlier enforced verdicts did not consider that peer.",
   "requirement_sha": "7101647356070194",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "7c447a92b0d084ce",
-    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "7c447a92b0d084ce",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "cb38b5c5f2ca8ffc",
+    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "55ee8e4cc6c88d82",
+    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "55ee8e4cc6c88d82",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "b90b4d8be463dcf7",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci": "91bb4d9d44595005",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci#2": "91bb4d9d44595005"
   },
@@ -13,9 +13,9 @@
     "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "c9d88290e5b696c1",
     "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "a7f2b2c7e1461d7b",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "a8f63ea4d0fba230",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "aaf52547bfb7bc9a",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "d121ff96a21f899b",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci": "91bb4d9d44595005",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci#2": "91bb4d9d44595005"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

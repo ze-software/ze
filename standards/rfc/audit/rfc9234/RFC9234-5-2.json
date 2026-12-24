@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-11-02 by an independent auditor who authored none of db53ccc34d. RFC 9234 Section 5 (row text): \"If a route with the OTC Attribute is received from a Peer (i.e., remote AS with a Peer Role) and the Attribute has a value that is not equal to the remote (i.e., Peer's) AS number, then it is a route leak and MUST be considered ineligible.\" db53ccc34d deleted OTCIngressFilter, which had no non-test caller since the ingress hook removal, and moved its test call sites onto the live bgp-role:otc-ingress filter answer through evaluateRoleFilter (otcIngressAnswer, answerOTC, answerMeta). Every input payload and source role is unchanged; an old reject maps to the FilterWithdraw verdict, an old accept-unmodified to a non-withdraw verdict with no otc set, and an old stamp to FilterModify with the otc set at the expected ASN. The tests now judge the decision the shipped filter returns rather than a dead wrapper, so for the decision this row binds they are stronger than before. The engine's application of a withdraw or modify verdict is the shared filter-chain mechanism, proven by reactor TestWithdrawVerdictReactorRails and TestBuildWithdrawalPayload_IPv4, which carry no tag for this row. Verdict unchanged: enforced. Earlier judgement follows. non-compliant: Peer route whose OTC differs from the Peer's AS accepted. TestOTCIngressFilter reject_peer_otc_mismatch asserts accept=false (OTC 65099 vs PeerAS 65003); negative accept_peer_otc_matches asserts accept=true and no rewrite; TestCheckOTCIngress also pins reject_peer_otc_wrong and zero ASN",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5, ingress rule 2. The test change is only the cleanup of testRun. Forbidden: a route from a Peer whose OTC is not the Peer's AS kept eligible. Red, by reading: TestOTCIngressFilter reject_peer_otc_mismatch (OTC 65099, Peer AS 65003, answer must be FilterWithdraw) when checkOTCIngress loses the comparison; no other rule withdraws that input. accept_peer_otc_matches (OTC 65003) is red when a matching OTC is judged a leak, or when the route is stamped. That negative asserts not-withdraw and not a precise accept, so a FilterReject answer would pass it; evaluateOTCIngress returns no reject today. Not proved here: the engine's application of the withdraw answer, which reactor TestWithdrawVerdictReactorRails covers with no tag for this row.",
   "requirement_sha": "d6339ba62c2c3e53",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "cb38b5c5f2ca8ffc"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "b90b4d8be463dcf7"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "cc7994ab302c941d",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "cc7994ab302c941d"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "71d50bffca5f28bd",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "71d50bffca5f28bd"
   },
   "verdict": "enforced"
 }

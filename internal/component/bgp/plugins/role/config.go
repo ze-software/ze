@@ -78,7 +78,7 @@ func resolveExport(localRole string, exportTokens []string) []string {
 // parseRoleContainer extracts a peerRoleConfig from a role container map.
 // The container has {"import": "<role-type>", "strict": true/false, "export": ...}.
 // RFC 9234 Phase 2: "import" replaces the Phase 1 "name" keyword.
-func parseRoleContainer(roleMap map[string]any) *peerRoleConfig {
+func (r *roleRun) parseRoleContainer(roleMap map[string]any) *peerRoleConfig {
 	// RFC 9234 Phase 2: use "import" keyword (replaces "name").
 	roleName, ok := roleMap["import"].(string)
 	if !ok || roleName == "" {
@@ -89,21 +89,21 @@ func parseRoleContainer(roleMap map[string]any) *peerRoleConfig {
 	}
 	cfg := &peerRoleConfig{role: roleName}
 	cfg.strict = parseBool(roleMap["strict"])
-	cfg.export = parseExportTokens(roleMap["export"])
+	cfg.export = r.parseExportTokens(roleMap["export"])
 	cfg.resolvedExport = resolveExport(cfg.role, cfg.export)
 	return cfg
 }
 
 // parseExportTokens parses the "export" config value.
 // Accepts a single string ("default") or an array of strings (["default", "unknown"]).
-func parseExportTokens(v any) []string {
+func (r *roleRun) parseExportTokens(v any) []string {
 	if v == nil {
 		return nil
 	}
 	// Single string token.
 	if s, ok := v.(string); ok && s != "" {
 		if !validExportTokens[s] {
-			logger().Warn("unrecognized export token",
+			r.log.Warn("unrecognized export token",
 				"code", codeDoctorBGPRoleConfigUnapplied,
 				"token", s)
 		}
@@ -115,13 +115,13 @@ func parseExportTokens(v any) []string {
 		for _, item := range arr {
 			s, ok := item.(string)
 			if !ok || s == "" {
-				logger().Warn("non-string export token ignored",
+				r.log.Warn("non-string export token ignored",
 					"code", codeDoctorBGPRoleConfigUnapplied,
 					"value", item)
 				continue
 			}
 			if !validExportTokens[s] {
-				logger().Warn("unrecognized export token",
+				r.log.Warn("unrecognized export token",
 					"code", codeDoctorBGPRoleConfigUnapplied,
 					"token", s)
 			}
@@ -148,7 +148,7 @@ func parseBool(v any) bool {
 
 // parseRoleFromMap extracts a peerRoleConfig from a peer or group config map.
 // Role is augmented directly on the peer/group node (not inside capability container).
-func parseRoleFromMap(m map[string]any) *peerRoleConfig {
+func (r *roleRun) parseRoleFromMap(m map[string]any) *peerRoleConfig {
 	if m == nil {
 		return nil
 	}
@@ -156,7 +156,7 @@ func parseRoleFromMap(m map[string]any) *peerRoleConfig {
 	if !ok {
 		return nil
 	}
-	return parseRoleContainer(roleMap)
+	return r.parseRoleContainer(roleMap)
 }
 
 // validExportTokens is the set of recognized export tokens.
@@ -175,11 +175,11 @@ var validExportTokens = map[string]bool{
 // A dynamic group's template is keyed by configjson.CapabilitySelector, which is
 // the group name behind a "group:" prefix, because the peers built from that
 // template carry the group's name and no address the config document holds.
-func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[string]string) {
+func (r *roleRun) extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[string]string) {
 	bgpSubtree, ok := configjson.ParseBGPSubtree(jsonStr)
 	if !ok {
-		reportErr := raiseRoleInternalDefect("bgp-config/json", "bgp-role: invalid JSON in bgp config")
-		logger().Warn("invalid JSON in bgp config",
+		reportErr := r.raiseRoleInternalDefect("bgp-config/json", "bgp-role: invalid JSON in bgp config")
+		r.log.Warn("invalid JSON in bgp config",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			issuequeue.Outcome(reportErr))
 		return nil, nil
@@ -197,12 +197,12 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 			}
 		}
 		// Check per-peer role config first.
-		peerCfg := parseRoleFromMap(peerMap)
+		peerCfg := r.parseRoleFromMap(peerMap)
 
 		// Check group-level role config (fallback).
 		var groupCfg *peerRoleConfig
 		if groupMap != nil {
-			groupCfg = parseRoleFromMap(groupMap)
+			groupCfg = r.parseRoleFromMap(groupMap)
 		}
 
 		// Per-peer wins over group.
@@ -212,8 +212,8 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 		} else if peerMap != nil {
 			// Peer has a config map but no role -- check if invalid role was present.
 			if roleMap, hasRole := peerMap["role"].(map[string]any); hasRole {
-				if parseRoleContainer(roleMap) == nil {
-					logger().Warn("invalid role config",
+				if r.parseRoleContainer(roleMap) == nil {
+					r.log.Warn("invalid role config",
 						"code", codeDoctorBGPRoleConfigUnapplied,
 						"peer", peerAddr)
 				}
@@ -247,7 +247,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 			// (rpc.ValidateOpenInput.Group), and Peer.getPluginCapabilities for
 			// the declaration itself (PeerSettings.GroupName).
 			configs[configjson.CapabilitySelector(peerAddr, origin)] = useCfg
-			logger().Debug("role config for dynamic group template",
+			r.log.Debug("role config for dynamic group template",
 				"group", origin.Group, "role", useCfg.role, "strict", useCfg.strict)
 			return
 		}
@@ -266,7 +266,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 		// than manufacture an unreachable entry, matching bgp-rpki
 		// (plugins/rpki/rpki_config.go:283-287).
 		if ip == dynamicPeerIP {
-			logger().Warn("role config ignored: peer has no usable remote ip",
+			r.log.Warn("role config ignored: peer has no usable remote ip",
 				"code", codeDoctorBGPRoleConfigUnapplied,
 				"peer", peerAddr, "remote-ip", ip,
 				"effect", "no Role capability is advertised and no RFC 9234 OTC gate runs for this peer",
@@ -292,7 +292,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 			// so the role config is inert either way; the defect being fixed is
 			// that it was inert SILENTLY.
 			if _, err := netip.ParseAddr(peerAddr); err != nil {
-				logger().Warn("role config ignored: peer has no remote ip and its name is not an address",
+				r.log.Warn("role config ignored: peer has no remote ip and its name is not an address",
 					"code", codeDoctorBGPRoleConfigUnapplied,
 					"peer", peerAddr,
 					"effect", "no Role capability is advertised and no RFC 9234 OTC gate runs for this peer",
@@ -303,7 +303,7 @@ func extractPeerRoleConfigs(jsonStr string) (map[string]*peerRoleConfig, map[str
 		}
 
 		configs[key] = useCfg
-		logger().Debug("role config", "peer", peerAddr, "ip", key, "role", useCfg.role, "strict", useCfg.strict)
+		r.log.Debug("role config", "peer", peerAddr, "ip", key, "role", useCfg.role, "strict", useCfg.strict)
 	})
 
 	if len(configs) == 0 {
@@ -336,8 +336,8 @@ func configuredPeerKeys(bgpSubtree map[string]any) map[string]struct{} {
 
 // extractRoleCapabilities parses BGP config JSON and returns per-peer Role capabilities.
 // RFC 9234 Section 4.1: Role capability code is 9.
-func extractRoleCapabilities(jsonStr string) []sdk.CapabilityDecl {
-	configs, _ := extractPeerRoleConfigs(jsonStr)
+func (r *roleRun) extractRoleCapabilities(jsonStr string) []sdk.CapabilityDecl {
+	configs, _ := r.extractPeerRoleConfigs(jsonStr)
 	if len(configs) == 0 {
 		return nil
 	}
@@ -356,7 +356,7 @@ func extractRoleCapabilities(jsonStr string) []sdk.CapabilityDecl {
 			Payload:  fmt.Sprintf("%02x", value),
 			Peers:    []string{peerAddr},
 		})
-		logger().Debug("role capability", "peer", peerAddr, "role", cfg.role, "value", value)
+		r.log.Debug("role capability", "peer", peerAddr, "role", cfg.role, "value", value)
 	}
 
 	return caps
@@ -580,7 +580,7 @@ func validateRoleConfigValues(bgpSubtree map[string]any) error {
 // AC-66 (invalid role / export token) issue in bgpSubtree, sorted
 // deterministically. Dynamic group templates whose remote IP is filled per
 // connecting member are skipped (AC-60).
-func collectRoleConfigIssues(bgpSubtree map[string]any) []roleConfigIssue {
+func (r *roleRun) collectRoleConfigIssues(bgpSubtree map[string]any) []roleConfigIssue {
 	issues := collectRoleValueIssues(bgpSubtree)
 
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
@@ -588,9 +588,9 @@ func collectRoleConfigIssues(bgpSubtree map[string]any) []roleConfigIssue {
 			// Dynamic group placeholder: remote IP is filled per connecting member.
 			return
 		}
-		useCfg := parseRoleFromMap(peerMap)
+		useCfg := r.parseRoleFromMap(peerMap)
 		if useCfg == nil {
-			useCfg = parseRoleFromMap(groupMap)
+			useCfg = r.parseRoleFromMap(groupMap)
 		}
 		if useCfg == nil {
 			return

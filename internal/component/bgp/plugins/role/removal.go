@@ -30,7 +30,7 @@ import (
 // OPEN is stamped with a generation at or above it
 // (rpc.ValidateOpenInput.Generation), so forgetRemovedPeer keeps the role that
 // OPEN stored (docs/architecture/meta/role.md, "Learned role lifecycle").
-func handleRoleStructuredEvents(events []any) error {
+func (r *roleRun) handleRoleStructuredEvents(events []any) error {
 	for _, event := range events {
 		se, ok := event.(*rpc.StructuredEvent)
 		if !ok {
@@ -39,7 +39,7 @@ func handleRoleStructuredEvents(events []any) error {
 		if se.State != rpc.SessionStateDown || se.Reason != rpc.ReasonPeerRemoved {
 			continue
 		}
-		forgetRemovedPeer(removedPeerInfo(se.PeerAddress, se.PeerName), se.SessionGeneration)
+		r.forgetRemovedPeer(r.removedPeerInfo(se.PeerAddress, se.PeerName), se.SessionGeneration)
 	}
 	return nil
 }
@@ -64,12 +64,12 @@ type roleStateEvent struct {
 
 // handleRoleEvent is handleRoleStructuredEvents for a forked plugin, which
 // is delivered the event as JSON.
-func handleRoleEvent(event string) error {
+func (r *roleRun) handleRoleEvent(event string) error {
 	var parsed roleStateEvent
 	if err := json.Unmarshal([]byte(event), &parsed); err != nil {
-		reportErr := raiseRoleInternalDefect("removal/event-json",
+		reportErr := r.raiseRoleInternalDefect("removal/event-json",
 			"bgp-role: a state event cannot be read ("+err.Error()+"), so a removed peer's learned role may stay")
-		logger().Warn("bgp-role: an event cannot be read, a removed peer's learned role may stay",
+		r.log.Warn("bgp-role: an event cannot be read, a removed peer's learned role may stay",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			"error", err,
 			issuequeue.Outcome(reportErr))
@@ -82,19 +82,19 @@ func handleRoleEvent(event string) error {
 	if bgp.State != rpc.SessionStateDown.String() || bgp.Reason != rpc.ReasonPeerRemoved {
 		return nil
 	}
-	forgetRemovedPeer(removedPeerInfo(bgp.Peer.Remote.Address, bgp.Peer.Name), bgp.SessionGeneration)
+	r.forgetRemovedPeer(r.removedPeerInfo(bgp.Peer.Remote.Address, bgp.Peer.Name), bgp.SessionGeneration)
 	return nil
 }
 
 // removedPeerInfo builds the identity forgetRemovedPeer clears. An address
 // that does not parse leaves only the name, which keys every role an OPEN of
 // a named peer stored.
-func removedPeerInfo(address, name string) filterapi.PeerFilterInfo {
+func (r *roleRun) removedPeerInfo(address, name string) filterapi.PeerFilterInfo {
 	addr, err := netip.ParseAddr(address)
 	if err != nil {
-		reportErr := raiseRoleInternalDefect("removal/address/"+name,
+		reportErr := r.raiseRoleInternalDefect("removal/address/"+name,
 			"bgp-role: removed peer "+name+" address "+address+" cannot be read, so only its name is freed")
-		logger().Warn("bgp-role: a removed peer's address cannot be read, only its name is freed",
+		r.log.Warn("bgp-role: a removed peer's address cannot be read, only its name is freed",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			"peer", name, "address", address,
 			issuequeue.Outcome(reportErr))

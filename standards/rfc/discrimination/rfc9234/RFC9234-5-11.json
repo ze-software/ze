@@ -14,11 +14,11 @@
     "rid": "RFC9234-5-11",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck",
-    "unit-sha": "f36e1ffd427c13ba",
+    "unit-sha": "0d1b6100e4714152",
     "claim-sha": "d56a6dd73588c647",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCEgress",
     "producer-sha": "a5bc55397ca30828",
-    "break": "line 301: \"destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS\" -\u003e \"false\""
+    "break": "line 305: \"destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS\" -\u003e \"false\""
   }
 ]

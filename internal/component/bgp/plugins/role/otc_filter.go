@@ -129,26 +129,26 @@ var errNoSuchRoleFilter = errors.New("bgp-role: the engine called a filter this 
 
 // evaluateRoleFilter is the plugin's one filter evaluator (sdk.Plugin.OnFilter),
 // on both transports: it answers each declared filter by its name.
-func evaluateRoleFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+func (r *roleRun) evaluateRoleFilter(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
 	switch route.Filter() {
 	case otcIngressFilterName:
-		return evaluateOTCIngress(route)
+		return r.evaluateOTCIngress(route)
 	case otcEgressFilterName:
-		return evaluateOTCEgress(route)
+		return r.evaluateOTCEgress(route)
 	case upstreamFilterName:
-		return evaluateUpstream(route)
+		return r.evaluateUpstream(route)
 	}
 	return nil, fmt.Errorf("%w: %q", errNoSuchRoleFilter, route.Filter())
 }
 
 // evaluateOTCIngress answers the RFC 9234 Section 5 ingress procedures for
 // one received UPDATE.
-func evaluateOTCIngress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+func (r *roleRun) evaluateOTCIngress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
 	session, err := readOTCSession(route)
 	if err != nil {
 		return nil, err
 	}
-	decision := decideOTCIngress(session.peer, route.Raw())
+	decision := r.decideOTCIngress(session.peer, route.Raw())
 	switch decision.result {
 	case otcRejectLeak:
 		// RFC 9234 Section 5: "If a route with the OTC Attribute is received
@@ -188,7 +188,7 @@ var otcEgressMeta = sync.Pool{New: func() any { return make(map[string]any, 1) }
 
 // evaluateOTCEgress answers the RFC 9234 Section 5 egress procedures, and the
 // operator's role export set, for one UPDATE toward one destination.
-func evaluateOTCEgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+func (r *roleRun) evaluateOTCEgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
 	session, err := readOTCSession(route)
 	if err != nil {
 		return nil, err
@@ -198,7 +198,7 @@ func evaluateOTCEgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) 
 		meta[fieldSrcRole.String()] = session.srcRole
 	}
 	var mods filterapi.ModAccumulator
-	keep := OTCEgressFilter(session.source, session.peer, route.Raw(), meta, &mods)
+	keep := r.OTCEgressFilter(session.source, session.peer, route.Raw(), meta, &mods)
 	clear(meta)
 	otcEgressMeta.Put(meta)
 	if !keep {

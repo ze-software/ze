@@ -1,13 +1,13 @@
 {
-  "note": "Independent source rejudgment against full Section 5, including Section 4.2's locally configured role condition rather than treating a roleless session as an operator bypass of active RFC procedures. TestRFC9234OTCProceduresSurviveOperatorSettings uses strict role configuration and permissive all-role export sets, yet requires exact ingress Provider OTC stamping, Customer OTC withdrawal, upstream egress OTC suppression and downstream local-AS stamping. TestOTCEgressWireBytesCheck independently isolates all three wire-OTC prohibited destinations with no source role configuration or metadata and includes acceptance controls. peerRoleConfig exposes role/strict/export but no procedure override; checkOTCIngress has no operator-policy argument; OTCEgressFilter applies wire-OTC and source-role gates before export policy. otcInsertions marks the active ingress and any-peer egress members Required, and insertForPeer rejects explicit duplicates instead of allowing an operator-positioned member to skip the prepended mandatory filter. Thus the single-polarity rationale is justified for the configured-role procedures; omitting the role is the RFC applicability boundary, not a procedure-modification control. The added destination local role fixtures retain the same assertions. The existing checkOTCIngress producer-break tuple needs renewal because its test unit changed. No corrected runtime success is claimed.",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. Proved: with strict set and an export set of all roles, TestRFC9234OTCProceduresSurviveOperatorSettings still wants the ingress stamp, the ingress withdraw, the egress refusal and the egress stamp, and is red when one of them obeys those settings. TestOTCEgressWireBytesCheck proves that the refusal needs no role config of the source, and no more; its claim says that operator config cannot disable the procedure. Not proved: the way an operator would modify the procedures, a filter list that names or deactivates bgp-role:otc-ingress or bgp-role:otc-egress. Survivor, by reading: Required set to false in otcInsertions leaves both tagged tests green, because they call the filters directly. The code refuses such a list, and test/parse/role-member-inactive-refused.ci, role-member-named-refused.ci and TestOTCExportInsertionReachesRolelessDestination check it, but none has a tag for this row. To close: tag those tests with a record, and cut the two claims to what they set (role transit-asns is not set either).",
   "requirement_sha": "78a1a888b502be21",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "b9d665dbb9f116f6",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "cb38b5c5f2ca8ffc"
+    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "052f940b584906a2",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b90b4d8be463dcf7"
   },
   "units": {
     "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "1c4fe9f926d8cc87",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "f2c10a173f25e209"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b411e1b498be4f63"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

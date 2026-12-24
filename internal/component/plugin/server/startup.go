@@ -699,6 +699,13 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			allProcesses = append(allProcesses, proc)
 		}
 	}
+	// Peers start after the plugins of the first start only. A later phase can
+	// start an OPEN validator while sessions are up.
+	if !selected.initialBoot {
+		for _, proc := range allProcesses {
+			proc.HoldOpenPolicy()
+		}
+	}
 	if err := s.bindConfigureConfig(allProcesses, selected); err != nil {
 		return err
 	}

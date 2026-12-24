@@ -25,12 +25,12 @@
     "rid": "RFC9234-5-12",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw",
-    "unit-sha": "6d99bab096912de5",
+    "unit-sha": "f09f8b5d89682ad2",
     "claim-sha": "e170c12ab062689a",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc_filter.go::evaluateOTCIngress",
-    "producer-sha": "bbf9d673afbe8f18",
-    "break": "line 160: \"sdk.FilterWithdraw\" -\u003e \"sdk.FilterAccept\""
+    "producer-sha": "edccc09dae3b0301",
+    "break": "line 164: \"sdk.FilterWithdraw\" -\u003e \"sdk.FilterAccept\""
   },
   {
     "rid": "RFC9234-5-12",

@@ -107,10 +107,10 @@ func (run *roleNoticeRun) require(want ...string) {
 // peer keeps its watermark, is TestFilterDefinitionEventRaisesWatermark's.
 // PREVENTS: a role edit that changes a decision the export watermark never
 // sees, and a membership-equivalent edit re-judging every export route.
-// Not parallel: the filter state is package state.
+// Not parallel: the tests share one run (run_fixture_test.go).
 func TestRoleReloadSignalsChangedExportDefinitions(t *testing.T) {
 	resetRoleState(t)
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	run := &roleNoticeRun{t: t, notifier: &filterapitest.Notifier{}}
 	run.tx = newRoleConfigTx(run.notifier)
 	if err := run.tx.configure(roleNoticeSections("false", `["unknown"]`, "64700")); err != nil {
@@ -160,10 +160,10 @@ func TestRoleReloadSignalsChangedExportDefinitions(t *testing.T) {
 // VALIDATES: AC-8 compensation for bgp-role.
 // PREVENTS: an upstream verdict the reactor was never told about, and a
 // repair that reinstalls the running config silently.
-// Not parallel: the filter state is package state.
+// Not parallel: the tests share one run (run_fixture_test.go).
 func TestRoleReloadRestoresOnLostNotice(t *testing.T) {
 	resetRoleState(t)
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	run := &roleNoticeRun{t: t, notifier: &filterapitest.Notifier{}}
 	run.tx = newRoleConfigTx(run.notifier)
 	if err := run.tx.configure(roleNoticeSections("false", `["unknown"]`, "64700")); err != nil {

@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md -- a restarted endpoint is told of the sessions already up.
 // Related: peer_derived_bindings.go -- the attached up and the catch-up a reload uses.
+// Related: repeated_open.go -- the OPENs an OPEN validator is given before the attach.
 // Related: receive_publication.go -- receiveHold, which makes the number on the up exact.
 // Related: peer_up_delivery.go -- which processes took a session's up.
 // Related: register_origin_runtime.go -- the other work joined to a replacement's start.
@@ -51,6 +52,12 @@ func processReplaced(ctx context.Context, server *pluginserver.Server, proc *pro
 	if manager.GetProcess(proc.Name()) != proc {
 		return nil // Superseded: the sessions are its successor's to hear of.
 	}
+	// The OPENs come first and the filters answer before the attach: the attach
+	// asks each peer for its routes, and the import filters judge the answers.
+	if err := adapter.r.repeatOpens(ctx, proc); err != nil {
+		return err
+	}
+	proc.AdmitOpenPolicy()
 	return adapter.r.attachReplacedProcess(ctx, proc.Name())
 }
 

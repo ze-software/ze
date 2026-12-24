@@ -21,7 +21,7 @@ import (
 // PREVENTS: every bgp peer edit rebuilding the role state.
 // MUTATION: delete the reflect.DeepEqual short-circuit in sdk.ConfigTx.Apply
 // and the apply check fails.
-// Not parallel: the filter state is package state.
+// Not parallel: the tests share one run (run_fixture_test.go).
 func TestConfigTxUnchangedSubtreeIsNoop(t *testing.T) {
 	resetRoleState(t)
 	sections := func(description string) []sdk.ConfigSection {

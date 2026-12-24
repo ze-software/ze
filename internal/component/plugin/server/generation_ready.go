@@ -27,5 +27,8 @@ func (s *Server) runProcessGenerationReady(ctx context.Context, proc *process.Pr
 			return err
 		}
 	}
+	// An owner with sessions ended the hold itself, once it told proc their
+	// OPENs. With no such owner there was none to tell.
+	proc.AdmitOpenPolicy()
 	return nil
 }

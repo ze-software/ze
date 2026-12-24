@@ -245,7 +245,7 @@ func TestRoleFiltersPassConformance(t *testing.T) {
 		"10.0.0.2": {role: roleCustomer}, // the peer is our provider
 		"10.0.0.3": {role: rolePeer},
 	}, map[string]string{"cust": "10.0.0.1", "prov": "10.0.0.2", "peer": "10.0.0.3"})
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	installUpstreamSet(upstreamSet{64500})
 
 	nlri := []byte{24, 10, 1, 0}

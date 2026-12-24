@@ -30,7 +30,7 @@ func dropTestPeer(n int) netip.Addr {
 
 func fillDropTable(now time.Time) {
 	for n := range maxDropTrackerKeys {
-		recordDropEvent(dropTestPeer(n), dropLeak, now)
+		testRun.recordDropEvent(dropTestPeer(n), dropLeak, now)
 	}
 }
 
@@ -60,13 +60,13 @@ func requireReturns(t *testing.T, what string, fn func()) {
 func TestRoleDropWindowTakesNoLockInTheSteadyState(t *testing.T) {
 	startDropWindowTest(t)
 	peer := dropTestPeer(1)
-	recordDropEvent(peer, dropLeak, dropWindowStart)
+	testRun.recordDropEvent(peer, dropLeak, dropWindowStart)
 
 	func() {
-		dropTrackerMu.Lock()
-		defer dropTrackerMu.Unlock()
+		testRun.dropTrackerMu.Lock()
+		defer testRun.dropTrackerMu.Unlock()
 		requireReturns(t, "a drop of a known pair waited for the table lock", func() {
-			recordDropEvent(peer, dropLeak, dropWindowStart)
+			testRun.recordDropEvent(peer, dropLeak, dropWindowStart)
 		})
 		requireReturns(t, "the doctor check waited for the table lock", func() {
 			recentDropsSnapshot(dropWindowStart)
@@ -78,7 +78,7 @@ func TestRoleDropWindowTakesNoLockInTheSteadyState(t *testing.T) {
 	assert.Equal(t, uint64(2), samples[0].count)
 
 	assert.Zero(t, testing.AllocsPerRun(200, func() {
-		recordDropEvent(peer, dropLeak, dropWindowStart)
+		testRun.recordDropEvent(peer, dropLeak, dropWindowStart)
 	}), "a drop of a known pair must not allocate")
 }
 
@@ -91,8 +91,8 @@ func TestRoleDropWindowTakesNoLockInTheSteadyState(t *testing.T) {
 func TestRoleDropWindowKeepsAWholeHour(t *testing.T) {
 	startDropWindowTest(t)
 	peer := dropTestPeer(1)
-	recordDropEvent(peer, dropLeak, dropWindowStart.Add(50*time.Second))
-	recordDropEvent(peer, dropLeak, dropWindowStart.Add(time.Hour+10*time.Second))
+	testRun.recordDropEvent(peer, dropLeak, dropWindowStart.Add(50*time.Second))
+	testRun.recordDropEvent(peer, dropLeak, dropWindowStart.Add(time.Hour+10*time.Second))
 
 	samples := recentDropsSnapshot(dropWindowStart.Add(time.Hour + 20*time.Second))
 	require.Len(t, samples, 1)
@@ -113,7 +113,7 @@ func TestRoleDropWindowCountsEveryWorker(t *testing.T) {
 	startDropWindowTest(t)
 	const workers, drops = 8, 500
 	peers := []netip.Addr{dropTestPeer(1), dropTestPeer(2), dropTestPeer(3)}
-	recordDropEvent(peers[0], dropLeak, dropWindowStart)
+	testRun.recordDropEvent(peers[0], dropLeak, dropWindowStart)
 	now := dropWindowStart.Add(dropBucketCount * time.Minute)
 
 	var wg sync.WaitGroup
@@ -121,7 +121,7 @@ func TestRoleDropWindowCountsEveryWorker(t *testing.T) {
 		wg.Go(func() {
 			for range drops {
 				for _, peer := range peers {
-					recordDropEvent(peer, dropLeak, now)
+					testRun.recordDropEvent(peer, dropLeak, now)
 				}
 			}
 		})
@@ -182,24 +182,24 @@ func TestRoleDropWindowFullTable(t *testing.T) {
 	require.Len(t, loadDropTable(), maxDropTrackerKeys)
 
 	extra := dropTestPeer(maxDropTrackerKeys)
-	recordDropEvent(extra, dropLeak, dropWindowStart)
+	testRun.recordDropEvent(extra, dropLeak, dropWindowStart)
 	require.Len(t, loadDropTable(), maxDropTrackerKeys, "a full table takes no new pair")
 
 	func() {
-		dropTrackerMu.Lock()
-		defer dropTrackerMu.Unlock()
+		testRun.dropTrackerMu.Lock()
+		defer testRun.dropTrackerMu.Unlock()
 		requireReturns(t, "a new pair scanned the full table twice in one minute", func() {
-			recordDropEvent(extra, dropLeak, dropWindowStart)
+			testRun.recordDropEvent(extra, dropLeak, dropWindowStart)
 		})
 	}()
 
 	// A pair in the table is still counted while the table is full.
-	recordDropEvent(dropTestPeer(0), dropLeak, dropWindowStart)
+	testRun.recordDropEvent(dropTestPeer(0), dropLeak, dropWindowStart)
 	assert.Equal(t, uint64(2),
 		loadDropTable()[dropKey{peer: dropTestPeer(0), reason: dropLeak}].countInWindow(dropWindowStart.Unix()-1))
 
 	later := dropWindowStart.Add(dropWindow + time.Minute)
-	recordDropEvent(extra, dropLeak, later)
+	testRun.recordDropEvent(extra, dropLeak, later)
 	samples := recentDropsSnapshot(later)
 	require.Len(t, samples, 1)
 	assert.Equal(t, extra.String(), samples[0].peer)

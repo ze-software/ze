@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
@@ -100,12 +99,7 @@ func upstreamInsertions() []rpc.FilterInsertion {
 // Immutable once published.
 type upstreamSet []uint32
 
-// upstreamASNs is the set the check compares, swapped whole by
-// publishRoleConfig. nil compares nothing. Safe for concurrent use: the
-// evaluator reads one snapshot per route.
-var upstreamASNs atomic.Pointer[upstreamSet]
-
-func installUpstreamSet(set upstreamSet) { upstreamASNs.Store(&set) }
+func (r *roleRun) installUpstreamSet(set upstreamSet) { r.upstreamASNs.Store(&set) }
 
 // deriveUpstreamSet builds the set from the bgp and policy roots: the remote
 // ASN of every peer whose role import is customer, and every ASN of each
@@ -116,7 +110,7 @@ func installUpstreamSet(set upstreamSet) { upstreamASNs.Store(&set) }
 //
 // A transit-asns naming no asn-set is refused, so the commit fails rather
 // than run a check missing the providers the operator listed.
-func deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upstreamSet, error) {
+func (r *roleRun) deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upstreamSet, error) {
 	var set upstreamSet
 	var setErr error
 	configjson.ForEachPeer(bgpSubtree, func(peerAddr string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
@@ -125,9 +119,9 @@ func deriveUpstreamSet(bgpSubtree, policyRoot map[string]any) (upstreamSet, erro
 		}
 		// Resolve the configured role exactly as extractPeerRoleConfigs does:
 		// a container with only transit-asns or strict declares no override.
-		roleCfg := parseRoleFromMap(peerMap)
+		roleCfg := r.parseRoleFromMap(peerMap)
 		if roleCfg == nil {
-			roleCfg = parseRoleFromMap(groupMap)
+			roleCfg = r.parseRoleFromMap(groupMap)
 		}
 		if roleCfg != nil && roleCfg.role == roleCustomer {
 			asn, configured, err := remoteASN(peerMap, groupMap)
@@ -250,8 +244,8 @@ var errUpstreamPathUnread = errors.New("bgp-role: upstream check: the route's AS
 // evaluateUpstream rejects a route whose AS path carries an upstream ASN
 // other than the session's own remote ASN, which the check never compares
 // (D-16: the session to a provider itself). It keeps nothing of the route.
-func evaluateUpstream(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
-	setPtr := upstreamASNs.Load()
+func (r *roleRun) evaluateUpstream(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+	setPtr := r.upstreamASNs.Load()
 	if setPtr == nil {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterAccept}, nil
 	}

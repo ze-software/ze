@@ -535,6 +535,13 @@ func (e *Engine) callback(ctx context.Context, method string, params any) (json.
 	return e.bridge.SendCallback(ctx, method, body)
 }
 
+// Callback sends the engine-to-plugin callback method and returns the plugin's
+// raw answer, for a callback this package has no method of its own for. A
+// refusal the plugin puts into its answer is not an error here.
+func (e *Engine) Callback(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return e.callback(ctx, method, params)
+}
+
 // Bye tells the plugin why the daemon ends it, as the plugin server does when a
 // reload removes a plugin ("removed"), and returns once its OnBye handler has
 // run. The plugin then returns from its run loop by itself. A daemon stop sends

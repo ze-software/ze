@@ -31,9 +31,9 @@ import (
 func TestOTCIngressPublishesPeerRole(t *testing.T) {
 	t.Cleanup(func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	})
 
 	ingress := func(addr string, peerAS uint32) map[string]any {

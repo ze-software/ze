@@ -315,9 +315,9 @@ func installRoleIssueRecorder(t *testing.T) (*recordingRoleIssuePublisher, *issu
 	t.Helper()
 	pub := &recordingRoleIssuePublisher{}
 	q := issuequeue.Start(pub)
-	prev := roleIssues.Swap(q)
+	prev := testRun.issues.Swap(q)
 	t.Cleanup(func() {
-		roleIssues.CompareAndSwap(q, prev)
+		testRun.issues.CompareAndSwap(q, prev)
 		q.Stop()
 	})
 	return pub, q
@@ -325,9 +325,9 @@ func installRoleIssueRecorder(t *testing.T) (*recordingRoleIssuePublisher, *issu
 
 func setRoleClock(t *testing.T, now *time.Time) {
 	t.Helper()
-	prev := roleNow
-	roleNow = func() time.Time { return *now }
-	t.Cleanup(func() { roleNow = prev })
+	prev := testRun.now
+	testRun.now = func() time.Time { return *now }
+	t.Cleanup(func() { testRun.now = prev })
 }
 
 // TestDoctorRuntimeRoleRoutesDroppedWindow proves AC-58: role/OTC route drops

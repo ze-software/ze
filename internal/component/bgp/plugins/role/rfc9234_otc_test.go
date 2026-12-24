@@ -344,9 +344,9 @@ func TestOTCIngressFilter(t *testing.T) {
 	setFilterRemoteRole("10.0.0.3", "", rolePeer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	t.Run("no_config_passthrough", func(t *testing.T) {
@@ -449,9 +449,9 @@ func TestOTCEgressFilter(t *testing.T) {
 	setFilterRemoteRole("10.0.0.13", "", roleRSClient)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -814,9 +814,9 @@ func TestEgressFilter_IBGPSourceToEBGPDest_WithOTC(t *testing.T) {
 	setFilterRemoteRole("10.0.0.204", "", roleRSClient) // EBGP dest: RS-client
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// Source is IBGP peer (no config for this address), route has OTC.
@@ -860,9 +860,9 @@ func TestEgressFilter_IBGPSourceToEBGPDest_NoOTC(t *testing.T) {
 	setFilterRemoteRole("10.0.0.202", "", rolePeer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	ibgpSrc := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.50"), PeerAS: 65000}
@@ -894,9 +894,9 @@ func TestMixedTopology_RoleAndNoRolePeers(t *testing.T) {
 	// 10.0.0.20: dest without role
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	withOTC := buildTestPayload(buildTestAttrs(65001), nil)
@@ -940,9 +940,9 @@ func TestOTCEgressStampMod(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), []byte{24, 10, 2, 2})
@@ -1003,9 +1003,9 @@ func TestOTCEgressNoStampProvider(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// The payload announces 10.2.2.0/24. Without NLRI, payloadAdvertisesNLRI
@@ -1048,9 +1048,9 @@ func TestOTCEgressSuppressProviderLearnedWithoutMeta(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -1108,9 +1108,9 @@ func TestOTCEgressStampsToCustomerWhenSourceHasNoRoleConfig(t *testing.T) {
 	setFilterRemoteRole("10.0.0.71", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), []byte{24, 10, 2, 2})
@@ -1155,9 +1155,9 @@ func TestOTCIngressStampsWhenPeerSentNoRoleCapability(t *testing.T) {
 	// which validateOpenRolePair accepts when strict is unset.
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.60"), PeerAS: 65060}
@@ -1186,9 +1186,9 @@ func TestOTCEgressMalformedMetaTakesConfigFallback(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -1219,9 +1219,9 @@ func TestOTCEgressMetaTakesPrecedenceOverConfig(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -1258,9 +1258,9 @@ func TestOTCEgressSuppressToProviderWithoutRoleCapability(t *testing.T) {
 	// capability, which is an accepted session when strict is unset.
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	withOTC := buildTestPayload(buildTestAttrs(65001), nil)
@@ -1284,9 +1284,9 @@ func TestOTCEgressPreserveExisting(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	withOTC := buildTestPayload(buildTestAttrs(65001), nil)
@@ -1314,9 +1314,9 @@ func TestOTCEgressStampLocalASN(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), []byte{24, 10, 2, 2})
@@ -1359,9 +1359,9 @@ func TestOTCEgressExistingOTCNotRewrittenToLocalASN(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	withOTC := buildTestPayload(buildTestAttrs(64496), []byte{24, 10, 2, 2})
@@ -1390,9 +1390,9 @@ func TestOTCEgressUnicastOnly(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// Build multicast payload (AFI=1, SAFI=2).
@@ -1422,9 +1422,9 @@ func TestOTCIngressUnicastOnly(t *testing.T) {
 	setFilterRemoteRole("10.0.0.1", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// Build multicast payload with OTC (would be rejected for unicast from Provider).
@@ -1572,9 +1572,9 @@ func TestOTCEgressStampPeer(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", rolePeer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -1600,9 +1600,9 @@ func TestOTCEgressStampRSClient(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleRSClient)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), []byte{24, 10, 2, 2})
@@ -1633,9 +1633,9 @@ func TestOTCEgressStampLocalASNZero(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	noOTC := buildTestPayload(buildTestAttrs(0), nil)
@@ -1670,9 +1670,9 @@ func TestOTCEgressStampFailClosedObservability(t *testing.T) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// Carries an NLRI: the fail-closed WARN under test lives in the stamping
@@ -1756,9 +1756,9 @@ func TestOTCEgressWireBytesCheck(t *testing.T) {
 	setFilterRemoteRole("10.0.0.203", "", roleRS)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.50")}
@@ -1802,9 +1802,9 @@ func TestOTCIngressMalformedTreatAsWithdraw(t *testing.T) {
 	setFilterRemoteRole("10.0.0.1", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// ORIGIN + malformed OTC (length 3, not the required 4).
@@ -1866,9 +1866,9 @@ func customerEgressPeers(t *testing.T) (src, dest filterapi.PeerFilterInfo) {
 	setFilterRemoteRole("10.0.0.5", "", roleCustomer)
 	t.Cleanup(func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	})
 	src = filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.1")}
 	dest = filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.5"), LocalAS: 65000}
@@ -1984,9 +1984,9 @@ func TestOTCIngressNoStampOnPureWithdrawal(t *testing.T) {
 	setFilterRemoteRole("10.0.0.1", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	payload := buildWithdrawOnlyPayload([]byte{24, 10, 1, 1})
@@ -2012,9 +2012,9 @@ func TestOTCIngressNoStampOnMPUnreachOnly(t *testing.T) {
 	setFilterRemoteRole("10.0.0.1", "", roleProvider)
 	defer func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	payload := buildTestPayload(buildMPUnreachAttr(2, 1), nil)
@@ -2133,9 +2133,9 @@ func TestOTCNonUnicastWithdrawalSkipsOTCProcedures(t *testing.T) {
 		setFilterRemoteRole("10.0.0.5", "", roleProvider)
 		t.Cleanup(func() {
 			setFilterState(nil, nil)
-			filterMu.Lock()
-			filterRemoteRoles = nil
-			filterMu.Unlock()
+			testRun.filterMu.Lock()
+			testRun.filterRemoteRoles = nil
+			testRun.filterMu.Unlock()
 		})
 
 		// VPNv4 (AFI 1, SAFI 128) withdrawal that also carries OTC.
@@ -2162,9 +2162,9 @@ func TestOTCNonUnicastWithdrawalSkipsOTCProcedures(t *testing.T) {
 		setFilterRemoteRole("10.0.0.1", "", roleCustomer)
 		t.Cleanup(func() {
 			setFilterState(nil, nil)
-			filterMu.Lock()
-			filterRemoteRoles = nil
-			filterMu.Unlock()
+			testRun.filterMu.Lock()
+			testRun.filterRemoteRoles = nil
+			testRun.filterMu.Unlock()
 		})
 
 		otc := buildOTCAttr(65002)
@@ -2229,9 +2229,9 @@ func TestOTCNotStampedWithoutReachableNLRI(t *testing.T) {
 		setFilterRemoteRole("10.0.0.1", "", roleProvider)
 		t.Cleanup(func() {
 			setFilterState(nil, nil)
-			filterMu.Lock()
-			filterRemoteRoles = nil
-			filterMu.Unlock()
+			testRun.filterMu.Lock()
+			testRun.filterRemoteRoles = nil
+			testRun.filterMu.Unlock()
 		})
 
 		payload := buildTestPayload(buildTestAttrs(0), nil)

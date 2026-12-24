@@ -22,5 +22,5 @@ Owns the `bgp-role` plugin: RFC 9234 BGP Role capability (code 9) declaration an
 
 ## Packages here
 
-- `.` — `bgp-role` plugin runtime, capability injection, OPEN validation, OTC ingress/egress filters, learned-role cleanup, metrics, and doctor checks.
+- `.` — `bgp-role` plugin runtime, capability injection, OPEN validation, OTC ingress/egress filters, learned-role cleanup, metrics, and doctor checks. One run holds all its state in `roleRun` (`run.go`), so a new value the plugin writes is a field there, never a package variable.
 - `yang` — Embedded compiled YANG schema augmenting BGP peer and group configuration with `role` leaves.

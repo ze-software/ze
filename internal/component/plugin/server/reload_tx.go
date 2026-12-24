@@ -1892,6 +1892,7 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 	// output rail, and OnStarted may already call into the engine.
 	newProc.HoldPeerDeclarations()
 	newProc.HoldRuntimeRestoration()
+	newProc.HoldOpenPolicy()
 	ctx, cancel := handshake(newProc, startupBudget)
 	defer cancel()
 	if err := s.restartHandshake(ctx, newProc, startupBudget); err != nil {

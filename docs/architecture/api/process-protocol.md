@@ -4967,6 +4967,8 @@ its filter admits it. This includes a session that came up while the endpoint wa
 down. Ze records which processes acknowledged an up of a session, so the endpoint
 hears one up for each session, also when a reload attached it meanwhile. UPDATEs
 can reach the new process ahead of that up, because its feed was never removed.
+An endpoint that validates OPENs is first given the OPENs of these sessions again
+([OPEN Validation](#open-validation)).
 When the endpoint was told of every session, Ze sends one ROUTE-REFRESH for each
 negotiated family to every peer that feeds it UPDATEs and had announced routes.
 A request waits one second at most for another writer to release the session's
@@ -6869,6 +6871,44 @@ removal of an earlier peer of the same name is at or below the OPEN's
 learned role on it (`docs/architecture/meta/role.md`, "Learned role
 lifecycle").
 <!-- source: internal/component/bgp/reactor/peer.go -- validateOpen -->
+
+A peer sends its OPEN once, so a validator that starts while sessions are up did
+not hear theirs. Ze gives such a process the OPEN pair of each running session
+again, with `"repeated":true` and the `generation` of the first request. This
+applies to `request plugin restart`, to a restart by Ze itself, and to a plugin
+that a reload starts or replaces. An ordinary request has no `repeated` key.
+
+The process gets these requests after its handshake, before the `attached` ups
+and the ROUTE-REFRESH. Until it answered the last one, its filters judge no
+route: a route meets the filter's `on-error`, as it does while the plugin is
+down. A route that was refused in that time is not judged again by itself.
+
+| Answer to a repeated OPEN | What Ze does |
+|---------------------------|--------------|
+| accept | nothing more |
+| refusal | the session stays up. Ze reports `doctor-bgp-repeated-open-refused` with the plugin, the peer and the reason. The peer's next session is refused |
+| none in 5 seconds | the start of the plugin fails, and Ze stops the new process |
+
+All repeated OPENs together take 30 seconds at most, and no more than half of the
+time that the start has left.
+
+A new session of a peer can have its own OPEN validated while Ze repeats the old
+one. A plugin that stores what an OPEN said therefore keeps an entry whose
+`generation` is not below the one of a repeated request.
+
+A process that starts while an OPEN is being validated can be given that OPEN by
+the ordinary request, by a repeated one, or by both, in either order. Both carry
+the same `generation`. Ze records an OPEN for repetition before it reads which
+processes run, so one of the two requests always reaches the process. Another
+plugin can still refuse an OPEN that was repeated in this time. The session then
+ends, and the peer's next OPEN replaces what the process stored. Ze does not
+repeat an OPEN that was refused.
+<!-- source: internal/component/bgp/reactor/repeated_open.go -- repeatOpens, openRepeatWait, validatedOpen -->
+<!-- source: internal/component/bgp/server/validate.go -- RepeatValidateOpen -->
+<!-- source: internal/component/plugin/server/server.go -- CallFilterUpdate -->
+<!-- test: internal/component/bgp/reactor/repeated_open_test.go TestRestartedRolePluginKnowsTheRolesOfRunningSessions, TestRepeatedOpenRefusalEndsNoSession -->
+<!-- test: internal/component/bgp/reactor/repeated_open_test.go TestPluginStartedDuringTheBroadcastIsToldTheOpen, TestRefusedOpenIsNotRepeated -->
+<!-- test: internal/component/bgp/reactor/repeated_open_test.go TestCommittedPluginIsToldTheOpensOfRunningSessions, TestCommittedPluginThatIgnoresTheOpenIsStopped -->
 
 `wants-validate-open` makes the process an OPEN observer for every peer, not
 only peers whose local OPEN carries one of its capabilities. Peer-removal

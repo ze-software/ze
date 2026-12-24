@@ -50,13 +50,13 @@ func filterStateSubtree(configs map[string]*peerRoleConfig, n2ip map[string]stri
 	return map[string]any{"peer": peers, "group": groups}
 }
 
-// resetRoleState clears the package filter state before and after a test.
+// resetRoleState clears the filter state of testRun before and after a test.
 func resetRoleState(t *testing.T) {
 	t.Helper()
 	clearState := func() {
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 		// An empty install then a prune also clears the configured-peer set
 		// the prune diffs against.
 		publishRoleConfig(roleConfig{})

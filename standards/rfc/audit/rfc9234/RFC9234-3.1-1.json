@@ -1,25 +1,25 @@
 {
-  "note": "Independent source rejudgment against full RFC 9234 Sections 3.1, 4.2 and 5. TestOTCEgressFilter exercises exact suppression of non-Customer-learned routes toward Provider, Peer and RS and exact acceptance controls toward Customer/RS-Client and for Customer-learned transit. Its no-OTC inputs and config-less source cases isolate source-role suppression from the wire OTC gate and source export-set gate; TestOTCEgressSuppressProviderLearnedWithoutMeta additionally proves the configured source-role fallback without metadata. The destination local role additions make each RFC destination gate applicable under Section 4.2, complementary to the previously supplied remote role, without changing payloads or assertions. The Customer/local-origin and RS forwarding sentences are MAY permissions, not unconditional forwarding requirements that override operator policy. OTCEgressFilter and resolveSrcRole implement the asserted scope. Existing positive/negative TestOTCEgressFilter discrimination records require renewal for the changed unit/producer. This is source judgment, not a claim that corrected tests or producer-break proofs have run.",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 3.1. The test change is only the cleanup of the learned roles, now a field of testRun. Forbidden: a route that came from a Provider, a Peer, an RS or an RS-Client sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressFilter when OTCEgressFilter drops one of the four source roles (customer to a Provider, peer to a Peer and an RS, rs-client to a Provider, rs to all three) or one of the three destination roles. These payloads carry no OTC and the source has no role config, so neither the OTC rule nor an export set can withhold the route. TestOTCEgressSuppressProviderLearnedWithoutMeta is red when resolveSrcRole loses the config fallback. Negatives: a Customer route to a Provider, and an RS-Client route to a Customer and an RS-Client, are accepted. One negative claim calls the prohibition scoped to Provider/Peer/RS-learned routes; it also covers an RS-Client, as the later tags say. Not judged: a source with no role config, whose relationship Ze does not know and which it does not withhold.",
   "requirement_sha": "dd09c11c76e8af3a",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "cb38b5c5f2ca8ffc"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "b90b4d8be463dcf7"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "1ea8bf4d07580948",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "e0ad993342282128"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "a8a028725082ea94"
   },
   "verdict": "enforced"
 }

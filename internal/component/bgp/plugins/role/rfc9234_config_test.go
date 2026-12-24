@@ -559,9 +559,9 @@ func TestNameToIPResolution(t *testing.T) {
 	// Store remote role by NAME (as OnValidateOpen does).
 	setFilterRemoteRole("my-upstream", "", roleCustomer)
 	defer func() {
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	}()
 
 	// Look up by IP (as filters do).

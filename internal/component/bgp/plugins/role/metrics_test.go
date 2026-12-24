@@ -114,14 +114,14 @@ func installRecordingMetrics(t *testing.T) *recordingRegistry {
 	return rec
 }
 
-// clearFilterState restores the package filter state after a test.
+// clearFilterState restores the filter state of testRun after a test.
 func clearFilterState(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	})
 }
 

@@ -25,10 +25,10 @@ import (
 // PREVENTS: a rolled-back role edit leaking a commit-phase reconciliation, a
 // committed export or transit-asns edit failing to trigger reconciliation, or
 // wiring Committed breaking learned-role pruning.
-// Not parallel: the filter state is package state.
+// Not parallel: the tests share one run (run_fixture_test.go).
 func TestRoleFilterDefinitionCommitAndRollback(t *testing.T) {
 	resetRoleState(t)
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 
 	notifier := &filterapitest.Notifier{}
 	tx := newRoleConfigTx(notifier)

@@ -32,17 +32,17 @@ import (
 //
 // An ASN that does not parse is an error rather than a guess: whether the
 // session is internal decides whether the peer is named.
-func rolelessPeers(bgpSubtree map[string]any) ([]string, error) {
+func (r *roleRun) rolelessPeers(bgpSubtree map[string]any) ([]string, error) {
 	var names []string
 	var walkErr error
 	configjson.ForEachPeer(bgpSubtree, func(name string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
 		if walkErr != nil {
 			return
 		}
-		if parseRoleFromMap(peerMap) != nil {
+		if r.parseRoleFromMap(peerMap) != nil {
 			return
 		}
-		if parseRoleFromMap(groupMap) != nil {
+		if r.parseRoleFromMap(groupMap) != nil {
 			return
 		}
 		named, err := reportsRoleless(name, bgpSubtree, peerMap, groupMap, origin)

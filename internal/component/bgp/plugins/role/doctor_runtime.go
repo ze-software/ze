@@ -7,10 +7,8 @@ package role
 
 import (
 	"strconv"
-	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -28,19 +26,14 @@ const (
 	fixShowBGPPeerPrefix = "ze show bgp peer | limit ip "
 )
 
-// roleIssues holds the active plugin report queue started by RunRolePlugin.
-// Nil when the plugin engine is not running (for example in unit tests), in
-// which case issuequeue.Queue methods safely return issuequeue.ErrNotStarted.
-var roleIssues atomic.Pointer[issuequeue.Queue]
-
 // raiseRoleInternalDefect queues a transient error event under
 // diagnostic.CodeDoctorInternalDefect (AC-80) without blocking the caller.
 // Safe for concurrent use.
-func raiseRoleInternalDefect(subject, detail string) error {
+func (r *roleRun) raiseRoleInternalDefect(subject, detail string) error {
 	boundedSubject := fitReportText(subject, rpc.ReportSubjectMax)
 	boundedMsg := fitReportText(detail, rpc.ReportMessageMax)
-	return roleIssues.Load().RaiseError(diagnostic.CodeDoctorInternalDefect, boundedSubject, boundedMsg, fixShowErrors, func(cbErr error) {
-		logger().Warn("bgp-role: failed to report internal defect to daemon",
+	return r.issues.Load().RaiseError(diagnostic.CodeDoctorInternalDefect, boundedSubject, boundedMsg, fixShowErrors, func(cbErr error) {
+		r.log.Warn("bgp-role: failed to report internal defect to daemon",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			"fix", fixShowErrors,
 			"subject", boundedSubject,
@@ -84,7 +77,7 @@ func roleRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
 
 // answerRuntimeDoctorCheck dispatches Stage 1 declared runtime doctor checks for bgp-role.
 // Safe for concurrent use; checks read in-memory state and make no engine RPCs.
-func answerRuntimeDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+func (r *roleRun) answerRuntimeDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) {
 	if name != roleRuntimeDoctorName {
 		return nil, opererr.New(
 			"bgp-role has no doctor check named "+strconv.Quote(name),
@@ -92,16 +85,16 @@ func answerRuntimeDoctorCheck(name string) ([]rpc.DoctorCheckDiagnostic, error) 
 			fixShowDoctor,
 		)
 	}
-	return runtimeDoctorCheck(), nil
+	return r.runtimeDoctorCheck(), nil
 }
 
 // runtimeDoctorCheck reports live bgp-role runtime health findings across
 // AC-59 (per-peer Role Mismatch refusals) and AC-58 (role/OTC route drops in
 // the last hour).
 // Safe for concurrent use.
-func runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
-	mismatches := roleMismatchesSnapshot()
-	drops := recentDropsSnapshot(roleNow())
+func (r *roleRun) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
+	mismatches := r.roleMismatchesSnapshot()
+	drops := r.recentDropsSnapshot(r.now())
 	if len(mismatches) == 0 && len(drops) == 0 {
 		return nil
 	}

@@ -118,7 +118,7 @@ func upstreamRoute(peerAS uint32, fields string) *sdk.FilterRoute {
 // compares the session's own remote ASN, and follows a swapped set at once,
 // as a reload that removes the provider swaps it.
 func TestUpstreamCheckRejectsPathThroughProvider(t *testing.T) {
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	installUpstreamSet(upstreamSet{64500})
 
 	cases := []struct {
@@ -158,7 +158,7 @@ func TestUpstreamCheckRejectsPathThroughProvider(t *testing.T) {
 // TestUpstreamCheckFailsMalformedPath proves a path the evaluator cannot read
 // fails the member, so the declared on-error rejects the route.
 func TestUpstreamCheckFailsMalformedPath(t *testing.T) {
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	installUpstreamSet(upstreamSet{64500})
 	if _, err := evaluateUpstream(upstreamRoute(64600, `{"as-path":["x"]}`)); err == nil {
 		t.Fatal("a malformed as-path was judged")
@@ -170,7 +170,7 @@ func TestUpstreamCheckFailsMalformedPath(t *testing.T) {
 // without its ASN, and one that only edits the asn-set under policy is not
 // treated as unchanged.
 func TestUpstreamConfigReloadSwapsSet(t *testing.T) {
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	sections := func(bgp, policyJSON string) []sdk.ConfigSection {
 		return []sdk.ConfigSection{{Root: configRootBGP, Data: bgp}, {Root: "policy", Data: policyJSON}}
 	}
@@ -181,7 +181,7 @@ func TestUpstreamConfigReloadSwapsSet(t *testing.T) {
 	if err := tx.configure(sections(withProvider, `{"policy":{"asn-set":{"far":{"asn":["64700"]}}}}`)); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
-	if got := *upstreamASNs.Load(); !slices.Equal(got, upstreamSet{64500, 64700}) {
+	if got := *testRun.upstreamASNs.Load(); !slices.Equal(got, upstreamSet{64500, 64700}) {
 		t.Fatalf("boot set = %v", got)
 	}
 	steps := []struct {
@@ -198,7 +198,7 @@ func TestUpstreamConfigReloadSwapsSet(t *testing.T) {
 		if err := tx.tx.Apply(); err != nil {
 			t.Fatalf("apply: %v", err)
 		}
-		if got := *upstreamASNs.Load(); !slices.Equal(got, step.want) {
+		if got := *testRun.upstreamASNs.Load(); !slices.Equal(got, step.want) {
 			t.Fatalf("set = %v, want %v", got, step.want)
 		}
 	}

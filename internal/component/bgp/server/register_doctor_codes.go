@@ -28,6 +28,11 @@ const (
 	// not running or not answering.
 	OpenValidationUnavailableFix = "ze show system subsystem list"
 
+	// CodeDoctorBGPRepeatedOpenRefused is the doctor diagnostic code
+	// "doctor-bgp-repeated-open-refused" for a plugin that started while a
+	// session was up and refused its OPEN. The reactor raises it.
+	CodeDoctorBGPRepeatedOpenRefused = "doctor-bgp-repeated-open-refused"
+
 	doctorShowCmd = "ze show doctor"
 )
 
@@ -57,6 +62,24 @@ func init() {
 		panic("BUG: bgp server: doctor code registration refused: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorBGPPluginEventsUndelivered}); err != nil {
+		panic("BUG: bgp server: event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code:  CodeDoctorBGPRepeatedOpenRefused,
+		Title: "A plugin that started while a BGP session was up refuses its OPEN",
+		Description: "A plugin that validates OPENs (for example bgp-role, the RFC 9234 role check) started while the session was up. " +
+			"Ze gave it the OPEN of that session, and it refused. " +
+			"The session stays up, because the start of a plugin never ends one, but the next session of the peer is refused. " +
+			"Remedy: correct the peer's configuration that the plugin checks, or have the peer's operator correct its side.",
+		Examples: []string{
+			"ze show errors",
+			"ze show bgp peer",
+			"ze show diagnostic " + CodeDoctorBGPRepeatedOpenRefused,
+		},
+	}); err != nil {
+		panic("BUG: bgp server: doctor code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorBGPRepeatedOpenRefused}); err != nil {
 		panic("BUG: bgp server: event code registration refused: " + err.Error())
 	}
 	// No event code: the reactor's bgp-runtime check reports the standing

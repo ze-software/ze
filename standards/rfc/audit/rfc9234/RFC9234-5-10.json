@@ -1,19 +1,19 @@
 {
-  "note": "Independent source rejudgment against the complete Section 5 address-family restriction. TestIsPayloadUnicastMPUnreachFamily asserts both allowed AFI 1/2 SAFI 1 cases, multicast/VPN/flowspec/EVPN exclusions and MP_REACH precedence in both attribute orders. TestOTCEgressStampMod supplies an actual reachable unicast advertisement and pins its OTC operation. TestOTCNonUnicastWithdrawalSkipsOTCProcedures supplies an existing OTC toward a locally configured Provider destination with a VPNv4 withdrawal, and an EVPN ingress from a Customer carrying OTC: exact acceptance/no-withdrawal/no-OTC-set assertions distinguish family bypass from the wire-OTC egress suppression and Customer-leak ingress rejection that would otherwise fire. TestOTCEgressUnicastOnly and TestOTCEgressNonUnicastWithdrawalNotProcessed alone are not discriminating stamping negatives because they advertise no reachable NLRI; they are not the basis for whole-requirement credit. The aggregate predicate, positive stamp, and existing-OTC ingress/egress negatives isolate the rule. isPayloadUnicast gates OTCEgressFilter and decideOTCIngress before those procedures. Complementary destination config additions preserve outcomes while activating the intended RFC gate. No corrected runtime run or new discrimination record is claimed.",
+  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. TestOTCEgressUnicastOnly claims that no OTC is applied to a multicast route, but its destination has no LocalAS, so OTCEgressFilter queues no stamp even with the family gate removed, and the route is accepted either way. Its record breaks the return value, which proves the accept and not the claim. Survivor, by reading: isPayloadUnicast taking SAFI 2 in MP_REACH_NLRI as unicast leaves every tagged test green, and a multicast route to a Customer is then stamped. TestOTCEgressNonUnicastWithdrawalNotProcessed cannot fail on its no-stamp claim either: a withdrawal is never stamped. What is proved: TestOTCNonUnicastWithdrawalSkipsOTCProcedures, for VPNv4 on egress and EVPN on ingress, TestIsPayloadUnicastMPUnreachFamily, for withdrawals and VPNv4 in MP_REACH, and the negative TestOTCEgressStampMod, that IPv4 unicast is stamped. The code complies by reading, and the untagged TestIsPayloadUnicast and role-otc-unicast-scope.ci cover the survivor. To close: LocalAS 65000 on the destination of TestOTCEgressUnicastOnly, with a record that breaks the gate.",
   "requirement_sha": "2374441580699bca",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "cb38b5c5f2ca8ffc",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "cb38b5c5f2ca8ffc"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "b90b4d8be463dcf7"
   },
   "units": {
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "951fbe646d051a7b",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed": "a425d071c1f06300",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "aad6ca343a0d7033",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "8dc090b22c239c67",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "f592b59e3f8534d0"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "f93d6481581516a5",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "b5eda616e8dd5557",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "3eaac62c8d686d59"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

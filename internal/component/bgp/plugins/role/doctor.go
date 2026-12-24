@@ -72,7 +72,7 @@ func rolelessPeersFromTree(tree *config.Tree) ([]string, error) {
 	if !present {
 		return nil, nil
 	}
-	return rolelessPeers(bgpSubtree)
+	return detachedRun().rolelessPeers(bgpSubtree)
 }
 
 // roleBGPSubtreeFromTree clones tree, prunes inactive nodes, and returns the
@@ -134,7 +134,7 @@ func checkRoleConfigUnapplied(ctx registry.DoctorCheckContext) []rpc.DoctorCheck
 	if !present {
 		return nil
 	}
-	issues := collectRoleConfigIssues(bgpSubtree)
+	issues := detachedRun().collectRoleConfigIssues(bgpSubtree)
 	if len(issues) == 0 {
 		return nil
 	}

@@ -207,6 +207,7 @@ type Process struct {
 	postStartupConn           *ipc.PluginConn
 	runtimeRestorationPending atomic.Bool // A replacement cannot deliver post-startup before joined restoration.
 	routingActivationHeld     atomic.Bool // A replacement cannot activate its routing before joined restoration.
+	openPolicyHeld            atomic.Bool // An OPEN validator's filters judge no route before it was told the running sessions' OPENs.
 	routingActivationBegun    atomic.Bool // One sender owns this process's single routing-activate delivery.
 	cleanupOnce               sync.Once   // ensures connection cleanup runs exactly once
 	runtimeCleanupOnce        sync.Once   // ensures server runtime cleanup runs exactly once

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -96,6 +95,9 @@ type roleMetrics struct {
 	drops [dropReasonCount]metrics.Counter
 }
 
+// roleMetricsPtr is the counter set of the process, not of a run: the registry
+// takes each metric name once, and binds it after the plugin started
+// (registry.InjectPluginMetrics), so every run counts into this one set.
 var roleMetricsPtr atomic.Pointer[roleMetrics]
 
 // buildMetrics registers the metric set against reg.
@@ -135,9 +137,6 @@ func rmetrics() *roleMetrics {
 	return roleMetricsPtr.Load()
 }
 
-// dropWarned latches the one-per-reason WARN emitted by recordDrop.
-var dropWarned [dropReasonCount]atomic.Bool
-
 const (
 	// dropWindow is the rolling window over which bgp-role reports dropped
 	// routes in its runtime doctor check (AC-58).
@@ -157,10 +156,6 @@ const (
 	// retained in the rolling drop tracker.
 	maxDropTrackerKeys = 4096
 )
-
-// roleNow returns the current time; tests override it to drive the 1-hour
-// rolling drop window deterministically.
-var roleNow = time.Now
 
 type dropKey struct {
 	peer   netip.Addr
@@ -187,20 +182,9 @@ type roleDropSample struct {
 // and the doctor check read it without a lock.
 type dropTable map[dropKey]*roleDropWindow
 
-var (
-	// dropTrackerMu serializes the replacement of dropTracker, which happens
-	// only when a (peer, reason) drops for the first time.
-	dropTrackerMu sync.Mutex
-	dropTracker   atomic.Pointer[dropTable]
-	// dropTableFullMinute is the last minute that found every entry of a full
-	// table live. New keys of that minute are refused without taking the lock,
-	// so a flood of them cannot make each drop scan the table.
-	dropTableFullMinute atomic.Int64
-)
-
 // loadDropTable returns the published table, nil before the first drop.
-func loadDropTable() dropTable {
-	if table := dropTracker.Load(); table != nil {
+func (r *roleRun) loadDropTable() dropTable {
+	if table := r.dropTracker.Load(); table != nil {
 		return *table
 	}
 	return nil
@@ -209,37 +193,37 @@ func loadDropTable() dropTable {
 // recordDropEvent adds one route drop to the 1-hour rolling window for
 // (peer, reason). A key already in the table costs one map read and one
 // compare-and-swap: no shared lock and no allocation. Safe for concurrent use.
-func recordDropEvent(peer netip.Addr, r dropReason, now time.Time) {
-	if r >= dropReasonCount {
+func (r *roleRun) recordDropEvent(peer netip.Addr, reason dropReason, now time.Time) {
+	if reason >= dropReasonCount {
 		return
 	}
-	key := dropKey{peer: peer, reason: r}
+	key := dropKey{peer: peer, reason: reason}
 	second := max(now.Unix(), 0)
-	win, ok := loadDropTable()[key]
+	win, ok := r.loadDropTable()[key]
 	if ok {
 		if win.add(second) {
 			return
 		}
-	} else if dropTableFullMinute.Load() == second/60 {
+	} else if r.dropTableFullMinute.Load() == second/60 {
 		return
 	}
-	insertDropWindow(key, second)
+	r.insertDropWindow(key, second)
 }
 
 // insertDropWindow records the drop of a key the caller did not find, or whose
 // window was evicted while the caller held it.
-func insertDropWindow(key dropKey, second int64) {
+func (r *roleRun) insertDropWindow(key dropKey, second int64) {
 	minute := second / 60
-	dropTrackerMu.Lock()
-	defer dropTrackerMu.Unlock()
-	current := loadDropTable()
+	r.dropTrackerMu.Lock()
+	defer r.dropTrackerMu.Unlock()
+	current := r.loadDropTable()
 	if win, ok := current[key]; ok {
 		// Another worker inserted it first. A window in the table is never
 		// sealed while this lock is held, so the drop is counted.
 		win.add(second)
 		return
 	}
-	if dropTableFullMinute.Load() == minute {
+	if r.dropTableFullMinute.Load() == minute {
 		return
 	}
 	next := make(dropTable, len(current)+1)
@@ -249,13 +233,13 @@ func insertDropWindow(key dropKey, second int64) {
 		maps.DeleteFunc(next, func(_ dropKey, win *roleDropWindow) bool { return win.seal(cutoff) })
 	}
 	if len(next) >= maxDropTrackerKeys {
-		dropTableFullMinute.Store(minute)
+		r.dropTableFullMinute.Store(minute)
 		return
 	}
 	win := &roleDropWindow{}
 	win.add(second)
 	next[key] = win
-	dropTracker.Store(&next)
+	r.dropTracker.Store(&next)
 }
 
 // add counts one drop at second. It returns false when the window was evicted
@@ -331,11 +315,11 @@ func unpackDropBucket(word uint64) (int64, uint64) {
 // recentDropsSnapshot returns all (peer, reason) pairs with at least one drop
 // in the last hour before now, sorted by peer then reason. It takes no lock and
 // never delays the forward path. Safe for concurrent use.
-func recentDropsSnapshot(now time.Time) []roleDropSample {
+func (r *roleRun) recentDropsSnapshot(now time.Time) []roleDropSample {
 	cutoff := now.Add(-dropWindow).Unix()
 
 	var samples []roleDropSample
-	for key, win := range loadDropTable() {
+	for key, win := range r.loadDropTable() {
 		count := win.countInWindow(cutoff)
 		if count == 0 {
 			continue
@@ -356,23 +340,9 @@ func recentDropsSnapshot(now time.Time) []roleDropSample {
 	return samples
 }
 
-// resetDropWarnedForTest re-arms the WARN latches and clears the rolling drop
-// window so a test starts from a clean state. Test-only, mirroring the
-// ResetForTest convention used by internal/core/redistevents and
-// internal/component/config/redistribute.
-func resetDropWarnedForTest() {
-	for i := range dropWarned {
-		dropWarned[i].Store(false)
-	}
-	dropTrackerMu.Lock()
-	dropTracker.Store(nil)
-	dropTableFullMinute.Store(0)
-	dropTrackerMu.Unlock()
-}
-
 // recordDrop is the single observability seam for every route the role plugin
 // refuses. It counts the drop, records it in the 1-hour rolling window for
-// `ze doctor`, and the first time each reason occurs in this process it also
+// `ze doctor`, and the first time each reason occurs in this run it also
 // emits one WARN naming the peer.
 //
 // Why both, and why the latch (ai/rules/evidence.md "or say
@@ -384,28 +354,31 @@ func resetDropWarnedForTest() {
 // from the log alone, with zero setup. Neither may cost a per-UPDATE log or
 // allocation on the forward path (ai/rules/performance.md), so the counter
 // is a pre-resolved Inc and the WARN is behind an atomic latch: at most one
-// line per reason per process. In the steady state the window costs one map read
+// line per reason per run. In the steady state the window costs one map read
 // and one compare-and-swap (recordDropEvent) and the latch one atomic load: no
 // lock, no closure and no boxed arguments. Per-route detail stays at Debug.
-func recordDrop(r dropReason, peer netip.Addr, peerRole string) {
-	rmetrics().drops[r].Inc()
-	recordDropEvent(peer, r, roleNow())
+func (r *roleRun) recordDrop(reason dropReason, peer netip.Addr, peerRole string) {
+	rmetrics().drops[reason].Inc()
+	r.recordDropEvent(peer, reason, r.now())
 
 	// Load first so the steady state is a plain atomic read; CompareAndSwap runs
 	// once per reason and settles the race between concurrent forward workers.
-	if dropWarned[r].Load() || !dropWarned[r].CompareAndSwap(false, true) {
+	if r.dropWarned[reason].Load() {
+		return
+	}
+	if !r.dropWarned[reason].CompareAndSwap(false, true) {
 		return
 	}
 
 	direction := "egress"
 	metric := metricRouteSuppressions
-	if dropIsIngress[r] {
+	if dropIsIngress[reason] {
 		direction = "ingress"
 		metric = metricRouteRejects
 	}
-	logger().Warn("role dropped a route",
+	r.log.Warn("role dropped a route",
 		"code", codeDoctorBGPRoleRoutesDropped,
-		"reason", dropReasonLabels[r],
+		"reason", dropReasonLabels[reason],
 		"direction", direction,
 		"peer", peer,
 		"peer-role", peerRole,

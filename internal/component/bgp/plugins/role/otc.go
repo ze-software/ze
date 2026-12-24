@@ -13,6 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // OTC attribute constants.
@@ -337,8 +339,8 @@ type otcIngressDecision struct {
 // bgp-role:otc-ingress filter (otc_filter.go) answers it as a verdict and
 // sets, the one reader. It changes nothing but the drop counters. Safe for
 // concurrent use.
-func decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDecision {
-	cfg, capRole := getFilterConfig(src.Address.String(), src.Name, src.GroupName)
+func (r *roleRun) decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDecision {
+	cfg, capRole := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
 
 	var decision otcIngressDecision
 	// The source peer's role from our configuration, recorded for every route.
@@ -354,7 +356,7 @@ func decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDe
 	// MUSTs for such a peer -- leak detection from a Customer/RS-Client, the
 	// Peer ASN mismatch check, and the stamp that lets a leak be caught hops
 	// away -- because remoteRole was "" and the guard below returned early.
-	remoteRole := resolvePeerRole(capRole, cfg)
+	remoteRole := r.resolvePeerRole(capRole, cfg)
 
 	// The resolved peer role is published BEFORE the OTC early return below.
 	// The return means "this plugin has no OTC work for this peer", which is a
@@ -385,13 +387,13 @@ func decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDe
 
 	switch result {
 	case otcRejectLeak:
-		recordDrop(dropLeak, src.Address, remoteRole)
-		logger().Debug("OTC ingress reject: route leak",
+		r.recordDrop(dropLeak, src.Address, remoteRole)
+		r.log.Debug("OTC ingress reject: route leak",
 			"peer", src.Address, "remote-role", remoteRole)
 		return decision
 	case otcTreatWithdraw:
-		recordDrop(dropMalformedOTC, src.Address, remoteRole)
-		logger().Info("OTC treat-as-withdraw: malformed OTC",
+		r.recordDrop(dropMalformedOTC, src.Address, remoteRole)
+		r.log.Info("OTC treat-as-withdraw: malformed OTC",
 			"peer", src.Address)
 		return decision
 	}
@@ -402,7 +404,7 @@ func decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDe
 	// attribute and no NLRI -- the shape RFC 4271 Section 4.3 says such a
 	// message must not have (see payloadAdvertisesNLRI).
 	if stampASN > 0 && payloadAdvertisesNLRI(payload) {
-		logger().Debug("OTC ingress stamp",
+		r.log.Debug("OTC ingress stamp",
 			"peer", src.Address, "remote-role", remoteRole, "otc-asn", stampASN)
 		decision.stampASN = stampASN
 	}
@@ -437,7 +439,7 @@ func decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte) otcIngressDe
 // malformed input must never be MORE permissive than a missing one. When the
 // source has no role config at all there is genuinely nothing to recover, and
 // "" correctly means the peer is unconfigured rather than unrestricted.
-func resolveSrcRole(meta map[string]any, srcCfg *peerRoleConfig) string {
+func (r *roleRun) resolveSrcRole(meta map[string]any, srcCfg *peerRoleConfig) string {
 	if raw, present := meta["src-role"]; present {
 		if role, ok := raw.(string); ok && role != "" {
 			return role
@@ -447,8 +449,8 @@ func resolveSrcRole(meta map[string]any, srcCfg *peerRoleConfig) string {
 		// unobservable. The risk is real, not theoretical: ingressMeta is one
 		// map shared by every in-process ingress filter
 		// (reactor_notify.go:450-453), so any filter can clobber the key.
-		reportErr := raiseRoleInternalDefect("otc/src-role", "bgp-role: OTC src-role metadata present but unusable, falling back to config")
-		logger().Warn("OTC src-role present but unusable, falling back to config",
+		reportErr := r.raiseRoleInternalDefect("otc/src-role", "bgp-role: OTC src-role metadata present but unusable, falling back to config")
+		r.log.Warn("OTC src-role present but unusable, falling back to config",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			"value", raw,
 			issuequeue.Outcome(reportErr))
@@ -496,7 +498,7 @@ var peerRoleComplement = map[string]string{
 // is a documented operator token meaning "also send to peers with no role
 // configured" (config.go:36). Reclassifying it there would silently retarget
 // that knob, which is policy, not conformance.
-func resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
+func (r *roleRun) resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
 	if capRole != "" {
 		return capRole
 	}
@@ -509,9 +511,9 @@ func resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
 		// while parseRoleContainer rejects any name outside roleValues
 		// (config.go:72), so this fires only if that validation and this table
 		// drift apart -- exactly the case a silent "" would hide.
-		reportErr := raiseRoleInternalDefect("otc/peer-role-complement",
+		reportErr := r.raiseRoleInternalDefect("otc/peer-role-complement",
 			"bgp-role: role "+cfg.role+" has no peer-role complement, RFC 9234 gates cannot resolve this peer")
-		logger().Warn("role has no peer-role complement, RFC 9234 gates cannot resolve this peer",
+		r.log.Warn("role has no peer-role complement, RFC 9234 gates cannot resolve this peer",
 			"code", diagnostic.CodeDoctorInternalDefect,
 			"configured-role", cfg.role,
 			issuequeue.Outcome(reportErr))
@@ -529,18 +531,18 @@ func resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
 //  1. Wire-bytes OTC check (unconditional): if route has OTC, MUST NOT propagate to Provider/Peer/RS.
 //  2. Meta-based Gao-Rexford check: if the source peer is a Provider, Peer, RS or RS-Client
 //     (anything but a Customer), suppress to Provider/Peer/RS (RFC 9234 Section 3.1).
-func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta map[string]any, mods *filterapi.ModAccumulator) bool {
+func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta map[string]any, mods *filterapi.ModAccumulator) bool {
 	// RFC 9234 Section 5: OTC MUST NOT be applied to other address families by default.
 	if !isPayloadUnicast(payload) {
 		return true
 	}
 	if privateOTCLeavesPublicAS(dest, payload) {
-		recordDrop(dropPrivateOTC, dest.Address, "")
+		r.recordDrop(dropPrivateOTC, dest.Address, "")
 		return false
 	}
 
-	srcCfg, _ := getFilterConfig(src.Address.String(), src.Name, src.GroupName)
-	destCfg, destCapRole := getFilterConfig(dest.Address.String(), dest.Name, dest.GroupName)
+	srcCfg, _ := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
+	destCfg, destCapRole := r.getFilterConfig(dest.Address.String(), dest.Name, dest.GroupName)
 
 	// An advertised role is an operator export-set input even on a roleless
 	// destination. It does not activate the RFC procedures there: RFC 9234
@@ -549,7 +551,7 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 	// resolves its RFC gate role, falling back to the configured complement.
 	destRemoteRole := ""
 	if destCfg != nil {
-		destRemoteRole = resolvePeerRole(destCapRole, destCfg)
+		destRemoteRole = r.resolvePeerRole(destCapRole, destCfg)
 	}
 
 	// RFC 9234 Section 5 egress rule 2 (unconditional, wire-bytes):
@@ -557,8 +559,8 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 	// propagated to Providers, Peers, or RSes."
 	// This check does not depend on source peer configuration.
 	if checkOTCEgress(destRemoteRole, extractAttrsFromPayload(payload)) {
-		recordDrop(dropOTCPresent, dest.Address, destRemoteRole)
-		logger().Debug("OTC egress suppress (wire-bytes)",
+		r.recordDrop(dropOTCPresent, dest.Address, destRemoteRole)
+		r.log.Debug("OTC egress suppress (wire-bytes)",
 			"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole)
 		return false
 	}
@@ -578,10 +580,10 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 	// Section 5 ingress rule 3 adds no OTC to a route received from one, so this
 	// source-role check is the only thing that stops it.
 	if destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS {
-		srcRole := resolveSrcRole(meta, srcCfg)
+		srcRole := r.resolveSrcRole(meta, srcCfg)
 		if srcRole == roleCustomer || srcRole == rolePeer || srcRole == roleRSClient || srcRole == roleRS {
-			recordDrop(dropSourceRole, dest.Address, destRemoteRole)
-			logger().Debug("OTC egress suppress (src-role)",
+			r.recordDrop(dropSourceRole, dest.Address, destRemoteRole)
+			r.log.Debug("OTC egress suppress (src-role)",
 				"src", src.Address, "src-role", srcRole, "dest", dest.Address, "dest-role", destRemoteRole)
 			return false
 		}
@@ -650,13 +652,13 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 			// The recorded lookup is taken HERE, on the cold suppression path,
 			// rather than beside the config read above: the accepting path never
 			// needs it and must not pay a second lock (ai/rules/performance.md).
-			recorded := remoteRoleRecorded(dest.Address.String(), dest.Name)
+			recorded := r.remoteRoleRecorded(dest.Address.String(), dest.Name)
 			reason := dropExportSet
 			if !recorded {
 				reason = dropRoleUnrecorded
 			}
-			recordDrop(reason, dest.Address, destRole)
-			logger().Debug("OTC egress suppress (export set)",
+			r.recordDrop(reason, dest.Address, destRole)
+			r.log.Debug("OTC egress suppress (export set)",
 				"src", src.Address, "dest", dest.Address, "dest-role", destRole,
 				"role-recorded", recorded,
 				"export", srcCfg.resolvedExport)
@@ -695,15 +697,15 @@ func OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []byte, meta ma
 				var asnBuf [otcAttrLen]byte
 				binary.BigEndian.PutUint32(asnBuf[:], localASN)
 				mods.Op(otcAttrCode, filterapi.AttrModSet, asnBuf[:]) // value bytes only (4-byte ASN)
-				logger().Debug("OTC egress stamp mod",
+				r.log.Debug("OTC egress stamp mod",
 					"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole, "otc-asn", localASN)
 			} else {
 				// Fail closed and say so (ai/rules/evidence.md): a peer
 				// with no local AS cannot be established (config parsing rejects
 				// it), so a zero here signals a wiring gap, not a valid answer.
-				reportErr := raiseRoleInternalDefect("otc/local-as/"+dest.Address.String(),
+				reportErr := r.raiseRoleInternalDefect("otc/local-as/"+dest.Address.String(),
 					"bgp-role: OTC egress stamp skipped because destination peer "+dest.Address.String()+" has no local AS")
-				logger().Warn("OTC egress stamp skipped: no local AS for destination peer",
+				r.log.Warn("OTC egress stamp skipped: no local AS for destination peer",
 					"code", diagnostic.CodeDoctorInternalDefect,
 					"src", src.Address, "dest", dest.Address, "dest-role", destRemoteRole,
 					issuequeue.Outcome(reportErr))
@@ -774,6 +776,11 @@ func otcPrivateASN(value uint32) bool {
 //
 // RFC 9234 Section 5: "Once the OTC Attribute has been set, it MUST be preserved unchanged."
 // If the source already has OTC it is kept unchanged and the set op is ignored.
+//
+// The reactor calls it, and init registers it once for the process, so it holds
+// no state and no run is in hand here. Its one report goes straight to the
+// report bus: the reactor's process owns that bus, also when the plugin runs
+// forked and its issue queue is in another process.
 func otcAttrModHandler(p *filterapi.AttrPlan) {
 	_, suppress := filterapi.LastSetOrSuppress(p.Ops())
 
@@ -796,12 +803,12 @@ func otcAttrModHandler(p *filterapi.AttrPlan) {
 	// the refusal instead of rediscovering the silence.
 	if p.Source() != nil {
 		if suppress {
-			reportErr := raiseRoleInternalDefect("otc/suppress",
-				"bgp-role: OTC suppression refused because RFC 9234 Section 5 requires a set OTC attribute to be preserved unchanged")
+			report.RaiseErrorFixOnce(rolePluginName, diagnostic.CodeDoctorInternalDefect, "otc/suppress",
+				"bgp-role: OTC suppression refused because RFC 9234 Section 5 requires a set OTC attribute to be preserved unchanged",
+				fixShowErrors, rpc.ReportRaiseWindow)
 			logger().Warn("OTC suppression refused: RFC 9234 Section 5 requires a set OTC attribute to be preserved unchanged",
 				"code", diagnostic.CodeDoctorInternalDefect,
-				"attribute-code", otcAttrCode,
-				issuequeue.Outcome(reportErr))
+				"attribute-code", otcAttrCode)
 		}
 		p.KeepAll()
 		return

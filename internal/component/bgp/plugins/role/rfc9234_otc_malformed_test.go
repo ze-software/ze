@@ -21,9 +21,9 @@ func rfc9234OTCIngress(t *testing.T, otcLen int) *sdk.FilterUpdateOutput {
 	setFilterRemoteRole("10.0.0.1", "", roleProvider)
 	t.Cleanup(func() {
 		setFilterState(nil, nil)
-		filterMu.Lock()
-		filterRemoteRoles = nil
-		filterMu.Unlock()
+		testRun.filterMu.Lock()
+		testRun.filterRemoteRoles = nil
+		testRun.filterMu.Unlock()
 	})
 
 	value := []byte{0x00, 0x00, 0xFD, 0xE9, 0x00, 0x00, 0x00, 0x00}[:otcLen]

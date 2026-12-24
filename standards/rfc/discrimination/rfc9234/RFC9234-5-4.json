@@ -47,23 +47,23 @@
     "rid": "RFC9234-5-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNoStampProvider",
-    "unit-sha": "8eb7dc872facfe27",
+    "unit-sha": "159924961d67de2e",
     "claim-sha": "38de6da7dfe55d3c",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
-    "producer-sha": "d97369eea02981d4",
-    "break": "line 673: \"destRemoteRole == roleCustomer || destRemoteRole == rolePeer || destRemoteRole == roleRSClient\" -\u003e \"true\""
+    "producer-sha": "ae266dd2d74f47fa",
+    "break": "line 688: \"destRemoteRole == roleCustomer || destRemoteRole == rolePeer || destRemoteRole == roleRSClient\" -\u003e \"true\""
   },
   {
     "rid": "RFC9234-5-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod",
-    "unit-sha": "baacf3249e61712c",
+    "unit-sha": "9a757eb2df9e9a63",
     "claim-sha": "e2b9ba7b3a49edc4",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
-    "producer-sha": "d97369eea02981d4",
-    "break": "line 672: \"payloadAdvertisesNLRI(payload)\" -\u003e \"false\""
+    "producer-sha": "ae266dd2d74f47fa",
+    "break": "line 687: \"payloadAdvertisesNLRI(payload)\" -\u003e \"false\""
   },
   {
     "rid": "RFC9234-5-4",
@@ -80,12 +80,12 @@
     "rid": "RFC9234-5-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampsToCustomerWhenSourceHasNoRoleConfig",
-    "unit-sha": "8f1a79bfceed64fb",
+    "unit-sha": "196de7c8b40d5d24",
     "claim-sha": "be46d18233344091",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
-    "producer-sha": "d97369eea02981d4",
-    "break": "line 672: \"payloadAdvertisesNLRI(payload)\" -\u003e \"false\""
+    "producer-sha": "ae266dd2d74f47fa",
+    "break": "line 687: \"payloadAdvertisesNLRI(payload)\" -\u003e \"false\""
   },
   {
     "rid": "RFC9234-5-4",

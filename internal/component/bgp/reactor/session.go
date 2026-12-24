@@ -478,6 +478,12 @@ type Session struct {
 	// negotiated capabilities or Peer state by itself.
 	peerOpen *message.Open
 
+	// askedOpen is the OPEN pair that Peer.validateOpen gives the plugins for
+	// this session as the selected connection. It is set before the first plugin
+	// is asked, so before peerOpen, and cleared when the validation refuses the
+	// OPEN. nil means there is no pair to repeat. Guarded by mu.
+	askedOpen *askedOpen
+
 	// extendedMessage records our advertised receive permission (RFC 8654 Section 6).
 	// Thread safety: only accessed from session's read goroutine:
 	//   negotiate() ← handleOpen() ← processMessage() ← readAndProcessMessage()

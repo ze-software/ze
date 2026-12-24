@@ -850,7 +850,8 @@ func runningFilterProcessIn(pm *process.ProcessManager, pluginName string) (*pro
 // (stopped, crashed or respawning) answers an error naming it unavailable
 // and wrapping rpc.ErrBridgeClosed, and the caller applies the filter's
 // on-error (FR-11). Returns an error if the plugin is not found, still in its
-// handshake, or not connected.
+// handshake, not yet told the OPENs it missed (process.OpenPolicyHeld), or not
+// connected.
 func (s *Server) CallFilterUpdate(ctx context.Context, pluginName string, route *rpc.FilterRoute) (*rpc.FilterUpdateOutput, error) {
 	pm := s.procManager.Load()
 	if pm == nil {
@@ -862,6 +863,11 @@ func (s *Server) CallFilterUpdate(ctx context.Context, pluginName string, route 
 	}
 	if err != nil {
 		return nil, fmt.Errorf("filter-update: %w", err)
+	}
+	// An OPEN validator's filters judge by what the OPENs said. A replacement
+	// answers as if its handshake still ran until it was told them.
+	if proc.OpenPolicyHeld() {
+		return nil, fmt.Errorf("filter-update: plugin %q is starting: it was not yet told the OPENs of the running sessions", pluginName)
 	}
 	conn := proc.Conn()
 	if conn == nil {

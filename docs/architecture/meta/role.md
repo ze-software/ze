@@ -223,6 +223,53 @@ never reaches them: the template visit is keyed by the group and returns first.
 <!-- source: internal/component/bgp/configjson/traverse.go -- PeerRemoteIP -->
 <!-- source: internal/component/bgp/reactor/config.go -- parsePeerFromTree remote-ip validation -->
 
+## State of one run
+
+Each call of `RunRolePlugin` is one run, and the run holds every value the
+plugin writes while it serves: the installed config, the learned roles, the
+Role Mismatch refusals, the upstream set, the drop window with its warning
+latches, and the report queue. Every callback and filter is a method of the
+run, so the connection a call arrives on decides which run answers. Two runs
+can therefore serve in one process with different configs.
+
+Three things stay one for the process:
+
+| Value | Why |
+|-------|-----|
+| The metric counters | The metric registry takes each name once. All runs count into the same series |
+| The logger the host hands over | A run reads it once, when it starts |
+| The handler that writes the OTC Attribute | The plugin registers it at `init` and the reactor calls it with no run. It holds no state. When it refuses to remove an OTC Attribute it reports to the report bus directly, because it runs in the process that owns that bus |
+
+A restart of the plugin starts a new run, which is empty:
+
+| Value | After a restart |
+|-------|-----------------|
+| The installed config | Delivered again in the handshake |
+| The learned roles | Brought back. Ze gives the new run the OPEN of each running session again (`repeated`), and its filters judge no route before that (`docs/architecture/api/process-protocol.md`, "OPEN Validation") |
+| The Role Mismatch findings | Lost. The next refused OPEN of the peer records its finding again |
+| The drops of the last hour, and the latch of each first-drop warning | Lost. The check `bgp-role-runtime` counts from the restart. The metrics of a plugin that runs inside the daemon keep their counts |
+
+The first run learns the roles the same way when a commit starts the plugin while
+sessions are up.
+
+A repeated OPEN whose role pair does not match, for example after a commit set
+`strict`, is refused, but the session stays up. The run stores the role and
+records no Role Mismatch finding, because that finding says that the session
+cannot establish. Ze reports the refusal itself, as
+`doctor-bgp-repeated-open-refused`.
+
+<!-- source: internal/component/bgp/plugins/role/role.go -- learnRepeatedOpen -->
+<!-- test: internal/component/bgp/plugins/role/repeated_open_test.go TestRepeatedOpenTeachesTheRole -->
+
+The config checks (`ze config validate` and the config-phase doctor checks)
+have no running plugin. Each reads its document through a run that nothing
+serves.
+
+<!-- source: internal/component/bgp/plugins/role/run.go -- roleRun, newRoleRun, detachedRun -->
+<!-- source: internal/component/bgp/plugins/role/role.go -- RunRolePlugin, serve -->
+<!-- source: internal/component/bgp/plugins/role/otc.go -- otcAttrModHandler -->
+<!-- test: internal/component/bgp/plugins/role/run_twice_test.go TestRoleRunsTwiceInOneProcess, TestTwoRunsOfRoleShareNoState -->
+
 ## Learned role lifecycle
 
 For a peer whose role is observed, the learned value is re-established on
@@ -327,8 +374,8 @@ rewritten at public egress.
 <!-- source: internal/component/bgp/plugins/role/otc_filter.go -- otcFilterDecls, viewOTCSession, fieldsOTCSession -->
 
 The first drop of each reason also emits one WARN naming the peer, latched per
-reason per process so the forward path never pays a per-route log. Per-route
-detail stays at debug level. Before this, these paths logged at Debug and
+reason per run of the plugin, so the forward path never pays a per-route log.
+Per-route detail stays at debug level. Before this, these paths logged at Debug and
 nothing else. So a peer's advertisements could be withheld with no signal at
 the default log level -- including because of a role or export-set typo.
 

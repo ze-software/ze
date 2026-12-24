@@ -44,7 +44,7 @@ func (upstreamInheritanceCaller) CallFilter(_ string, route *rpc.FilterRoute) (*
 // the set through config parsing, compares the actual role resolver, and runs a
 // compiled upstream member over real AS_PATH bytes, with a clean-route control.
 func TestUpstreamInheritanceUsesConfiguredRole(t *testing.T) {
-	t.Cleanup(func() { upstreamASNs.Store(nil) })
+	t.Cleanup(func() { testRun.upstreamASNs.Store(nil) })
 	const attachment = "bgp import"
 	reg, err := policy.NewRegistry()
 	if err != nil {

@@ -235,27 +235,11 @@ func broadcastStampedValidateOpen(s *pluginserver.Server, peerAddr, group string
 	// pending is empty. The unanswered check below still governs this exit: it is the
 	// one place that decides what an unasked policy means.
 	if pm := s.ProcessManager(); pm != nil {
-		localMsg, err := openMessageToRPC(localOpen)
+		input, err := validateOpenInput(peerAddr, group, generation, localOpen, remoteOpen)
 		if err != nil {
-			return fmt.Errorf("broadcastStampedValidateOpen: local %w", err)
+			return fmt.Errorf("broadcastStampedValidateOpen: %w", err)
 		}
-		remoteMsg, err := openMessageToRPC(remoteOpen)
-		if err != nil {
-			return fmt.Errorf("broadcastStampedValidateOpen: remote %w", err)
-		}
-		// RFC 6793 Section 4.1
-		remoteMsg.ASN, err = remoteOpenAS(localOpen, remoteOpen)
-		if err != nil {
-			return fmt.Errorf("broadcastStampedValidateOpen: remote %w", err)
-		}
-		input := &rpc.ValidateOpenInput{
-			Provisional: provisional,
-			Peer:        peerAddr,
-			Group:       group,
-			Generation:  generation,
-			Local:       localMsg,
-			Remote:      remoteMsg,
-		}
+		input.Provisional = provisional
 
 		if err := askOpenValidators(s.Context(), pm.RunningProcesses(), input, pending); err != nil {
 			return err
@@ -263,6 +247,66 @@ func broadcastStampedValidateOpen(s *pluginserver.Server, peerAddr, group string
 	}
 
 	return unansweredOpenValidation(peerAddr, pending)
+}
+
+// validateOpenInput is the validate-open request for one OPEN pair. An OPEN whose
+// capabilities do not frame is an error that names the side.
+func validateOpenInput(peerAddr, group string, generation uint64, localOpen, remoteOpen *message.Open) (*rpc.ValidateOpenInput, error) {
+	localMsg, err := openMessageToRPC(localOpen)
+	if err != nil {
+		return nil, fmt.Errorf("local %w", err)
+	}
+	remoteMsg, err := openMessageToRPC(remoteOpen)
+	if err != nil {
+		return nil, fmt.Errorf("remote %w", err)
+	}
+	// RFC 6793 Section 4.1
+	remoteMsg.ASN, err = remoteOpenAS(localOpen, remoteOpen)
+	if err != nil {
+		return nil, fmt.Errorf("remote %w", err)
+	}
+	return &rpc.ValidateOpenInput{
+		Peer:       peerAddr,
+		Group:      group,
+		Generation: generation,
+		Local:      localMsg,
+		Remote:     remoteMsg,
+	}, nil
+}
+
+// RepeatedOpen is the OPEN pair of a session that is up, as the plugins were
+// first asked about it. Generation MUST be the one of that first request: the
+// removal of the peer is ordered against it (rpc.ValidateOpenInput.Generation).
+type RepeatedOpen struct {
+	Peer       string
+	Group      string
+	Generation uint64
+	Local      *message.Open
+	Remote     *message.Open
+}
+
+// RepeatValidateOpen gives proc alone the OPEN pair of a session that came up
+// before proc started, and returns its answer. The caller owns what a refusal
+// means: the session is up, so it MUST NOT end it. The wait is validateOpenTimeout
+// at most, and no answer is an error.
+func RepeatValidateOpen(ctx context.Context, proc *process.Process, open RepeatedOpen) (*rpc.ValidateOpenOutput, error) {
+	input, err := validateOpenInput(open.Peer, open.Group, open.Generation, open.Local, open.Remote)
+	if err != nil {
+		return nil, fmt.Errorf("OPEN of peer %s: %w", open.Peer, err)
+	}
+	input.Repeated = true
+
+	conn := proc.Conn()
+	if conn == nil {
+		return nil, fmt.Errorf("OPEN of peer %s: the plugin has no connection", open.Peer)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, validateOpenTimeout)
+	defer cancel()
+	output, err := conn.SendValidateOpen(callCtx, input)
+	if err != nil {
+		return nil, fmt.Errorf("OPEN of peer %s: no answer: %w", open.Peer, err)
+	}
+	return output, nil
 }
 
 // askOpenValidators sends the validate-open RPC to every running process that

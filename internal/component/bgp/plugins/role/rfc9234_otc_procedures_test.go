@@ -17,12 +17,12 @@ import (
 // export set that happens to exclude the destination.
 var rfc9234AllRoles = []string{roleProvider, roleCustomer, rolePeer, roleRS, roleRSClient}
 
-// rfc9234ResetFilterState clears the package filter state a test installed.
+// rfc9234ResetFilterState clears the filter state a test installed in testRun.
 func rfc9234ResetFilterState() {
 	setFilterState(nil, nil)
-	filterMu.Lock()
-	filterRemoteRoles = nil
-	filterMu.Unlock()
+	testRun.filterMu.Lock()
+	testRun.filterRemoteRoles = nil
+	testRun.filterMu.Unlock()
 }
 
 // rfc9234EgressStamp runs one route announcing 10.2.2.0/24, from a source that

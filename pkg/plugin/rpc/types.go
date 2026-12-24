@@ -2358,12 +2358,19 @@ type ValidateOpenInput struct {
 	// A plugin MUST check policy but MUST NOT publish peer-scoped learned state
 	// when true. Selection repeats the exact OPEN pair with false before the
 	// connection can publish peer-up or deliver routes. False is selected.
-	Provisional bool                `json:"provisional"`
-	Peer        string              `json:"peer"`
-	Group       string              `json:"group,omitempty"`
-	Generation  uint64              `json:"generation,omitempty"`
-	Local       ValidateOpenMessage `json:"local"`
-	Remote      ValidateOpenMessage `json:"remote"`
+	Provisional bool `json:"provisional"`
+	// Repeated gives a process that started after the session came up the OPEN
+	// pair of that session, before any of its filters judges a route. The session
+	// is up and stays up: a refusal ends nothing, and the engine reports it. A
+	// plugin MUST learn from the pair what it learns from a selected one, unless
+	// it already learned from an OPEN of this peer whose Generation is the same or
+	// newer. Absent from every other request.
+	Repeated   bool                `json:"repeated,omitempty"`
+	Peer       string              `json:"peer"`
+	Group      string              `json:"group,omitempty"`
+	Generation uint64              `json:"generation,omitempty"`
+	Local      ValidateOpenMessage `json:"local"`
+	Remote     ValidateOpenMessage `json:"remote"`
 }
 
 // ValidateOpenOutput is the output for ze-plugin-callback:validate-open.

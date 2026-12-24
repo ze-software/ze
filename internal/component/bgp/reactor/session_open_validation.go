@@ -83,6 +83,15 @@ func localRouterIDString(id uint32) string {
 	return netip.AddrFrom4([4]byte{byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)}).String()
 }
 
+// openPeerID is the peer a validate-open request names: its configured name,
+// which is how a plugin looks its configuration up, else its address.
+func openPeerID(settings *PeerSettings) string {
+	if settings.Name != "" {
+		return settings.Name
+	}
+	return settings.Address.String()
+}
+
 // runOpenValidator invokes the peer-level OPEN validator (plugin validation such as RFC 9234 Role,
 // plus the RFC 6286 Section 2.1 AS-wide identifier claim) and enforces its verdict.
 //
@@ -98,13 +107,7 @@ func (s *Session) runOpenValidator(open *message.Open) error {
 		return err
 	}
 
-	// Use peer name for plugin lookup (plugins key by name from config).
-	peerID := s.settings.Name
-	if peerID == "" {
-		peerID = s.settings.Address.String()
-	}
-
-	err = s.openValidator(peerID, proposal.message, open)
+	err = s.openValidator(openPeerID(s.settings), proposal.message, open)
 	if err == nil {
 		return nil
 	}
@@ -119,7 +122,7 @@ func (s *Session) runOpenValidator(open *message.Open) error {
 	// leaving the operator to look at the peer's configuration.
 	if unavailable, ok := errors.AsType[*bgpserver.OpenValidationUnavailableError](err); ok {
 		sessionLogger().Warn("RFC 9234 Section 4.2: OPEN refused because per-peer validation could not run",
-			"peer", peerID,
+			"peer", openPeerID(s.settings),
 			"plugins", unavailable.Plugins,
 			"effect", "the session is refused with NOTIFICATION 2/11 rather than established with the role check absent",
 			"remedy", "repair or restart the named plugin, or remove this peer's role configuration",

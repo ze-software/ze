@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- Stage 1 abort inertness proof for bgp-role
-// Related: role.go -- RunRolePlugin lifecycle and roleIssues global
+// Related: role.go -- serve, the lifecycle of a run; run.go -- roleRun.issues
 
 package role
 
@@ -22,13 +22,13 @@ const (
 	inertGoroutinePoll  = 5 * time.Millisecond
 )
 
-// TestRunRolePluginInertOnStage1Abort verifies that RunRolePlugin exits 1,
-// leaks zero goroutines, and preserves a pre-populated roleIssues sentinel
-// when Stage 1 declare-registration is rejected.
+// TestRunRolePluginInertOnStage1Abort verifies that a run exits 1, leaks zero
+// goroutines, and leaves its pre-populated issue queue sentinel in place when
+// Stage 1 declare-registration is rejected.
 //
 // VALIDATES: AC-1 -- bgp-role starts no issuequeue worker and does not mutate
-// or clear roleIssues before Stage 1 succeeds.
-// PREVENTS: Stage 1 aborts leaking workers or clobbering a live roleIssues queue.
+// or clear the run's queue before Stage 1 succeeds.
+// PREVENTS: Stage 1 aborts leaking workers or clobbering a live issue queue.
 func TestRunRolePluginInertOnStage1Abort(t *testing.T) {
 	_, cancelWarmup := sdk.SignalContext()
 	cancelWarmup()
@@ -49,11 +49,12 @@ func TestRunRolePluginInertOnStage1Abort(t *testing.T) {
 func assertRoleStage1AbortInert(t *testing.T, bridged bool) {
 	t.Helper()
 
-	sentinel := &issuequeue.Queue{}
-	prev := roleIssues.Swap(sentinel)
-	t.Cleanup(func() { roleIssues.Store(prev) })
-
+	// Taken before the run exists, so a goroutine that newRoleRun starts counts.
 	baseline := runtime.NumGoroutine()
+	sentinel := &issuequeue.Queue{}
+	run := newRoleRun(logger())
+	run.issues.Store(sentinel)
+
 	serverConn, clientConn := net.Pipe()
 	runnerConn := clientConn
 	var bridge *rpc.DirectBridge
@@ -81,7 +82,7 @@ func assertRoleStage1AbortInert(t *testing.T, bridged bool) {
 	exitCh := make(chan int, 1)
 	var runnerWG sync.WaitGroup
 	runnerWG.Go(func() {
-		exitCh <- RunRolePlugin(runnerConn)
+		exitCh <- run.serve(runnerConn)
 	})
 
 	timer := time.NewTimer(inertRunnerDeadline)
@@ -93,7 +94,7 @@ func assertRoleStage1AbortInert(t *testing.T, bridged bool) {
 	case <-timer.C:
 		_ = serverConn.Close() //nolint:errcheck // force unblock timed-out runner
 		_ = clientConn.Close() //nolint:errcheck // force unblock timed-out runner
-		t.Fatalf("RunRolePlugin did not exit within %v after Stage 1 rejection", inertRunnerDeadline)
+		t.Fatalf("the run did not exit within %v after Stage 1 rejection", inertRunnerDeadline)
 	}
 
 	if bridge != nil {
@@ -113,8 +114,8 @@ func assertRoleStage1AbortInert(t *testing.T, bridged bool) {
 	if exitCode != 1 {
 		t.Fatalf("exit code = %d, want 1", exitCode)
 	}
-	if got := roleIssues.Load(); got != sentinel {
-		t.Fatalf("roleIssues was mutated on Stage 1 abort: got %p, want sentinel %p", got, sentinel)
+	if got := run.issues.Load(); got != sentinel {
+		t.Fatalf("the run's issue queue was mutated on Stage 1 abort: got %p, want sentinel %p", got, sentinel)
 	}
 	if leaked := waitForRoleGoroutineBaseline(baseline); leaked > 0 {
 		t.Fatalf("Stage 1 abort leaked %d goroutine(s) (baseline=%d, after=%d)", leaked, baseline, baseline+leaked)

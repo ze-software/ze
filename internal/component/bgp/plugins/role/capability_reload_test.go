@@ -26,7 +26,7 @@ func roleReloadConfig(role string, added bool) []sdk.ConfigSection {
 // the role code, and whether it declares one.
 func rolePayload(t *testing.T, sections []sdk.ConfigSection, selector string) (string, bool) {
 	t.Helper()
-	declared, err := sdk.CandidateCapabilities(roleCapabilities, sections)
+	declared, err := sdk.CandidateCapabilities(testRun.capabilityExtractor(), sections)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func rolePayload(t *testing.T, sections []sdk.ConfigSection, selector string) (s
 // RunRolePlugin registers gives a peer a reload adds its role capability, and
 // a live peer whose role a reload changes its new role, in the declaration
 // the config-verify answer carries (AC-2).
-// VALIDATES: roleCapabilities through sdk.CandidateCapabilities, the
+// VALIDATES: capabilityExtractor through sdk.CandidateCapabilities, the
 // declaration the composed config-verify answers.
 // PREVENTS: a peer added on reload opening with no role capability, or a
 // changed role answered with the startup value.

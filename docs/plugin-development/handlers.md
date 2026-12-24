@@ -372,6 +372,14 @@ Two consequences follow for a third-party plugin that registers only
 Called when the engine receives an OPEN message and wants the plugin to validate
 the session. When this handler is registered, `WantsValidateOpen` is automatically
 set to `true` in the Stage 1 registration.
+
+When the plugin starts while sessions are up, the engine calls the handler for
+each of them with `input.Repeated` true. Store what you need from the OPEN, unless
+you already hold a value of the same or a higher `input.Generation`. A refusal is
+reported to the operator and does not end the session. Answer within 5 seconds: no
+answer fails the start of the plugin. Your filters get no route before the last
+of these calls returned.
+<!-- source: internal/component/bgp/reactor/repeated_open.go -- repeatOpens -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnValidateOpen -->
 <!-- source: pkg/plugin/rpc/types.go -- ValidateOpenInput, ValidateOpenOutput -->
 

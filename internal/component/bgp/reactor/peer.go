@@ -2115,10 +2115,20 @@ func (p *Peer) validateOpen(session *Session, peerAddr string, remote *message.O
 	// removal issues a generation as it deletes its peer (doRemovePeer), so the
 	// removal of an earlier peer of this name is at or below this reading, and
 	// this peer's own removal is above it.
+	//
+	// The session keeps the request: a plugin that starts later is given this
+	// OPEN again under the same generation (repeatOpens). It is stored BEFORE the
+	// broadcast reads which plugins run, so that a plugin the broadcast misses
+	// finds it. A refused OPEN is not repeated.
+	generation := forwardGenerationClock.Load()
 	_, provisional := session.negotiationEpoch.(*privateNegotiationEpoch)
-	verdict := r.eventDispatcher.BroadcastValidateOpen(peerAddr, settings.GroupName, forwardGenerationClock.Load(), provisional, p.openPolicyPlugins(), local, remote)
+	if !provisional {
+		session.setAskedOpen(&askedOpen{generation: generation, local: local, remote: remote})
+	}
+	verdict := r.eventDispatcher.BroadcastValidateOpen(peerAddr, settings.GroupName, generation, provisional, p.openPolicyPlugins(), local, remote)
 	p.recordOpenValidation(verdict, session.connectionID, provisional)
 	if verdict != nil {
+		session.setAskedOpen(nil)
 		return verdict
 	}
 	p.publishValidatedRouterID(session, remote.BGPIdentifier)

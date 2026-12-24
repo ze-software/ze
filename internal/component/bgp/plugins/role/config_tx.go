@@ -60,24 +60,25 @@ type roleConfig struct {
 // it; the prune therefore runs only at Stage 2, where no transaction follows,
 // and at config-committed.
 type roleConfigTx struct {
-	tx *filterapi.DefinitionTx[roleConfig]
+	run *roleRun
+	tx  *filterapi.DefinitionTx[roleConfig]
 }
 
-// newRoleConfigTx returns the transaction over the package filter state.
+// newRoleConfigTx returns the transaction over the run's filter state.
 // notifier tells the reactor which of the two export members an apply,
 // rollback, or commit changed (bgp:filter-definition-changed,
 // changedRoleExports).
-func newRoleConfigTx(notifier filterapi.DefinitionNotifier) *roleConfigTx {
-	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, publishRoleConfig)
-	install := func(cfg roleConfig) error { return installRoleConfig(published, cfg) }
-	return &roleConfigTx{tx: filterapi.NewDefinitionTx(roleConfig{}, parseRoleConfig, published, install)}
+func (r *roleRun) newRoleConfigTx(notifier filterapi.DefinitionNotifier) *roleConfigTx {
+	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, r.publishRoleConfig)
+	install := func(cfg roleConfig) error { return r.installRoleConfig(published, cfg) }
+	return &roleConfigTx{run: r, tx: filterapi.NewDefinitionTx(roleConfig{}, r.parseRoleConfig, published, install)}
 }
 
 // installRoleConfig is the transaction's install: it reports which peers have
 // no locally configured role, then publishes cfg and tells the reactor which
 // export members changed (filterapi.DefinitionPublisher).
-func installRoleConfig(published *filterapi.DefinitionPublisher[roleConfig], cfg roleConfig) error {
-	warnPeersWithoutRole(logger(), cfg.roleless)
+func (r *roleRun) installRoleConfig(published *filterapi.DefinitionPublisher[roleConfig], cfg roleConfig) error {
+	warnPeersWithoutRole(r.log, cfg.roleless)
 	return published.Publish(context.Background(), cfg)
 }
 
@@ -138,7 +139,7 @@ func (t *roleConfigTx) configure(sections []sdk.ConfigSection) error {
 	if err := t.tx.Configure(sections); err != nil {
 		return err
 	}
-	pruneLearnedRoles()
+	t.run.pruneLearnedRoles()
 	return nil
 }
 
@@ -146,14 +147,14 @@ func (t *roleConfigTx) configure(sections []sdk.ConfigSection) error {
 // their peers is permanent, and emits the commit-phase definition notice so
 // affected destination peers reconcile their advertised routes.
 func (t *roleConfigTx) committed(_ string) error {
-	pruneLearnedRoles()
+	t.run.pruneLearnedRoles()
 	return t.tx.Committed(context.Background())
 }
 
 // parseRoleConfig reads the role config from the bgp section of one delivery.
 // It changes no state, so a refused verify and a CLI validate leave the
 // running filters as they were.
-func parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, bool, error) {
+func (r *roleRun) parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, bool, error) {
 	policyRoot, delivered, err := policySection(sections)
 	if err != nil {
 		return roleConfig{}, false, err
@@ -174,15 +175,15 @@ func parseRoleConfig(sections []sdk.ConfigSection) (roleConfig, bool, error) {
 		if err := validateRoleConfigValues(bgpSubtree); err != nil {
 			return roleConfig{}, false, err
 		}
-		upstream, err := deriveUpstreamSet(bgpSubtree, policyRoot)
+		upstream, err := r.deriveUpstreamSet(bgpSubtree, policyRoot)
 		if err != nil {
 			return roleConfig{}, false, err
 		}
-		roleless, err := rolelessPeers(bgpSubtree)
+		roleless, err := r.rolelessPeers(bgpSubtree)
 		if err != nil {
 			return roleConfig{}, false, err
 		}
-		peers, nameToIP := extractPeerRoleConfigs(section.Data)
+		peers, nameToIP := r.extractPeerRoleConfigs(section.Data)
 		return roleConfig{peers: peers, nameToIP: nameToIP, peerKeys: configuredPeerKeys(bgpSubtree),
 			upstream: upstream, roleless: roleless}, true, nil
 	}
@@ -216,26 +217,26 @@ func policySection(sections []sdk.ConfigSection) (body map[string]any, delivered
 // publishRoleConfig makes cfg the config the filters and OnValidateOpen read.
 // It prunes nothing and cannot fail; the notice that follows it runs outside
 // filterMu (installRoleConfig).
-func publishRoleConfig(cfg roleConfig) {
-	filterMu.Lock()
-	filterPeerConfigs = cfg.peers
-	filterNameToIP = cfg.nameToIP
-	filterPeerKeys = cfg.peerKeys
-	filterMu.Unlock()
+func (r *roleRun) publishRoleConfig(cfg roleConfig) {
+	r.filterMu.Lock()
+	r.filterPeerConfigs = cfg.peers
+	r.filterNameToIP = cfg.nameToIP
+	r.filterPeerKeys = cfg.peerKeys
+	r.filterMu.Unlock()
 	// The upstream set swaps whole: a reload that adds or removes a provider
 	// peer, or edits an asn-set, changes what the next route compares, with
 	// no chain rebuilt and no session reset.
-	installUpstreamSet(cfg.upstream)
+	r.installUpstreamSet(cfg.upstream)
 }
 
 // installedRoleConfig returns the snapshot publishRoleConfig last installed.
 // The maps are replaced whole and never written after, so the caller reads
 // them without the lock.
-func installedRoleConfig() roleConfig {
-	filterMu.RLock()
-	defer filterMu.RUnlock()
-	cfg := roleConfig{peers: filterPeerConfigs, nameToIP: filterNameToIP, peerKeys: filterPeerKeys}
-	if set := upstreamASNs.Load(); set != nil {
+func (r *roleRun) installedRoleConfig() roleConfig {
+	r.filterMu.RLock()
+	defer r.filterMu.RUnlock()
+	cfg := roleConfig{peers: r.filterPeerConfigs, nameToIP: r.filterNameToIP, peerKeys: r.filterPeerKeys}
+	if set := r.upstreamASNs.Load(); set != nil {
 		cfg.upstream = *set
 	}
 	return cfg
@@ -248,7 +249,7 @@ func installedRoleConfig() roleConfig {
 // install logs: an operator validating a config learns which peers no role
 // check covers before the daemon runs it.
 func verifyRoleConfig(sections []sdk.ConfigSection) error {
-	cfg, _, err := parseRoleConfig(sections)
+	cfg, _, err := detachedRun().parseRoleConfig(sections)
 	if err != nil {
 		return err
 	}

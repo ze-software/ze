@@ -14,7 +14,7 @@
     "rid": "RFC9234-5-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter",
-    "unit-sha": "f6a4d0e3332d5f55",
+    "unit-sha": "d2c2a33287ffbc95",
     "claim-sha": "6f5124ef5c62a693",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCIngress",

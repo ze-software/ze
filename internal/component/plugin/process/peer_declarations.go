@@ -83,6 +83,33 @@ func (p *Process) CompleteRuntimeRestoration() {
 	p.runtimeRestorationPending.Store(false)
 }
 
+// HoldOpenPolicy MUST run before the handshake of a process that starts while
+// sessions can be up. Such a process missed the OPENs of those sessions, and an
+// OPEN validator's filters judge a route by what an OPEN said. AdmitOpenPolicy
+// ends the hold. Safe for concurrent use.
+func (p *Process) HoldOpenPolicy() {
+	p.openPolicyHeld.Store(true)
+}
+
+// AdmitOpenPolicy MUST follow the last OPEN of the running sessions that this
+// process was told, or the finding that there was none to tell. A second call
+// does nothing. Safe for concurrent use.
+func (p *Process) AdmitOpenPolicy() {
+	p.openPolicyHeld.Store(false)
+}
+
+// OpenPolicyHeld reports whether the process validates OPENs and was not yet
+// told those of the sessions that were up before it. Its filters MUST NOT judge
+// a route until then. A process that validates no OPEN is never held. Safe for
+// concurrent use.
+func (p *Process) OpenPolicyHeld() bool {
+	if !p.openPolicyHeld.Load() {
+		return false
+	}
+	reg := p.Registration()
+	return reg != nil && reg.WantsValidateOpen
+}
+
 // RequireRuntimeRestoration MUST be checked after the owner joined its work.
 // A nil startup cause alone is not success: the hold must also be complete.
 // The caller MUST independently confirm this exact lifetime is current,
