@@ -325,3 +325,31 @@ func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
 		t.Fatalf("DeleteInterface: %v", err)
 	}
 }
+
+// TestVPPBondCreateAsksForAHash covers the load balance of each bond mode.
+//
+// VALIDATES: each mode sends VPP a hash that VPP takes.
+// PREVENTS: a round-robin, active-backup or broadcast bond that VPP refuses. VPP v26.06 answers
+// "Invalid argument" to the values RR, BC and AB, in each mode.
+// MUTATION: send BOND_API_LB_ALGO_AB for active-backup.
+func TestVPPBondCreateAsksForAHash(t *testing.T) {
+	for _, tc := range []struct {
+		mode iface.BondMode
+		want bond.BondMode
+		lb   bond.BondLbAlgo
+	}{
+		{iface.BondModeBalanceRR, bond.BOND_API_MODE_ROUND_ROBIN, bond.BOND_API_LB_ALGO_L2},
+		{iface.BondModeActiveBackup, bond.BOND_API_MODE_ACTIVE_BACKUP, bond.BOND_API_LB_ALGO_L2},
+		{iface.BondModeBroadcast, bond.BOND_API_MODE_BROADCAST, bond.BOND_API_LB_ALGO_L2},
+		{iface.BondModeBalanceXOR, bond.BOND_API_MODE_XOR, bond.BOND_API_LB_ALGO_L23},
+		{iface.BondMode8023AD, bond.BOND_API_MODE_LACP, bond.BOND_API_LB_ALGO_L23},
+	} {
+		mode, lb, err := mapVPPBondModeAndLB(iface.BondSpec{Name: "bond0", Mode: tc.mode})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if mode != tc.want || lb != tc.lb {
+			t.Errorf("%s sends %s and %s, want %s and %s", tc.mode, mode, lb, tc.want, tc.lb)
+		}
+	}
+}

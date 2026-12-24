@@ -219,12 +219,14 @@ func mapVPPBondModeAndLB(spec iface.BondSpec) (bond.BondMode, bond.BondLbAlgo, e
 	case iface.BondModeBalanceXOR:
 		lb, err := mapVPPHashPolicy(spec.Name, spec.HashPolicy)
 		return bond.BOND_API_MODE_XOR, lb, err
+	// These modes hash nothing. VPP picks their load balance itself, and refuses the values that
+	// name it (RR, BC and AB) with "Invalid argument".
 	case iface.BondModeActiveBackup:
-		return bond.BOND_API_MODE_ACTIVE_BACKUP, bond.BOND_API_LB_ALGO_AB, nil
+		return bond.BOND_API_MODE_ACTIVE_BACKUP, bond.BOND_API_LB_ALGO_L2, nil
 	case iface.BondModeBroadcast:
-		return bond.BOND_API_MODE_BROADCAST, bond.BOND_API_LB_ALGO_BC, nil
+		return bond.BOND_API_MODE_BROADCAST, bond.BOND_API_LB_ALGO_L2, nil
 	case iface.BondModeBalanceRR:
-		return bond.BOND_API_MODE_ROUND_ROBIN, bond.BOND_API_LB_ALGO_RR, nil
+		return bond.BOND_API_MODE_ROUND_ROBIN, bond.BOND_API_LB_ALGO_L2, nil
 	case iface.BondModeUnspecified:
 		return 0, 0, fmt.Errorf("ifacevpp: bond %q: mode is unspecified", spec.Name)
 	default:
