@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 	"github.com/ze-software/ze/internal/le/test/harnesstool"
-	"github.com/ze-software/ze/internal/test/cli"
+	"github.com/ze-software/ze/internal/test/cirunner"
 )
 
 // suiteName is the suite's name, which is also its directory under test/.
@@ -19,7 +19,7 @@ const suiteName = "ui"
 const name = "test " + suiteName
 
 // suite is the functional suite the command runs.
-var suite = cli.CIRunnerConfig{
+var suite = cirunner.CIRunnerConfig{
 	Name:            suiteName,
 	TestSubdir:      "ui",
 	Description:     "UI",

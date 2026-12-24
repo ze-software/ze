@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 	"github.com/ze-software/ze/internal/le/test/harnesstool"
-	"github.com/ze-software/ze/internal/test/cli"
+	"github.com/ze-software/ze/internal/test/cirunner"
 )
 
 // name is the le command this package registers.
@@ -20,7 +20,7 @@ const name = "test wire"
 
 // suites are the members of the area, in listing order. A suite's Name is
 // what its usage prints after `le test `, so it carries the area word.
-var suites = []cli.CIRunnerConfig{
+var suites = []cirunner.CIRunnerConfig{
 	{
 		Name:        "wire isis",
 		TestSubdir:  "isis-wire",

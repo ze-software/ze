@@ -30,6 +30,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 
 - `buildflavor` — Reads Ze's shipped build flavors for RFC exclusion-evidence ratchets.
 - `ci` — Shared `.ci` test file parsing utilities (`package ciformat`).
+- `cirunner` — Leaf `.ci` suite subcommand runner (`CIRunnerConfig`, `RunCISubcommand`) shared by `internal/le/test/harnesstool`, suite `register.go` packages, and `internal/test/cli` without pulling `plugin/all`.
 - `cli` — Shared `.ci` runner CLI commands, engine-step executors, and ExaBGP predecessor runners.
 - `commandflag` — Flag-result helpers for mock servers and forwarded test commands.
 - `containerprobe` — Standalone probe binary (`package main`) verifying container runtime confinement, networking, and firewall policy.

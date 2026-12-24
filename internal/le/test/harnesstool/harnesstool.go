@@ -1,5 +1,5 @@
 // Design: docs/architecture/testing/ci-format.md -- every harness command is `le test <name>` or `le mock <name>`
-// Related: ../../../test/cli/ci_runner.go -- the suite runner a suite command calls
+// Related: ../../../test/cirunner/cirunner.go -- the suite runner a suite command calls
 // Related: ../../job/job.go -- the admission a runner command takes on the host
 //
 // Package harnesstool adapts one handler of the test harness to an le command
@@ -34,7 +34,7 @@ import (
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
-	"github.com/ze-software/ze/internal/test/cli"
+	"github.com/ze-software/ze/internal/test/cirunner"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -85,7 +85,7 @@ func Meta(shortHelp string) registry.Meta {
 // no host state.
 //
 // A suite is a runner, so the answer admits its run (RunnerAnswer).
-func SuiteAnswer(suite cli.CIRunnerConfig) leroot.Answer {
+func SuiteAnswer(suite cirunner.CIRunnerConfig) leroot.Answer {
 	return RunnerAnswer("test "+suite.Name, func(args []string) int {
 		return RunSuite(suite, args)
 	})
@@ -95,12 +95,12 @@ func SuiteAnswer(suite cli.CIRunnerConfig) leroot.Answer {
 // exit code. It resolves a zero DefaultParallel to the host-derived default
 // (SuiteAnswer says why zero is not "all at once"). It admits nothing: the
 // answer that calls it MUST come from RunnerAnswer.
-func RunSuite(suite cli.CIRunnerConfig, args []string) int {
+func RunSuite(suite cirunner.CIRunnerConfig, args []string) int {
 	resolved := suite
 	if resolved.DefaultParallel == 0 {
 		resolved.DefaultParallel = runner.DefaultSuiteConcurrency()
 	}
-	return cli.RunCISubcommand(resolved, args)
+	return cirunner.RunCISubcommand(resolved, args)
 }
 
 // AreaMember is one member of a harness area: the word that picks it, one
@@ -119,7 +119,7 @@ var areaSuiteDirs []string
 // SuiteMember answers the area member that runs one functional suite, and
 // records the suite's test directory as reached (AreaSuiteDirs). MUST be
 // called from package init, like the leroot registration it feeds.
-func SuiteMember(word string, suite cli.CIRunnerConfig) AreaMember {
+func SuiteMember(word string, suite cirunner.CIRunnerConfig) AreaMember {
 	areaSuiteDirs = append(areaSuiteDirs, suite.TestSubdir)
 	var tb textbuf.Buffer
 	return AreaMember{
@@ -174,7 +174,7 @@ func areaList(area string, members []AreaMember) string {
 }
 
 // SuiteMeta answers the help metadata of a suite command.
-func SuiteMeta(suite cli.CIRunnerConfig) registry.Meta {
+func SuiteMeta(suite cirunner.CIRunnerConfig) registry.Meta {
 	var tb textbuf.Buffer
 	return Meta(tb.Str("Run ").Str(suite.Description).Str(" functional tests").String())
 }

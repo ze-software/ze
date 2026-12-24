@@ -74,7 +74,8 @@ scheduler in `runExaBGPSelected`.
 | Bespoke scheduler | ExaBGP predecessor suite | `runExaBGPSelected` schedules parallel and serial batches |
 
 <!-- source: internal/test/cli/cmd_bgp.go -- runEncodingOrAPI selects Runner for encode/plugin/reload/chaos -->
-<!-- source: internal/test/cli/ci_runner.go -- runCISubcommand wires the non-bgp .ci suites to Runner -->
+<!-- source: internal/test/cirunner/cirunner.go -- RunCISubcommand, RunCISubcommandInner wire the non-bgp .ci suites to Runner -->
+<!-- source: internal/test/cli/ci_runner.go -- CIRunnerConfig and RunCISubcommand re-exported for internal/test/cli -->
 <!-- source: internal/test/runner/decoding.go -- DecodingTest scheduled via NewParallelRunner -->
 <!-- source: internal/test/runner/parsing.go -- ParsingTest scheduled via NewParallelRunner -->
 <!-- source: internal/test/cli/cmd_editor.go -- EditorTest scheduled via NewParallelRunner -->
