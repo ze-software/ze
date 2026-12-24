@@ -66,10 +66,10 @@ func renderConfiguration(paths Paths) ([]string, error) {
 		return nil, err
 	}
 
-	owners := configOwnerMap(runtime)
-	if err := refuseOrphanConfigRoots(tree, owners); err != nil {
+	if err := refuseOrphanConfigRoots(tree, configOwnerMap(runtime)); err != nil {
 		return nil, err
 	}
+	owners := configSchemaOwnerMap(runtime)
 
 	links, err := loadPageLinks(paths.Source)
 	if err != nil {
@@ -172,6 +172,42 @@ func configOwnerMap(plugins []registryPlugin) map[string][]registryPlugin {
 	return owners
 }
 
+// configSchemaOwnerMap answers, for each schema path a plugin owns, the
+// distinct plugins that declare it. Wildcard list-entry segments ("*") are
+// stripped so ownership matches the YANG configuration tree paths.
+func configSchemaOwnerMap(plugins []registryPlugin) map[string][]registryPlugin {
+	owners := make(map[string][]registryPlugin)
+	seen := make(map[string]map[string]bool)
+	for i := range plugins {
+		for _, root := range plugins[i].ConfigRoots {
+			schema := configSchemaPath(root)
+			if seen[schema] == nil {
+				seen[schema] = make(map[string]bool)
+			}
+			if seen[schema][plugins[i].Name] {
+				continue
+			}
+			seen[schema][plugins[i].Name] = true
+			owners[schema] = append(owners[schema], plugins[i])
+		}
+	}
+	return owners
+}
+
+// configSchemaPath removes list-entry wildcard segments ("*") from a declared
+// config root so it matches the node path in the published YANG config tree.
+func configSchemaPath(root string) string {
+	segments := strings.Split(root, "/")
+	out := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		if segment == "*" {
+			continue
+		}
+		out = append(out, segment)
+	}
+	return strings.Join(out, "/")
+}
+
 // refuseOrphanConfigRoots stops the build when a plugin declares a config root
 // the schema has no node for.
 //
@@ -200,19 +236,39 @@ func refuseOrphanConfigRoots(tree map[string]configNode, owners map[string][]reg
 		plural(len(orphans), "root"), strings.Join(orphans, "; "))
 }
 
-// configPathExists reports whether a config root names a real node.
+// configPathExists reports whether a config root names a real node. A "*"
+// segment matches any entry of its preceding list[...] node; leading,
+// trailing, consecutive, and non-list wildcards are rejected.
 func configPathExists(tree map[string]configNode, path string) bool {
+	if path == "" {
+		return false
+	}
 	segments := strings.Split(path, "/")
 	node, found := tree[segments[0]]
 	if !found {
 		return false
 	}
-	for _, segment := range segments[1:] {
+	afterWildcard := false
+	for index, segment := range segments[1:] {
+		if segment == "*" {
+			if afterWildcard {
+				return false
+			}
+			if index == len(segments)-2 {
+				return false
+			}
+			if !strings.HasPrefix(node.Kind, "list[") {
+				return false
+			}
+			afterWildcard = true
+			continue
+		}
 		child, found := configChild(&node, segment)
 		if !found {
 			return false
 		}
 		node = child
+		afterWildcard = false
 	}
 	return true
 }

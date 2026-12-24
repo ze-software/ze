@@ -152,7 +152,7 @@ func pluginLinkList(items []string) string {
 // pluginConfigHref points at the config root's own place in the configuration
 // reference.
 func pluginConfigHref(root string) string {
-	return pluginDetailRoot + configurationRoute + "#" + escapeFragmentPath(root)
+	return pluginDetailRoot + configurationRoute + "#" + escapeFragmentPath(configSchemaPath(root))
 }
 
 // escapeFragmentPath percent-encodes a config path for a URL fragment, leaving

@@ -444,3 +444,80 @@ func TestConfigurationReferencePrintsExplanation(t *testing.T) {
 		t.Errorf("llms.txt carries\n%s\nwant\n%s", llms.String(), want)
 	}
 }
+
+// VALIDATES: a plugin config root with a list-entry wildcard segment ("*")
+// resolves through its list[...] node in the YANG configuration tree, maps
+// ownership and links to the schema path without "*", and still rejects
+// invalid wildcard placements.
+func TestWildcardConfigRootResolvesThroughListNode(t *testing.T) {
+	paths := configurationPaths(t)
+	writeConfigTree(t, paths, map[string]any{
+		"bgp": map[string]any{
+			"name": "bgp", "kind": "container",
+			"children": []map[string]any{
+				{"name": "peer", "kind": "list[name]"},
+			},
+		},
+		"network": map[string]any{
+			"name": "network", "kind": "container",
+			"children": []map[string]any{
+				{
+					"name": "instance", "kind": "list[name]",
+					"children": []map[string]any{
+						{"name": "static", "kind": "container"},
+					},
+				},
+			},
+		},
+	})
+	writePublishedRegistry(t, paths, []registryPlugin{
+		{Name: "static", Description: "Static routes",
+			ConfigRoots: []string{"network/instance/*/static"},
+			SourceDir:   "internal/plugins/static",
+			YangFiles:   []string{"internal/plugins/static/yang/ze-static-conf.yang"}},
+	})
+
+	if _, err := renderConfiguration(paths); err != nil {
+		t.Fatalf("renderConfiguration rejected valid wildcard root: %v", err)
+	}
+
+	page := readArtifact(t, paths.Output, configurationDest)
+	owners := map[string]configOwnership{}
+	decodeEmbeddedJSON(t, page, `<script id="config-owners" type="application/json">`, &owners)
+	entry, found := owners["network/instance/static"]
+	if !found || entry.Label != "static" || len(entry.Plugins) != 1 {
+		t.Fatalf("config-owners missing network/instance/static: %+v", owners)
+	}
+
+	mirror := readArtifact(t, paths.Output, configurationRoute+pageMirrorFile)
+	wantMirror := "- **static** `container`\n    *Provided by `static` ([ze-static-conf.yang](" +
+		repositoryBlob + "/internal/plugins/static/yang/ze-static-conf.yang))*"
+	if !strings.Contains(mirror, wantMirror) {
+		t.Errorf("mirror does not annotate network/instance/static:\n%s", mirror)
+	}
+
+	if got, want := pluginConfigHref("network/instance/*/static"), "../../../reference/configuration/#network/instance/static"; got != want {
+		t.Errorf("pluginConfigHref = %q, want %q", got, want)
+	}
+
+	_, tree, err := readConfigTree(paths.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"network/instance/*/missing",
+		"bgp/*/peer",
+		"network/instance/*",
+		"network/instance/*/*/static",
+		"*/static",
+	} {
+		if configPathExists(tree, bad) {
+			t.Errorf("configPathExists(%q) = true, want false", bad)
+		}
+		if err := refuseOrphanConfigRoots(tree, map[string][]registryPlugin{
+			bad: {{Name: "bad-plugin"}},
+		}); err == nil || !strings.Contains(err.Error(), bad) {
+			t.Errorf("refuseOrphanConfigRoots(%q) = %v, want error naming %q", bad, err, bad)
+		}
+	}
+}
