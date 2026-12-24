@@ -929,18 +929,29 @@ diagnostics. Packet observations log at most eight frame prefixes per injection;
 these diagnostics do not replace the forwarding assertion or extend its deadline.
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6CLIOutput, vppSRv6Diagnostics -->
 
-The external-VPP configuration activates the real `connected` producer and
-netlink link monitor. A test-only SDK plugin waits for all plugins to be
-ready, adds the Linux covering addresses through real netlink events, and queries
-`show rib` until both next-hop and SID covering prefixes have protocol `connected`.
-The BGP probe waits for that result before sending service announcements. After
-Ze restarts, the SDK probe re-adds the addresses to the new monitor and publishes
+BGP uses a service route only when its next hop and its SID both resolve. In the
+external-VPP phase Ze has a route to each. The next hop is on the network of VPP's
+interface, `2001:db8:94::/64`: Ze reads the interface address from VPP, and
+`connected` publishes the network. The SIDs are in `2001:db8:95::/64`, which the
+configuration reaches through a `static` route. Ze programs that route into VPP,
+and the encapsulated packets follow it.
+
+A test-only SDK plugin waits for all plugins to be ready and queries
+`show rib | best` until both routes are selected. The BGP probe waits for that
+result, and then for VPP to hold the static route under source `ze-fib-vpp`,
+before it sends service announcements. After Ze restarts, the plugin publishes
 a new process-generation readiness record; the old record cannot satisfy the
 barrier. Its actual RIB result remains in `srv6-connected.log`.
+VPP keeps the entries of the Ze that stopped, so after the restart the check of
+VPP's route can pass on the old entry. Only the first check proves that Ze
+programmed the route.
+<!-- source: internal/le/test/deployment/vpp_srv6_integration_test.go -- vppSRv6Config -->
 <!-- source: internal/le/test/deployment/vpp_srv6_connected_integration_linux_test.go -- TestVPPSRv6ConnectedProbe, vppSRv6AwaitConnected -->
+<!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6AwaitUnderlay -->
 
-The fixture additionally supplies the VPP IPv6 underlay route, neighbor, tenant
-tables, and encapsulation source. These
+The fixture supplies the interface address, the neighbor and the encapsulation
+source, and in the managed phase also the tenant tables and the IPv6 underlay
+route, because no BGP or static route exists there. These
 prerequisites are not evidence that Ze added underlay provisioning, SID
 reachability validation, remote decapsulation, or external-VPP reconnect support.
 <!-- source: internal/le/test/deployment/vpp_srv6_wire_integration_linux_test.go -- vppSRv6Packet, vppSRv6PacketMatches -->

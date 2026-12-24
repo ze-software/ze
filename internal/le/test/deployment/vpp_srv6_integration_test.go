@@ -143,8 +143,19 @@ func vppSRv6StopDaemon(t *testing.T, v *VPP, container string, daemon *running, 
 	}
 }
 
+// vppSRv6Config gives Ze the two routes that a service route needs. connected
+// publishes the network of VPP's interface, which holds the next hop, and the
+// static route leads to the network of the SIDs.
 const vppSRv6Config = `connected {}
-interface { backend kernel; }
+static {
+    table default {
+        route 2001:db8:95::/64 {
+            next {
+                hop 2001:db8:94::2 { }
+            }
+        }
+    }
+}
 bus {
     endpoint srv6-connected {
         external {

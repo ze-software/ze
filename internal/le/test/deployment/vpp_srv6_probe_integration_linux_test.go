@@ -40,6 +40,14 @@ const (
 	vppSRv6VPPMAC  = "02:00:00:94:00:01"
 )
 
+const (
+	// vppSRv6LinkNet is the network of VPP's interface and of the next hop. Ze has
+	// a connected route to it.
+	vppSRv6LinkNet = "2001:db8:94::/64"
+	// vppSRv6SIDNet holds both SIDs. Ze has a static route to it (vppSRv6Config).
+	vppSRv6SIDNet = "2001:db8:95::/64"
+)
+
 // TestVPPSRv6ServiceRouteProbe runs only inside the existing deployment lab.
 // No SR policy or steering entry is installed by the probe: all such state MUST
 // come from the BGP UPDATE -> RIB -> sysrib -> FIB production path.
@@ -84,6 +92,7 @@ func TestVPPSRv6ServiceRouteProbe(t *testing.T) {
 	// RFC 4271 Section 4.2 and RFC 8950 Section 4: negotiate before UPDATEs.
 	vppSRv6Open(t, peer)
 	connectedGeneration := vppSRv6AwaitConnected(t, "")
+	vppSRv6AwaitUnderlay(t)
 
 	// RFC 9252 Sections 3.1 and 5.3: the SID is carried on the service route.
 	vppSRv6Update(t, peer, first, sidOne)
@@ -108,6 +117,7 @@ func TestVPPSRv6ServiceRouteProbe(t *testing.T) {
 	peer = restarted
 	vppSRv6Open(t, peer)
 	_ = vppSRv6AwaitConnected(t, connectedGeneration)
+	vppSRv6AwaitUnderlay(t)
 	vppSRv6Update(t, peer, first, sidOne)
 	vppSRv6Update(t, peer, second, sidOne)
 	vppSRv6AwaitState(t, api, map[netip.Prefix]netip.Addr{first: sidOne, second: sidOne})
@@ -150,8 +160,30 @@ func TestVPPSRv6ServiceRouteProbe(t *testing.T) {
 	t.Log("srv6 forwarding proof passed")
 }
 
+// vppSRv6AwaitUnderlay waits until VPP holds Ze's own route to the network of the
+// SIDs. The encapsulated packets follow it, so one sent earlier would be lost.
+//
+// VALIDATES: the encapsulated packets leave over a route that Ze programmed.
+// MUTATION: skip addRichRoute for an IPv6 prefix in fib-vpp; the readiness probe
+// still passes, because the system RIB holds the route, and this call fails.
+func vppSRv6AwaitUnderlay(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		output := vppSRv6CLIOutput(t, "show ip6 fib "+vppSRv6SIDNet)
+		if vppFIBHasSourceNextHops(output, vppSRv6SIDNet, []string{vppSRv6NextHop}) {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("VPP does not hold %s under %s via %s: %s", vppSRv6SIDNet, VPPFIBSourceName, vppSRv6NextHop, output)
+		}
+		// sleep(poll): VPP's FIB is read again until Ze has programmed the route.
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // vppSRv6Underlay prepares prerequisites, not service routes. The fixed neighbor
-// eliminates ND timing; both SIDs are reached through the ordinary IPv6 FIB.
+// eliminates ND timing. It adds no route to the SIDs: Ze programs that one.
 func vppSRv6Underlay(t *testing.T) {
 	t.Helper()
 	hostMAC, err := net.ParseMAC(vppSRv6HostMAC)
@@ -187,12 +219,10 @@ func vppSRv6Underlay(t *testing.T) {
 		"set interface ip address host-" + vppSRv6Link + " 192.0.2.1/24",
 		"set interface ip address host-" + vppSRv6Link + " " + vppSRv6Source + "/64",
 		"set ip neighbor host-" + vppSRv6Link + " " + vppSRv6NextHop + " " + vppSRv6HostMAC + " static",
-		"ip route add 2001:db8:95::/64 via " + vppSRv6NextHop + " host-" + vppSRv6Link,
 		"set sr encaps source addr " + vppSRv6Source,
 	} {
 		vppSRv6CLI(t, command)
 	}
-	vppSRv6CLI(t, "show ip6 fib 2001:db8:95::/64")
 	vppSRv6CLI(t, "trace add af-packet-input 16")
 }
 

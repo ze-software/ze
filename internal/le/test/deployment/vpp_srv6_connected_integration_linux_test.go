@@ -1,8 +1,9 @@
 //go:build integration && linux
 
-// Design: docs/architecture/testing/interop.md -- real connected-route prerequisites.
+// Design: docs/architecture/testing/interop.md -- the routes that a service route resolves through.
 // Related: internal/plugins/connected/locrib.go -- connected addresses enter Loc-RIB.
-// Related: internal/plugins/iface/netlink/monitor_linux.go -- live address events.
+// Related: internal/plugins/static/locrib.go -- static routes enter Loc-RIB.
+// Related: internal/plugins/iface/vpp/monitor.go -- the addresses that VPP's interfaces hold.
 package testdeployment
 
 import (
@@ -17,22 +18,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vishvananda/netlink"
-	"golang.org/x/sys/unix"
-
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-var vppSRv6Connected = flag.Bool("vpp-srv6-connected", false, "synchronize real connected routes before the SRv6 BGP probe")
+var vppSRv6Connected = flag.Bool("vpp-srv6-connected", false, "wait for the covering routes before the SRv6 BGP probe")
 
 const vppSRv6ConnectedReady = "/run/vpp/srv6-connected.ready"
 
 // TestVPPSRv6ConnectedProbe runs as a real external SDK plugin in each Ze
-// generation. Linux addresses alone are insufficient: the configured interface
-// monitor must deliver live events to the configured connected producer.
+// generation. BGP uses a service route only when its next hop and its SID both
+// resolve, so the BGP probe waits for the two routes that cover them. This probe
+// adds neither: Ze reads the address of VPP's interface from VPP at each start,
+// and the static route is in vppSRv6Config.
+//
+// MUTATION: remove the static block of vppSRv6Config; no route covers the SIDs,
+// and this probe fails at its deadline.
 func TestVPPSRv6ConnectedProbe(t *testing.T) {
 	if !*vppSRv6Connected {
-		t.Skip("connected-route readiness personality is started by the native harness")
+		t.Skip("covering-route readiness personality is started by the native harness")
 	}
 	p, err := sdk.NewFromTLSEnv("srv6-connected")
 	if err != nil {
@@ -53,7 +56,7 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 		cancel()
 		if !joined {
 			if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
-				t.Errorf("connected readiness plugin cleanup: %v", err)
+				t.Errorf("covering-route readiness plugin cleanup: %v", err)
 			}
 		}
 	}()
@@ -61,28 +64,9 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 	case <-ready:
 	case err := <-done:
 		joined = true
-		t.Fatalf("connected readiness plugin exited before startup completed: %v", err)
+		t.Fatalf("covering-route readiness plugin exited before startup completed: %v", err)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
-	}
-	host, err := netlink.LinkByName(vppSRv6Host)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, prefix := range []string{"2001:db8:94::3/64", "2001:db8:95::1/64"} {
-		address, err := netlink.ParseAddr(prefix)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// On Ze restart the old addresses persist, but a new monitor receives
-		// changes rather than a snapshot. Re-add through real netlink events.
-		if err := netlink.AddrDel(host, address); err != nil && !errors.Is(err, unix.EADDRNOTAVAIL) {
-			t.Fatal(err)
-		}
-		address.Flags = unix.IFA_F_NODAD
-		if err := netlink.AddrAdd(host, address); err != nil {
-			t.Fatal(err)
-		}
 	}
 	deadline, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
@@ -93,7 +77,7 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 		// the installed priority (show_rib.go winnerRowOf).
 		status, payload, err := p.DispatchCommand(deadline, "show rib | best")
 		if err != nil || status != "done" {
-			t.Fatalf("query actual connected RIB: status=%s error=%v payload=%s", status, err, payload)
+			t.Fatalf("query the system RIB: status=%s error=%v payload=%s", status, err, payload)
 		}
 		var answer struct {
 			Routes []struct {
@@ -119,19 +103,20 @@ func TestVPPSRv6ConnectedProbe(t *testing.T) {
 			if route.Attributes.Priority == nil {
 				continue
 			}
-			if route.Protocol != "connected" {
-				continue
+			switch route.Protocol {
+			case "connected":
+				nextHop = nextHop || route.Prefix == netip.MustParsePrefix(vppSRv6LinkNet)
+			case "static":
+				sid = sid || route.Prefix == netip.MustParsePrefix(vppSRv6SIDNet)
 			}
-			nextHop = nextHop || route.Prefix == netip.MustParsePrefix("2001:db8:94::/64")
-			sid = sid || route.Prefix == netip.MustParsePrefix("2001:db8:95::/64")
 		}
 		if nextHop && sid {
-			t.Logf("real connected producer populated Loc-RIB/system-RIB before service announcements: %s", payload)
+			t.Logf("the system RIB covers the next hop and the SIDs before service announcements: %s", payload)
 			break
 		}
 		select {
 		case <-deadline.Done():
-			t.Fatalf("connected covering routes missing from actual RIB: %s", payload)
+			t.Fatalf("the system RIB lacks connected %s or static %s: %s", vppSRv6LinkNet, vppSRv6SIDNet, payload)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
@@ -163,14 +148,14 @@ func vppSRv6AwaitConnected(t *testing.T, previous string) string {
 		generation := strings.TrimSpace(string(data))
 		if generation != "" && generation != previous {
 			if pid, err := strconv.Atoi(generation); err != nil || pid <= 1 {
-				t.Fatalf("invalid connected readiness generation %q", generation)
+				t.Fatalf("invalid covering-route readiness generation %q", generation)
 			}
-			t.Log("connected Loc-RIB readiness established for plugin generation ", generation)
+			t.Log("covering routes ready for plugin generation ", generation)
 			return generation
 		}
 		if !time.Now().Before(deadline) {
 			log, _ := os.ReadFile("/run/vpp/srv6-connected.log") //nolint:errcheck // failure diagnostics
-			t.Fatalf("no fresh connected Loc-RIB readiness after generation %q: %s", previous, log)
+			t.Fatalf("no fresh covering-route readiness after generation %q: %s", previous, log)
 		}
 		// sleep(poll): await the producer's real command result, not a fixed delay.
 		time.Sleep(50 * time.Millisecond)
