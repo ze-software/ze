@@ -151,7 +151,7 @@ func restoreRemovedMACAddresses(
 			tracker.markCleared(device)
 			continue
 		}
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.SetMACAddress(device, restoreMAC)
 		}, func() error {
 			if currentMAC == "" {

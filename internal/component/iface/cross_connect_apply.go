@@ -102,7 +102,7 @@ func applyCrossConnects(cfg, previous *ifaceConfig, b Backend, creator DeviceCre
 			continue
 		}
 		removed := false
-		if err := applyBackendStep(journal,
+		if err := applyBackendStep(b, journal,
 			func() error {
 				var applyErr error
 				removed, applyErr = deleteDevice(b, pair[0])
@@ -132,7 +132,7 @@ func applyCrossConnects(cfg, previous *ifaceConfig, b Backend, creator DeviceCre
 			}
 			return refuseHeldPort(&cfg.CrossConnect[i], j, "ip link delete "+pair[j])
 		}
-		if err := applyBackendStep(journal,
+		if err := applyBackendStep(b, journal,
 			func() error { return creator.CreateVeth(pair[0], pair[1]) },
 			func() error { return deleteIfThere(b, pair[0]) },
 		); err != nil {

@@ -1,7 +1,10 @@
 package iface
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/report"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // sameProcessBackend is a fake whose VPP lost the connection and did not restart.
@@ -177,6 +181,112 @@ func TestFollowDataplaneRestoredWaitsForTheInterfaces(t *testing.T) {
 	f.Wait()
 	notifyDataplaneRestored()
 	require.Empty(t, ran, "a stopped follower runs no more")
+}
+
+// TestRefusedCommitIsNotPutBackAfterVPPRestart runs the engine. The interface part of a commit
+// succeeds, another part fails, and VPP is lost around the undo that this asks for. Method: once
+// Ze is connected again, VPP is read, and once more after a restart, which shows the config that
+// Ze takes for the running one.
+//
+// VALIDATES: AC-18 (e) and (f) of spec-vpp-reply-deadline-iface-fib-static -- VPP then holds the
+// earlier config and nothing of the refused one, a new process and the same process alike.
+// PREVENTS: a refused commit that comes back with the next restart of VPP, and a loopback of it
+// that stays because the connection came back to the same process.
+//
+// MUTATION: drop applied.begin from OnConfigOperationRollback in register.go, and the commits
+// that a new process follows are red. Drop finishUndo there, and the last case is red.
+func TestRefusedCommitIsNotPutBackAfterVPPRestart(t *testing.T) {
+	const id = "refused"
+	dummy := func(name, address string) string {
+		return `"` + name + `":{"unit":{"default":{"ipv4":{"address":"` + address + `"}}}}`
+	}
+	config := func(dummies ...string) string {
+		return `{"interface":{"backend":"` + vppBackendName + `","dummy":{` + strings.Join(dummies, ",") + `}}}`
+	}
+	for _, tt := range []struct {
+		name string
+		op   rpc.ConfigOperation
+		// loseAt is the request of the undo that meets no connection. When it is empty, the
+		// connection is gone before the undo.
+		loseAt string
+		// early says that VPP is back before the undo begins, and restarted that it is a new process.
+		early, restarted bool
+	}{
+		{name: "lost before the undo, a new process", op: ifaceConfigureOperation(nil), restarted: true},
+		{name: "lost during the undo, a new process", op: ifaceConfigureOperation(nil), loseAt: "delete " + refusedDummy, restarted: true},
+		{name: "lost before the undo, the same process", op: ifaceConfigureOperation(nil)},
+		{name: "a new process before the undo", op: ifaceConfigureOperation(nil), early: true, restarted: true},
+		{name: "the same process again before the undo", op: ifaceConfigureOperation(nil), early: true},
+		{name: "an operation before the configure one, the same process", op: ifaceInterfaceOperation(operationAddInterface, refusedDummy, TypeDummy)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			record := adoptions.Swap(nil)
+			routesForLease.drop()
+			t.Cleanup(func() { // It runs after the engine stopped.
+				adoptions.Store(record)
+				routesForLease.drop()
+			})
+			newDHCPClientRecorder(t)
+			vpp := startFakeVPP(t)
+			bus := &engineBus{recordingEventBus: newRecordingEventBus()}
+			bridge := startEngineWith(t, bus, config(dummy("dum0", earlierAddress)))
+			send := func(method string, input any) error {
+				t.Helper()
+				data, err := json.Marshal(input)
+				require.NoError(t, err)
+				return engineAnswer(bridge.SendCallback(t.Context(), method, data))
+			}
+			connectAgain := func(restarted bool) {
+				t.Helper()
+				vpp.comeBack(restarted)
+				_, err := bus.Emit(vppevents.Namespace, vppevents.EventReconnected, "")
+				require.NoError(t, err)
+			}
+			wantEarlier := func(when string) {
+				t.Helper()
+				require.Eventually(t, func() bool {
+					held := vpp.holds()
+					_, refused := held[refusedDummy]
+					return !refused && slices.Equal(held["dum0"].addresses, []string{earlierAddress})
+				}, engineWait, enginePoll, "%s, VPP does not hold the earlier config alone", when)
+			}
+			wantEarlier("after the start")
+
+			deadline := time.Now().Add(engineWait).UnixMilli()
+			require.NoError(t, send(engineVerifyMethod, rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{
+				Root: configRootInterface, Data: config(dummy("dum0", refusedAddress), dummy(refusedDummy, newAddress)),
+			}}}))
+			require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{TransactionID: id, Operation: tt.op, DeadlineMS: deadline}))
+			require.Contains(t, vpp.holds(), refusedDummy)
+
+			if tt.loseAt == "" {
+				vpp.lose()
+			} else {
+				vpp.loseAt(tt.loseAt)
+			}
+			if tt.early {
+				connectAgain(tt.restarted)
+			}
+			err := send("ze-plugin-callback:config-operation-rollback", rpc.ConfigOperationRollbackInput{
+				TransactionID: id, Operations: []rpc.ConfigOperation{tt.op}, DeadlineMS: deadline,
+			})
+			if tt.early {
+				require.NoError(t, err, "Ze is connected again, so the undo is over")
+			} else {
+				require.Error(t, err, "the undo met no connection")
+			}
+			require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{TransactionID: id, DeadlineMS: deadline}))
+			if !tt.early {
+				connectAgain(tt.restarted)
+			}
+			wantEarlier("after the undo")
+
+			vpp.lose()
+			connectAgain(true)
+			wantEarlier("after another restart")
+			require.False(t, applyIsOwed())
+		})
+	}
 }
 
 func waitRan(t *testing.T, ran <-chan bool) bool {

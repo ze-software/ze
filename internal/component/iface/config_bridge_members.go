@@ -53,7 +53,7 @@ func enslaveBridgeMembers(cfg *ifaceConfig, targets interfaceTargets, units bool
 			if portInBridge(b, bridge, port) {
 				continue
 			}
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.BridgeAddPort(bridge, port)
 			}, func() error {
 				_, err := releasePort(b, port, b.BridgeDelPort)

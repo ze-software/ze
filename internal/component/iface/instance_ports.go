@@ -148,7 +148,7 @@ func (m *portMoves) releaseLeft(cfg *ifaceConfig, infos []InterfaceInfo, devices
 		if err := lowerPort(b, journal, holder.Name, port); err != nil {
 			return err
 		}
-		if err := applyBackendStep(journal, release, enslave); err != nil {
+		if err := applyBackendStep(b, journal, release, enslave); err != nil {
 			return err
 		}
 		m.joining[port] = true
@@ -242,7 +242,7 @@ func lowerPort(b Backend, journal *sdk.Journal, holder, port string) error {
 	if link.AdminState == AdminStateDown {
 		return nil
 	}
-	return applyBackendStep(journal, func() error { return b.SetAdminDown(port) }, func() error {
+	return applyBackendStep(b, journal, func() error { return b.SetAdminDown(port) }, func() error {
 		if !portInBridge(b, holder, port) {
 			return nil
 		}

@@ -65,6 +65,11 @@ func logUnreadStateAs(device, subject string, err error) {
 		log.Debug("iface config: current state not read, device not found by this name", "iface", device, "err", err)
 		return
 	}
+	if isMissingAnswer(err) {
+		// Nothing is written after it: the commit fails with this error.
+		log.Debug("iface config: current state not read, the data plane did not answer", "iface", device, "err", err)
+		return
+	}
 	fix := stateUnreadFix(device)
 	log.Warn("iface config: could not read the current state of the interface, so its configured values are written without knowing whether they were already in place",
 		"iface", device, "subject", subject, "err", err, "code", codeDoctorIfaceStateUnread, "fix", fix)

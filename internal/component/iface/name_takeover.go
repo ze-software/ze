@@ -98,7 +98,7 @@ func (cfg *ifaceConfig) overOwned(previous *ifaceConfig, now heldInterfaces, dev
 func takeOwnedMacvlan(name string, b Backend, journal *sdk.Journal) error {
 	yieldOwnedMacvlan(name)
 	removed := false
-	err := applyBackendStep(journal,
+	err := applyBackendStep(b, journal,
 		func() error {
 			var applyErr error
 			removed, applyErr = deleteDevice(b, name)

@@ -1252,6 +1252,10 @@ func runEngine(conn net.Conn) int {
 	// one that fails before configure-interfaces starts no client again.
 	clientsReleased := false
 
+	// applied is the undo of the config that the reload in progress applied, or nil. A rollback
+	// calls its begin before it settles a VPP restart, so that VPP never gets that config again.
+	var applied *configUndo
+
 	// applyPendingConfig applies the config the verify phase accepted and
 	// returns the journal that undoes it. Two callers apply that config, and
 	// they differ only in where the journal goes: the section apply, which is
@@ -1270,6 +1274,7 @@ func runEngine(conn net.Conn) int {
 	applyPendingConfig := func(others otherOperations, hold *commitHold) (*sdk.Journal, error) {
 		cfg := pendingCfg
 		pendingCfg = nil
+		applied = nil
 		if cfg == nil {
 			log.Debug("interface config apply: no pending config (the verify carried no interface section, or refused it)")
 			return sdk.NewJournal(), nil
@@ -1326,7 +1331,7 @@ func runEngine(conn net.Conn) int {
 				// "previous" passed to applyConfig here is cfg (the failed
 				// reload's state) so any tunnels we created get rebuilt
 				// with the previous spec, not skipped as unchanged.
-				rollbackCfg := previousCfg
+				rollbackCfg := undo.previous
 				if rollbackCfg == nil {
 					rollbackCfg = &ifaceConfig{Backend: defaultBackendName}
 				}
@@ -1336,9 +1341,11 @@ func runEngine(conn net.Conn) int {
 						"code", pppoeCleanupDoctorCode, "fix", pppoeCleanupFix)
 				}
 				undo.backend = liveBackend(undo.backend)
-				if err := undo.run(others, rollbackCfg); err != nil {
-					return err
+				undoErr := undo.run(others, rollbackCfg)
+				if undoErr != nil && !undo.owed {
+					return undoErr
 				}
+				// An owed config already is the running one, so the clients follow it now.
 				activeCfg.Store(rollbackCfg)
 				nonBlockingNotify(unnumberedCh)
 				reconcilePPPoEClients(rollbackCfg, activePPPoE, pppoeMu, log, raRDNSSProducer.withdrawPPPoESession)
@@ -1358,6 +1365,9 @@ func runEngine(conn net.Conn) int {
 				raMu.Unlock()
 				// A unit the apply added may number from a delegation already held.
 				delegationQ.wake()
+				if undoErr != nil {
+					return undoErr
+				}
 				// Emit rollback event so downstream plugins react.
 				emitInterfaceRollback(GetEventBus(), log)
 				return undo.raise()
@@ -1377,6 +1387,7 @@ func runEngine(conn net.Conn) int {
 		}
 
 		activeCfg.Store(cfg)
+		applied = undo
 		nonBlockingNotify(unnumberedCh)
 		if !applyIsOwed() {
 			log.Info("interface config reloaded via transaction")
@@ -1440,6 +1451,10 @@ func runEngine(conn net.Conn) int {
 		operationMu.Lock()
 		defer operationMu.Unlock()
 		pendingCfg = nil
+		if activeJournal != nil && applied != nil {
+			applied.begin(&activeCfg)
+		}
+		applied = nil
 		settleVPPReconnect()
 		j := activeJournal
 		activeJournal = nil
@@ -1492,7 +1507,12 @@ func runEngine(conn net.Conn) int {
 			}
 			j, err = applyPlaceInterfaces(origin, pendingCfg, activeCfg.Load(), b)
 		default:
-			j, err = applyResourceOperation(&input.Operation, pendingCfg, activeCfg.Load(), b)
+			step := openCommitStep(b)
+			j, err = applyResourceOperation(&input.Operation, pendingCfg, activeCfg.Load(), step.backend)
+			j, err = step.finish("interface operation "+string(input.Operation.Type), j, err)
+			if isUndoUnfinished(err) {
+				hold.oweUndo(err)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -1504,7 +1524,23 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigOperationRollback(func(input sdk.ConfigOperationRollbackInput) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
+		// Before the VPP restart is settled: a new VPP must get the config from before the commit.
+		for i := range input.Operations {
+			op := &input.Operations[i]
+			if op.Type != operationConfigureIfaces {
+				continue
+			}
+			if applied == nil {
+				continue
+			}
+			if operationJournals[operationJournalKey(input.TransactionID, op.ID)] == nil {
+				continue
+			}
+			applied.begin(&activeCfg)
+			applied = nil
+		}
 		settleVPPReconnect()
+		others := otherOperations{journals: operationJournals, txID: input.TransactionID}
 		var result error
 		for i := range input.Operations {
 			op := &input.Operations[i]
@@ -1514,8 +1550,19 @@ func runEngine(conn net.Conn) int {
 			if j == nil {
 				continue
 			}
-			if errs := j.Rollback(); len(errs) > 0 {
-				result = errors.Join(result, fmt.Errorf("interface operation rollback %s: %w", op.ID, errors.Join(errs...)))
+			failure := errors.Join(j.Rollback()...)
+			unanswered := isMissingAnswer(failure)
+			if unanswered {
+				failure = holds[input.TransactionID].finishUndo(failure)
+			}
+			if failure != nil {
+				result = errors.Join(result, fmt.Errorf("interface operation rollback %s: %w", op.ID, failure))
+			}
+			// The config from before the commit is back, or owed. Its apply covers what the
+			// other operations did, and each of their undos could wait for VPP again.
+			if unanswered && (failure == nil || undoIsOwed()) {
+				others.drop()
+				break
 			}
 		}
 		return result
@@ -1539,6 +1586,7 @@ func runEngine(conn net.Conn) int {
 		// First, whatever the answer below: an undo that never ran stays in
 		// operationJournals, and the reload is over all the same.
 		members.completed(input.TransactionID, input.Accepted)
+		applied = nil
 		if !members.reloads.any() {
 			// The next reload can apply the same config, and reads the interfaces again.
 			for _, cfg := range []*ifaceConfig{pendingCfg, activeCfg.Load()} {
@@ -1619,11 +1667,12 @@ func runEngine(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
+	verifyBudget, applyBudget := commitBudgets()
 	if err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:      []string{configRootInterface},
 		ConfigOperations: ifaceConfigOperationDecls(),
-		VerifyBudget:     2,
-		ApplyBudget:      10,
+		VerifyBudget:     verifyBudget,
+		ApplyBudget:      applyBudget,
 		DrainBudget:      5,
 		Commands:         commandDecls(),
 		Sends:            ifaceSends(),
@@ -1687,6 +1736,9 @@ func joinApplyErrors(prefix string, errs []error) error {
 	cause := errs[0]
 	if len(errs) > 1 {
 		cause = fmt.Errorf("%d errors, first: %w", len(errs), errs[0])
+	}
+	if isMissingAnswer(errs[0]) {
+		return missingAnswerError(prefix, withUnfinished(cause, errs), whyUndone)
 	}
 	if lacksPrivilege(errs) {
 		// The remedy depends on how this ze was started: the systemd unit

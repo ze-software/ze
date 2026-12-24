@@ -236,7 +236,9 @@ type fakeRegistry struct {
 	onGaugeVec func(name string)
 }
 
-func (r *fakeRegistry) Counter(string, string) metrics.Counter                 { return nil }
+func (r *fakeRegistry) Counter(name, help string) metrics.Counter {
+	return metrics.NopRegistry{}.Counter(name, help)
+}
 func (r *fakeRegistry) Gauge(string, string) metrics.Gauge                     { return nil }
 func (r *fakeRegistry) CounterVec(string, string, []string) metrics.CounterVec { return nil }
 func (r *fakeRegistry) GaugeVec(name, _ string, _ []string) metrics.GaugeVec {

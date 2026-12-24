@@ -360,7 +360,16 @@ before, applies the previous config to it, and drops the undo of every other ope
 would write to a backend that is closed.
 <!-- source: internal/component/iface/backend_switch.go -- switchBack, leaveBackend -->
 
-When step 3 fails, the other operations keep their undo. Such an undo accepts that its result
+On VPP, one thing comes before step 1, and before Ze settles a restart of VPP that waits: the
+previous config becomes the running one, and is owed to VPP until step 3 succeeds. A new VPP
+process then gets the previous config and never the refused one. When step 3 fails, the undo of
+the other operations is dropped too, because the owed apply covers what they did
+([When VPP does not answer](../../guide/vpp.md#when-vpp-does-not-answer)).
+<!-- source: internal/component/iface/instance_undo.go -- configUndo.begin -->
+<!-- source: internal/component/iface/commit_hold.go -- commitHold.finishUndo -->
+<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart -->
+
+On Linux, when step 3 fails, the other operations keep their undo. Such an undo accepts that its result
 is there already. An interface counts as back only when it is of the same kind and in the
 same instance. A failure in step 1 or 2 is logged when step 3 succeeds, and raised as the
 error `doctor-iface-undo-step`, because step 3 does

@@ -147,7 +147,7 @@ func placeInterfaces(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal
 	if p.journal.Len() == 0 {
 		return unplaced, nil
 	}
-	return unplaced, applyBackendStep(journal, func() error { return nil }, p.undoAll)
+	return unplaced, applyBackendStep(b, journal, func() error { return nil }, p.undoAll)
 }
 
 // refuseInstances answers for a backend that can hold no instance. Such a backend also has

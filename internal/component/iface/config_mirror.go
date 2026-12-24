@@ -140,7 +140,7 @@ func removeStaleMirrors(cfg, previous *ifaceConfig, devices, previousDevices map
 				continue
 			}
 			removed := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				removed, applyErr = removeMirror(b, osName)
 				return applyErr
@@ -278,7 +278,7 @@ func reconcileMirrors(cfg, previous *ifaceConfig, b Backend, devices, previousDe
 		}
 		if installed != (mirrorSpec{}) {
 			removed := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				removed, applyErr = removeMirror(b, osName)
 				return applyErr
@@ -307,7 +307,7 @@ func reconcileMirrors(cfg, previous *ifaceConfig, b Backend, devices, previousDe
 		if want == (mirrorSpec{}) {
 			continue
 		}
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return setupMirrorSpec(b, osName, want)
 		}, func() error {
 			return removeMirrorIfThere(b, osName)
@@ -374,7 +374,7 @@ func applyMirror(b Backend, osName string, u unitEntry, targets interfaceTargets
 		return nil
 	}
 
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return setupMirrorSpec(b, osName, desired)
 	}, func() error {
 		return removeMirrorIfThere(b, osName)

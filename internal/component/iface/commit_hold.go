@@ -8,6 +8,7 @@
 package iface
 
 import (
+	"errors"
 	"strings"
 
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
@@ -82,6 +83,47 @@ func (h *commitHold) end(accepted bool, b Backend) {
 	if h.stored {
 		h.record.store()
 	}
+}
+
+// oweUndo records that an operation of the commit was not undone, because of cause, a missing
+// answer. The running config is then owed, and its apply removes what the operation left. h can
+// be nil: such a reload has no interface config. An undo that is owed already covers this one.
+func (h *commitHold) oweUndo(cause error) (owed bool) {
+	if undoIsOwed() {
+		return true
+	}
+	if h == nil {
+		return false
+	}
+	if h.running == nil {
+		return false
+	}
+	if h.next.changesBackend(h.running) {
+		return false
+	}
+	oweUndo(h.running, h.next)
+	reportUndoOwed(cause)
+	return true
+}
+
+// finishUndo is oweUndo in a rollback. It also applies the running config now, unless VPP is
+// silent: the connection can be a new one to the same process, which the step of the operation
+// does not use. It answers nil when that config is back.
+func (h *commitHold) finishUndo(cause error) error {
+	if !h.oweUndo(cause) {
+		return cause
+	}
+	if errors.Is(cause, ErrBackendTimeout) {
+		return cause
+	}
+	b := GetBackend()
+	if b == nil {
+		return cause
+	}
+	if errs, _ := applyOwedConfig(b); len(errs) > 0 {
+		return errors.Join(cause, joinApplyErrors("interface rollback", errs))
+	}
+	return nil
 }
 
 // commitHolds has the hold of each reload that is not over, by its transaction. A section apply

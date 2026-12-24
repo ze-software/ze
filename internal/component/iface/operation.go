@@ -209,8 +209,11 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	//
 	// A listing this decomposer cannot take ABORTS the transaction, and
 	// decomposeIfaceListing is where that happens.
-	infos, err := decomposeIfaceListing(keys, active, candidate)
-	if err != nil {
+	// The plan is one step: a read that VPP leaves unanswered aborts it too.
+	step := openCommitStep(GetBackend())
+	defer step.close()
+	infos, err := decomposeIfaceListing(keys, active, candidate, step.backend)
+	if err := step.judgeRead("interface plan", err); err != nil {
 		return nil, err
 	}
 	activeDevices, candidateDevices := active.bindDevices(infos), candidate.bindDevices(infos)
@@ -220,9 +223,9 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 	// A config that comes back leaves what the commits after it took over, so that gets no
 	// operation either (adoption.go).
 	released := adoptions.Load().released(req.Origin, active, candidate)
-	held, err := heldForPlan(infos)
+	held, err := heldForPlan(infos, step.backend)
 	if err != nil {
-		return nil, fmt.Errorf("iface operation decompose: %w", err)
+		return nil, step.judgeRead("interface plan", fmt.Errorf("iface operation decompose: %w", err))
 	}
 	released = released.withoutRemoved(held) // The verify read nothing into candidate, which is parsed here.
 	candidate.held = held                    // remadeDevices then answers the names candidate takes.
@@ -391,7 +394,7 @@ func decomposeIfaceOperations(_ context.Context, req tx.DecomposeRequest) ([]tx.
 // and refusing every commit for that window is a cost the hazard does not
 // carry. A named network instance needs the listing for every commit, because
 // it says which devices the instance has.
-func decomposeIfaceListing(keys []string, active, candidate *ifaceConfig) ([]InterfaceInfo, error) {
+func decomposeIfaceListing(keys []string, active, candidate *ifaceConfig, b Backend) ([]InterfaceInfo, error) {
 	boundNames := ethernetNames(active.Ethernet, candidate.Ethernet)
 	if len(boundNames) == 0 {
 		return nil, nil
@@ -400,7 +403,6 @@ func decomposeIfaceListing(keys []string, active, candidate *ifaceConfig) ([]Int
 	if !named && !listingDecidesTheAnswer(keys, boundNames) {
 		return nil, nil
 	}
-	b := GetBackend()
 	if b == nil {
 		return nil, fmt.Errorf("iface operation decompose listing: no backend to bind an ethernet selector against")
 	}
@@ -670,6 +672,9 @@ func verifyIfaceOperation(op *sdk.ConfigOperation) error {
 //
 // Each undo accepts that its result is there already. A rollback undoes the
 // configure operation first, and that applies the previous config whole.
+//
+// With an error for a missing answer it answers the journal too: the data plane can have
+// made the change, and commitStep.finish undoes it. With any other error the journal is nil.
 func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreator) (*sdk.Journal, error) {
 	if err := verifyIfaceOperation(op); err != nil {
 		return nil, err
@@ -679,7 +684,7 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 	switch op.Type {
 	case operationAddInterface:
 		name := ifaceOperationName(op)
-		err = j.Record(
+		err = applyBackendStep(b, j,
 			func() error { return createInterfaceByType(creator, name, op.Params.Property, op.Params.Peer) },
 			func() error { return deleteIfThere(b, name) },
 		)
@@ -687,13 +692,14 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 		name := ifaceOperationName(op)
 		var before removedInterface
 		removed := false
-		err = j.Record(
+		err = applyBackendStep(b, j,
 			func() error {
 				var applyErr error
 				if before, _, applyErr = readRemoved(b, name); applyErr != nil {
 					return applyErr
 				}
 				removed, applyErr = deleteDevice(b, name)
+				removed = removed || isMissingAnswer(applyErr)
 				return applyErr
 			},
 			func() error {
@@ -710,7 +716,7 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 	case operationAddAddress, operationAddInstanceAddress, operationReturnAddress:
 		ifaceName := ifaceOperationInterface(op)
 		cidr := ifaceOperationCIDR(op)
-		err = j.Record(
+		err = applyBackendStep(b, j,
 			func() error { return b.AddAddress(ifaceName, cidr) },
 			func() error { return removeAddressIfThere(b, ifaceName, cidr) },
 		)
@@ -718,10 +724,11 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 		ifaceName := ifaceOperationInterface(op)
 		cidr := ifaceOperationCIDR(op)
 		removed := false
-		err = j.Record(
+		err = applyBackendStep(b, j,
 			func() error {
 				var applyErr error
 				removed, applyErr = removeAddress(b, ifaceName, cidr)
+				removed = removed || isMissingAnswer(applyErr)
 				return applyErr
 			},
 			func() error {
@@ -742,10 +749,10 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 	default:
 		return nil, fmt.Errorf("interface operation %s not supported", op.Type)
 	}
-	if err != nil {
+	if err != nil && !isMissingAnswer(err) {
 		return nil, err
 	}
-	return j, nil
+	return j, err
 }
 
 // unlessUndone answers err, the outcome of an undo, or nil when undone reports

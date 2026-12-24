@@ -338,7 +338,7 @@ func ensureDeviceAdminUp(journal *sdk.Journal, b Backend, device string) error {
 		}
 		wasDown = held.AdminState == AdminStateDown
 	}
-	return applyBackendStep(journal, func() error {
+	return applyBackendStep(b, journal, func() error {
 		return b.SetAdminUp(device)
 	}, func() error {
 		if !wasDown {
@@ -841,7 +841,7 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	}
 	errs, deferred := applyConfigPass(cfg, previous, b)
 	if deferred {
-		owedApply = deferredApply{cfg: cfg, previous: previous, restart: owed.restart}
+		owedApply = deferredApply{cfg: cfg, previous: previous, restart: owed.restart, undo: owed.undo && owed.cfg == cfg}
 		// Info, not Debug: the commit reports success while nothing has
 		// reached the dataplane, and this line is what tells the operator so.
 		loggerPtr.Load().Info("iface config: apply deferred, the vpp backend has not connected yet, so the committed interface config is not in the dataplane yet",
@@ -851,6 +851,12 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	if len(errs) > 0 {
 		// A failed apply changed nothing, so whatever was owed still is.
 		owedApply = owed
+		if owed.cfg == nil && previous != nil && slices.ContainsFunc(errs, isUndoUnfinished) {
+			// VPP did not answer the undo, so it can hold a part of cfg.
+			cfg.undone = true
+			owedApply = deferredApply{cfg: previous, previous: cfg, undo: true}
+			reportUndoOwed(errs[0])
+		}
 		return errs
 	}
 	if owed.cfg != nil {
@@ -877,11 +883,13 @@ var owedApply deferredApply
 // config to apply, and previous is the config the dataplane was last told,
 // which is what the apply measures its changes against. restart says that the
 // apply is owed because VPP restarted: the dataplane then holds nothing, and
-// previous is nil.
+// previous is nil. undo says that cfg is the config from before a commit that was
+// refused, and that the undo of that commit is not over (oweUndo).
 type deferredApply struct {
 	cfg      *ifaceConfig
 	previous *ifaceConfig
 	restart  bool
+	undo     bool
 }
 
 // oweFullApply records that VPP restarted and lost every interface Ze made, so
@@ -902,6 +910,13 @@ func restoreIsOwed() bool {
 	applyMu.Lock()
 	defer applyMu.Unlock()
 	return owedApply.restart
+}
+
+// undoIsOwed reports whether the owed apply ends the undo of a refused commit.
+func undoIsOwed() bool {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	return owedApply.undo
 }
 
 const (
@@ -975,14 +990,27 @@ func applyIsOwed() bool {
 // called with applyMu held.
 func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, deferred bool) {
 	log := loggerPtr.Load()
+	// Every request of the pass and of its undo goes through the step, so an
+	// answer that VPP does not give fails the pass, also when a read hides it.
+	step := openCommitStep(b)
+	defer step.close()
+	b = step.backend
 	journal := sdk.NewJournal()
 	macTracker := newMACSnapshotTracker()
 	mtuTracker := newMTUSnapshotTracker()
+	// undoHost undoes what the pass wrote to the system itself. It runs when the
+	// journal does not, because VPP is another process now.
+	undoHost := func() {}
 
 	rollbackPartial := func() ([]error, bool) {
+		errs = step.withMissing(errs)
 		macTracker.rollback()
 		mtuTracker.rollback()
-		for _, err := range journal.Rollback() {
+		undoErrs, ran := step.undo(journal)
+		if !ran {
+			undoHost()
+		}
+		for _, err := range undoErrs {
 			log.Warn("iface config: rollback partial apply", "err", err)
 			errs = append(errs, fmt.Errorf("rollback partial apply: %w", err))
 		}
@@ -1057,9 +1085,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record(e.Name+" read", existsErr)
 		}
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateDummy(e.Name); err != nil {
+				created = madeUnanswered(err, existed)
 				// ErrInterfaceExists is the backend saying it kept the
 				// interface an earlier apply made. GetLink cannot
 				// settle that case on every backend: the vpp one names a
@@ -1096,12 +1125,14 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if cfg.Backend == vppBackendName {
 			name := e.Name
 			paired := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				err := b.SetupLCPPair(name, name)
 				if errors.Is(err, ErrInterfaceExists) {
 					return nil
 				}
-				paired = err == nil
+				// The pair of a loopback that was there can be one that was there too,
+				// so an unanswered request for it is not undone.
+				paired = err == nil || (created && isMissingAnswer(err))
 				return err
 			}, func() error {
 				if !paired {
@@ -1127,9 +1158,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record(e.Name+" read", existsErr)
 		}
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateVeth(e.Name, peer); err != nil {
+				created = madeUnanswered(err, existed)
 				if !existed {
 					return err
 				}
@@ -1173,9 +1205,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			// Spec changed: delete-then-create. Linux does not support
 			// modifying most tunnel kinds in place; this matches VyOS's
 			// behavior for gretap/ip6gretap.
-			deleted := false
-			if err := applyBackendStep(journal, func() error {
+			deleted, unanswered := false, false
+			if err := applyBackendStep(b, journal, func() error {
 				if err := b.DeleteInterface(e.Name); err != nil {
+					unanswered = isMissingAnswer(err)
 					exists, existsErr := interfaceExists(b, e.Name)
 					if existsErr != nil {
 						return errors.Join(err, existsErr)
@@ -1190,6 +1223,13 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				deleted = true
 				return nil
 			}, func() error {
+				if unanswered {
+					exists, err := interfaceExists(b, e.Name)
+					if err != nil {
+						return err
+					}
+					deleted = !exists
+				}
 				if !deleted {
 					return nil
 				}
@@ -1210,11 +1250,18 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if bindErr != nil {
 			return record("tunnel "+e.Name+" create", bindErr)
 		}
+		// Only ErrInterfaceNotFound says that nothing held it. Any other failure
+		// of the read fails the apply: taken as absence, it made the undo delete
+		// a tunnel that was there before.
 		held, heldErr := b.GetLink(e.Name)
+		if heldErr != nil && !errors.Is(heldErr, ErrInterfaceNotFound) {
+			return record(e.Name+" read", heldErr)
+		}
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateTunnel(specOnDevices); err != nil {
+				created = madeUnanswered(err, heldErr == nil)
 				// What held the name before the create decides. Nothing
 				// held it: the create failed on its own merits, so report
 				// that error even if it left a device behind. A tunnel of
@@ -1287,9 +1334,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			}
 			present = existed
 			created := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 				if err := creator.CreateWireguardDevice(e.Name); err != nil {
+					created = madeUnanswered(err, existed)
 					// CreateWireguardDevice fails on "already exists" when
 					// the previous-state tracker is stale. That is harmless.
 					// A genuine failure (e.g. missing kernel module) means
@@ -1330,7 +1378,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		// one genetlink message with ReplacePeers: true, which removes every
 		// current peer before adding the configured ones, so a peer loses
 		// its handshake and any endpoint it roamed to.
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.ConfigureWireguardDevice(e.Spec)
 		}, func() error {
 			if !hadPrev {
@@ -1353,7 +1401,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		if hadPrev {
 			deleted := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				if err := b.DeleteInterface(e.Name); err != nil {
 					exists, existsErr := interfaceExists(b, e.Name)
 					if existsErr != nil {
@@ -1383,9 +1431,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record(e.Name+" read", existsErr)
 		}
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateXFRM(e.Spec); err != nil {
+				created = madeUnanswered(err, existed)
 				if !existed {
 					return err
 				}
@@ -1423,9 +1472,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		createSpec := e.Spec
 		createSpec.Primary = ""
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateBond(createSpec); err != nil {
+				created = madeUnanswered(err, existed)
 				if existed && errors.Is(err, ErrInterfaceExists) {
 					return nil
 				}
@@ -1443,7 +1493,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}
 		bondCreated[e.Name] = created
 		if created && cfg.Backend == vppBackendName {
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.SetupLCPPair(e.Name, e.Name)
 			}, func() error {
 				return b.RemoveLCPPair(e.Name)
@@ -1465,9 +1515,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record(e.Name+" read", existsErr)
 		}
 		created := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 			if err := creator.CreateBridge(e.Name); err != nil {
+				created = madeUnanswered(err, existed)
 				if !existed {
 					return err
 				}
@@ -1493,7 +1544,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			stpHeld = held.BridgeSTP
 		}
 		if stpHeld != BridgeSTPFor(e.STP) {
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.BridgeSetSTP(e.Name, e.STP)
 			}, func() error {
 				if stpHeld == BridgeSTPUnreported {
@@ -1530,7 +1581,12 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// listing does (reconcileOnReadyWithJournal). The vpp handshake still being
 	// in flight is the designed path and says nothing an operator must act on.
 	// Any other failure is one: the ethernet half of the commit did not happen.
+	//
+	// A listing that VPP did not answer fails the apply, as every other request does.
 	infos, listErr := b.ListInterfaces()
+	if isMissingAnswer(listErr) {
+		return record("list the interfaces", listErr)
+	}
 	if listErr != nil {
 		if errors.Is(listErr, ErrBackendNotReady) {
 			log.Debug("iface config: backend not ready, every ethernet binding deferred", "err", listErr)
@@ -1718,7 +1774,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			if err := recordOriginalMTUs(mtuTracker, device, held, oldVLANMTUs, e.MTU); err != nil {
 				return record(device+" record original mtu", err)
 			}
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				if !parentWrite {
 					return nil
 				}
@@ -1751,7 +1807,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				if err := recordOriginalMACBeforeOverride(macTracker, device, permMACFromInfos(infos, device), oldMAC); err != nil {
 					return record(device+" record original mac", err)
 				}
-				if err := applyBackendStep(journal, func() error {
+				if err := applyBackendStep(b, journal, func() error {
 					return b.SetMACAddress(device, e.MACAddress)
 				}, func() error {
 					if oldMAC == "" {
@@ -1787,7 +1843,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 					return record(vlanName+" read", existsErr)
 				}
 				created := false
-				if err := applyBackendStep(journal, func() error {
+				if err := applyBackendStep(b, journal, func() error {
 					// refuse-by-default: guards applyConfigPass -- a device that was there before the create is kept
 					if err := vlanCreator.CreateVLAN(VLANSpec{
 						Parent:        device,
@@ -1795,6 +1851,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 						IngressQoSMap: u.IngressQoSMap,
 						EgressQoSMap:  u.EgressQoSMap,
 					}); err != nil {
+						created = madeUnanswered(err, existed)
 						if !existed {
 							return err
 						}
@@ -1825,7 +1882,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 						if heldQoS, read := heldVLANQoS(held); read {
 							undoQoS = heldQoS
 						}
-						if err := applyBackendStep(journal, func() error {
+						if err := applyBackendStep(b, journal, func() error {
 							return b.UpdateVLANQoSMap(vlanName, u.IngressQoSMap, u.EgressQoSMap)
 						}, func() error {
 							return b.UpdateVLANQoSMap(vlanName, undoQoS.ingress, undoQoS.egress)
@@ -1856,7 +1913,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// Every VLAN is there now. One device can have several units, the loopback too, so the
 	// sysctl values are gathered for each device: a value that two of them set is sent once.
 	sysctls, previousSysctls := unitsByDevice(cfg, devices), unitsByDevice(previous, previousDevices)
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		applyUnitSysctls(sysctls, previousSysctls)
 		return nil
 	}, func() error {
@@ -1865,6 +1922,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	}); err != nil {
 		return record("sysctl", err)
 	}
+	undoHost = func() { applyUnitSysctls(previousSysctls, sysctls) }
 
 	// Phase 2 mirrors: install each mirror once the loop above has created
 	// every VLAN. A destination may be a VLAN unit of an entry the loop reaches
@@ -1923,7 +1981,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// interface left the config is removed here. The undo restores the set the
 	// previous config asked for, bound to this apply's devices.
 	rpf6 := desiredIPv6RPF(cfg, devices)
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.ReplaceIPv6RPF(rpf6)
 	}, func() error {
 		return b.ReplaceIPv6RPF(desiredIPv6RPF(previous, devices))
@@ -1936,7 +1994,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// the Linux kernel forwards, so the whole set also goes to the backend,
 	// with the same removal and undo as the IPv6 set.
 	rpf4 := desiredIPv4RPF(cfg, devices)
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.ReplaceIPv4RPF(rpf4)
 	}, func() error {
 		return b.ReplaceIPv4RPF(desiredIPv4RPF(previous, devices))
@@ -1949,7 +2007,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// Linux kernel receives, so the whole set also goes to the backend, with
 	// the same removal and undo as the reverse-path sets.
 	mplsInput := desiredMPLSInput(cfg, devices)
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.ReplaceMPLSInput(mplsInput)
 	}, func() error {
 		return b.ReplaceMPLSInput(desiredMPLSInput(previous, devices))
@@ -1989,10 +2047,17 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	if deferred {
 		log.Debug("iface reconcile deferred, backend not ready")
 		addDesiredAddresses(cfg, b, devices)
+		if step.missing() != nil {
+			return rollbackPartial()
+		}
 		return errs, false
 	}
 	if len(reconcileErrs) > 0 {
 		errs = append(errs, reconcileErrs...)
+		return rollbackPartial()
+	}
+	// Every step reported success, and one of them can have hidden a missing answer.
+	if step.missing() != nil {
 		return rollbackPartial()
 	}
 
@@ -2022,7 +2087,13 @@ func failsTheApply(err error) bool {
 // callers can retry later. Returns (errs, false) with any operational
 // failures encountered during a normal reconcile.
 func reconcileOnReady(cfg *ifaceConfig, b Backend) (errs []error, deferred bool) {
-	return reconcileOnReadyWithJournal(cfg, b, nil, nil)
+	step := openCommitStep(b)
+	defer step.close()
+	errs, deferred = reconcileOnReadyWithJournal(cfg, step.backend, nil, nil)
+	if step.missing() != nil {
+		return step.withMissing(errs), false
+	}
+	return errs, deferred
 }
 
 // reconcileMu serializes reconcileOnReadyWithJournal across its three
@@ -2039,7 +2110,7 @@ func reconcileOnReady(cfg *ifaceConfig, b Backend) (errs []error, deferred bool)
 //   - Serialize all three (this option): a config commit can BLOCK for the
 //     duration of a concurrent background pass's real kernel I/O. Bounded
 //     downside: only a problem if that pass exceeds the plugin's
-//     ApplyBudget (10s, register.go), realistically only under a VPP
+//     ApplyBudget (commitBudgets), realistically only under a VPP
 //     reconnect RPC storm -- rare, and the system is already in a degraded
 //     state from the underlying VPP crash when it happens.
 //   - Serialize only the two background paths, leave applyConfig
@@ -2148,7 +2219,7 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 			if slices.Contains(current, addr) {
 				continue
 			}
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.AddAddress(osName, addr)
 			}, func() error {
 				return removeAddressIfThere(b, osName, addr)
@@ -2179,15 +2250,17 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 				continue
 			}
 			removed := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				removed, applyErr = removeAddress(b, osName, addr)
+				removed = removed || isMissingAnswer(applyErr)
 				return applyErr
 			}, func() error {
 				if !removed {
 					return nil
 				}
-				return b.AddAddress(osName, addr)
+				return unlessUndone(b.AddAddress(osName, addr),
+					func() (bool, error) { return deviceHolds(b, osName, addr) })
 			}); err != nil {
 				record(osName+" remove stale address "+addr, err)
 				return errs, false
@@ -2236,9 +2309,10 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	for _, name := range pruned {
 		linkType := currentIfaces[name]
 		removed := false
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			var applyErr error
 			removed, applyErr = deleteDevice(b, name)
+			removed = removed || isMissingAnswer(applyErr)
 			return applyErr
 		}, func() error {
 			if !removed {
@@ -2292,7 +2366,7 @@ func applyVLANMTU(journal *sdk.Journal, b Backend, vlanName string, mtu int) err
 	if oldMTU == mtu {
 		return nil
 	}
-	return applyBackendStep(journal, func() error {
+	return applyBackendStep(b, journal, func() error {
 		return b.SetMTU(vlanName, mtu)
 	}, nil)
 }
@@ -2350,14 +2424,30 @@ func restoreMTUs(b Backend, held []heldMTU) error {
 	return errors.Join(errs...)
 }
 
-func applyBackendStep(journal *sdk.Journal, apply, undo func() error) error {
+// applyBackendStep runs apply on b, and records undo in journal, which can be nil. A
+// step that failed records no undo, except one that got no answer: the data plane
+// can have made that change, so its undo runs too.
+//
+// A step that begins after a missing answer sends nothing, so it has nothing to undo.
+// The read that hid the answer can have taken a port for a new one that was there
+// before the commit, and an undo would take that port away.
+func applyBackendStep(b Backend, journal *sdk.Journal, apply, undo func() error) error {
 	if journal == nil {
 		return apply()
 	}
 	if undo == nil {
-		undo = func() error { return nil }
+		undo = changeNothing
 	}
-	return journal.Record(apply, undo)
+	view, viewed := b.(CommitView)
+	unsent := viewed && view.MissingAnswer() != nil
+	err := journal.Record(apply, undo)
+	if unsent {
+		return err
+	}
+	if !isMissingAnswer(err) {
+		return err
+	}
+	return errors.Join(err, journal.Record(changeNothing, undo))
 }
 
 // reconcileOwnedDevices creates, re-asserts, and deletes plugin-owned devices
@@ -2405,7 +2495,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		cur, exists := currentByName[name]
 		if !exists {
 			// refuse-by-default: guards applyConfigPass -- record captures the create failure and false stops further owned-device mutation
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.CreateMacvlanDevice(desired)
 			}, func() error {
 				return deleteIfThere(b, name)
@@ -2434,14 +2524,14 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		// the adopt + re-mark case): delete + recreate to spec in the same pass.
 		log.Warn("iface owned-device: re-asserting drifted macvlan", "name", name, "owner", owners[name])
 		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device mutation
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return deleteIfThere(b, name)
 		}, nil); err != nil {
 			record("delete drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
 			return false
 		}
 		// refuse-by-default: guards applyConfigPass -- record captures the recreate failure and false stops further owned-device mutation
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.CreateMacvlanDevice(desired)
 		}, func() error {
 			return deleteIfThere(b, name)
@@ -2479,7 +2569,7 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		}
 		name := info.Name
 		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device cleanup
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return deleteIfThere(b, name)
 		}, nil); err != nil {
 			record("delete orphan owned "+info.Type, fmt.Errorf("%s: %w", name, err))
@@ -2755,6 +2845,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	if reloadBackend {
 		// Asked before the reload, which closes the backend that knows.
 		if dataplaneRestarted(GetBackend()) {
+			dataplaneEpoch.Add(1)
 			oweFullApply(cfg)
 		}
 		if err := LoadBackend(vppBackendName); err != nil {
@@ -2782,8 +2873,12 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 
 	// The owed apply is the whole config, its address reconcile included, so
 	// it replaces the reconcile rather than preceding it.
-	restoring := restoreIsOwed()
+	restoring, undoing := restoreIsOwed(), undoIsOwed()
 	if errs, owed := applyOwedConfig(b); owed {
+		if len(errs) > 0 && undoing && !restoring {
+			reportUndoOwed(errors.Join(errs...))
+			return
+		}
 		if len(errs) > 0 && restoring {
 			err := errors.Join(errs...)
 			log.Error("iface config: vpp restarted and the interface config could not be applied again, so the interfaces ze made are missing from the dataplane",
@@ -2811,6 +2906,10 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 		}
 		if restoring {
 			log.Info("iface config: vpp restarted; the whole interface config is applied again")
+			return
+		}
+		if undoing {
+			log.Info("iface config: vpp connected again, and the interface config from before the refused commit is back")
 			return
 		}
 		log.Info("iface config: deferred apply performed, vpp connected; interface config applied")

@@ -215,7 +215,7 @@ Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels o
 
 | Code | What is missing |
 |------|-----------------|
-| `doctor-iface-vpp-restore` | the interfaces Ze made, or a config committed before VPP connected |
+| `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
 | `doctor-firewall-reapply` | the firewall |
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
@@ -638,6 +638,25 @@ route, a routing table, BFD or an interface, and when VPP connects again.
 static route in the main table is a route of `fib vpp`.
 <!-- source: internal/plugins/static/unanswered.go -- sendLocked, reprogramLocked, reportUnansweredLocked -->
 <!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP -->
+
+**Interfaces.** A commit that changes an interface fails at the first request that
+VPP does not answer, and Ze then undoes what the commit did. `ze.vpp.reply-timeout`
+is the limit here too. The first line of the error says what happened:
+
+| The error says | What to do |
+|----------------|------------|
+| `VPP did not answer within the limit` | Run `ze show doctor`, and commit again when VPP answers |
+| `Ze has no connection to VPP` | VPP stopped, or is starting again. Commit again when Ze is connected to it |
+
+When VPP does not answer the undo either, it can still hold a part of the refused
+commit. `ze show doctor` then reports `doctor-iface-vpp-restore`. Ze puts the earlier
+interface configuration back when VPP connects again. To do it sooner, commit the
+interface configuration again once VPP answers. A new VPP process never gets the
+refused configuration.
+<!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, reportUndoOwed -->
+<!-- source: internal/component/iface/instance_undo.go -- configUndo.begin -->
+<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnWedgedDataplane, TestRollbackVerdictMatchesFirewall -->
+<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart -->
 
 ### SRv6 service routes
 

@@ -287,10 +287,13 @@ func applyResourceOperation(op *sdk.ConfigOperation, cfg, running *ifaceConfig, 
 
 // beforeRemovals answers what makes the interfaces of running again. The first removal of the
 // commit that applies cfg reads the interfaces, and the others use that answer: the removals
-// follow each other, and one listing for each would be a long wait on a router with many.
+// follow each other, and one listing for each would be a long wait on a router with many. Each
+// removal works on b of its own, which is the view of its step on a backend that has one.
 func (cfg *ifaceConfig) beforeRemovals(running *ifaceConfig, b Backend) (*wholeDevices, error) {
 	if cfg.removals != nil {
-		return cfg.removals, nil
+		whole := *cfg.removals
+		whole.b = b
+		return &whole, nil
 	}
 	infos, err := b.ListInterfaces()
 	if err != nil {
@@ -310,7 +313,8 @@ func (cfg *ifaceConfig) forgetRemovals() {
 
 // removeWhole deletes an interface of running. The undo gives the new device what the old one
 // had: the configure operation, whose undo applies running whole, can still be ahead. It does so
-// for a device that is there after an undo that answered an error, too.
+// for a device that is there after an undo that answered an error, too. For a delete that got no
+// answer it answers the undo and the error (applyIfaceOperation).
 func removeWhole(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend, creator DeviceCreator) (*sdk.Journal, error) {
 	whole, err := cfg.beforeRemovals(running, b)
 	if err != nil {
@@ -322,12 +326,13 @@ func removeWhole(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend, 
 	} else {
 		removed, err = applyIfaceOperation(op, b, creator)
 	}
-	if err != nil {
+	if removed == nil {
 		return nil, err
 	}
+	unanswered := err
 	name := ifaceOperationName(op)
 	journal := sdk.NewJournal()
-	err = journal.Record(func() error { return nil }, func() error {
+	err = journal.Record(changeNothing, func() error {
 		undone := errors.Join(removed.Rollback()...)
 		there, err := interfaceExists(b, name)
 		if err != nil {
@@ -339,7 +344,7 @@ func removeWhole(op *sdk.ConfigOperation, cfg, running *ifaceConfig, b Backend, 
 		_, err = whole.remake(name)
 		return errors.Join(undone, err)
 	})
-	return journal, err
+	return journal, errors.Join(unanswered, err)
 }
 
 // removeBridge deletes a bridge of running. The kernel frees its ports as they are, so one

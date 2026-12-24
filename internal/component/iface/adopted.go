@@ -112,12 +112,11 @@ func heldIn(infos []InterfaceInfo) heldInterfaces {
 // A backend that is not there, or that is not connected yet, holds nothing here: the plan then
 // makes every object it adds, and the kernel refuses one that is there. Any other failed read
 // refuses the commit, as configure-interfaces does when it cannot list.
-func heldForPlan(infos []InterfaceInfo) (heldInterfaces, error) {
+func heldForPlan(infos []InterfaceInfo, b Backend) (heldInterfaces, error) {
 	if infos != nil {
 		return heldIn(infos), nil
 	}
 	held := heldInterfaces{}
-	b := GetBackend()
 	if b == nil {
 		return held, nil
 	}
@@ -187,6 +186,13 @@ func (cfg *ifaceConfig) readHeld(running *ifaceConfig) error {
 	if running == nil {
 		return nil
 	}
+	step := openCommitStep(b)
+	defer step.close()
+	return step.judgeRead("interface config verify", cfg.readHeldFrom(running, step.backend))
+}
+
+// readHeldFrom is the part of readHeld that reads b.
+func (cfg *ifaceConfig) readHeldFrom(running *ifaceConfig, b Backend) error {
 	infos, err := b.ListInterfaces()
 	if errors.Is(err, ErrBackendNotReady) {
 		return nil
@@ -447,11 +453,13 @@ func (cfg *ifaceConfig) giveBackHeld(running *ifaceConfig, b Backend) []error {
 	if cfg.held == nil {
 		return nil // Nobody read the kernel, so nothing counts as changed.
 	}
-	infos, err := b.ListInterfaces()
+	step := openCommitStep(b)
+	defer step.close()
+	infos, err := step.backend.ListInterfaces()
 	if err != nil {
 		return []error{fmt.Errorf("list the interfaces after the undo: %w", err)}
 	}
-	return adoptionOf(cfg, cfg.held, infos).giveBack(running, infos, b)
+	return step.withMissing(adoptionOf(cfg, cfg.held, infos).giveBack(running, infos, step.backend))
 }
 
 // touched answers the held devices that the commits of a can have changed, in order. A bond that
@@ -513,11 +521,13 @@ func (a *adoption) returnEarly(b Backend) []error {
 	if a == nil {
 		return nil
 	}
-	infos, err := b.ListInterfaces()
+	step := openCommitStep(b)
+	defer step.close()
+	infos, err := step.backend.ListInterfaces()
 	if err != nil {
 		return []error{fmt.Errorf("list the interfaces before the undo: %w", err)}
 	}
-	return a.returnAddresses(heldIn(infos), b)
+	return step.withMissing(a.returnAddresses(heldIn(infos), step.backend))
 }
 
 // giveBack gives each device that the commits of a changed what it had before them. It MUST run

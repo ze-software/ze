@@ -66,8 +66,8 @@ These are top-level plugins that own config roots and manage OS or routing resou
 | WantsConfig | `interface` |
 | Dependencies | - |
 | Transaction | Verify (parse config), Apply (journal-wrapped applyConfig), Rollback (re-apply previous config) |
-| VerifyBudget | 2s |
-| ApplyBudget | 10s |
+| VerifyBudget | 2s, plus the reply limit of VPP in a build that has the VPP backend: 12s at the default limit |
+| ApplyBudget | 10s, plus twice that limit: 30s at the default one <!-- source: internal/component/iface/commit_step.go -- commitBudgets --> |
 
 **Bus publishes:**
 

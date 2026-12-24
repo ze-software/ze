@@ -317,8 +317,9 @@ type Backend interface {
 	AddRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error
 	RemoveRoute(ifaceName, destCIDR, gateway string, metric int, proto rtproto.Proto) error
 	// ListRoutes returns all routes matching the given destination CIDR on
-	// the named interface. Used by IPv6 RA default route management to
-	// clean up stale kernel-installed routes after suppressing accept_ra_defrtr.
+	// the named interface. Used by IPv6 RA default route management, which
+	// leaves the route the kernel installed in place and sets its metric
+	// through ra_defrtr_metric.
 	ListRoutes(ifaceName, destCIDR string) ([]RouteInfo, error)
 
 	// Link state.

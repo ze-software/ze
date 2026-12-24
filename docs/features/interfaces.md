@@ -2184,6 +2184,35 @@ can be deleted by a later call.
 <!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKind -->
 <!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestStoredDeleteOutlivesItsView -->
 
+A commit fails at the first request that VPP leaves unanswered, whatever that request
+was. A step of the commit works on a view of the backend (`CommitView`), which keeps
+the first missing answer and then sends nothing more, so no write follows a read that
+hid its error. The step asks the view when it ends. A refusal by VPP is an answer.
+
+| Missing | Error | Counted in `ze_iface_backend_timeouts_total` |
+|---------|-------|---|
+| the answer, within `ze.vpp.reply-timeout` | `ErrBackendTimeout`, `VPP did not answer within the limit` | yes |
+| the connection the step began with | `ErrBackendNotConnected`, `Ze has no connection to VPP` | no |
+
+Ze then undoes the steps before it, and the unanswered change too, because VPP can have
+made it. Each request of the undo is sent, also after one that got no answer. A VPP that
+restarted since the step began holds nothing of it and is sent nothing.
+
+From the start of the undo, the earlier config is the running one and is owed to VPP
+until its apply succeeds, so a new VPP process never gets the refused one. While it is
+owed after an undo that did not finish, `ze show doctor` reports
+`doctor-iface-vpp-restore`. The next connection or the next interface commit pays it.
+
+The plugin declares 2 seconds for the verify and 10 for the apply. In a build with the
+VPP backend, the reply limit is added once to the first and twice to the second: 12 and
+30 seconds at the default limit of 10.
+<!-- source: internal/component/iface/commit_step.go -- commitStep, missingAnswerError, oweUndo, commitBudgets -->
+<!-- source: internal/component/iface/backend.go -- CommitView, ErrBackendTimeout, ErrBackendNotConnected -->
+<!-- source: internal/component/iface/config_apply.go -- applyBackendStep -->
+<!-- source: internal/component/iface/rate.go -- publishBackendTimeouts -->
+<!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnAnyMissingAnswer, TestHiddenReadLeavesABondMemberInPlace, TestCreateWithoutItsTagIsUndone, TestIfaceBudgetsFollowReplyLimit -->
+<!-- test: internal/component/iface/restored_test.go TestRefusedCommitIsNotPutBackAfterVPPRestart -->
+
 Nothing makes the interface plugin wait for the GoVPP handshake, so its first
 apply can run before VPP answers. An apply whose step meets that answer is
 deferred whole rather than failed: it creates nothing, reports no error, logs

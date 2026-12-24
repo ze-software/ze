@@ -163,7 +163,7 @@ func freeNames(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal) erro
 	joining := cfg.joiningPorts(previous, devices, previousDevices)
 	whole := wholeDevicesOf(previous, previousDevices, infos, b)
 	// The first undo that is recorded, so it runs when each device is back.
-	if err := applyBackendStep(journal, func() error { return nil }, whole.mirrors); err != nil {
+	if err := applyBackendStep(b, journal, func() error { return nil }, whole.mirrors); err != nil {
 		return err
 	}
 	// A holder goes before its ports, so the undo has them back before it.
@@ -195,7 +195,7 @@ func freeNames(cfg, previous *ifaceConfig, b Backend, journal *sdk.Journal) erro
 			}
 		}
 		removed := false
-		if err := applyBackendStep(journal,
+		if err := applyBackendStep(b, journal,
 			func() error {
 				var applyErr error
 				removed, applyErr = deleteDevice(b, maker)

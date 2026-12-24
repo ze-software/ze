@@ -312,14 +312,16 @@ func (cfg *ifaceConfig) setSpared(held heldInterfaces, undone bool) {
 
 // release gives back what a holds, after the apply of running, and answers each failure.
 func (a *adoption) release(running *ifaceConfig, b Backend) []error {
-	infos, err := b.ListInterfaces()
+	step := openCommitStep(b)
+	defer step.close()
+	infos, err := step.backend.ListInterfaces()
 	if errors.Is(err, ErrBackendNotReady) {
 		return nil // The apply is owed, and wrote nothing.
 	}
 	if err != nil {
 		return []error{fmt.Errorf("list the interfaces: %w", err)}
 	}
-	return a.giveBack(running, infos, b)
+	return step.withMissing(a.giveBack(running, infos, step.backend))
 }
 
 // setOrigin puts origin in an operation, which carries it from the plan to the apply. Every

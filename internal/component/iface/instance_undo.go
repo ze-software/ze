@@ -12,6 +12,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -45,6 +46,27 @@ type configUndo struct {
 	// retired are the VLANs that refused takes, that previous does not know, and that an
 	// earlier config left down for good (isRetired).
 	retired []string
+	// owed says that begin made the config before refused the running one, and owed it.
+	owed bool
+}
+
+// begin runs before anything else of the undo, a VPP restart that waits included, on a backend
+// whose data plane can leave a request unanswered. From here the config before refused is the
+// running one, so a new VPP process gets that one whole and never refused. It is owed until its
+// apply succeeds, measured against refused, so a later apply removes what refused added.
+func (u *configUndo) begin(running *atomic.Pointer[ifaceConfig]) {
+	if u.refused.changesBackend(u.previous) {
+		return // switchBack goes back to the backend before.
+	}
+	if _, viewed := GetBackend().(CommitViewBackend); !viewed {
+		return
+	}
+	if u.previous == nil {
+		u.previous = &ifaceConfig{Backend: u.refused.Backend}
+	}
+	u.owed = true
+	oweUndo(u.previous, u.refused)
+	running.Store(u.previous)
 }
 
 // newConfigUndo reads what the undo has to give back. It MUST run before refused is applied.
@@ -94,6 +116,9 @@ func newConfigUndo(refused, previous *ifaceConfig, b Backend) (*configUndo, erro
 // What a device had beside running comes back in commitHold.end, once every undo has run.
 //
 // A commit that changed the backend is undone on the one before (switchBack).
+//
+// After begin, an apply that fails leaves running owed. That apply covers what the other
+// operations did, so their undo is forgotten then too.
 func (u *configUndo) run(others otherOperations, running *ifaceConfig) error {
 	if u.refused.changesBackend(u.previous) {
 		return u.switchBack(others)
@@ -104,8 +129,17 @@ func (u *configUndo) run(others otherOperations, running *ifaceConfig) error {
 	}
 	u.refused.undone = true
 	u.refused.adopts.returnEarly(u.backend) // commitHold.end tries again, and answers what fails.
-	if errs := applyAndPublish(running, u.refused, u.backend); len(errs) > 0 {
-		return errors.Join(undoErr, joinApplyErrors("interface rollback", errs))
+	from := u.refused
+	if u.owed && !undoIsOwed() {
+		from = running // Ze connected to VPP again since begin, and applied it then.
+	}
+	if errs := applyAndPublish(running, from, u.backend); len(errs) > 0 {
+		err := errors.Join(undoErr, joinApplyErrors("interface rollback", errs))
+		if u.owed {
+			others.drop()
+			reportUndoOwed(err)
+		}
+		return err
 	}
 	others.drop()
 	if undoErr != nil {

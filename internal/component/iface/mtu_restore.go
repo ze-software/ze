@@ -146,7 +146,7 @@ func restoreRemovedMTUs(
 	}
 	plan := planMTURestore(targets, live)
 	before := heldBeforeRestore(plan, live)
-	if err := applyBackendStep(journal, func() error { return nil }, func() error {
+	if err := applyBackendStep(b, journal, func() error { return nil }, func() error {
 		return restoreMTUs(b, before)
 	}); err != nil {
 		return err
@@ -154,7 +154,7 @@ func restoreRemovedMTUs(
 	for i := range plan {
 		r := &plan[i]
 		if r.info.MTU != r.target {
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.SetMTU(r.info.Name, r.target)
 			}, nil); err != nil {
 				return errors.Join(errRestoreMTU, err)

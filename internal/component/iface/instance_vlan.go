@@ -49,7 +49,7 @@ func tightenVLANs(cfg *ifaceConfig, infos []InterfaceInfo, devices map[string]st
 		if !isRetired(&infos[i]) {
 			continue
 		}
-		if err := applyBackendStep(journal,
+		if err := applyBackendStep(b, journal,
 			func() error { return setVLANLoose(b, vlan, false) },
 			func() error { return setVLANLoose(b, vlan, true) },
 		); err != nil {

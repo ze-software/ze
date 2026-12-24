@@ -117,9 +117,29 @@ type ifaceMetrics struct {
 	// instanceInterfaces counts the interfaces the kernel has in each named network
 	// instance (instance_metric.go).
 	instanceInterfaces metrics.GaugeVec
+	// backendTimeouts counts the requests that the data plane left unanswered, whoever sent
+	// them (BackendTimeouts). publishBackendTimeouts raises it.
+	backendTimeouts metrics.Counter
+	// timeoutsMu guards timeoutsPublished, how many of them backendTimeouts has.
+	timeoutsMu        sync.Mutex
+	timeoutsPublished uint64
 }
 
 var ifaceMetricsPtr atomic.Pointer[ifaceMetrics]
+
+// publishBackendTimeouts brings the counter to the total of BackendTimeouts. The rate tracker
+// calls it each second, so a request that got no answer shows in the counter a moment later.
+func publishBackendTimeouts() {
+	m := ifaceMetricsPtr.Load()
+	if m == nil {
+		return
+	}
+	m.timeoutsMu.Lock()
+	defer m.timeoutsMu.Unlock()
+	total := BackendTimeouts()
+	m.backendTimeouts.Add(float64(total - m.timeoutsPublished))
+	m.timeoutsPublished = total
+}
 
 func bindMetricsRegistry(reg metrics.Registry) {
 	if reg == nil {
@@ -159,8 +179,11 @@ func bindMetricsRegistry(reg metrics.Registry) {
 			"Interfaces the kernel has in a named network instance", []string{"instance"}),
 		configApplies: reg.Counter("ze_iface_config_apply_started_total",
 			"Config applies that STARTED the DHCP and RA reconcile, counted as they take the lock link event handling needs. No completion counter exists, so a wedged reconcile reads the same as a healthy one"),
+		backendTimeouts: reg.Counter("ze_iface_backend_timeouts_total",
+			"Requests of the interface backend that the data plane did not answer in time"),
 	}
 	ifaceMetricsPtr.Store(m)
+	publishBackendTimeouts()
 }
 
 var globalTracker atomic.Pointer[rateTracker]
@@ -344,6 +367,9 @@ func (t *rateTracker) Stop() {
 }
 
 func (t *rateTracker) collect() {
+	// Before the listing, which fails when VPP does not answer it, and after.
+	publishBackendTimeouts()
+	defer publishBackendTimeouts()
 	b := GetBackend()
 	if b == nil {
 		return

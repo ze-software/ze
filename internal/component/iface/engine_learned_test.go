@@ -193,6 +193,13 @@ func startEngine(t *testing.T, k *engineKernel, bus *engineBus, further ...strin
 	t.Helper()
 	backend := "test-iface-learned-" + strconv.FormatUint(inertnessIfaceBackendSeq.Add(1), 10)
 	require.NoError(t, RegisterBackend(backend, func() (Backend, error) { return k, nil }))
+	return startEngineWith(t, bus, `{"interface":{"backend":"`+backend+`","dummy":{"`+engineCard+`":{"unit":{"0":{
+			"route-priority":"`+strconv.Itoa(learnedPriority)+`","ipv4":{"dhcp":{"enabled":"true"}},"ipv6":{"accept-ra":"2"}}}}}`+strings.Join(append([]string{""}, further...), ",")+`}}`)
+}
+
+// startEngineWith is startEngine with a config of the caller, whose backend is registered.
+func startEngineWith(t *testing.T, bus *engineBus, config string) *rpc.DirectBridge {
+	t.Helper()
 	isolateEngine(t, bus)
 
 	ctx, cancel := context.WithTimeout(t.Context(), engineWait)
@@ -231,9 +238,7 @@ func startEngine(t *testing.T, k *engineKernel, bus *engineBus, further ...strin
 		ProtocolVersion: rpc.ProtocolVersion, PluginName: componentNameInterface,
 	}))
 	_, err := mux.CallRPC(ctx, inertnessConfigureMethod, &rpc.ConfigureInput{Sections: []rpc.ConfigSection{{
-		Root: configRootInterface,
-		Data: `{"interface":{"backend":"` + backend + `","dummy":{"` + engineCard + `":{"unit":{"0":{
-			"route-priority":"` + strconv.Itoa(learnedPriority) + `","ipv4":{"dhcp":{"enabled":"true"}},"ipv6":{"accept-ra":"2"}}}}}` + strings.Join(append([]string{""}, further...), ",") + `}}`,
+		Root: configRootInterface, Data: config,
 	}}})
 	require.NoError(t, err)
 	require.NoError(t, mux.SendOK(ctx, request(inertnessDeclareCapMethod).ID))

@@ -549,7 +549,7 @@ func reconcileOwnedBridges(b Backend, journal *sdk.Journal, currentByName map[st
 		cur, exists := currentByName[name]
 		if !exists {
 			// refuse-by-default: guards applyConfigPass -- record captures the create failure and false stops further owned-device mutation
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.CreateOwnedBridge(desired)
 			}, func() error {
 				return deleteIfThere(b, name)
@@ -583,7 +583,8 @@ func reassertOwnedBridge(b Backend, journal *sdk.Journal, cur InterfaceInfo, des
 		return true
 	}
 	oldMTU := cur.MTU
-	if err := applyBackendStep(journal, func() error {
+	// refuse-by-default: guards applyConfigPass -- record captures the MTU failure and false stops further owned-device mutation
+	if err := applyBackendStep(b, journal, func() error {
 		return b.SetMTU(name, desired.MTU)
 	}, func() error {
 		return b.SetMTU(name, oldMTU)
@@ -612,7 +613,7 @@ func reconcileOwnedBridgeAddresses(b Backend, journal *sdk.Journal, cur Interfac
 			continue
 		}
 		// refuse-by-default: guards applyConfigPass -- record captures the add failure and false stops further owned-device mutation
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.AddAddress(name, cidr)
 		}, func() error {
 			return removeAddressIfThere(b, name, cidr)
@@ -630,7 +631,7 @@ func reconcileOwnedBridgeAddresses(b Backend, journal *sdk.Journal, cur Interfac
 		}
 		removed := false
 		// refuse-by-default: guards applyConfigPass -- record captures the remove failure and false stops further owned-device mutation
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			var applyErr error
 			removed, applyErr = removeAddress(b, name, cidr)
 			return applyErr

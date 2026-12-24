@@ -411,7 +411,7 @@ func releaseRemovedBondMembers(
 				}
 			}
 			taken := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				taken, applyErr = releasePort(b, port, b.BondDelMember)
 				return applyErr
@@ -495,7 +495,7 @@ func releaseRemovedBridgeMembers(
 				}
 			}
 			taken := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				taken, applyErr = releasePort(b, port, b.BridgeDelPort)
 				return applyErr
@@ -592,7 +592,7 @@ func applyBondReload(
 
 		switch action {
 		case bondReloadLive:
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.UpdateBond(updateSpec)
 			}, func() error {
 				if !hadPrev {
@@ -645,7 +645,7 @@ func runBondVPPReattachReload(
 		}
 		port := infos[i].Name
 		prevSpec := prev.Spec
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.BondDelMember(port)
 		}, func() error {
 			if !hadPrev {
@@ -677,7 +677,7 @@ func runBondVPPRecreateReload(
 	if errs, deferred, stopped = runBondVPPReattachReload(bondName, bondIndex, infos, prev, hadPrev, released, b, journal, record); stopped {
 		return errs, deferred, true
 	}
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.DeleteInterface(bondName)
 	}, func() error {
 		if !hadPrev {
@@ -691,7 +691,7 @@ func runBondVPPRecreateReload(
 		errs, deferred = record("bond "+bondName+" delete for recreate", err)
 		return errs, deferred, true
 	}
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		if err := b.CreateBond(updateSpec); err != nil {
 			return err
 		}
@@ -767,7 +767,7 @@ func runBondIfDownReload(
 ) (errs []error, deferred, stopped bool) {
 	wasUp := adminUpHeld(b, bondName)
 	if wasUp {
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.SetAdminDown(bondName)
 		}, func() error {
 			return b.SetAdminUp(bondName)
@@ -776,7 +776,7 @@ func runBondIfDownReload(
 			return errs, deferred, true
 		}
 	}
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.UpdateBond(updateSpec)
 	}, func() error {
 		if !hadPrev {
@@ -788,7 +788,7 @@ func runBondIfDownReload(
 		return errs, deferred, true
 	}
 	if wasUp {
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.SetAdminUp(bondName)
 		}, func() error {
 			return b.SetAdminDown(bondName)
@@ -820,7 +820,7 @@ func runBondNoSlavesReload(
 			port := infos[i].Name
 			prevSpec := prev.Spec
 			taken := false
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				var applyErr error
 				taken, applyErr = releasePort(b, port, b.BondDelMember)
 				return applyErr
@@ -842,7 +842,7 @@ func runBondNoSlavesReload(
 	}
 	wasUp := adminUpHeld(b, bondName)
 	if wasUp {
-		if err := applyBackendStep(journal, func() error {
+		if err := applyBackendStep(b, journal, func() error {
 			return b.SetAdminDown(bondName)
 		}, func() error {
 			return b.SetAdminUp(bondName)
@@ -851,7 +851,7 @@ func runBondNoSlavesReload(
 			return errs, deferred, true
 		}
 	}
-	if err := applyBackendStep(journal, func() error {
+	if err := applyBackendStep(b, journal, func() error {
 		return b.UpdateBond(updateSpec)
 	}, func() error {
 		if !hadPrev {
@@ -911,7 +911,7 @@ func enslaveBondMembers(
 					}
 				}
 			}
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.BondAddMember(bondName, port, spec)
 			}, func() error {
 				if waiting[port] {
@@ -945,7 +945,7 @@ func enslaveBondMembers(
 			primarySpec.Primary = primaryDevice
 			undoSpec := e.Spec
 			undoSpec.Primary = heldPrimary
-			if err := applyBackendStep(journal, func() error {
+			if err := applyBackendStep(b, journal, func() error {
 				return b.UpdateBond(primarySpec)
 			}, func() error {
 				if heldPrimary == "" {

@@ -185,6 +185,15 @@ DHCP/link-failover/IPv6-RA handlers in this same package.
 - **`GetInterface`/`ListInterfaces` bypass `ResolveDevice`.** `resolve.go`'s resolver is built on top
   of these two calls, so routing them through `ResolveDevice` would recurse; every other by-name
   dispatch function does translate the logical name first (`dispatch.go`).
+- **A missing answer of VPP fails the commit, whoever hid it.** Each step of a commit opens a
+  `commitStep` (`commit_step.go`) and sends everything through its view (`CommitView`,
+  `backend.go`), never through `GetBackend`. The view keeps the first `ErrBackendTimeout` or
+  `ErrBackendNotConnected` and sends nothing after it. The step MUST ask `missing` at its end.
+  `applyBackendStep` keeps the undo of an unanswered write, and records none for a write that
+  the view refused. The kernel backend has no view, and the step then changes nothing.
+- **The undo of a refused commit is owed.** On VPP, `configUndo.begin` makes the earlier config
+  the running one before a VPP restart is settled, and `oweUndo` keeps it in `owedApply`,
+  measured against the refused one, until an apply succeeds.
 - **Backend-not-ready is a first-class deferral, not an error.** `ErrBackendNotReady`
   (`backend.go`) from the vpp backend's `ListInterfaces`/`StartMonitor` short-circuits
   `reconcileOnReadyWithJournal` to `(nil, true)` rather than recording a failure; only the vpp
