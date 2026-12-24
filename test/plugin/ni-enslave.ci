@@ -1,9 +1,6 @@
 # Test: a reload that adds a network instance makes a Linux VRF, with its
 #       member, its routes and its rules
 #
-# STATE: not run yet, and expected green: Ze accepts a named instance since piece
-# 6I of spec-vrf-3-linux-instances.
-#
 # QUESTION: does a config with `network { instance red { ... } }` reach the
 # kernel as an instance that is separate from the default one?
 # WHY NOT A UNIT TEST: the separation is made by the kernel, from a device, a

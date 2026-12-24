@@ -1,7 +1,5 @@
 # Test: the last network instance goes, and the kernel is as it was before the first
 #
-# STATE: not run yet.
-#
 # QUESTION: a router with a policy route and an operator rule gets its first instance, and
 # loses it. Are the routing rules, the devices and the three socket values those from
 # before, and did the default instance answer all the time? Does an instance made after
