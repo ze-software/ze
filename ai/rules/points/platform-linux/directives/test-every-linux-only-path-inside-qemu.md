@@ -1,11 +1,9 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-- Linux-only code (`//go:build linux`) MUST ship with integration tests that run in the QEMU VM. "Needs real hardware" is never a valid reason to skip tests. Virtual substitutes exist for every kernel feature ze uses.
-- A functional `.ci` test that boots a daemon which exercises a real Linux kernel feature MUST be marked `option=needs-linux`, and MUST be validated inside the QEMU VM, never natively on darwin.
-- Every Linux-only interop lab that runs as Docker containers and depends on host-kernel features MUST also ship a QEMU-runnable path. Treat "it is Linux-only / needs the host kernel" as the trigger to build the QEMU runner, not as an excuse to skip it.
-- The installer initrd is a single statically-linked Go binary (`cmd/ze-installer`) running as PID 1 with zero external binaries (busybox removed). Detect system state through `/proc` and `/sys` reads, not external commands, and never reintroduce `exec.Command` of an external tool.
-- A Dependabot alert on a `go.mod` under `third_party/gokrazy/modcache/` is almost always a stale vendored upstream manifest, not your real dependency graph. Follow the runbook under "Appliance Dependency Bumps".
-- Never cross-compile a host binary. A target-arch `bin/ze-host` cannot exec on the build host ("exec format error"). Apply `GOARCH=<target>` only to the build of a target binary, or to the `ze appliance initrd` invocation that cross-compiles one internally, never to the build of the host tool that runs it.
+**Test Linux-only paths inside QEMU against Ze's runtime kernel — never skip them for lack of hardware or hide them behind `skip-os`.**
+- **Build tags and markers:** use `//go:build integration && linux` for tests touching the kernel (bare `linux` only for Linux-only types with no syscall), `t.Skip` when a prerequisite is absent, virtual devices instead of physical hardware, and add every new integration package to `integrationPackages` in `internal/le/test/qemu/alltests.go` (update `run.go` and `alltests.go` together when VM contracts change). For `.ci` tests hitting real kernel features, mark `option=needs-linux` (and `caps=` when unprivileged CI lacks the capability) — never `option=skip-os:value=darwin`, which runs the test unprivileged on Linux CI where it fails. `caps=` moves coverage to the scheduled QEMU nightly (`TestCapabilityGatedTestsHaveANativeVMHome`), which is advisory, so run focused QEMU locally and report the full pass. Give every registered `./le test qemu` or `./le test integration` action a real caller (`docs/architecture/testing/ci-workflows.md`, `docs/architecture/testing/qemu-integration.md`).
+- **Runtime kernel, always:** boot Ze's staged runtime kernel through `./le test qemu docker-lab kernel <vmlinuz> harness command "<command>"` (or `./le test qemu run kernel <vmlinuz> command "<command>"` for guests not yet off Alpine). Both refuse any kernel other than `internal/appliance/kernel.version`; stock Alpine proves nothing about Ze.
+- **Dataplane counters:** a counter tied to remote-peer state (such as `ip xfrm`) stays zero on self-addressed traffic. Send traffic over real remote-peer egress (two netns, VMs, or containers), include a positive control, and prefer the receiver's inbound counter over the sender's outbound counter.

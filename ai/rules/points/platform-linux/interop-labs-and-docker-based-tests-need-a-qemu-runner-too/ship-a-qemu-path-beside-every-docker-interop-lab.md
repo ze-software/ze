@@ -1,6 +1,9 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Every Linux-only interop lab that runs as Docker containers and depends on host-kernel features MUST also ship a QEMU-runnable path.** Treat "it is Linux-only, it needs the host kernel" as the trigger to build the QEMU runner, never as a reason to skip it: the Linux VM of Docker Desktop or colima lacks the kernel features, so a Docker-only lab is unrunnable on the dev machine. `./le test qemu docker-lab` runs a Docker lab inside a QEMU guest that boots Ze's docker-host image (Ze's kernel and system, with dockerd shipped in the image and no Alpine); the paired actions each lab ships are `docs/architecture/testing/qemu-integration.md`.
+**Pair every host-kernel Docker interop lab with a QEMU runner in the same change.** Docker Desktop and colima VMs lack host-kernel features, so Docker-only labs cannot run on a dev machine. Build:
+1. A native netns lab under `internal/le` (Ze and peer daemon in separate netns joined by veth, no Docker), registered under `./le test deployment` or `./le test qemu` and listed in `docs/architecture/testing/qemu-integration.md`.
+2. The same packaged peer where Alpine supplies it (`packages` on `./le test qemu run`), or Ze's docker-host image via `./le test qemu docker-lab`.
+3. Ze's runtime kernel, adding every required `CONFIG_*` symbol to `deploy/kernel/runtime/runtime.config` and `deploy/kernel/runtime/runtime.require` so silent demotion to `=m` fails the build. Never use a stock Alpine kernel probe to skip `--kernel`.

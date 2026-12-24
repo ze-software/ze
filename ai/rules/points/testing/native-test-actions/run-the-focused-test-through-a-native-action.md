@@ -1,8 +1,10 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-- **A commit and a push owe the focused test for what they changed, run once; the full gate is a release check and is owed by neither.** That focused test MUST run through a native action: `./le test unit pkg path <dir>/ [run <regex>] [vet]`, which carries the feature tags on every run and the race detector on a test run (a `vet` runs without it), or a component group (`./le test unit bgp`).
-- **A package run the short action does not express (`-v`, `-count`, a benchmark, a tag the feature set lacks) MUST go through `./le job run label unit-pkg quiet command go test -race -tags "$tags" <package>`, with the tags written out.** The `$tags` recipe is in `docs/contributing/running-commands.md`, "A bare `go test` is not `./le test unit`". Everything after `command` is the child's argv unchanged, so the `PKG=` spelling belongs to `./le test fuzz` and `go test` refuses it as an import path.
-- **A bare `go test` MUST NOT be used in its place.** `internal/le/go/toolchain.Toolchain` gives native actions the repository build cache and the feature tags, and a shell run has neither.
+**Run focused tests through native actions and keep failure signals unambiguous.**
+- **Run focused checks, not bare `go test`:** use `./le test unit pkg path <dir>/ [run <regex>] [vet]` or a component group (`./le test unit bgp`), which supply the repo cache, feature tags, and `-race`. For flags the short form omits (`-v`, `-count`, benchmarks), use `./le job run label unit-pkg quiet command go test -race -tags "$tags" <package>` with `$tags` from `docs/contributing/running-commands.md` (never `PKG=`, which belongs to `./le test fuzz`).
+- **Use stable scenario or Go test names, never numeric ordinals** (renaming an earlier fixture silently renumbers positions; `docs/architecture/testing/runner-architecture.md`).
+- **Name real `slog` subsystems in `ze.log.<subsystem>`** (dots, hyphens, and underscores normalize together; unknown keys silently leave WARN).
+- **Reproduction and observers:** pass `any-failure` to `./le test stress-repro run` for non-crash assertion flakes, and rebuild the isolated daemon/runner via `./le test functional <suite>` before trusting a no-build repro after code edits (never loop `functional gating` or `./le verify worktree`). Compiled observers return an error (emitting `ZE-OBSERVER-FAIL`) rather than printing and returning `nil`; prefer asserting production log lines (`expect=stderr:pattern=...` + `reject=stderr:pattern=...`).

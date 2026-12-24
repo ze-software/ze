@@ -1,7 +1,10 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-- **A unit test file whose `RFC requirement:` tags, proof and gap alike, all cite one RFC MUST be named for it, `rfcNNNN_<topic>_test.go`, and a file named for an RFC MUST carry a tag for that RFC or the marker `// RFC naming: untagged -- <reason>`.** The reason MUST be on the marker's line and MUST state what the file tests and why no tag fits, such as a red defect probe or an RFC that states no requirement the test proves. A file whose tags cite two or more RFCs MAY carry any name that claims no RFC it does not tag. `./le rfc check` reports a file that breaks either direction.
-- **A misnamed test file MUST be moved with `./le rfc move from <old> to <new>` and MUST NOT be moved by hand,** because the move rewrites the discrimination records and audit verdicts keyed by the old path, and a byte-pure move then owes no new record. The prefixes and the repair are "Test file names" in `docs/contributing/rfc-conformance-gates.md`.
+**RFC-tagged test layout and accounting:**
+- **Pair positive and negative exact-outcome tests** on every gated requirement (floors like `GreaterOrEqual(TreatAsWithdraw)` pass when code over-reacts with `SessionReset`).
+- **Derived RFC artifacts stay untracked** (`ai/RFC-REQUIREMENTS.md`, `standards/rfc/requirements/`, `standards/rfc/enrolled.txt`, `standards/rfc/not-enrolled.txt`, `docs/features/rfc-status.md`); never regenerate or commit them after moving or editing tags. Carriers, evidence kinds, and derived tiers live in `docs/contributing/rfc-implementation-guide.md`.
+- **`functional/verify` means "runs when the change set reaches that suite",** not "runs on every gating pass"; run the owning suite directly when you need that `.ci`'s evidence.
+- **Name single-RFC test files `rfcNNNN_<topic>_test.go`** (or mark `// RFC naming: untagged -- <reason>` on its own line; multi-RFC files take any name claiming no absent RFC). Move misnamed files with `./le rfc move from <old> to <new>` so discrimination records and audit verdicts stay linked (`docs/contributing/rfc-conformance-gates.md`, "Test file names").

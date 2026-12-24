@@ -1,7 +1,8 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Before you claim a protocol behavior is correct, or report that Ze violates an RFC, you MUST read the RFC's own text in `standards/rfc/full/<stem>.txt` or `standards/rfc/drafts/` and quote at least one whole sentence with the section number you read it at.** A `standards/rfc/short/` summary is a derived artifact and never the authority, so a finding that cites only a requirement id, only a summary line, or only its own paraphrase is unverified and MUST be labeled so. Fetch a missing text first: `curl -o standards/rfc/full/rfcNNNN.txt https://www.rfc-editor.org/rfc/rfcNNNN.txt`. A text under `standards/reference/` is non-normative and MUST NOT be cited as the source of a requirement; enrolling one is an owner decision (`standards/reference/README.md`).
-**The RFC MUST outrank ExaBGP API compatibility, which MUST outrank the ExaBGP implementation.** An RFC the current one obsoletes MUST NOT be read as evidence about what Ze owes; the lineage that matters runs forward, through the documents that update the current one and its errata. The enrolment walk, the extraction sign-off, the superseded marker and the ratchets are in `docs/contributing/rfc-conformance-gates.md`.
+**Authoritative text wins over summaries and compatibility habits.** `standards/rfc/short/` is a derived index, never the authority: before claiming protocol behavior is correct or violates an RFC, read the actual text in `standards/rfc/full/<stem>.txt` or `standards/rfc/drafts/` and quote at least one full sentence with its section number (fetch a missing RFC from `rfc-editor.org` first; anything citing only a summary line or requirement ID is unverified). `standards/reference/` is non-normative and needs an owner decision to enroll (`standards/reference/README.md`).
+
+When authorities disagree, the current RFC (plus its updates and errata, never an obsoleted RFC) outranks ExaBGP API compatibility, which outranks ExaBGP's implementation. Keep Internet-Drafts (`draft-*`) out of RFC conformance counts and release targets, reporting them separately until published. Summarize non-RFC external contracts (ONIE, UEFI, on-disk formats) under `standards/<publisher>/short/` with matching ID prefixes (e.g., `ONIE-NOS-INTERFACE-3-1`, or `x-1` without sections); existing legacy entries in `standards/rfc/short/` stay until moved. The walk, sign-off, superseded marker, and ratchets live in `docs/contributing/rfc-conformance-gates.md`.

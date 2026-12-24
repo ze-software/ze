@@ -5,6 +5,7 @@ severity: blocking
 related: config, cli, performance, repo-maintenance, architecture
 ---
 directives ## Directives
+  why-ze-writes-go-this-way
   read-the-ze-style-guide-before-the-first-go-edit
   preserve-validity-from-construction-through-use
   guard-with-early-returns-one-fact-per-guard
