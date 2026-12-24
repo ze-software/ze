@@ -325,7 +325,8 @@ then installs every route. Meanwhile `show fib vpp` refuses with the cause
 instead of answering an empty list.
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
 <!-- source: internal/plugins/fib/vpp/srv6_fallback.go -- reserveState, checkpointSRv6Fallback, beginSRv6Fallback, finishSRv6Fallback -->
-<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, delRichRoute, errVPPMutationUncertain -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, delRichRoute -->
+<!-- source: internal/plugins/fib/vpp/reply_timeout.go -- errVPPMutationUncertain -->
 
 The owner included policy installation and local binding-SID ownership in this
 pass on 2026-10-04, superseding the 2026-10-02 separate-scope decision.
