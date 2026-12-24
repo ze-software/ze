@@ -5,9 +5,11 @@
 package static
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
@@ -352,6 +354,260 @@ func TestStaticSendsAgainAfterAnUnansweredBFDChange(t *testing.T) {
 		t.Error("the warning is still active after VPP took the route")
 	}
 	rm.shutdown()
+}
+
+// openOnVPP returns a route manager whose named tables are in the VPP that
+// backend stands in for, with routes applied. svc is nil without BFD.
+func openOnVPP(t *testing.T, backend *muteBackend, svc bfdapi.Service, routes ...staticRoute) *routeManager {
+	t.Helper()
+	rm := newRouteManager(nil)
+	rm.setBackendOpener(func(string) (routeBackend, error) { return backend, nil })
+	if svc != nil {
+		rm.setBFD(svc)
+	}
+	if err := rm.applyRoutesForDataPlane(routes, dataPlaneVPP); err != nil {
+		t.Fatalf("applyRoutesForDataPlane: %v", err)
+	}
+	return rm
+}
+
+// setMute changes whether VPP answers while the BFD watchers run.
+func setMute(rm *routeManager, backend *muteBackend, mute bool) {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	backend.mute = mute
+}
+
+// lastNextHops returns the next hops of the last route VPP took.
+func lastNextHops(t *testing.T, rm *routeManager, backend *muteBackend) []string {
+	t.Helper()
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	if len(backend.applied) == 0 {
+		t.Fatal("VPP took no route")
+	}
+	var hops []string
+	for _, hop := range backend.applied[len(backend.applied)-1].NextHops {
+		hops = append(hops, hop.Address.String())
+	}
+	return hops
+}
+
+// VALIDATES: AC-17. BFD holds one of two next hops down and VPP does not
+// confirm the change. Neither a commit of the same configuration nor a VPP
+// reconnect brings that next hop back, also when VPP stays silent for one of
+// them. The BFD session stays the same one, and its Up brings the next hop back.
+// PREVENTS: traffic sent to a next hop that BFD reports down, because Ze sent
+// the route again as if it were new.
+func TestStaticResendKeepsHeldNextHopOut(t *testing.T) {
+	const held, healthy = "192.0.2.1", "192.0.2.2"
+	route := lnsRoute("10.0.0.0/24")
+	route.NextHops = []nextHop{
+		{Address: netip.MustParseAddr(held), Weight: 1, BFDProfile: "fast"},
+		{Address: netip.MustParseAddr(healthy), Weight: 1},
+	}
+	key := routeKey{table: route.Table, prefix: route.Prefix}
+
+	for name, resend := range map[string]func(rm *routeManager) error{
+		"commit": func(rm *routeManager) error {
+			return rm.applyRoutesForDataPlane([]staticRoute{route}, dataPlaneVPP)
+		},
+		"reconnect": func(rm *routeManager) error {
+			rm.reinstallAfterVPPRestart()
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			backend := &muteBackend{}
+			svc := &stopTestBFDService{}
+			rm := openOnVPP(t, backend, svc, route)
+			defer rm.shutdown()
+
+			setMute(rm, backend, true)
+			handle := svc.handles[0]
+			handle.ch <- bfdapi.StateChange{Key: handle.key, State: bfdapi.StateDown, When: time.Now()}
+			awaitNextHop(t, rm, key, "inactive after BFD Down", func(n nhState) bool { return !n.active })
+			if got := skippedReasons(rm)[route.Prefix.String()]; !strings.HasPrefix(got, errBackendReplyTimeout.Error()) {
+				t.Errorf("skip reason after the BFD change = %q, want that VPP did not answer", got)
+			}
+
+			if err := resend(rm); err != nil {
+				t.Fatalf("resend to a silent VPP: %v", err)
+			}
+			setMute(rm, backend, false)
+			if err := resend(rm); err != nil {
+				t.Fatalf("resend to a healthy VPP: %v", err)
+			}
+			if got := lastNextHops(t, rm, backend); !slices.Equal(got, []string{healthy}) {
+				t.Errorf("VPP took the route with next hops %v, want only %s: BFD holds %s down", got, healthy, held)
+			}
+			if len(svc.handles) != 1 {
+				t.Fatalf("static asked BFD for %d sessions, want 1", len(svc.handles))
+			}
+			if left := skippedReasons(rm); len(left) != 0 {
+				t.Errorf("still skipped after VPP took the route: %v", left)
+			}
+
+			handle.ch <- bfdapi.StateChange{Key: handle.key, State: bfdapi.StateUp, When: time.Now()}
+			awaitNextHop(t, rm, key, "active after BFD Up", func(n nhState) bool { return n.active })
+			if got := lastNextHops(t, rm, backend); !slices.Equal(got, []string{held, healthy}) {
+				t.Errorf("after BFD Up VPP took next hops %v, want both", got)
+			}
+		})
+	}
+}
+
+// VALIDATES: VPP reconnects without a restart and leaves the route unanswered,
+// so Ze does not know if VPP has it. When BFD then takes out the only next hop,
+// static withdraws the route from VPP.
+// PREVENTS: VPP forwarding to a dead next hop until the next commit, because
+// static thinks that nothing is installed.
+func TestStaticBFDDownWithdrawsARouteVPPDidNotConfirm(t *testing.T) {
+	route := lnsRoute("10.0.0.0/24")
+	route.NextHops[0].BFDProfile = "fast"
+	key := routeKey{table: route.Table, prefix: route.Prefix}
+	backend := &muteBackend{}
+	svc := &stopTestBFDService{}
+	rm := openOnVPP(t, backend, svc, route)
+	defer rm.shutdown()
+	reports := newReportRig(t, rm)
+
+	setMute(rm, backend, true)
+	rm.reinstallAfterVPPRestart()
+	setMute(rm, backend, false)
+	rm.mu.Lock()
+	kept := rm.routes[key] != nil
+	rm.mu.Unlock()
+	if !kept {
+		t.Fatal("the reconnect dropped the state of a route VPP did not confirm")
+	}
+	handle := svc.handles[0]
+	handle.ch <- bfdapi.StateChange{Key: handle.key, State: bfdapi.StateDown, When: time.Now()}
+	awaitNextHop(t, rm, key, "inactive after BFD Down", func(n nhState) bool { return !n.active })
+
+	rm.mu.Lock()
+	removed := len(backend.removed)
+	rm.mu.Unlock()
+	if removed != 1 {
+		t.Errorf("VPP received %d removals, want 1", removed)
+	}
+	if _, active := reports.timeoutWarning(); active {
+		t.Error("the warning is still active after VPP confirmed the removal")
+	}
+}
+
+// VALIDATES: after a reconnect to a silent VPP, the one route static asked for
+// says that VPP did not answer, the others say that Ze did not send them, and
+// each has one row in show rib static. The next reconnect sends each route once.
+// PREVENTS: a list of skipped routes in which none is the one VPP was asked
+// for, because a second attempt replaced its reason.
+func TestStaticReconnectKeepsTheReasonOfTheRouteAsked(t *testing.T) {
+	routes := []staticRoute{lnsRoute("10.0.0.0/24"), lnsRoute("10.0.1.0/24"), lnsRoute("10.0.2.0/24")}
+	backend := &muteBackend{}
+	rm := openOnVPP(t, backend, nil, routes...)
+	reports := newReportRig(t, rm)
+
+	backend.mute = true
+	backend.asked = 0
+	rm.reinstallAfterVPPRestart()
+	if backend.asked != 1 {
+		t.Errorf("the reconnect sent %d requests to a silent VPP, want 1", backend.asked)
+	}
+	unanswered, notAsked := 0, 0
+	for _, reason := range skippedReasons(rm) {
+		if strings.HasPrefix(reason, errBackendReplyTimeout.Error()) {
+			unanswered++
+		}
+		if reason == errBackendNotAsked.Error() {
+			notAsked++
+		}
+	}
+	if unanswered != 1 {
+		t.Errorf("%d routes say that VPP did not answer for them, want 1", unanswered)
+	}
+	if notAsked != 2 {
+		t.Errorf("%d routes say that Ze did not send them, want 2", notAsked)
+	}
+	rows := rm.ribRows(&ribrows.Query{})
+	if len(rows) != len(routes) {
+		t.Errorf("show rib static answers %d rows, want one for each of %d routes", len(rows), len(routes))
+	}
+	for i := range rows {
+		if !rowSkipped(&rows[i]) {
+			t.Errorf("the row of %s is not marked skipped", rows[i].Prefix)
+		}
+		if rows[i].Selected {
+			t.Errorf("the row of %s is selected, and VPP did not confirm it", rows[i].Prefix)
+		}
+	}
+
+	backend.mute = false
+	backend.asked = 0
+	rm.reinstallAfterVPPRestart()
+	if backend.asked != len(routes) {
+		t.Errorf("the healthy reconnect sent %d requests, want %d", backend.asked, len(routes))
+	}
+	if left := skippedReasons(rm); len(left) != 0 {
+		t.Errorf("still skipped: %v", left)
+	}
+	if _, active := reports.timeoutWarning(); active {
+		t.Error("the warning is still active after VPP took every route")
+	}
+}
+
+// VALIDATES: the log says that VPP confirmed the routes when it did. When the
+// interface backend changes first, the warning goes away and the log does not
+// say so. Each case sends the daemon one raise and one clear.
+// PREVENTS: a log line that tells the operator VPP is clean while it can still
+// have the routes.
+func TestStaticLogsAConfirmationOnlyWhenVPPConfirmed(t *testing.T) {
+	const confirmed = "VPP confirmed every static route"
+	routes := []staticRoute{lnsRoute("10.0.0.0/24")}
+	for _, tc := range []struct {
+		name      string
+		dataPlane string
+		want      bool
+	}{
+		{"VPP takes the route", dataPlaneVPP, true},
+		{"the interface backend changes", dataPlaneKernel, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sink bytes.Buffer
+			previous := logger()
+			t.Cleanup(func() { setLogger(previous) })
+			setLogger(slog.New(slog.NewTextHandler(&sink, nil)))
+
+			vpp := &muteBackend{mute: true}
+			rm := newRouteManager(nil)
+			rm.setBackendOpener(func(plane string) (routeBackend, error) {
+				if plane == dataPlaneVPP {
+					return vpp, nil
+				}
+				return &muteBackend{}, nil
+			})
+			reports := newReportRig(t, rm)
+			if err := rm.applyRoutesForDataPlane(routes, dataPlaneVPP); err != nil {
+				t.Fatalf("applyRoutesForDataPlane: %v", err)
+			}
+			if _, active := reports.timeoutWarning(); !active {
+				t.Fatalf("no active warning %s while VPP is silent", doctorCodeVPPTimeout)
+			}
+
+			vpp.mute = !tc.want
+			if err := rm.applyRoutesForDataPlane(routes, tc.dataPlane); err != nil {
+				t.Fatalf("applyRoutesForDataPlane: %v", err)
+			}
+			if _, active := reports.timeoutWarning(); active {
+				t.Error("the warning is still active")
+			}
+			if got := reports.reports(); got != 2 {
+				t.Errorf("%d reports reached the daemon, want a raise and a clear", got)
+			}
+			if got := strings.Contains(sink.String(), confirmed); got != tc.want {
+				t.Errorf("the log says %q: %v, want %v; log:\n%s", confirmed, got, tc.want, sink.String())
+			}
+		})
+	}
 }
 
 // VALIDATES: the plugin stop sends one request to a silent VPP, whatever the

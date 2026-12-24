@@ -127,10 +127,20 @@ func (rm *routeManager) ribRows(query *ribrows.Query) []ribRow {
 	defer rm.mu.Unlock()
 
 	routes := make([]ribRoute, 0, len(rm.routes)+len(rm.skipped))
-	for _, rs := range rm.routes {
-		routes = append(routes, ribRoute{route: &rs.route, members: rs.nhStates, programmed: rs.programmed})
+	for key, rs := range rm.routes {
+		entry := ribRoute{route: &rs.route, members: rs.nhStates, programmed: rs.programmed}
+		// VPP did not confirm a held route that is also skipped (reprogramLocked),
+		// so none of its paths is known to be installed.
+		if sk, open := rm.skipped[key]; open {
+			entry.programmed = nil
+			entry.skipReason = sk.reason
+		}
+		routes = append(routes, entry)
 	}
 	for key := range rm.skipped {
+		if rm.routes[key] != nil {
+			continue
+		}
 		sk := rm.skipped[key]
 		routes = append(routes, ribRoute{route: &sk.route, skipReason: sk.reason})
 	}
@@ -149,8 +159,9 @@ func (rm *routeManager) ribRows(query *ribrows.Query) []ribRow {
 // outlive the lock ribRows holds.
 type ribRoute struct {
 	route *staticRoute
-	// members is the programmed route's per-next-hop state; nil for a
-	// skipped route, whose next hops were never members of anything.
+	// members is the per-next-hop state of a route static holds, also while VPP
+	// has not confirmed it; nil for any other skipped route, whose next hops
+	// were never members of anything.
 	members []nhState
 	// programmed is the route as last installed, its next hops narrowed to
 	// the active members; nil while nothing of it is installed.
@@ -257,8 +268,8 @@ func (r *ribRoute) appendRows(rows []ribRow, query *ribrows.Query) []ribRow {
 }
 
 // memberActive answers whether the i-th next hop is an active member. A
-// skipped route holds no member state (members is nil), and none of its next
-// hops is active, since nothing of it was programmed.
+// route static does not hold has no member state (members is nil), and none of
+// its next hops is active, since nothing of it was programmed.
 func (r *ribRoute) memberActive(i int) bool {
 	if i < len(r.members) {
 		return r.members[i].active

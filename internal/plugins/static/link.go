@@ -79,8 +79,8 @@ func (rm *routeManager) ensureLinkLocked(name string) *linkWatch {
 // pruneLinksLocked cancels the watch of every name no route in rm.routes uses
 // any more. rm.routes is the committed set, so an apply and the rollback that
 // re-applies the previous set both leave exactly the watches their routes
-// need. A skipped route is not in rm.routes: it is re-attempted only on the
-// next apply, which subscribes again.
+// need. A skipped route that is not in rm.routes needs none: the apply that
+// tries it again subscribes again.
 //
 // REQUIRES: the caller holds rm.mu.
 func (rm *routeManager) pruneLinksLocked() {
@@ -172,7 +172,7 @@ func (rm *routeManager) setLinkLocked(w *linkWatch, up bool, index int) {
 		if !markDevice(rs, w.name, up, moved) {
 			continue
 		}
-		if err := rm.programRouteLocked(rs); err != nil {
+		if err := rm.reprogramLocked(rs); err != nil {
 			logger().Warn("static: reprogramming after a device change failed",
 				"prefix", rs.route.Prefix, "table", rs.route.Table, "interface", w.name, "up", up, "error", err)
 		}

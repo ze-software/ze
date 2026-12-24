@@ -17,7 +17,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        doctorCodeRouteSkipped,
 		Title:       "Static route skipped (rest of section kept programmed)",
-		Description: "The running static plugin could not program one or more routes (an absent device, an absent interface backend, or an unresolvable next-hop) and skipped them so the rest of the static section stayed programmed. A skipped prefix is unrouted until its dependency appears; it is re-attempted on the next config apply and clears once it programs. Run `show rib static | skipped` to see which prefixes are skipped and why, then fix the offending next-hop or create the missing device or interface backend.",
+		Description: "The running static plugin could not program one or more routes (an absent device, an absent interface backend, an unresolvable next-hop, or a VPP that did not answer) and skipped them so the rest of the static section stayed programmed. A skipped prefix is unrouted until its dependency appears, except when VPP did not answer: VPP can then still have the route. Ze tries the route again at the next commit that changes a static route, a routing table, BFD or an interface, and when VPP reconnects if the route is in a named table. It clears once it programs. Run `show rib static | skipped` to see which prefixes are skipped and why, then fix the offending next-hop or create the missing device or interface backend.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-static-route-skipped"},
 	},
 	{

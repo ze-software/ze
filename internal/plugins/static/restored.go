@@ -15,7 +15,8 @@ const reinstallFix = "ze request plugin restart static"
 // programs them again from the Loc-RIB. A manager on the kernel data plane does
 // nothing. A route VPP refuses is logged and recorded as skipped, as at a
 // commit, and a route skipped before is tried again. When VPP does not answer,
-// it stops asking, as at a commit (sendLocked).
+// it stops asking, as at a commit (sendLocked), and each route keeps the state
+// of its next hops (reprogramLocked).
 func (rm *routeManager) reinstallAfterVPPRestart() {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
@@ -33,14 +34,18 @@ func (rm *routeManager) reinstallAfterVPPRestart() {
 		rm.backendPlane = ""
 	}
 
-	// applyRouteLocked changes both maps, so each loop reads a copy.
+	// applyRouteLocked changes both maps, so each loop reads a copy. A skipped
+	// route static still holds is sent by the first loop alone.
 	skipped := maps.Clone(rm.skipped)
+	for key := range rm.routes {
+		delete(skipped, key)
+	}
 	for _, rs := range maps.Clone(rm.routes) {
 		if rs.route.inMainTable() {
 			continue
 		}
 		rs.programmed = nil
-		if err := rm.programRouteLocked(rs); err == nil {
+		if rm.sendAgainLocked(rs) {
 			continue
 		}
 		// The full apply of this one route records the skip and its reason.

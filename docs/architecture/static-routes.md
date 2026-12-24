@@ -410,19 +410,36 @@ answering VPP is not affected, and main-table routes never are.
 on the request later. `unansweredRoutes.routes` holds each such route until VPP
 confirms it. The next pass that applies the configuration, or follows a
 reconnect, sends the route again even when its configuration did not change, and
-withdraws one that left the configuration or is skipped. A change of the
-interface backend away from VPP forgets them, with a log line that names them.
+withdraws one that left the configuration or is skipped. A commit reaches static
+when it changes a static route, a routing table, BFD or an interface
+(`ConfigRoots`, `ConfigReads`). A BFD or device event sends only the routes it
+changes. A change of the interface backend away from VPP forgets the open
+routes, with a log line that names them. The warning then clears, and the log
+does not say that VPP confirmed them.
+
+**A route static already held keeps its state while it is open.**
+`reprogramLocked` lists it in `skipped` with the reason and leaves its
+`routeState` in `routes`, so its BFD sessions and link watches go on. A resend
+goes through that state (`sendAgainLocked`), so a next hop that BFD holds down
+stays out of the route. Only a refusal leads to a full apply, which builds new
+state. When VPP leaves a reconnect unanswered, the route static asked for says
+that VPP did not answer, and the others say that Ze did not send them. When the
+last next hop of an open route goes down, static withdraws the route from VPP,
+also when no install was confirmed.
 
 While a route is open, `doctor-static-vpp-timeout` is an active warning on the
-report bus. It is raised through the SDK report queue, so a forked static raises
-it too, and it clears when the last route is confirmed.
+report bus, and it clears when no route is open any more.
 `ze_static_vpp_reply_timeouts_total` counts the requests VPP left unanswered, not
 the routes static then did not send. No timer sends the routes again.
-<!-- source: internal/plugins/static/unanswered.go -- sendLocked, withdrawUnansweredLocked, reportUnansweredLocked -->
+
+A forked static never meets a missing answer. Its process holds no VPP
+connection, so it opens no channel, skips every named-table route and raises
+`doctor-static-vpp-channel`.
+<!-- source: internal/plugins/static/unanswered.go -- sendLocked, reprogramLocked, sendAgainLocked, withdrawLeftoverLocked, withdrawUnansweredLocked, abandonUnansweredLocked, reportUnansweredLocked -->
 <!-- source: internal/plugins/static/backend_vpp_linux.go -- asReplyTimeout -->
 <!-- source: internal/plugins/static/register.go -- applyBudgetSeconds -->
-<!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP, TestStaticRemovesARouteVPPDidNotConfirm, TestStaticSendsAgainAfterAnUnansweredBFDChange -->
-<!-- test: internal/plugins/static/backend_vpp_linux_test.go TestStaticReportsWedgedDataplaneAndKeepsIsolation, TestRejectionIsNotAWedgedDataplane -->
+<!-- test: internal/plugins/static/unanswered_test.go TestStaticStopsAskingASilentVPP, TestStaticRemovesARouteVPPDidNotConfirm, TestStaticSendsAgainAfterAnUnansweredBFDChange, TestStaticResendKeepsHeldNextHopOut, TestStaticBFDDownWithdrawsARouteVPPDidNotConfirm, TestStaticReconnectKeepsTheReasonOfTheRouteAsked, TestStaticLogsAConfirmationOnlyWhenVPPConfirmed -->
+<!-- test: internal/plugins/static/backend_vpp_linux_test.go TestStaticReportsWedgedDataplaneAndKeepsIsolation, TestRejectionIsNotAWedgedDataplane, TestStaticApplyBudgetFollowsReplyLimit -->
 
 ### A path with no next-hop address
 
@@ -456,7 +473,9 @@ and is not resolved. A netlink error on a main-table route is reported by the FI
 A skipped route is kept out of the diff baseline, so the next apply retries it
 and it clears once its device or backend appears. The skip is visible, never
 silent: `show rib static | skipped` lists each such route with its `skip-reason`, and the
-`doctor-static-route-skipped` check reports it too.
+`doctor-static-route-skipped` check reports it too when static runs in the
+daemon's process. A route VPP did not answer for is the exception: static can
+still hold its state ([A VPP that does not answer](#a-vpp-that-does-not-answer)).
 
 Replacing a live route with a now-unresolvable next hop skips the new route and
 withdraws the old one, so that prefix is consistently unrouted across the FIB,

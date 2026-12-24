@@ -457,12 +457,24 @@ routes are not affected. `ze show warnings` lists `doctor-static-vpp-timeout`
 with the routes, and `show rib static | skipped` gives a `skip-reason` that says
 VPP did not answer. VPP may or may not have the first route, because it can act
 on the request later. Ze sends the routes again at the next commit that changes a
-static route or an interface, and when VPP reconnects. To send them now, check
-that VPP answers (`vppctl show version`), then run
+static route, a routing table, BFD or an interface, and when VPP reconnects. A
+next hop that BFD holds down stays out of a route that Ze sends again. To send
+the routes now, check that VPP answers (`vppctl show version`), then run
 `ze request plugin restart static`. The warning goes away when VPP confirms the
-routes. `ze.vpp.reply-timeout` changes the 10 seconds
-([environment variables](environment-variables.md)).
-<!-- source: internal/plugins/static/unanswered.go -- sendLocked, reportUnansweredLocked -->
+routes. It also goes away when you change `interface backend`, because static no
+longer programs routes in VPP. The log then names the routes that VPP may still
+have.
+
+`ze.vpp.reply-timeout` changes the 10 seconds
+([environment variables](environment-variables.md)). A value above about 6
+seconds helps only while VPP still answers Ze's check that it is alive, and a
+commit ends after 30 seconds whatever the value is.
+
+When static runs as a separate process, it has no connection to VPP. It skips
+every named-table route under `interface backend vpp`, and Ze reports
+`doctor-static-vpp-channel` instead of the warning above.
+<!-- source: internal/plugins/static/unanswered.go -- sendLocked, reprogramLocked, reportUnansweredLocked -->
+<!-- source: internal/plugins/static/inject.go -- resentLocked, reportVPPChannelFailure -->
 
 When your config selects a data plane no plugin programs, or one this build
 was compiled without, ze refuses to start or reload it, and `ze doctor` reports

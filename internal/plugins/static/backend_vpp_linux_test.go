@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	staticvpp "github.com/ze-software/ze/internal/plugins/static/vpp"
 )
@@ -423,6 +424,29 @@ func assertNoTimeout(t *testing.T, err error) {
 	}
 	if errors.Is(err, core.ErrReplyTimeout) {
 		t.Errorf("%v matches core.ErrReplyTimeout", err)
+	}
+}
+
+// VALIDATES: AC-12 for static. The time static asks a commit for follows
+// ze.vpp.reply-timeout: 12 seconds at the default limit and 62 at the highest
+// one, each more than the limit.
+// PREVENTS: an operator who raises the limit, and whose commits are then undone
+// at a deadline that did not move with it.
+func TestStaticApplyBudgetFollowsReplyLimit(t *testing.T) {
+	for set, want := range map[string]int{"": 12, "60s": 62} {
+		t.Run(set, func(t *testing.T) {
+			t.Setenv("ze.vpp.reply-timeout", set)
+			env.ResetCache()
+			t.Cleanup(env.ResetCache)
+
+			got := applyBudgetSeconds()
+			if got != want {
+				t.Errorf("apply budget = %d seconds, want %d", got, want)
+			}
+			if limit := vppcomp.ReplyTimeout(); time.Duration(got)*time.Second <= limit {
+				t.Errorf("apply budget = %d seconds, want more than the reply timeout %v", got, limit)
+			}
+		})
 	}
 }
 

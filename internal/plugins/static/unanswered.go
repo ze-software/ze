@@ -45,8 +45,12 @@ type unansweredRoutes struct {
 	// reported is the message of the warning on the report bus, or "" while
 	// there is no warning.
 	reported string
+	// abandoned is true when static forgot open routes because the interface
+	// backend changed, so the warning goes away without an answer of VPP. The
+	// next raise resets it.
+	abandoned bool
 	// refused is set when the daemon did not take the last raise or clear, so
-	// the next pass sends it again. The report queue's worker sets it.
+	// the next pass sends that report again. The report queue's worker sets it.
 	refused atomic.Bool
 }
 
@@ -109,9 +113,75 @@ func (rm *routeManager) confirmedLocked(key routeKey) bool {
 	return !open
 }
 
+// unanswered reports whether err leaves the state of a route in VPP unknown:
+// VPP did not answer for it, or static did not ask because VPP was silent.
+func unanswered(err error) bool {
+	return errors.Is(err, errBackendReplyTimeout) || errors.Is(err, errBackendNotAsked)
+}
+
+// reprogramLocked programs a route static already holds, after an event or to
+// send it again. When VPP does not answer, the route is listed as skipped with
+// the reason, and rs stays in rm.routes: its BFD sessions and link watches go
+// on, so a later resend leaves out a next hop that BFD holds down.
+//
+// REQUIRES: the caller holds rm.mu, inside a pass.
+func (rm *routeManager) reprogramLocked(rs *routeState) error {
+	key := routeKey{table: rs.route.Table, prefix: rs.route.Prefix}
+	err := rm.programRouteLocked(rs)
+	if err == nil {
+		err = rm.withdrawLeftoverLocked(key)
+	}
+	if err == nil {
+		delete(rm.skipped, key)
+		return nil
+	}
+	if unanswered(err) {
+		rm.skipped[key] = skippedRoute{route: rs.route, reason: err.Error()}
+	}
+	return err
+}
+
+// withdrawLeftoverLocked removes the route of key from VPP when it is still open
+// after programRouteLocked succeeded. That is a route with no active next hop,
+// which Ze did not count as installed and VPP can still have. A refusal is an
+// answer: there is nothing else to remove, so it is logged and not returned.
+//
+// REQUIRES: the caller holds rm.mu, inside a pass.
+func (rm *routeManager) withdrawLeftoverLocked(key routeKey) error {
+	if rm.confirmedLocked(key) {
+		return nil
+	}
+	r := rm.unanswered.routes[key]
+	err := rm.withdrawProgrammed(r)
+	if err == nil {
+		return nil
+	}
+	logger().Warn("static: VPP may still have a route that has no active next hop",
+		"code", doctorCodeVPPTimeout, "prefix", r.Prefix, "table", r.Table, "error", err, "fix", reinstallFix)
+	if rm.confirmedLocked(key) {
+		return nil
+	}
+	return err
+}
+
+// sendAgainLocked sends a route static already holds once more, and reports
+// whether its state in rm.routes stands. It does not when the route was refused:
+// the caller MUST then apply the route in full (applyRouteLocked).
+//
+// REQUIRES: the caller holds rm.mu, inside a pass.
+func (rm *routeManager) sendAgainLocked(rs *routeState) bool {
+	err := rm.reprogramLocked(rs)
+	if err == nil {
+		return true
+	}
+	return unanswered(err)
+}
+
 // withdrawUnansweredLocked removes from VPP each open route Ze does not want
-// there: one that left the configuration, or that is skipped. A pass calls it
-// after it sent its own routes, which settle every open route Ze does want.
+// there: one that left the configuration, or that is skipped. A commit, a
+// reconnect and the stop call it after they sent every route, which settles each
+// open route Ze does want. A BFD or device event MUST NOT call it: that event
+// sends only the routes it changes, and the others can still be wanted.
 //
 // REQUIRES: the caller holds rm.mu, inside a pass.
 func (rm *routeManager) withdrawUnansweredLocked() {
@@ -149,6 +219,7 @@ func (rm *routeManager) abandonUnansweredLocked() {
 	logger().Warn("static: the interface backend changed before VPP confirmed that these routes are gone, so VPP may still have them",
 		"code", doctorCodeVPPTimeout, "routes", rm.unansweredNamesLocked(), "fix", abandonedFix)
 	clear(rm.unanswered.routes)
+	rm.unanswered.abandoned = true
 }
 
 // unansweredNamesLocked names the open routes in a fixed order, at most
@@ -183,8 +254,10 @@ func (rm *routeManager) unansweredNamesLocked() string {
 }
 
 // reportUnansweredLocked raises doctorCodeVPPTimeout while a route is open,
-// again when the routes change, and clears it once VPP confirmed them all. It
-// goes through the SDK queue, so it reaches the daemon from a forked static too.
+// again when the routes change, and clears it once none is open: VPP confirmed
+// them all, or static forgot them (abandonUnansweredLocked). Only a static in
+// the daemon's process meets this: a forked one has no VPP connection, and
+// raises doctorCodeVPPChannel instead.
 //
 // REQUIRES: the caller holds rm.mu.
 func (rm *routeManager) reportUnansweredLocked() {
@@ -211,9 +284,14 @@ func (rm *routeManager) reportUnansweredLocked() {
 		if queueErr != nil {
 			rm.unanswered.refused.Store(true)
 		}
-		logger().Info("static: VPP confirmed every static route it had left unanswered", issuequeue.Outcome(queueErr))
+		outcome := "static: VPP confirmed every static route it had left unanswered"
+		if rm.unanswered.abandoned {
+			outcome = "static: the warning about VPP answers is cleared, because static no longer programs routes in VPP"
+		}
+		logger().Info(outcome, issuequeue.Outcome(queueErr))
 		return
 	}
+	rm.unanswered.abandoned = false
 	queueErr := rm.issues.RaiseWarning(doctorCodeVPPTimeout, unansweredSubject, message, reinstallFix, failed)
 	if queueErr != nil {
 		rm.unanswered.refused.Store(true)

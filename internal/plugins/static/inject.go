@@ -86,7 +86,11 @@ type routeKey struct {
 // reason. Per-route isolation (spec-fixit-static-per-route-isolation) keeps a
 // failing route out of the FIB and the diff baseline while surfacing it here so
 // `show rib static` and the doctor check can report it. A skipped route is
-// re-attempted on the next apply and clears once it programs.
+// re-attempted on the next apply, and after a VPP reconnect when its table is a
+// named one. It clears once it programs.
+//
+// A route static held before VPP stopped answering is here and in rm.routes
+// (reprogramLocked): its state there keeps its BFD sessions and link watches.
 type skippedRoute struct {
 	route  staticRoute
 	reason string
@@ -338,6 +342,9 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 			existing.route.TableName = r.TableName
 			continue
 		}
+		if rm.resentLocked(existing, r) {
+			continue
+		}
 		if err := rm.applyRouteLocked(r); err != nil {
 			logger().Warn("static: route skipped, kept rest of section",
 				"prefix", r.Prefix, "table", r.Table, "reason", err)
@@ -362,6 +369,23 @@ func (rm *routeManager) installedLocked(key routeKey, r staticRoute) bool {
 		return false
 	}
 	return rm.confirmedLocked(key) && routesEqual(existing.route, r)
+}
+
+// resentLocked sends r again through existing, the state static holds for it
+// while VPP has not confirmed it, so each next hop keeps what BFD and its device
+// say. It reports false when r needs a full apply: r is new or changed, or was
+// refused.
+//
+// REQUIRES: the caller holds rm.mu, inside a pass.
+func (rm *routeManager) resentLocked(existing *routeState, r staticRoute) bool {
+	if existing == nil {
+		return false
+	}
+	if !routesEqual(existing.route, r) {
+		return false
+	}
+	existing.route.TableName = r.TableName
+	return rm.sendAgainLocked(existing)
 }
 
 func (rm *routeManager) applyRouteLocked(r staticRoute) error {
@@ -592,7 +616,7 @@ func (rm *routeManager) watchBFD(key routeKey, nhIdx int, handle bfdapi.SessionH
 
 			if nhs.refresh() {
 				rm.beginPassLocked()
-				_ = rm.programRouteLocked(rs)
+				_ = rm.reprogramLocked(rs)
 				rm.endPassLocked()
 				logger().Info("static: BFD state change",
 					"prefix", key.prefix,
@@ -652,7 +676,7 @@ func (rm *routeManager) endVanishedBFDSession(key routeKey, nhIdx int, handle bf
 	}
 	rm.beginPassLocked()
 	defer rm.endPassLocked()
-	if err := rm.programRouteLocked(rs); err != nil {
+	if err := rm.reprogramLocked(rs); err != nil {
 		logger().Warn("static: reprogramming after the BFD engine stopped failed",
 			"prefix", key.prefix, "table", key.table, "error", err)
 	}
