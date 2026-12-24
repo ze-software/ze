@@ -84,6 +84,10 @@ And on VPP running as Ze's user rather than as root:
 > With systemd we can make sure that the permissions are correct for the program
 > to run even if the files are owned by Z.
 
+And on a machine without Ze's VPP:
+
+> Yes, if the user doesn't install our VPP, we refuse to run the backend.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
