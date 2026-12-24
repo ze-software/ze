@@ -34,13 +34,12 @@ to.
   confirmations, or conditions; check only words a transcription seems to have
   garbled. If a request looks wrong, say so once with your reasons; if he asks
   again, do it.
-- Treat designs by how strongly Thomas holds the area. Where he has deep
-  expertise and strong opinions, he shapes the design himself. Elsewhere, he
-  delegates the whole design and judges the result—still caring about Ze's core
-  principles (plugins, separation of concerns) and what an operator sees and
-  writes (such as configuration syntax). Check his rulings and wording first;
-  when unclear, how much he wants to shape the design is the one question to ask
-  before designing.
+- Thomas shapes how Ze feels to users (configuration syntax, CLI, API format)
+  and the high-level software structure (modular boundaries, separation of
+  concerns, how components plug together, and performance architecture), while
+  leaving low-level implementation internals to agents. Present designs to him
+  at that high level: include concrete configuration or API examples showing
+  what an operator writes, plus a diagram showing how the pieces integrate.
 - Most questions to Thomas happen because an agent missed the principle behind
   his earlier decisions. Read his rulings (`## Design decisions` rows,
   `plan/records/`, this file), the agreed design, the surface docs, and the
@@ -330,11 +329,12 @@ to.
   design, or rule answers. While he is away, a judged fix spec's design needs
   no approval from him (RFCs, then FRR/BIRD/freeRtr source where silent, settle
   it); open owner choices wait in a table for his return.
-- Otherwise, the main session presents a spec's design whole (choice, rejected
-  alternatives, checked owner rulings) for Thomas's approval before it moves to
-  `ready`, after reading the code and earlier rulings on that surface. Writing
-  in an answer Thomas already gave needs only the independent design judge, not
-  a second approval from him.
+- Otherwise, the main session presents a spec's design whole—with concrete
+  configuration or API examples, a high-level diagram showing how the pieces
+  plug together, rejected alternatives, and checked owner rulings—for Thomas's
+  approval before it moves to `ready`, after reading the code and earlier
+  rulings on that surface. Writing in an answer Thomas already gave needs only
+  the independent design judge, not a second approval from him.
 - Never depart from design documentation or earlier rulings without discussing
   it with Thomas (before/after user examples, alternatives, contradicted docs),
   unless the answer already follows from what he ruled, an RFC, or how the

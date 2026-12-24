@@ -3,9 +3,9 @@
 Thomas asked for guidelines rooted in the underlying cause rather than lists of
 orders (programs carry instructions; AI gets guidelines and directions), and for
 fewer rules. The first pass landed through `617c2880ff`; a second pass
-(2026-12-24, `75fdc43e33` through the `commands`/`completion`/`planning` render
-commit) condensed `ai/META-DECISIONS.md`, the six untouched `CORE.md` rules,
-and `commands`, `completion`, and `planning`. No spec owns the rest, and
+(2026-12-24, `75fdc43e33`, `a9e34f8f5c`, `323116c515`, `901842739b`,
+`66ae9108a0`) condensed `ai/META-DECISIONS.md`, the six untouched `CORE.md`
+rules, and `commands`, `completion`, and `planning`. No spec owns the rest, and
 nothing here is ordered: it waits until he returns to it.
 
 ## Done
@@ -20,9 +20,15 @@ nothing here is ordered: it waits until he returns to it.
   points; keeping all hard bans and gated slugs).
 - Previously done: `pre-release`, `precommit-verify`, `rule-format`
   (`7dc90b5cfc`, `574ae1b11b`, `617c2880ff`).
-- Heaviest routed rules (`commands`, `completion`, `planning`): condensed
-  around root causes, retiring 18 redundant points while keeping all 11 gated
-  slugs intact.
+- Heaviest routed rules (`commands`, `completion`, `planning`, `901842739b`,
+  `66ae9108a0`): condensed around root causes, retiring 18 redundant points
+  while keeping all 11 gated slugs intact.
+- Thomas clarified how he reviews designs (recorded in `ai/META-DECISIONS.md`):
+  he shapes user feel (configuration syntax, CLI, API format) and high-level
+  software structure (module boundaries, separation of concerns, integration,
+  performance architecture), leaving low-level internals to agents. Designs
+  presented to him include concrete configuration or API examples and a
+  high-level diagram showing how pieces plug together.
 
 ## Still to rewrite
 
@@ -40,13 +46,11 @@ Take one root cause at a time and keep the git bans and gated hooks absolute.
 
 ## Questions put to Thomas and not answered
 
-1. Which areas he shapes himself and which he delegates (OSPF, IS-IS, L2TP,
-   IPsec and the firewall were the examples). The planning rules still require
-   his approval of every design, which contradicts the delegation he described.
-2. Whether to restore a separate clause under design questions saying an answer
-   shows the configuration an operator would write. (The requirement is already
-   present under "Reports and messages" in `ai/META-DECISIONS.md`.)
-3. Whether he accepts the three substitute tests in
+1. Whether specs that only touch internal implementation (changing no user
+   configuration, API format, or module boundary) should bypass the terminal
+   approval gate (`writeSpecReady` / `ai/rules/planning.md`) once an
+   independent design judge approves them.
+2. Whether he accepts the three substitute tests in
    `spec-wire-edit-2-deferred-ci-substitution`.
 
 ## Not a task
