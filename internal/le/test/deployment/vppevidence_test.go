@@ -10,7 +10,8 @@ import (
 // ordered producer population.
 //
 // VALIDATES: the eight legacy effective-VPP scenarios, mpls-label-pop,
-// fib-ecmp and fib-stale-sweep are represented as data, in execution order.
+// fib-ecmp, fib-stale-sweep and fib-vrf-table are represented as data, in
+// execution order.
 // PREVENTS: a scenario disappearing while the command still reports a pass.
 func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 	want := []string{
@@ -20,6 +21,7 @@ func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 		VPPScenarioMPLSLabelPop,
 		VPPScenarioFIBECMP,
 		VPPScenarioFIBStaleSweep,
+		VPPScenarioFIBVRFTable,
 		VPPScenarioTrafficInterface,
 		VPPScenarioTrafficProtocol,
 		VPPScenarioTrafficDSCP,
@@ -33,8 +35,8 @@ func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("scenarioRuns() = %v, want %v", got, want)
 	}
-	if len(want) != 11 {
-		t.Fatalf("the absolute scenario count is %d, want 11", len(want))
+	if len(want) != 12 {
+		t.Fatalf("the absolute scenario count is %d, want 12", len(want))
 	}
 }
 
@@ -170,7 +172,7 @@ func TestVPPBuildErrorsStayOperatingErrors(t *testing.T) {
 // TestVPPSelectedScenariosFilterAndOrder validates scenario filtering,
 // declaration-order preservation, and conditional IPsec probe selection.
 //
-// VALIDATES: an empty selector runs all eleven scenarios; a non-empty selector
+// VALIDATES: an empty selector runs all twelve scenarios; a non-empty selector
 // runs only the named scenarios in declaration order and drops the IPsec probe
 // build whenever ipsec is not selected.
 // PREVENTS: scenario filtering reordering steps, duplicating runs, or forcing
@@ -181,8 +183,8 @@ func TestVPPSelectedScenariosFilterAndOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty selection failed: %v", err)
 	}
-	if len(all) != 11 {
-		t.Fatalf("empty selection returned %d scenarios, want 11", len(all))
+	if len(all) != 12 {
+		t.Fatalf("empty selection returned %d scenarios, want 12", len(all))
 	}
 	if !needsIPsecProbe(all) {
 		t.Fatal("default selection did not request the IPsec probe")

@@ -954,9 +954,9 @@ and require the packet proof to pass before claiming closure.
 <!-- source: internal/le/test/deployment/vpp_srv6_oracle_integration_linux_test.go -- TestVPPSRv6StateOracle, TestVPPSRv6PacketOracle -->
 <!-- source: internal/le/test/deployment/vpp_srv6_integration_test.go -- TestVPPSRv6ServiceRoute -->
 
-## Real VPP label pop, ECMP, and stale-sweep proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`)
+## Real VPP label pop, ECMP, stale-sweep and route-table proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`, `fib-vrf-table`)
 
-`./le test deployment vpp` runs eleven scenarios in order against one VPP
+`./le test deployment vpp` runs twelve scenarios in order against one VPP
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
@@ -983,7 +983,7 @@ come from VPP's own CLI and two from `ze cli -c "show mpls forwarding | json"`:
 | `removed` | `show mpls fib table 0` | After the configuration loses `ldp { }` and the running daemon gets SIGHUP, the label has neither entry |
 | `mpls-forwarding-removed` | `ze cli -c "show mpls forwarding \| json"` | After the reload removes `ldp { }`, the LDP label no longer appears in `show mpls forwarding` |
 
-Two FIB parity scenarios follow `mpls-label-pop`:
+Three FIB scenarios follow `mpls-label-pop`:
 
 - **`fib-ecmp`** (`ecmp-installed`, `member-withdrawn`, `withdrawn`): installs
   a two-path static ECMP route (`10.28.0.0/24` via `10.28.98.1` and
@@ -996,6 +996,24 @@ Two FIB parity scenarios follow `mpls-label-pop`:
   route, confirms the orphan survives in VPP, starts a second Ze with only a
   control route (`10.29.1.0/24`), waits past the 30-second sweep window for
   `10.29.0.0/24` to disappear, and confirms the live control route remains.
+- **`fib-vrf-table`** (`main-table-installed`, `instance-table-installed`,
+  `next-hop-table`, `not-in-table-0`, `instance-table-withdrawn`,
+  `withdrawn`): runs Ze with `fib { vpp { table-id 7; } }` and installs
+  `10.31.0.0/24` in the main route table and in route table 1001, through
+  different next hops. VPP must hold the first in table 7 and the second in
+  table 1001, and must hold neither in table 0. A route of table 1001 whose next
+  hop is in the main table must have that next hop looked up in VPP table 7.
+  The withdrawal from table 1001 must leave table 7 unchanged.
+
+The harness creates VPP tables 7 and 1001 for `fib-vrf-table`, with one
+addressed loopback in each, so each next hop resolves in one table only. The
+route source is a plugin, `le test fixture vpp/real-vpp-route-tables`, run by the
+Linux `le` inside the container: a static route of a named table reaches VPP
+through the static plugin's own backend, never through fib-vpp. An absence check
+passes only when VPP printed the header of the table that was asked for, so an
+empty answer proves nothing. A fib-vpp writer that ignores the route's table
+fails `instance-table-installed`, and one that ignores `table-id` fails
+`main-table-installed`. The scenario installs no SRv6 steering.
 
 The parsers follow VPP's formatters in FDio/vpp v26.06, the release of the
 `ligato/vpp-base:26.06-release` image. `mpls_fib_show` prints each entry with
@@ -1023,6 +1041,8 @@ The daemon binary is rebuilt by the run itself, so reverting the source and
 rerunning `./le test deployment vpp` is enough to show it.
 <!-- source: internal/le/test/deployment/vppevidencempls.go -- runMPLSLabelPop, singlePoppedLabel, traceMPLSFrame, vppMPLSInputEnabled, queryMPLSForwarding -->
 <!-- source: internal/le/test/deployment/vppevidencefib.go -- runFIBECMP, runFIBStaleSweep, vppFIBSourceNextHops -->
+<!-- source: internal/le/test/deployment/vppevidencefibtable.go -- runFIBVRFTable, createTableLoopback, vppFIBTableIndex, vppFIBTableHolds, vppFIBTableLacks, vppFIBTableConfig -->
+<!-- source: internal/test/fixture/vpp_fixture_route_table_real.go -- realVPPTableProducer -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- VPP, selectedScenarioRuns -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig, vppStaticFIBConfig -->
 

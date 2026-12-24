@@ -1,6 +1,7 @@
 // Design: docs/architecture/fib/fib-vpp-route-ownership.md -- real VPP ECMP and stale IP route sweep proofs
 // Overview: vppevidence.go -- the shared container and ordered scenario dispatch
 // Related: vppevidencescenarios.go -- vppStaticFIBConfig and the fixed prefixes and next-hops
+// Related: vppevidencefibtable.go -- the fib-vrf-table producer, which reads the same entry format
 //
 // fib-ecmp proves that fib-vpp installs a multi-path ECMP route (NPaths > 1)
 // in real VPP under FIB source ze-fib-vpp, updates it in place when one member

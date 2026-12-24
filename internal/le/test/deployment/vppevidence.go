@@ -1,14 +1,15 @@
 // Design: docs/architecture/testing/interop.md -- ze against a real VPP daemon
 // Overview: actions.go -- the deployment action that reaches this run
-// Detail: vppevidencescenarios.go -- the eleven scenario inputs
+// Detail: vppevidencescenarios.go -- the twelve scenario inputs
 // Detail: vppevidencerun.go -- the legacy scenario producers
 // Detail: vppevidencempls.go -- the mpls-label-pop producer, packet trace and show mpls forwarding
 // Detail: vppevidencefib.go -- the fib-ecmp and fib-stale-sweep producers
+// Detail: vppevidencefibtable.go -- the fib-vrf-table producer
 // Detail: vppevidencereport.go -- the structured result of each scenario
 // Related: vppiface.go -- the shared VPP container and command machinery
 //
 // This runner ports the legacy effective-VPP harness without starting it. One VPP container is
-// shared by eleven ordered scenarios. A proof failure stops the sequence because
+// shared by twelve ordered scenarios. A proof failure stops the sequence because
 // the next scenario would inherit state that the failed scenario did not prove.
 package testdeployment
 
@@ -62,7 +63,7 @@ const (
 	vppDaemonKillWait = 30 * time.Second
 )
 
-// VPP is one run of the eleven deployment scenarios. It
+// VPP is one run of the twelve deployment scenarios. It
 // embeds the existing VPP runner because both proofs use the same image,
 // container, sockets, vppctl path, daemon settings, and bounded process helpers.
 // When Scenarios is non-empty, Run validates every name against the declared
@@ -85,7 +86,7 @@ func newVPP(tree string) *VPP {
 	return &VPP{vppIface: newVPPIface(tree)}
 }
 
-// Run performs the selected scenarios (all eleven when Scenarios is empty) and
+// Run performs the selected scenarios (all twelve when Scenarios is empty) and
 // returns the completed report.
 // Operating failures return an error. A VPP answer that disproves a claim is a
 // failed report with a nil error.
@@ -177,6 +178,7 @@ func (v *VPP) scenarioRuns() []vppEvidenceRunStep {
 		{name: VPPScenarioMPLSLabelPop, run: v.runMPLSLabelPop},
 		{name: VPPScenarioFIBECMP, run: v.runFIBECMP},
 		{name: VPPScenarioFIBStaleSweep, run: v.runFIBStaleSweep},
+		{name: VPPScenarioFIBVRFTable, run: v.runFIBVRFTable},
 		{name: VPPScenarioTrafficInterface, run: v.runTrafficInterface},
 		{name: VPPScenarioTrafficProtocol, run: v.runTrafficProtocol},
 		{name: VPPScenarioTrafficDSCP, run: v.runTrafficDSCP},
@@ -203,7 +205,7 @@ func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 			return nil, opererr.New(
 				tb.Str("unknown VPP deployment scenario ").Quoted(name).String(),
 				tb.Reset().Str("valid scenarios are: ").Join(names, ", ").String(),
-				"pass declared names with `scenario <name>`, or omit `scenario` to run all eleven",
+				"pass declared names with `scenario <name>`, or omit `scenario` to run all twelve",
 			)
 		}
 		wanted[name] = struct{}{}
