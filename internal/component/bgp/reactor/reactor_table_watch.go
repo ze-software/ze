@@ -43,6 +43,10 @@ type tableWatch struct {
 	running func()
 	// changed runs on each signal.
 	changed func()
+	// wake, when set, runs changed with no signal of the watch, for a caller
+	// that needs the table read again. A wake that comes while no watch runs is
+	// covered by running.
+	wake <-chan struct{}
 	// stopped runs when a watch could not start or ended under a live ctx,
 	// with the reason.
 	stopped func(error)
@@ -53,8 +57,8 @@ type tableWatch struct {
 // order that start against its own startup (addressWatchWorker opens its
 // watch before the listeners start).
 //
-// It owns each watch it starts: it ranges over the watch's channel until the
-// watch closes it, so no watch goroutine outlives it. A watch that cannot
+// It owns each watch it starts: it reads the watch's channel until the
+// watch closes it (follow), so no watch goroutine outlives it. A watch that cannot
 // start, or that closes while ctx is live, is reported stopped and started
 // again after a delay that doubles up to tableWatchRetryMax. The loop has no
 // count bound because the reactor needs the watch for as long as it runs; it
@@ -65,12 +69,7 @@ func (r *Reactor) superviseTableWatch(ctx context.Context, w tableWatch, changes
 		if err == nil {
 			started := r.clock.Now()
 			w.running()
-			for range changes {
-				if ctx.Err() != nil {
-					continue // draining until the watch closes the channel
-				}
-				w.changed()
-			}
+			w.follow(ctx, changes)
 			if ctx.Err() != nil {
 				return
 			}
@@ -87,6 +86,24 @@ func (r *Reactor) superviseTableWatch(ctx context.Context, w tableWatch, changes
 		}
 		retry = min(2*retry, tableWatchRetryMax)
 		changes, err = w.start(ctx)
+	}
+}
+
+// follow runs changed on each signal and each wake, until the watch closes
+// changes.
+func (w *tableWatch) follow(ctx context.Context, changes <-chan struct{}) {
+	for {
+		select {
+		case _, open := <-changes:
+			if !open {
+				return
+			}
+		case <-w.wake:
+		}
+		if ctx.Err() != nil {
+			continue // draining until the watch closes the channel
+		}
+		w.changed()
 	}
 }
 

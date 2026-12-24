@@ -110,6 +110,60 @@ listener tells the operator").
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- handleAddressAdded -->
 <!-- source: internal/component/bgp/reactor/listen_refusal.go -- logListenRefusal -->
 
+**A listener waits for an address that is on its way, and for no other.** The
+start and a reload refuse a listener that the kernel does not bind. They make one
+exception, when the kernel answers `EADDRNOTAVAIL`, which says that no device
+holds the address. `startListenerForAddressPort` decides it, for every route:
+
+| The address | The listener |
+|-------------|--------------|
+| The interfaces still owe it | Waits |
+| An interface holds it, and IPv6 duplicate address detection still runs on it | Waits |
+| Neither, when a second bind fails too | Refused: the configuration has a mistake |
+
+The second bind is there because the address can arrive between the first bind and
+the two questions. A detection that failed is over, so it is a refusal.
+
+The interface component answers the first question through
+`network.RegisterAddressOwed`, so the reactor imports no interface code. An address
+is owed from the start of its commit until the interface apply has ended well. An
+apply that waits for VPP, that failed after VPP connected, or that a VPP restart
+made necessary owes its addresses until it succeeds. The kernel backend owes nothing,
+and neither does an interface of a named network instance. A build with no interface
+component owes nothing, so its listeners are refused. The answer waits for no apply,
+because the reactor asks under its own lock.
+
+BGP starts after the interface component handled its configuration
+(`StartAfter` in the BGP registration), so what the interfaces owe is known when
+the first listener opens. With VPP still starting, that apply is owed.
+
+A listener that waits is in `Reactor.bindFailures`, as a refused one is, and
+`doctor-bgp-listener-down` reports it until it opens. The address watch opens it.
+An address in duplicate address detection was in the table from the first read, so
+the watch counts it as one it has acted on. Only the watch worker edits that set
+(`addressSync.applied`), and it has no lock. The start and a reload therefore wake
+the worker (`Reactor.addressAwaited`). It reads which listeners wait, reads the
+table, takes their addresses out of the set and tries them again. In that order, a
+detection that ends in between is not missed, although the kernel signals nothing
+later. A listener whose detection failed stays closed and stays reported.
+
+The interface component withdraws the addresses of an interface that will not bring
+them to Ze's Linux (`owedAddresses.withdraw`): it got no Linux side, or one outside
+Ze's own namespace. See "The Linux side of a data-plane interface" in
+`docs/architecture/iface/management.md`.
+
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor, awaitAddressLocked, waitGoesOnLocked, awaitedAddresses -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
+<!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- addressSync.apply, addressSync.record -->
+<!-- source: internal/component/bgp/reactor/reactor_table_watch.go -- follow -->
+<!-- source: internal/component/bgp/plugin/register.go -- StartAfter -->
+<!-- source: internal/core/network/address_owed.go -- RegisterAddressOwed, AddressOwed -->
+<!-- source: internal/core/network/address_detection_linux.go -- AddressInDetection -->
+<!-- source: internal/component/iface/address_owed.go -- owedAddresses, owedBy -->
+<!-- test: internal/component/bgp/reactor/reactor_listener_owed_test.go TestListenerWaitsForOwedAddress, TestListenerRefusesUnownedAddress, TestListenerOpensAfterDuplicateAddressDetection, TestWaitingListenerNeedsNoLaterSignal, TestFailedDetectionStaysReported, TestWaitingListenerIsNotReady -->
+<!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesFollowTheApply, TestAddressIsOwedWhileItsApplyRuns, TestAddressIsOwedFromTheStartOfItsCommit, TestOwedAddressesOfAConfig -->
+<!-- test: internal/core/network/addresses_test.go TestOwedAddressRegistry -->
+
 **Listener map keys come from `net.JoinHostPort(addr, port)`, never from string
 concatenation.** Concatenation produces `::1:179` for IPv6 instead of
 `[::1]:179`, and every lookup then misses. An earlier hand-written helper had

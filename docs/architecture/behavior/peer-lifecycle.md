@@ -1069,7 +1069,8 @@ finds a password for its own address on the socket that no peer has any more, th
 listener is rebuilt (`listenerPasswordStaleLocked`), because the key set is read
 only when the socket is created (`newListenerFactory`). When the
 listener cannot start, the peer is removed again and `AddPeer` returns the
-listen refusal described below. The peer itself starts only once the
+listen refusal described below. A listener that waits for its address is no
+failure: the peer stays, and the listener opens later. The peer itself starts only once the
 reactor is running and the barrier has opened (`peersStarted`). Until then a
 connection the listener accepts waits in the peer's inbound slot: the peer
 has no session, so `acceptOrReject` stores it with `setInboundConnection`, and
@@ -1283,7 +1284,7 @@ Its why and its fix follow the kernel's answer:
 | Permission on a port at or above that start | The capability is not the cause: a security policy (SELinux, AppArmor, a cgroup BPF program) refused the bind | `sudo journalctl -k -g denied` |
 | Permission, and the start cannot be read | The port may need `CAP_NET_BIND_SERVICE`; the refusal says it could not read the start rather than asserting it | The capability remedy |
 | Address in use (`EADDRINUSE`) | Another socket holds the address and port | `sudo ss -ltnp 'sport = :<port>'` |
-| Address not available (`EADDRNOTAVAIL`) | No interface holds the address | `ip -brief address show` |
+| Address not available (`EADDRNOTAVAIL`), and the address is not on its way | No interface holds the address | `ip -brief address show` |
 | Anything else | The kernel refused the socket | `ze doctor` |
 
 The start and `AddPeer` return the refusal, so it reaches the operator as the
@@ -1293,15 +1294,22 @@ then the fix on its own line. A dynamic group added by a reload and an address
 added by the kernel report a bind refusal in the reactor log. A failed MD5
 listener rebuild also logs the refusal because the remaining peers still
 need the shared listener. These entries use `doctor-bgp-listener-down`.
-For a tentative IPv6 address, Ze tries the bind again when the kernel reports
-it usable
-(`docs/architecture/bgp/interface-event-reactions.md`).
+
+One refusal is not returned. When no device holds the address, and the interfaces
+still owe it or IPv6 duplicate address detection still runs on it, the listener
+waits. The start and the reload succeed, and the peer stays. Ze logs one warning
+under `doctor-bgp-listener-down`, and `ze doctor` reports the listener under that
+code, with what it waits for, until it opens
+(`docs/architecture/bgp/interface-event-reactions.md`, "A listener waits for an
+address that is on its way").
 
 `ze doctor` reports the same refusal before a start
 (`docs/architecture/doctor-and-health-checks.md`, the `listeners` check).
 
 <!-- source: internal/core/network/listen_error.go — ListenError, ListenSite, UnprivilegedPortStart, permissionRefusal -->
 <!-- source: internal/component/bgp/reactor/listen_refusal.go — listenRefusal, listenOwner, peerListenOwner, logListenRefusal -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go — listenerWaitFor, awaitAddressLocked -->
+<!-- test: internal/component/bgp/reactor/reactor_listener_owed_test.go TestListenerWaitsForOwedAddress, TestListenerRefusesUnownedAddress -->
 <!-- source: internal/component/bgp/reactor/reactor.go — startListenerForAddressPort -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- Reactor.addPeerLocked -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go — installDynamicGroupsLocked -->

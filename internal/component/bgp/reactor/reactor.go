@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
@@ -495,8 +496,12 @@ type Reactor struct {
 	// (publishGTSMWithJoining). All access holds gtsmPublishMu.
 	gtsmJoining []*PeerSettings
 	// bindFailures retains the last refusal only while the endpoint is configured.
-	// All access holds r.mu.
+	// It is also the record of the listeners that wait for their address
+	// (listenerFailure.waits). All access holds r.mu.
 	bindFailures map[listenerSpec]listenerFailure
+	// addressAwaited wakes addressWatchWorker when a listener starts to wait
+	// (awaitAddressLocked). It holds one pending wake.
+	addressAwaited chan struct{}
 
 	// orderedIngressSteps is the unified, stage-ordered ingress pipeline: the
 	// engine's loop-detection step plus the reactor-bound per-peer policy
@@ -731,6 +736,7 @@ func New(config *Config) *Reactor {
 		readInterfaces:    net.Interfaces,
 		peers:             make(map[netip.AddrPort]*Peer),
 		listeners:         make(map[string]*Listener),
+		addressAwaited:    make(chan struct{}, 1),
 		recentUpdates:     newRecentUpdateCache(maxEntries),
 		fwdPool: newFwdPool(fwdBatchHandler, fwdPoolConfig{
 			chanSize:   fwdChanSize,
@@ -1845,7 +1851,8 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 // startMultiListeners starts one listener per unique (local address, port) pair
 // the configuration accepts connections on (listenerSpecs), then records that
 // the listeners have started (Reactor.listenersStarted). A failure records
-// nothing: the start aborts, and abortStartup closes what was opened.
+// nothing: the start aborts, and abortStartup closes what was opened. A listener
+// that waits for its address is no failure (startListenerForAddressPort).
 // Caller MUST hold r.mu.
 func (r *Reactor) startMultiListeners() error {
 	for _, spec := range r.listenerSpecs() {
@@ -2445,6 +2452,14 @@ func (r *Reactor) newListenerFactory(port int) network.ListenerFactory {
 // startListenerForAddressPort creates and starts a listener on addr:port. A
 // bind the kernel refuses answers listenRefusal's operator error, which names
 // the address, port and owner with the cause and its fix.
+//
+// One refusal is no error: no device holds the address yet, and the interfaces
+// still owe it or duplicate address detection still runs on it
+// (listenerWaitFor). The listener then waits: the answer is nil, addr:port has no
+// listener, bindFailures holds the refusal, and the address watch opens the
+// listener once the address is usable. That is decided here alone, so the
+// start and a reload cannot differ.
+//
 // serveListenerConnection (reactor_connection.go) attributes every connection
 // it accepts. That decision is taken per connection, not here, because a
 // listener outlives the configuration it was born under.
@@ -2488,20 +2503,28 @@ func (r *Reactor) startListenerForAddressPort(addr netip.Addr, port int) error {
 		}
 	})
 
-	if err := listener.StartWithContext(r.ctx); err != nil {
+	err := listener.StartWithContext(r.ctx)
+	wait := listenerWaitNone
+	if errors.Is(err, syscall.EADDRNOTAVAIL) {
+		wait = listenerWaitFor(addr)
+		if wait == listenerWaitNone {
+			// The address can have become usable between the refusal and the
+			// questions, which then both answer no.
+			err = listener.StartWithContext(r.ctx)
+		}
+	}
+	if err != nil {
 		// Every route that opens a listener (the start, AddPeer on a reload or
 		// an API call, a dynamic group a reload added, an address the kernel
 		// added) reports this one refusal, so the operator reads the same
 		// address, port, owner, cause and fix whichever route met it.
 		refusal := r.listenRefusal(addr, port, err)
-		if r.bindFailures == nil {
-			r.bindFailures = make(map[listenerSpec]listenerFailure)
+		if wait != listenerWaitNone {
+			r.awaitAddressLocked(addr, port, refusal, wait)
+			return nil
 		}
-		failure := listenerDoctorFailure(refusal)
-		for _, spec := range r.listenerSpecs() {
-			if spec.port == port && sameTransportAddress(spec.addr, addr) {
-				r.bindFailures[spec] = failure
-			}
+		if !r.waitGoesOnLocked(addr, port, err) {
+			r.recordBindFailureLocked(addr, port, listenerDoctorFailure(refusal))
 		}
 		return refusal
 	}

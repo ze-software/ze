@@ -142,7 +142,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{Code: codeDoctorBGPRecoveryOwnerMissing, Title: "BGP could not elect a replacement route",
 		Description: "A withdrawal needed RIB recovery, but no plugin owns its command or the owner's bus grants exclude this source. Configure the RIB endpoint or restore the named UPDATE grant and commit.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPListenerDown, Title: "BGP listener is unavailable",
-		Description: "Connections to the named local address and port cannot be accepted. Restore the local address, free the port or correct its service privileges as the bind error directs.", Examples: []string{exampleShowDoctor}},
+		Description: "Connections to the named local address and port cannot be accepted. Restore the local address, free the port or correct its service privileges as the bind error directs. A listener whose address is not in place yet waits for it, and the message then says so: the finding clears when the listener opens.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPAddressWatchStopped, Title: "BGP lost its interface address watch",
 		Description: "Local address changes no longer start or stop BGP listeners or refresh connected next hops. The finding gives the kernel backend remedy and clears when the subscription recovers.", Examples: []string{exampleShowDoctor}},
 	{Code: codeDoctorBGPNeighborWatchStopped, Title: "BGP neighbor table updates are unavailable",

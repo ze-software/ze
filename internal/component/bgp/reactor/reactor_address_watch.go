@@ -9,6 +9,7 @@ package reactor
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -54,7 +55,7 @@ func (r *Reactor) startAddressWatch() {
 	// The table is recorded even when the watch could not open: the
 	// listeners are built against it, and the worker's first successful watch
 	// then applies what changed during the outage instead of recording it.
-	table.apply()
+	table.record()
 	r.wg.Go(func() { r.addressWatchWorker(ctx, table, changes, err) })
 }
 
@@ -84,6 +85,7 @@ func (r *Reactor) addressWatchWorker(ctx context.Context, table *addressSync, ch
 			table.apply()
 		},
 		changed: table.apply,
+		wake:    r.addressAwaited,
 		stopped: func(err error) {
 			published = &neighborWatchState{status: neighborWatchStopped, err: err}
 			r.addressWatch.Store(published)
@@ -130,7 +132,9 @@ type addressSync struct {
 	// applied is every local address the worker has acted on: an address it
 	// started a listener for, or one no peer needed. An address whose
 	// listener could not bind YET is left out, so the next read tries it
-	// again (handleAddressAdded). Bounded by the host's address table.
+	// again (handleAddressAdded). The address of a listener that waits is
+	// taken out by apply, and by nothing else: the start and a reload hand it
+	// over through Reactor.bindFailures. Bounded by the host's address table.
 	applied map[netip.Addr]struct{}
 	// prefixes is the table as last read, host bits and lengths kept, so a
 	// change of prefix length alone re-settles the connected subnets.
@@ -141,21 +145,23 @@ type addressSync struct {
 // address that appeared, each one that went away, then one re-settling of
 // every live peer's link scope when the table differs at all.
 //
-// The first read only records the table, with no action: startAddressWatch
-// makes it before the listeners start, and they are built against it.
+// An address that a listener waits for counts as new, although an earlier read
+// had it: an address in duplicate address detection is in the table from the
+// start. The waits are read BEFORE the table. The detection can end in between
+// with no later signal, and then this pass binds the address. MUST be called
+// without r.mu held.
+//
+// The first read acts on nothing else: it only records the table.
 func (s *addressSync) apply() {
-	prefixes, err := readAddressTable()
-	if err != nil {
-		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
-		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
+	awaited := s.r.awaitedAddresses()
+	prefixes, read := s.read()
+	if !read {
 		return
 	}
-	s.r.addressTableFailure.Store(nil)
 	current := addressSet(prefixes)
 	if s.applied == nil {
 		s.prefixes = prefixes
-		s.applied = current
-		return
+		s.applied = maps.Clone(current)
 	}
 	for addr := range s.applied {
 		if _, present := current[addr]; present {
@@ -171,6 +177,9 @@ func (s *addressSync) apply() {
 		s.prefixes = prefixes
 		s.r.refreshPeerLinkScopes()
 	}
+	for addr := range awaited {
+		delete(s.applied, addr.Unmap())
+	}
 	for addr := range current {
 		if _, known := s.applied[addr]; known {
 			continue
@@ -179,6 +188,40 @@ func (s *addressSync) apply() {
 			s.applied[addr] = struct{}{}
 		}
 	}
+	// The table has no zones, so an address with one never matches it above.
+	for addr := range awaited {
+		if addr.Zone() == "" {
+			continue
+		}
+		if _, present := current[addr.WithZone("")]; present {
+			s.r.handleAddressAdded(addr)
+		}
+	}
+}
+
+// record makes the first read, on which the listeners of the start are built:
+// startAddressWatch calls it before they start, with r.mu held, so it takes no
+// lock and acts on nothing.
+func (s *addressSync) record() {
+	prefixes, read := s.read()
+	if !read {
+		return
+	}
+	s.prefixes = prefixes
+	s.applied = addressSet(prefixes)
+}
+
+// read reads the table. It reports false, and tells the operator, when the
+// table cannot be read.
+func (s *addressSync) read() (prefixes []netip.Prefix, read bool) {
+	prefixes, err := readAddressTable()
+	if err != nil {
+		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
+		reactorLogger().Error("read the interface address table", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
+		return nil, false
+	}
+	s.r.addressTableFailure.Store(nil)
+	return prefixes, true
 }
 
 // addressSet answers the addresses of prefixes, host bits kept.

@@ -17,6 +17,9 @@ import (
 type listenerFailure struct {
 	cause string
 	fix   string
+	// waits says that the listener opens by itself once its address is usable
+	// (awaitAddressLocked), so nothing was refused to the operator.
+	waits bool
 }
 
 type watchRefreshFailure struct{ cause error }

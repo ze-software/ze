@@ -334,7 +334,8 @@ func (r *Reactor) addressBound(addr netip.Addr) bool {
 // It answers false only when the address cannot be bound YET: an IPv6
 // address still in duplicate address detection is in the table, and the
 // kernel refuses to bind it (EADDRNOTAVAIL) until DAD clears its tentative
-// flag. That clearing is an address update of its own, so the worker leaves
+// flag. startListenerForAddressPort then answers nil and opens nothing, because
+// the listener waits. That clearing is an address update of its own, so the worker leaves
 // the address unrecorded and tries again on the next signal. The retry
 // re-opens nothing already up, because startListenerForAddressPort returns
 // nil for a key it already holds.
@@ -343,8 +344,15 @@ func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
 	bound := r.addressBound(addr)
 	ports := r.listenPortsAt(addr)
 	startErrs := make([]error, len(ports))
+	waits := false
 	for i, port := range ports {
 		startErrs[i] = r.startListenerForAddressPort(addr, port)
+		if startErrs[i] != nil {
+			continue
+		}
+		if _, _, open := r.listenerForAddressPort(addr, port); !open {
+			waits = true
+		}
 	}
 	r.mu.Unlock()
 
@@ -356,8 +364,8 @@ func (r *Reactor) handleAddressAdded(addr netip.Addr) bool {
 			"address", addr, "ports", ports)
 	}
 
-	usable := true
-	ready := true
+	usable := !waits
+	ready := !waits
 	for i, startErr := range startErrs {
 		if startErr == nil {
 			continue

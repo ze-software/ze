@@ -292,6 +292,7 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 			listenPort := r.peerListenPort(settings)
 			lkey, existing, hasListener := r.listenerForAddressPort(settings.LocalAddress, listenPort)
 			if !hasListener {
+				// A listener that waits for its address is no error, and the peer stays.
 				if err := r.startListenerForAddressPort(settings.LocalAddress, listenPort); err != nil {
 					// Rollback peer addition
 					r.dropPeerLocked(key)

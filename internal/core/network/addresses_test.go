@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 )
 
@@ -52,6 +53,55 @@ func TestAddressWatchRegistry(t *testing.T) {
 				}
 			}()
 			register()
+		})
+	}
+}
+
+// TestOwedAddressRegistry checks the one-slot registry of the owed question.
+// The slot is saved and restored, because the interface component fills it at
+// init() in a binary that links it.
+//
+// VALIDATES: spec-bgp-netns AC-12 -- an unregistered owner answers no, and a
+// registered one is asked with the address as the caller gave it.
+// PREVENTS: a build without the interface component whose BGP waits for ever
+// for an address that nothing will configure.
+//
+// MUTATION: answer true for an empty slot and the first check fails.
+func TestOwedAddressRegistry(t *testing.T) {
+	addressOwed.Lock()
+	saved := addressOwed.owed
+	addressOwed.owed = nil
+	addressOwed.Unlock()
+	t.Cleanup(func() {
+		addressOwed.Lock()
+		addressOwed.owed = saved
+		addressOwed.Unlock()
+	})
+
+	owed := netip.MustParseAddr("fe80::1%eth0")
+	if AddressOwed(owed) {
+		t.Fatal("an unregistered owner owes an address")
+	}
+
+	RegisterAddressOwed(func(addr netip.Addr) bool { return addr == owed })
+	if !AddressOwed(owed) {
+		t.Fatal("the registered reader was not asked, or lost the zone")
+	}
+	if other := netip.MustParseAddr("192.0.2.1"); AddressOwed(other) {
+		t.Fatalf("%s is owed, and the reader says no", other)
+	}
+
+	for name, reader := range map[string]AddressOwedReader{
+		"second": func(netip.Addr) bool { return true },
+		"nil":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("registration did not panic")
+				}
+			}()
+			RegisterAddressOwed(reader)
 		})
 	}
 }
