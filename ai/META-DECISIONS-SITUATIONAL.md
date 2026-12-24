@@ -655,10 +655,15 @@ pipe operators.
   or that finds a way an existing command fails, records that failure in the
   command's declaration, so the commands gain theirs as work reaches them.
 - Whenever a setting has an environment variable, precedence is strictly:
-  environment variable first, command-line option second, configuration third
+  command-line option first, environment variable second, configuration third
   (then default, if any). Every registered environment setting automatically
   exposes a matching command-line option derived from its name rather than
-  hand-wiring flags one by one (`plan/records/ruling-env-cli-config-precedence.md`).
+  hand-wiring flags one by one. Overlapping environment keys for the same
+  setting (such as dotted and underscore spellings, or canonical and alias)
+  raise a warning (with dot still winning over underscore), while a normal
+  cross-layer override is logged at informational level rather than as a
+  warning (`plan/records/ruling-env-cli-config-precedence.md`,
+  `plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md`).
 - Keep configuration settings in their own configuration block rather than
   moving them into `environment { ... }` just to expose an env var; only truly
   environment-specific settings remain in `environment { ... }`. Override
