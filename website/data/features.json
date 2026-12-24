@@ -1875,6 +1875,7 @@
   "uncataloged": {
     "chaos-mcp": "Developer tooling for the chaos harness. The MCP guide links to the chaos workflow.",
     "chaos-mrt-recording": "Records test traffic inside the chaos harness. Router MRT recording has its own guide.",
+    "config-rescue": "Automatic startup recovery to the last accepted configuration when startup refuses the current configuration text. Operators recover through the configuration, reload and rollback guides.",
     "config-schema-stamp": "Internal detection of schema changes. Operators use the configuration editor and reload workflow.",
     "containers": "Future scope. Container management is separate from running Ze inside Docker.",
     "custom-value-validators-at-startup-and-reload": "Validation implementation shared by startup and reload. It has no separate user controls.",
