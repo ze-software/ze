@@ -440,6 +440,10 @@ setting for them:
 | `traffic control backend vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
 | PPPoE access under `interface backend vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
 
+Ze loads `nat_plugin.so` for a chain of `type nat`, but [NAT on VPP does not work
+yet](firewall.md#vpp-backend-compatibility-and-limits). A router that needs NAT needs
+`firewall backend kernel` and `interface backend kernel`.
+
 VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze
 started, and **VPP forwards nothing until it is ready again**. If the new VPP

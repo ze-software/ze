@@ -33,7 +33,7 @@ and repeat both traces.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and NAT44-ED <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline. NAT [does not work yet](#vpp-backend-compatibility-and-limits) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```ze
 firewall {
@@ -2317,10 +2317,17 @@ the `kernel` backend. This section describes the VPP backend for those who try
 it.
 
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
-filter chains to VPP ACL rules and NAT chains to VPP NAT44-ED. Any rule or
-producer table that VPP cannot represent faithfully is refused at commit,
-`ze config validate`, reload, and daemon start, naming the table, chain, and
-term.
+filter chains to VPP ACL rules. Any filter rule or producer table that VPP cannot
+represent faithfully is refused at commit, `ze config validate`, reload, and
+daemon start, naming the table, chain, and term.
+
+**Do not configure NAT with `backend vpp`: it does not work yet.** Ze accepts
+`snat`, `masquerade` and `dnat` there, and VPP translates no packet for any of
+them. With `masquerade`, VPP also drops every new connection that leaves, so the
+router stops forwarding. A router that needs NAT needs `firewall backend kernel` and
+`interface backend kernel`, both in one commit: a kernel firewall sees no packet that
+VPP forwards.
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- applyMasquerade, applySNAT, buildDNATMapping -->
 
 | Feature | `kernel` | `vpp` | Limits on VPP |
 |---------|----------|-------|---------------|
@@ -2332,8 +2339,8 @@ term.
 | `connection-state` | Yes | Refused | A VPP ACL rule cannot test the state of a connection. |
 | `mark-set` | Yes | Refused | VPP has no packet mark. |
 | `limit-rate` | Yes | In bytes, IPv4, arriving packets, `policy drop` | Refused unless VPP does what the term says. See [rate limits on VPP](#rate-limits-on-vpp). |
-| `snat`, `masquerade` | Yes | IPv4 only | Source-address match is refused at commit naming the table, chain, and term because VPP NAT44 applies to the whole inside interface (fix: delete the source-address match or `set firewall backend kernel`). No destination or protocol match, no port mapping, and no flags on `masquerade`. |
-| `dnat` | Yes | IPv4 only | Requires both a `protocol` match and a `destination-port` match. |
+| `snat`, `masquerade` | Yes | Accepted, but does not work | `snat` translates nothing, and `masquerade` stops forwarding. A commit refuses an IPv6 address, a source, destination or protocol match, and a port mapping or flags on `masquerade`. Fix: `set firewall backend kernel` and `set interface backend kernel`. |
+| `dnat` | Yes | Accepted, but does not work | No connection reaches the target. A commit requires a `protocol` match and a `destination-port` match, and refuses an IPv6 address. Fix: `set firewall backend kernel` and `set interface backend kernel`. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
 | `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
