@@ -73,7 +73,7 @@ func TestSessionsGaugeFollowsEachChange(t *testing.T) {
 
 	state := newRuntimeState()
 	state.linkIndexes = func() (map[string]int, error) { return map[string]int{gaugeInstance: 7}, nil }
-	state.newLoop = func(loopKey, string, bool) *engine.Loop { return engine.NewLoop(near, clock.RealClock{}) }
+	state.newSockets = func(loopKey, string, bool) (control, echo transport.Transport) { return near, nil }
 	stop := func() {
 		runtimeStateGuard.Lock()
 		defer runtimeStateGuard.Unlock()

@@ -72,7 +72,8 @@ func (l *Loop) echoTickLocked(now time.Time) {
 }
 
 // sendEchoLocked encodes a single ZEEC envelope for the session and
-// hands it to the echo transport. Caller MUST hold l.mu.
+// hands it to the echo transport. A loop with no echo socket sends nothing and
+// takes no sequence number. Caller MUST hold l.mu.
 //
 // The sequence counter lets the RX path match returning echoes
 // against the per-session outstanding ring (RegisterEchoTx /
@@ -81,6 +82,9 @@ func (l *Loop) echoTickLocked(now time.Time) {
 // RTT can fall back to the self-carried value when the matching
 // entry has already been evicted from a small ring under load.
 func (l *Loop) sendEchoLocked(entry *sessionEntry, now time.Time) {
+	if !l.hasEchoSocketLocked() {
+		return
+	}
 	buf := [packet.EchoLen]byte{}
 	ts := uint32(now.UnixMilli())
 	seq := entry.machine.NextEchoSequence()
@@ -204,10 +208,14 @@ func (l *Loop) recordEchoRTTLocked(entry *sessionEntry, e packet.Echo, now time.
 // refuses is counted, logged and raised under SendFailedCode like any other
 // refused send (warnSendFailedLocked): the peer's echo function then fails
 // and its session goes Down with Echo Function Failed, and that report is
-// the only trace on our side. A reflection that lands withdraws it.
+// the only trace on our side. A reflection that lands withdraws it. A loop with
+// no echo socket returns nothing and reports nothing.
 //
 // Caller MUST hold l.mu.
 func (l *Loop) reflectEchoLocked(in transport.Inbound, entry *sessionEntry) {
+	if !l.hasEchoSocketLocked() {
+		return
+	}
 	var buf [packet.EchoLen]byte
 	copy(buf[:], in.Bytes)
 	key := entry.machine.Key()

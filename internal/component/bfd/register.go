@@ -29,6 +29,9 @@ const (
 // showBFDCommand lists the BFD sessions. The codes below name it as an example.
 const showBFDCommand = "ze show bfd"
 
+// showErrorsCommand lists the recent error events.
+const showErrorsCommand = "ze show errors"
+
 // bfdDiagnosticCodes describes the codes the BFD engine raises on the report
 // bus, for `ze show diagnostic`. They are registered here rather than in
 // diagnostic.builtinCodes, so removing the bfd plugin removes its codes, and
@@ -55,7 +58,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"After ze restarts, the session sends from an older sequence number, and the peer drops its packets " +
 		"until the number passes the one it last accepted, so the session stays Down for that time. Remedy: run " +
 		"ze doctor, which reports why the state store cannot be written (permissions, integrity, disk space).",
-	Examples: []string{"ze doctor", "ze show errors", "ze show diagnostic " + engine.SeqUnsavedCode},
+	Examples: []string{"ze doctor", showErrorsCommand, "ze show diagnostic " + engine.SeqUnsavedCode},
 }, {
 	Code:  engine.ClientBehindCode,
 	Title: "A BFD client did not read its state changes in time",
@@ -65,7 +68,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"times in a short time, or when the router is overloaded. Raised at most once a minute per session. Remedy: " +
 		"run ze show bfd | limit address <peer>, find why the session changes state so often, and look at the CPU " +
 		"load of the router.",
-	Examples: []string{"ze show errors", showBFDCommand, "ze show diagnostic " + engine.ClientBehindCode},
+	Examples: []string{showErrorsCommand, showBFDCommand, "ze show diagnostic " + engine.ClientBehindCode},
 }, {
 	Code:  engine.SendFailedCode,
 	Title: "BFD could not send a session's packets",
@@ -85,12 +88,13 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 	Title: "BFD sessions of a network instance are not on its VRF device",
 	Description: "The sessions of a named network instance run on sockets bound to the Linux VRF device of that " +
 		"instance. Ze logs this code when the device does not exist, or when the sockets cannot be opened on it. " +
-		"The sessions of that instance are then down, and Ze opens them by itself: when the device appears, and at " +
-		"growing intervals of at most a minute. BFD that runs in a process of its own is not told that the device " +
-		"appeared, so there it can take up to a minute. The other sessions are not affected. " +
+		"The sessions of that instance are then listed as down, " +
+		"and Ze opens the sockets by itself: when the device appears, and at growing intervals of at most a " +
+		"minute. BFD that runs in a process of its own is not told that the device appeared or was deleted, so there " +
+		"it can take up to a minute. The other sessions are not affected. " +
 		"Ze also logs this code when it cannot close the sockets on the old device. " +
 		"Remedy: run ze show interface and look for the device named after the instance. The warning clears when " +
-		"the sessions of the instance are open, or when the configuration no longer has them.",
+		"the sockets are open, or when nothing uses BFD in the instance.",
 	Examples: []string{"ze show interface", showBFDCommand, "ze show diagnostic " + instanceLoopCode},
 }, {
 	Code:  transport.PortSharedCode,
@@ -99,7 +103,7 @@ var bfdDiagnosticCodes = []diagnostic.CodeMeta{{
 		"time of the bind and then clears it. The kernel refused to clear it on one socket. BFD works, but a second " +
 		"BFD daemon on this host can now open the same port without an error and take packets of Ze. Remedy: run " +
 		"ze request restart, which opens the sockets again, and run one BFD daemon on this host.",
-	Examples: []string{"ze show errors", showBFDCommand, "ze show diagnostic " + transport.PortSharedCode},
+	Examples: []string{showErrorsCommand, showBFDCommand, "ze show diagnostic " + transport.PortSharedCode},
 }}
 
 func init() {

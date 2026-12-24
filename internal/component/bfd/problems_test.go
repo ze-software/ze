@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/transport"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 )
 
 // redSubject is the subject of the reports about redLoop.
@@ -243,7 +244,8 @@ func TestFailedLookWarningEndsWithItsInstance(t *testing.T) {
 // warning of a session that waits, once.
 // PREVENTS: sessions that are down with no warning, because the next look finds no device and
 // ends without an error.
-// MUTATION: drop the noteLostDevice call of openOnDevice, or its waitingInstances guard.
+// MUTATION: drop the r.loopIndexes[key] = 0 line of openOnDevice (no warning), or the
+// waitingInstances guard of settleWaitingInstances (two raises).
 func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()
@@ -265,15 +267,18 @@ func TestLostDeviceGivesTheWaitingWarning(t *testing.T) {
 }
 
 // VALIDATES: AC-103: with no event bus, a session with no VRF device gives the warning of a
-// session that waits and no error event. The look after the device appears opens the session
+// session that waits and no error event. The look after the device appears opens the sockets
 // and clears the warning.
 // PREVENTS: a report that asks for a restart of Ze, which no session needs.
-// MUTATION: return err in place of the awaitInstanceDevice branch of applyPinned (the commit
-// fails), or drop the reopenLoop call of openOnDevice (the warning stays).
+// MUTATION: drop the settleWaitingInstances call of applyPinned (no raise before the first look),
+// or the openSockets call of openOnDevice (no socket after the device appears).
 func TestInstanceWithNoEventBusRaisesOnlyTheWait(t *testing.T) {
 	f := newMissingDeviceFixture(t)
 	bus := f.report()
 	f.apply(t, redSession)
+	if _, raises := bus.standing(); raises != 1 {
+		t.Fatalf("%d raises after the commit, want 1", raises)
+	}
 	clk := newStepClock()
 	stop := f.state.startReopener(nil, clk)
 	defer stop()
@@ -293,6 +298,9 @@ func TestInstanceWithNoEventBusRaisesOnlyTheWait(t *testing.T) {
 	if session := f.onlySession(t); session.VRF != "red" {
 		t.Errorf("the open session is in %s, want red", session.VRF)
 	}
+	if f.opened != 1 {
+		t.Errorf("sockets opened %d times, want once, on the new device", f.opened)
+	}
 	if warnings, _ := bus.standing(); len(warnings) != 0 {
 		t.Errorf("warnings left: %+v", warnings)
 	}
@@ -301,16 +309,16 @@ func TestInstanceWithNoEventBusRaisesOnlyTheWait(t *testing.T) {
 	}
 }
 
-// VALIDATES: a "created" event that cannot be read is raised as a defect of Ze.
+// VALIDATES: an interface event that cannot be read is raised as a defect of Ze.
 // PREVENTS: a defect that only an uncoded log line tells of.
-// MUTATION: drop the raiseUnreadCreatedEvent call of unreadCreatedEvent.
-func TestUnreadCreatedEventIsRaised(t *testing.T) {
+// MUTATION: drop the raiseUnreadLinkEvent call of unreadLinkEvent.
+func TestUnreadLinkEventIsRaised(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	bus := f.report()
-	created := &createdBus{}
-	stop := f.state.startReopener(created, clock.RealClock{})
+	links := newLinkBus()
+	stop := f.state.startReopener(links, clock.RealClock{})
 	defer stop()
-	created.handler("not json")
+	links.publish(t, ifaceevents.EventCreated, "not json")
 	if events := bus.events(); len(events) != 1 || events[0].code != diagnostic.CodeDoctorInternalDefect {
 		t.Errorf("error events = %+v, want one under %s", events, diagnostic.CodeDoctorInternalDefect)
 	}

@@ -6,9 +6,9 @@ package bfd
 
 import (
 	"errors"
+	"slices"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -53,50 +53,63 @@ func (r *runtimeState) raiseInstanceEvent(code, subject, message, fix string) er
 	return r.issues.RaiseError(code, subject, report.FitMessage(message), fix, reportRefused(code, subject))
 }
 
-// raiseWaitingInstance raises the warning that a pinned session of key has no VRF device. It
-// stands until settleWaitingInstances clears it. The caller MUST hold runtimeStateGuard.
-func (r *runtimeState) raiseWaitingInstance(key loopKey, cause error) error {
-	r.waitingInstances[key] = true
-	if r.issues == nil {
-		return errNoReportQueue
-	}
-	subject := instanceSubject(key)
-	return r.issues.RaiseWarning(instanceLoopCode, subject,
-		report.FitMessage("the BFD sessions of this network instance are down until its VRF device exists: "+cause.Error()),
-		instanceFix, reportRefused(instanceLoopCode, subject))
-}
-
-// settleWaitingInstances clears the warning of each instance whose pinned sessions are all
-// open, or that has none now. It clears the warning of a failed look too when no pinned session
-// of a named instance is left. The caller MUST hold runtimeStateGuard.
+// settleWaitingInstances makes the warnings of the instances agree with their loops. A loop
+// whose VRF device does not exist has the warning while a client holds a session of it, one of
+// the config or one of a protocol. The warning of a failed look ends with the last such client.
+// Each change of a session or of the sockets of a loop calls it. The caller MUST hold
+// runtimeStateGuard.
 func (r *runtimeState) settleWaitingInstances() {
+	for _, key := range r.instanceLoopKeys() {
+		if r.waitingInstances[key] {
+			continue
+		}
+		if r.waitsForDevice(key) {
+			r.reportWaitingInstance(key)
+		}
+	}
 	for key := range r.waitingInstances {
-		if r.hasClosedSession(key) {
+		if r.waitsForDevice(key) {
 			continue
 		}
 		delete(r.waitingInstances, key)
 		r.clearInstanceWarning(instanceSubject(key))
 	}
-	for session := range r.pinnedRequests {
-		if session.VRF != api.DefaultVRF {
-			return
-		}
+	if !r.hasInstanceClient() {
+		r.clearFailedLook()
 	}
-	r.clearFailedLook()
 }
 
-// hasClosedSession reports whether a pinned session of key is not open.
-func (r *runtimeState) hasClosedSession(key loopKey) bool {
-	for session := range r.pinnedRequests {
-		if (loopKey{vrf: session.VRF, mode: session.Mode}) != key {
-			continue
-		}
-		if _, open := r.pinned[session]; open {
-			continue
-		}
-		return true
+// waitsForDevice reports whether a client holds a session of key, a loop of a named network
+// instance, while the VRF device of key does not exist.
+func (r *runtimeState) waitsForDevice(key loopKey) bool {
+	loop, runs := r.loops[key]
+	if !runs {
+		return false
 	}
-	return false
+	index, known := r.loopIndexes[key]
+	return known && index == 0 && loop.HasClients()
+}
+
+// hasInstanceClient reports whether a client holds a session in a named network instance.
+func (r *runtimeState) hasInstanceClient() bool {
+	return slices.ContainsFunc(r.instanceLoopKeys(), func(key loopKey) bool { return r.loops[key].HasClients() })
+}
+
+// reportWaitingInstance raises and logs that the sessions of key have no VRF device. The
+// warning stands until settleWaitingInstances clears it.
+func (r *runtimeState) reportWaitingInstance(key loopKey) {
+	r.waitingInstances[key] = true
+	raiseErr := errNoReportQueue
+	if r.issues != nil {
+		subject := instanceSubject(key)
+		raiseErr = r.issues.RaiseWarning(instanceLoopCode, subject,
+			report.FitMessage("the BFD sessions of this network instance are down until its VRF device exists: "+errNoInstanceDevice.Error()),
+			instanceFix, reportRefused(instanceLoopCode, subject))
+	}
+	logger().Warn("bfd sessions wait for the VRF device of their network instance",
+		"code", instanceLoopCode, "mode", key.mode.String(), keyNetworkInstance, key.vrf, "err", errNoInstanceDevice,
+		"effect", "the BFD sessions of this instance are down until the device exists",
+		"fix", instanceFix, issuequeue.Outcome(raiseErr))
 }
 
 // failedLook is one run of looks that fail for one cause.
@@ -105,7 +118,7 @@ type failedLook struct {
 	raises issuequeue.RunRaises
 }
 
-// reportFailedLook logs and raises that a look could not open the loops it had to. The follower
+// reportFailedLook logs and raises that a look could not open the sockets it had to. The follower
 // tries again up to every minute, so one cause is logged and raised once: only a raise that the
 // daemon refused is repeated. The warning stands until clearFailedLook. The caller MUST hold
 // runtimeStateGuard.
@@ -115,7 +128,7 @@ func (r *runtimeState) reportFailedLook(cause error, now time.Time) {
 	if !reported {
 		r.failedLook = &failedLook{cause: text}
 		raiseErr := r.raiseFailedLook(now)
-		logger().Warn("bfd could not open the sessions of a network instance on its new VRF device",
+		logger().Warn("bfd could not open the sockets of a network instance on its VRF device",
 			"code", instanceLoopCode, "err", cause,
 			"effect", "the BFD sessions of that instance are down; ze tries again, at least every minute",
 			"fix", instanceFix, issuequeue.Outcome(raiseErr))
@@ -137,7 +150,7 @@ func (r *runtimeState) raiseFailedLook(now time.Time) error {
 		return errNoReportQueue
 	}
 	err := r.issues.RaiseWarning(instanceLoopCode, lookSubject,
-		report.FitMessage("BFD could not open the sessions of a network instance on its new VRF device, and tries again: "+r.failedLook.cause),
+		report.FitMessage("BFD could not open the sockets of a network instance on its VRF device, and tries again: "+r.failedLook.cause),
 		instanceFix, func(err error) {
 			refused(err)
 			reportRefused(instanceLoopCode, lookSubject)(err)
@@ -165,9 +178,9 @@ func (r *runtimeState) clearInstanceWarning(subject string) {
 	}
 }
 
-// raiseUnreadCreatedEvent raises that the payload of an interface "created" event could not be
-// read. The interface component writes it, so that is a defect of Ze.
-func (r *runtimeState) raiseUnreadCreatedEvent(cause error) error {
-	return r.raiseInstanceEvent(diagnostic.CodeDoctorInternalDefect, "bfd interface created event",
-		"BFD cannot read an interface created event, so it compares every VRF device: "+cause.Error(), "ze show errors")
+// raiseUnreadLinkEvent raises that the payload of an interface event could not be read. The
+// interface component writes it, so that is a defect of Ze.
+func (r *runtimeState) raiseUnreadLinkEvent(cause error) error {
+	return r.raiseInstanceEvent(diagnostic.CodeDoctorInternalDefect, "bfd interface event",
+		"BFD cannot read an interface event, so it compares every VRF device: "+cause.Error(), showErrorsCommand)
 }

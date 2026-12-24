@@ -1,14 +1,18 @@
 {
-  "note": "Judge rejudge 2026-09-30 (bfd AdminDown). Positive TestRFC5880ReleasedSessionPreservedForOneDetectionTime edited under D-15: the peer keeps sending past AdminDownTransmitEnd so the final removal is the one 6.8.1 sets, entry present one ns before the last deadline and gone at it; retention can now only be longer than 6.8.1 (retireReleasedLocked also waits for the 6.8.16 window), never shorter. Session-level positive TestRFC5880StatePreservedForOneDetectionTime and negative TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState unchanged (revive keeps Machine, discriminator, RemoteDiscr, RemoteMinRx, LastReceived). Records: revert retireReleasedLocked (+) and reviveReleasedLocked (-) observed red.",
+  "note": "Rejudged 2026-12-24, second reading, after a claim was narrowed and a counter check was added. Forbidden: to discard the state of a session that heard its peer before one Detection Time after the last packet, in any session state. Red, by reading: TestRFC5880ReleasedSessionPreservedForOneDetectionTime when retireReleasedLocked removes a released entry one ns before the deadline; the negative TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState when a request inside that time gets a new Machine or loses the discriminator, bfd.RemoteDiscr, the remote Min RX or the time of the last packet; TestRFC5880StatePreservedForOneDetectionTime when CheckDetection fires 1 ms early; TestAuthenticatedSessionOutlivesItsDevice when a change of sockets drops the session, takes it Down with 2/3 of the Detection Time passed, or changes the discriminator or the next sequence number; TestInstanceLoopKeepsItsClients when openOnDevice ends the loop in place of its sockets, or when the discriminator, creation time or refcount changes. The negative is the input that would discard the state; the RFC permits longer retention and leaves a session that heard no packet out of scope, so it gives no opposite answer to test. Not proved: neither socket test asserts that bfd.RemoteDiscr and the remote timing survive the change. TestInstanceLoopKeepsItsClients catches packet counters that start again when the sockets are opened, but not for certain when they are closed, because it does not compare the Down reading with the one before; the counters are no state variable of the RFC. Its device is an index in a map and its sockets are a loopback pair. No tagged test covers a commit that disables BFD: stopAll then ends each session at once.",
   "requirement_sha": "961abbb724d8911d",
   "tests": {
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState": "4d673e57cff28d5a",
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionPreservedForOneDetectionTime": "4d673e57cff28d5a",
+    "internal/component/bfd/engine/rfc5880_sockets_test.go::TestAuthenticatedSessionOutlivesItsDevice": "0f24d18ccaabf0e4",
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients": "689f56a403eeab40",
     "internal/component/bfd/session/rfc5880_test.go::TestRFC5880StatePreservedForOneDetectionTime": "8db25cbb4534cc2d"
   },
   "units": {
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionAskedAgainKeepsRemoteState": "fe408f2ae27cd8f4",
     "internal/component/bfd/engine/rfc5880_release_test.go::TestRFC5880ReleasedSessionPreservedForOneDetectionTime": "76cf7bbf25424648",
+    "internal/component/bfd/engine/rfc5880_sockets_test.go::TestAuthenticatedSessionOutlivesItsDevice": "0cc8f5f9cb95424d",
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients": "56474e2055a03c6d",
     "internal/component/bfd/session/rfc5880_test.go::TestRFC5880StatePreservedForOneDetectionTime": "ed75f4dc7364e499"
   },
   "verdict": "enforced"

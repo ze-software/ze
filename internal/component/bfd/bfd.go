@@ -70,13 +70,6 @@ type loopKey struct {
 	mode api.HopMode
 }
 
-// pinnedRequest is what a pinned session was opened with, so that its loop can
-// be opened again with no new config (openOnDevice).
-type pinnedRequest struct {
-	req      api.SessionRequest
-	shutdown bool
-}
-
 // runtimeState owns the live engine.Loop instances and the handles for
 // each pinned session. The SDK callbacks, the clients of pluginService and the
 // follower (startReopener) all change it, so each of them holds
@@ -89,21 +82,21 @@ type runtimeState struct {
 	// lets loopFor say so instead of returning a loop that transmits from
 	// somewhere else in silence.
 	loopDevices map[loopKey]string
-	// loopIndexes records the interface index of the VRF device each loop of a
-	// named network instance was opened on, 0 when it could not be read. The
-	// socket stays on that index when the device is deleted and made again, so
-	// a different index now says the loop reaches nothing.
+	// loopIndexes records the interface index of the VRF device that the sockets of
+	// each loop of a named network instance are on. It is 0 while the device does not
+	// exist, and there is no entry while the sockets could not be opened on it. A
+	// socket stays on its index when the device is deleted and made again, so a
+	// different index now says that the sockets reach nothing.
 	loopIndexes map[loopKey]int
 	pinned      map[api.Key]api.SessionHandle
-	// pinnedRequests holds the request behind each pinned session. It keeps an
-	// entry whose loop could not be opened again, and pinned does not.
-	pinnedRequests map[api.Key]pinnedRequest
+	// discriminators gives every session of every loop its number.
+	discriminators *engine.Discriminators
 	// linkIndexes reads the interface index of every link of this host, by
 	// name. A test replaces it.
 	linkIndexes func() (map[string]int, error)
-	// newLoop builds the loop loopFor starts. A test replaces it, to open no
-	// socket.
-	newLoop        func(key loopKey, device string, bindV6 bool) *engine.Loop
+	// newSockets builds the control transport of a loop, and its echo transport or
+	// nil. Neither is started. A test replaces it, to open no socket.
+	newSockets     func(key loopKey, device string, bindV6 bool) (control, echo transport.Transport)
 	cfg            *pluginConfig
 	captureEnabled bool
 	// undo is what a rollback of the open config transaction restores, nil
@@ -115,13 +108,13 @@ type runtimeState struct {
 	// with the reason it reached no bus.
 	issues engine.IssueReporter
 	// follower calls openOnDevice for each loop of a named network instance, nil
-	// until startReopener.
-	follower *vrffollow.Follower
+	// until startReopener. It is atomic because the express loops read it (askLook).
+	follower atomic.Pointer[vrffollow.Follower]
 	// followed holds what ends the registration of each loop with follower
 	// (followInstances).
 	followed map[loopKey]func()
-	// waitingInstances holds the loops whose warning is raised because a pinned session has no
-	// VRF device (raiseWaitingInstance), until settleWaitingInstances clears it.
+	// waitingInstances holds the loops whose warning is raised because their sessions have no
+	// VRF device. settleWaitingInstances raises it and clears it.
 	waitingInstances map[loopKey]bool
 	// failedLook is the look whose warning is raised (reportFailedLook), nil when the last
 	// look succeeded.
@@ -138,12 +131,12 @@ func newRuntimeState() *runtimeState {
 		loopDevices:      make(map[loopKey]string),
 		loopIndexes:      make(map[loopKey]int),
 		pinned:           make(map[api.Key]api.SessionHandle),
-		pinnedRequests:   make(map[api.Key]pinnedRequest),
+		discriminators:   engine.NewDiscriminators(),
 		linkIndexes:      vrffollow.LinkIndexes,
 		followed:         make(map[loopKey]func()),
 		waitingInstances: make(map[loopKey]bool),
 	}
-	r.newLoop = r.udpLoop
+	r.newSockets = r.udpSockets
 	return r
 }
 
@@ -155,8 +148,12 @@ func newRuntimeState() *runtimeState {
 // mismatch between pinned interfaces falls back to "no bind-to-device"
 // and logs a warning so the operator notices the reduced GTSM depth.
 //
-// It never binds a running loop again. When the VRF device of a named network
-// instance is made again, openOnDevice replaces the loop.
+// The loop of a named network instance whose VRF device does not exist starts with
+// no socket, and its sessions are Down until openOnDevice opens the sockets. When
+// the device exists and the sockets cannot be opened on it, loopFor answers the
+// error and keeps no loop.
+//
+// It never opens the sockets of a running loop again: openOnDevice does.
 func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error) {
 	if l, ok := r.loops[key]; ok {
 		// The socket is already bound, and SO_BINDTODEVICE cannot be changed on
@@ -183,39 +180,46 @@ func (r *runtimeState) loopFor(key loopKey, device string) (*engine.Loop, error)
 		return l, nil
 	}
 
-	bindV6 := r.cfg != nil && r.cfg.bindV6
-	// Read before Start: a device made again between the two then has another
-	// index than the one recorded, and the loop is opened again.
+	// Read before the sockets are opened: a device made again between the two then has
+	// another index than the one recorded, and the sockets are replaced.
 	index, err := r.instanceIndex(key)
 	if err != nil {
 		return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device, err)
 	}
-	loop := r.newLoop(key, device, bindV6)
+	loop := engine.NewReplaceableLoop(clock.RealClock{})
+	loop.SetDiscriminators(r.discriminators)
 	attachMetricsHook(loop)
 	loop.SetIssueReporter(r.issues)
 	loop.SetProfileAuth(r.profileAuthFor(key.mode))
-	// A failed Start leaves no socket open: a transport whose own Start fails
-	// opens none, and Loop.Start stops the control transport it started when
-	// the echo transport fails, joining that stop's failure to the error it
-	// returns. A second stop here would only repeat that rollback.
+	named := key.vrf != api.DefaultVRF
+	if named {
+		loop.SetWhenEmpty(r.askLook)
+	}
 	if startErr := loop.Start(); startErr != nil {
-		if key.vrf != api.DefaultVRF && index == 0 {
-			startErr = fmt.Errorf("%w: %w", errNoInstanceDevice, startErr)
-		}
 		return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device, startErr)
+	}
+	waits := named && index == 0
+	if !waits {
+		if openErr := r.openSockets(loop, key, device); openErr != nil {
+			return nil, fmt.Errorf("bfd: start engine loop for %s (network-instance=%s device=%s): %w", key.mode, key.vrf, device,
+				errors.Join(openErr, loop.Stop()))
+		}
 	}
 	if r.captureEnabled {
 		loop.EnableRawCapture()
 	}
 	r.loops[key] = loop
 	r.loopDevices[key] = device
-	r.loopIndexes[key] = index
+	if named {
+		r.loopIndexes[key] = index
+	}
 	r.followInstances()
 	logger().Info("bfd loop started",
 		keyNetworkInstance, key.vrf,
 		"mode", key.mode.String(),
 		"device", device,
-		"ipv6", bindV6,
+		"ipv6", r.bindsV6(),
+		"sockets-open", !waits,
 		"echo", key.mode == api.SingleHop)
 	return loop, nil
 }
@@ -262,7 +266,6 @@ func (r *runtimeState) stopAll() {
 	r.loopDevices = map[loopKey]string{}
 	r.loopIndexes = map[loopKey]int{}
 	r.pinned = map[api.Key]api.SessionHandle{}
-	r.pinnedRequests = map[api.Key]pinnedRequest{}
 	r.settleWaitingInstances()
 	r.followInstances()
 }
@@ -324,11 +327,6 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 	r.cfg = cfg
 
 	// Release sessions absent from the new config.
-	for key := range r.pinnedRequests {
-		if _, keep := wanted[key]; !keep {
-			delete(r.pinnedRequests, key)
-		}
-	}
 	for key, handle := range r.pinned {
 		if _, keep := wanted[key]; keep {
 			continue
@@ -362,10 +360,6 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 		req := requests[key]
 		req.PersistDir = cfg.persistDir
 		loop, err := r.loopFor(lk, deviceForLoop[lk])
-		if errors.Is(err, errNoInstanceDevice) {
-			r.awaitInstanceDevice(key, pinnedRequest{req: req, shutdown: s.shutdown}, err)
-			continue
-		}
 		if err != nil {
 			return err
 		}
@@ -397,7 +391,6 @@ func (r *runtimeState) applyPinned(cfg *pluginConfig) error {
 			r.pinned[key] = handle
 			logger().Info("bfd pinned session created", "peer", key.Peer.String(), "mode", key.Mode.String(), keyNetworkInstance, key.VRF)
 		}
-		r.pinnedRequests[key] = pinnedRequest{req: req, shutdown: s.shutdown}
 		if s.shutdown {
 			if err := handle.Shutdown(); err != nil {
 				return fmt.Errorf("bfd: shutdown session %s: %w", key.Peer, err)
@@ -574,9 +567,8 @@ func dedupSorted(s []string) []string {
 // port; otherwise it returns a bare UDP (IPv4 only). Stage 2b
 // (spec-bfd-2b-ipv6-transport) introduces the IPv6 half.
 //
-// This function does not start the transport: the caller passes the
-// returned value to engine.NewLoop, then calls Loop.Start which is
-// responsible for binding the socket. Bind failures surface there.
+// This function does not start the transport: Loop.OpenSockets does,
+// and answers a failure to bind (openSockets).
 func newTransport(mode api.HopMode, vrf, device string, bindV6 bool) transport.Transport {
 	v4 := newUDPTransport(mode, vrf, device)
 	if !bindV6 {
@@ -696,6 +688,9 @@ var errBfdIPv6NotBound = errors.New("bfd: IPv6 peer refused because no IPv6 sock
 // a session needs to be told why it does not get one: the BGP reactor logs the
 // refusal, and a strict-mode peer stays down instead of coming up over a
 // liveness check that nobody is running (peer_bfd.go).
+//
+// A request in a named network instance whose VRF device does not exist gets a
+// session in state Down. It comes up after the device exists, on the same handle.
 func (s *pluginService) EnsureSession(req api.SessionRequest) (api.SessionHandle, error) {
 	runtimeStateGuard.Lock()
 	defer runtimeStateGuard.Unlock()
@@ -735,7 +730,9 @@ func (s *pluginService) EnsureSession(req api.SessionRequest) (api.SessionHandle
 	if err != nil {
 		return nil, err
 	}
-	return loop.EnsureSession(normalized)
+	handle, err := loop.EnsureSession(normalized)
+	s.state.settleWaitingInstances()
+	return handle, err
 }
 
 // loopDeviceFor answers the SO_BINDTODEVICE name for the loop this request
@@ -788,7 +785,9 @@ func (s *pluginService) ReleaseSession(h api.SessionHandle) error {
 	if !ok {
 		return nil
 	}
-	return loop.ReleaseSession(h)
+	err := loop.ReleaseSession(h)
+	s.state.settleWaitingInstances()
+	return err
 }
 
 // Snapshot walks every live engine.Loop and returns the concatenation

@@ -1121,29 +1121,33 @@ require `CAP_NET_RAW` at daemon startup on Linux.
 
 A socket stays on the VRF device it was opened on. When Ze makes that device
 again, for example because the `table` of the instance changed, the old socket
-reaches nothing, so Ze closes it and opens the sessions of that instance on the
-new device. You do not restart Ze. The sessions go down and come up again
-through the normal handshake, and keep `shutdown` when it is set. If the new
-socket cannot be opened, Ze warns under the doctor code `doctor-bfd-instance-loop`
-and tries again, after one second at first and then at least every minute.
+reaches nothing, so Ze closes it and opens a new one on the new device. You do not
+restart Ze. The sessions of that instance stay: each one keeps its
+`local-discriminator`, its counters and its `shutdown`. A session goes `down` when the device is
+absent for longer than its Detection Time, and comes up again through the normal
+handshake. If the new socket cannot be opened, Ze warns under the doctor code
+`doctor-bfd-instance-loop` and tries again, after one second at first and then at
+least every minute.
 
-When the VRF device does not exist yet, Ze opens the other sessions, warns under
-the doctor code `doctor-bfd-instance-loop`, and opens the sessions of that
-instance when the device appears. `show bfd` does not list them until then.
-`ze show warnings` lists both warnings until the sessions are open, or until the
-configuration no longer has them.
+When the VRF device does not exist, at the start or because somebody deleted it,
+the sessions of that instance are `down` in `show bfd` and send nothing, so their
+`tx-packets` stay the same. Ze warns under the doctor code
+`doctor-bfd-instance-loop`, and opens the socket when the device appears. The other
+sessions are not affected. `ze show warnings` lists both warnings until the socket is
+open, or until nothing uses BFD in that instance.
 
 BFD that runs in a process of its own does the same, but it is not told that a
-device was made. It looks by itself, so its sessions can stay down for up to a
-minute after the device appears.
+device was made or deleted. It looks by itself, so the warning, and the sessions
+after the device appears, can take up to a minute.
 
 One case needs a restart of Ze: a single-hop socket of the default instance that
 is bound to an interface stays on that interface when it is deleted and made
 again, and then reaches nothing.
-<!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener, awaitInstanceDevice -->
+<!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener -->
 <!-- source: internal/core/vrffollow/follower.go -- Follower, FollowRetryMax -->
 <!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, clearFailedLook -->
 <!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
+<!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestInstanceLoopKeepsItsClients, TestClientGetsSessionWithoutDevice -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->
 
 `SO_BINDTODEVICE` can only name one device per socket, so under a

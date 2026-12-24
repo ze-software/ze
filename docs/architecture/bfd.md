@@ -81,55 +81,66 @@ session-driving thread.
 ### A loop follows the VRF device of its instance
 
 Linux binds a socket to the index of a device. A VRF device that is deleted and
-made again keeps its name and gets a new index, so a loop of a named network
-instance would send and receive nothing from then on. `loopFor` never binds a
-running loop again. BFD registers each such loop with a `vrffollow.Follower`, whose
-one worker replaces the loop instead. Any service with a socket in a named
-instance can use the same follower:
+made again keeps its name and gets a new index, so the sockets of a loop of a
+named network instance would send and receive nothing from then on. BFD registers
+each such loop with a `vrffollow.Follower`, whose one worker replaces the sockets.
+The loop and its sessions stay. Any service with a socket in a named instance can
+use the same follower:
 
 1. The worker looks once when it starts, and when a loop is registered. After
-   that, the interface monitor publishes `created` for each new link, and the
-   worker looks when the type of the link is `vrf`. A process with no event bus,
-   such as BFD in a process of its own, gets no such event: there the worker
-   looks on its clock, after 1 second at first, then after twice as long each
-   time, up to 1 minute. So a loop there can wait up to 1 minute for a device
-   that exists.
+   that, the interface monitor publishes `created` for each new link and `down`
+   for a link that is deleted or goes down. The worker looks when the link has the
+   name of a registration. A process with no event bus, such as BFD in a process
+   of its own, gets no such event: there the worker looks on its clock, after
+   1 second at first, then after twice as long each time, up to 1 minute.
 2. A look reads the links of the host once, and gives each registered loop the
-   index of its VRF device. Under `runtimeStateGuard`, BFD compares it with the
-   index the loop was opened on. The same index, or no device, changes nothing.
-3. Otherwise BFD stops the loop and opens a new one for the pinned sessions, with
-   the requests they had. It does not derive the requests again: the members
-   join the device after it exists, and a request derived before that could get
-   another session key.
-4. A loop that cannot be opened is tried again after 1 second, then after twice
+   index of its VRF device, 0 when there is none. Under `runtimeStateGuard`,
+   `openOnDevice` compares it with the index that the sockets are on. The same
+   index changes nothing.
+3. With no device, BFD closes the sockets and warns. With another index, it closes
+   the sockets and opens new ones on the same loop.
+4. Sockets that cannot be opened are tried again after 1 second, then after twice
    as long each time, up to 1 minute.
 
-Stopping a loop closes the subscriptions of its clients. BGP, OSPF and static
-routes name no VRF, so their sessions run in the default instance, whose loops
-the worker never touches. A client that names a VRF later has to ask for its
-session again when its subscription closes.
+A session keeps its discriminator, its counters, its timers, its authentication
+sequence number and its clients. A client is told that the session went Down and Up
+on the subscription it has, and does not ask again. The session goes Down when it
+hears nothing for its Detection Time, so it stays Up when the device is back before
+that.
 
-A commit can come before the VRF device exists. `applyPinned` then keeps the
-request of each session of that instance, warns under `doctor-bfd-instance-loop`,
-and opens the other sessions. The first look that finds the device opens the kept
-ones. This is the same in the daemon and in a process of its own. A device that
-goes away before the worker could open the sessions on it gives the same warning.
+The engine holds a transport that never changes, `transport.Replaceable`, with one
+receive channel. `Loop.CloseSockets` detaches the sockets under `Loop.mu`, so no send
+is between its question for a socket and the write, and closes them after it released
+the lock, because a close waits for the reader of the socket. A loop with no socket
+signs, sends, counts and reports no packet. The first packet after the gap thus has
+the sequence number that follows the last one, and the peer accepts it.
+
+A loop can start before the VRF device exists, for a session of the configuration and
+for one of a protocol client. It has no socket then, and its sessions are in state
+Down. When the device exists and the first sockets cannot be opened on it, the commit
+or the client is refused.
+
+When the last session of a loop of a named instance is removed, the engine asks for a
+look (`SetWhenEmpty`), and that look stops the loop and ends its registration. A
+session that its last client released stays for its Detection Time first (RFC 5880
+Section 6.8.1), and the loop with it.
 
 Each problem of these loops is a WARN line and a report through the plugin
 report queue, under the same code:
 
 | Problem | Report | Cleared |
 |---------|--------|---------|
-| The VRF device does not exist | warning, the subject is the instance and the hop mode | when each pinned session of that instance and mode is open, when the config has none, or when BFD stops |
-| A loop cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when the config has no session of a named instance, or when BFD stops |
+| The VRF device does not exist | warning, the subject is the instance and the hop mode | when the device exists, when no client holds a session of that instance and mode, or when BFD stops |
+| The sockets cannot be opened on the device | warning, the subject is `network instances`; one line and one raise for each cause, not for each try | at the next look that succeeds, when no client holds a session of a named instance, or when BFD stops |
 | BFD cannot close the old sockets | error event | never: it is an event |
-| A `created` event cannot be read | error event under `doctor-internal-defect` | never: it is an event |
+| An interface event cannot be read | error event under `doctor-internal-defect` | never: it is an event |
 
 The raises only enter a queue, so they do not wait for the daemon while
 `runtimeStateGuard` is held.
-<!-- source: internal/component/bfd/problems.go -- raiseWaitingInstance, settleWaitingInstances, reportFailedLook, clearFailedLook, raiseInstanceEvent, raiseUnreadCreatedEvent -->
-<!-- source: internal/component/bfd/reopen.go -- noteLostDevice -->
-<!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning -->
+<!-- source: internal/component/bfd/problems.go -- settleWaitingInstances, waitsForDevice, reportWaitingInstance, reportFailedLook, clearFailedLook, raiseInstanceEvent, raiseUnreadLinkEvent -->
+<!-- source: internal/component/bfd/reopen.go -- reportUnclosed -->
+<!-- test: internal/component/bfd/problems_test.go TestWaitingInstanceWarningEndsWithItsState, TestFailedLookIsReportedOnce, TestFailedLookWarningEndsWithItsInstance, TestLostDeviceGivesTheWaitingWarning, TestUnreadLinkEventIsRaised -->
+<!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestDeletedDeviceWarnsWithTheEvent, TestUnclosedSocketIsRaised -->
 
 A loop of the default instance is bound to no device in most configs, and the
 kernel refuses a second socket on the port while such a socket is open. The
@@ -142,9 +153,13 @@ program, not only the sockets of this process, so the window stays. When the
 kernel refuses to clear the option, the port stays open to other programs, and
 the transport raises the error event `doctor-bfd-port-shared`.
 
-<!-- source: internal/core/vrffollow/follower.go -- Follower, Register, Start, FollowRetryMax -->
-<!-- source: internal/component/bfd/reopen.go -- startReopener, followInstances, openOnDevice, reopenLoop, awaitInstanceDevice -->
-<!-- test: internal/core/vrffollow/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestOnlyAVRFDeviceStartsALook -->
+<!-- source: internal/core/vrffollow/follower.go -- Follower, Register, Start, Look, onLinkEvent, FollowRetryMax -->
+<!-- source: internal/component/bfd/reopen.go -- startReopener, followInstances, openOnDevice, dropInstanceLoop, askLook -->
+<!-- source: internal/component/bfd/engine/sockets.go -- NewReplaceableLoop, OpenSockets, CloseSockets -->
+<!-- source: internal/component/bfd/transport/replaceable.go -- Replaceable -->
+<!-- test: internal/core/vrffollow/follower_test.go TestFollowerOpensOnReturnedDevice, TestFollowerTriesAgainAfterAnError, TestRegistrationStartsALook, TestFollowerLearnsOfADeletedDevice, TestOnlyARegisteredLinkStartsALook -->
+<!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestInstanceLoopKeepsItsClients, TestClientGetsSessionWithoutDevice, TestFailedReplacementIsTriedAgain, TestLastSessionEndsInstanceLoop -->
+<!-- test: internal/component/bfd/engine/rfc5880_sockets_test.go TestAuthenticatedSessionOutlivesItsDevice, TestLoopWithoutSocketIsQuiet, TestSocketReplacementWhileSending -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestMissingInstanceDeviceKeepsTheOtherSessions, TestMissingInstanceDeviceWaitsWithNoEventBus, TestOwnProcessFollowsTheDevice -->
 <!-- test: internal/component/bfd/problems_test.go TestInstanceWithNoEventBusRaisesOnlyTheWait -->
 <!-- source: internal/component/bfd/transport/udp_port_share.go -- portTable, warnPortShared -->
@@ -460,20 +475,25 @@ every client naming that profile, on any neighbor.
 
 ### Discriminator allocation
 
-Discriminators are 32-bit unsigned, must be unique within the local
-implementation, and zero is reserved by RFC 5880 §6.3 as "unknown."
-`allocateDiscriminatorLocked` walks the counter, skipping zero on wrap and
-checking `byDiscr` for collisions before assigning. After 2³² attempts it
+Discriminators are 32-bit unsigned, must be unique among all BFD sessions on the
+system (RFC 5880 §6.3), and zero is reserved. All loops of the plugin share one
+`engine.Discriminators`, so two network instances never use one number. It walks
+a counter, skipping zero on wrap and each number in use. After 2³² attempts it
 returns `ErrDiscriminatorSpaceExhausted`. The walk is O(N) in live session
-count, which only matters at session creation time and is bounded by config.
+count, which only matters at session creation time and is bounded by config. A
+number is in use until its session is removed or its loop stops, so a released
+session keeps it for its Detection Time.
 
-<!-- source: internal/component/bfd/engine/engine.go -- allocateDiscriminatorLocked -->
+<!-- source: internal/component/bfd/engine/discriminators.go -- Discriminators, take, giveBack -->
+<!-- source: internal/component/bfd/engine/engine.go -- SetDiscriminators, allocateDiscriminatorLocked -->
+<!-- test: internal/component/bfd/engine/rfc5880_sockets_test.go TestDiscriminatorsAreUniqueOverLoops -->
+<!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestEveryLoopSharesOneAllocator -->
 
 ### Lock order
 
 The `Loop` has two mutexes: `mu` for the session registry and `subsMu` for
 the subscriber registry. Lock order is `mu → subsMu`; the reverse is
-forbidden. The express loop holds `mu` while calling into the session FSM,
+forbidden. The lock of `Discriminators`, which all loops share, is a leaf below `mu`. The express loop holds `mu` while calling into the session FSM,
 which calls `notify` which briefly takes `subsMu` to read the subscriber
 list. Subscriber delivery happens outside `subsMu` via a non-blocking
 capacity check (`trySendStateChange`) so a slow consumer cannot stall the
@@ -827,7 +847,7 @@ Stage 2 (transport hardening) are all merged. The production path is now:
 | Auth failure log | `internal/component/bfd/engine/problems.go` -- `warnAuthFailedLocked`, `clearAuthWarning`, `resetAuthWarning` | A received Control packet that fails authentication is dropped (RFC 5880 §6.8.6) and counted in `ze_bfd_auth_failures_total`. Anyone who knows the discriminator can send one, so the first failure of a session, and the first after each `sendWarnInterval`, is logged at Warn under `doctor-bfd-auth-failed` (peer, interface, VRF, mode, local discriminator, the check that failed, and the profile whose auth must match the peer's) and raised as a warning on the report bus; the rest go to Debug. The secret is never logged. A packet that verifies clears the raise and keeps the window (`authWarnAt`; the raise is tracked apart, in `authRaisedAt`), so bad packets interleaved with the peer's good ones give one Warn, one raise and one clear per window, never one per packet. `replaceAuth` changing the session's authentication, the entry's removal and its loop's stop clear the raise and restart the window, and the quiet expiry below withdraws a raise whose failures stopped. |
 | Unsaved auth sequence | `internal/component/bfd/auth/persist.go` -- `SeqPersister.flushIfChanged`, `Close`; `internal/component/bfd/engine/problems.go` -- `closeAuth`, `reportSeqUnsaved` | A Meticulous session that persists its TX sequence (RFC 5880 §6.7.3) writes it to the state store from the persister's writer goroutine. The first failed write of each run of failed writes is logged at Warn under `doctor-bfd-auth-seq-unsaved` (peer, VRF, mode, the store's error, the effect on a restart, fix `ze doctor`) and raised as an error event; the failure stays latched until a write lands. `Close` answers the latched failure, and `closeAuth`, the one close path of `Loop.Stop`, `removeEntryLocked` and `replaceAuth`, logs and raises it the same way. |
 | Report bus | `internal/component/bfd/engine/engine.go` -- `IssueReporter`, `SetIssueReporter`; `internal/component/plugin/issuequeue/queue.go` -- `Queue` | The engine raises and clears through the loop's `IssueReporter`, never `internal/core/report`, because the plugin may run forked and a forked process's bus is a copy the daemon never reads. `runBFDPlugin` starts one plugin report queue (`issuequeue.Start`) over the SDK plugin (`RaiseIssue`, `ClearIssue`) and `loopFor` installs it on every loop, so the plugin in the daemon and the forked plugin report alike; the queue's method set is `IssueReporter`'s, so no adapter sits between them. The express loop never waits for the daemon: each report enters a queue of 256 that one worker drains, a full or stopped queue refuses the report, and the Warn line carries `report=queued` or the `report-error`. A report the daemon refuses is logged at Warn under its code by the engine's callback. The queue stops after every loop, sending what was queued within one three-second deadline (`docs/architecture/doctor-and-health-checks.md`, "Recent events"). |
-| Failed loop start | `internal/component/bfd/engine/engine.go` -- `Loop.Start`; `internal/component/bfd/bfd.go` -- `loopFor` | When the echo transport fails to bind, `Loop.Start` stops the control transport it started and returns both failures joined, so `loopFor`'s caller sees a control socket that failed to close. `loopFor` stops nothing itself: a failed Start leaves no socket open. |
+| Failed opening of sockets | `internal/component/bfd/engine/sockets.go` -- `Loop.OpenSockets`; `internal/component/bfd/bfd.go` -- `loopFor` | When the echo socket fails to bind, `Loop.OpenSockets` stops the control socket it opened and returns both failures joined, so its caller sees a control socket that failed to close. The loop then has no socket. `loopFor` stops that loop and keeps none, so the commit is refused. |
 | Egress link | `internal/component/bfd/transport/udp.go` -- `Send`, `pinsToLink`, `egressLinkOf` | RFC 5881 §6 one-hop path. A single-hop socket bound to no device (the loop's default-VRF sessions name several interfaces, or one names none) sends each packet with an `IP_PKTINFO` / `IPV6_PKTINFO` control message carrying the session interface's ifindex (`pktinfoPin`, `udp_linux.go`), so a more specific route to the peer over another link is not taken. A device-bound socket, a multi-hop socket, a zoned link-local destination and a session naming no interface carry no ifindex. An interface that does not resolve fails the send rather than routing it. Off Linux no control message is built. |
 | Source address | `internal/component/bfd/engine/loop.go` -- `sendLocked`; `internal/component/bfd/transport/udp.go` -- `Send`, `sendControl` | RFC 5883 §4.1: two sessions to one peer are told apart by a local address, so a Control packet leaves with its session's local address as its source. `transmitLocked` (`internal/component/bfd/engine/local_address.go`) tries the session's choices in order, as "One session per neighbor" above lists them, through `Outbound.Local`. On a single-hop socket `Send` first checks it against the subnets of the session's interface (`egressLink.sources`, RFC 5881 §6): an address in no subnet that also holds the peer fails with `errUDPSourceOffSubnet`, with the exemptions of the destination check and one more: on a loopback interface, which is no multiaccess network and often holds a /32 or /128 per address, any subnet of the interface will do. `Send` then puts it in the same `IP_PKTINFO` / `IPV6_PKTINFO` control message as the ifindex (`ipi_spec_dst` for IPv4, `ipi6_addr` for IPv6), on the single-hop and the multi-hop socket alike. The kernel refuses the send when the address is not one of the host's own, and an address of the other family than the socket fails with `errUDPSourceFamily`; either reaches `warnSendFailedLocked`. A session with neither, and every Echo packet, sends with no source, so the kernel chooses it as it routes. The messages are cached per (ifindex, source) pair, at most `sendPinsMax` (1024) entries. Off Linux no control message is built, so a pinned session leaves from the kernel's choice and the transport logs that once (`warnSourceUnpinned`). |
 

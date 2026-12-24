@@ -7,7 +7,7 @@
     "claim-sha": "3df1c4357781afa1",
     "route": "revert",
     "producer": "internal/component/bfd/engine/loop.go::sendLocked",
-    "producer-sha": "3aba4bb559f70834",
+    "producer-sha": "fcfc974f159dbfe6",
     "break": "body of sendLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

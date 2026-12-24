@@ -1,0 +1,127 @@
+# Test: an authenticated BFD session of a network instance comes back after its
+#       VRF device was absent while the peer counted on
+#
+# QUESTION: the device of `red` is deleted by hand. The peer sends on and gives each
+# packet the next Sequence Number, for more than two Detection Times and more than
+# 3 x Detect Mult packets. Is the same session up after the device is made again, with
+# no command of the operator? Does Ze send nothing meanwhile, and warn about the device?
+# WHY NOT A UNIT TEST: TestAuthenticatedSessionOutlivesItsDevice (bfd/engine) moves a
+# clock of its own and replaces a socket of the test. Only the kernel shows that the
+# deletion of a VRF device reaches the daemon as an event, and that the new sockets
+# hear the peer behind the member that was put back.
+#
+# VALIDATES: spec-vrf-4d-bfd AC-20, and AC-7 and AC-9 for a configured session.
+# PREVENTS:  an authenticated session that stays down until Ze restarts, and a
+#            doctor-bfd-send-failed warning for an instance that has no device.
+#
+# One Ze runs both ends. eth0 is in `red`, and its veth peer host0 stays in the default
+# instance with the address 192.0.2.2. The session to 192.0.2.1 is the peer. While `red`
+# has no device, it is down and sends one packet each second.
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=exclusive:group=bfd-ports
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+	}
+}
+bfd {
+	profile signed {
+		detect-multiplier 3;
+		desired-min-tx 300000;
+		required-min-rx 300000;
+		auth {
+			type meticulous-keyed-sha1;
+			key-id 7;
+			secret "NI-BFD-AUTH-DEV";
+		}
+	}
+	single-hop-session 192.0.2.2 {
+		local 192.0.2.1;
+		network-instance red;
+		profile signed;
+	}
+	single-hop-session 192.0.2.1 {
+		local 192.0.2.2;
+		profile signed;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"network-instance":"default"' '"state":"up"':exit=0
+
+# The device goes. The warning comes after the sockets are closed, so the row saved then shows
+# all that the session has sent.
+cmd=foreground:seq=6:exec=ip link del dev red:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-bfd-instance-loop "network instance red single-hop":exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/bfd-row save 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
+
+# The peer counts 12 packets, more than the window of 9, one each second.
+cmd=foreground:seq=10:exec=le test fixture daemon/bfd-row save 192.0.2.1 peer.row:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/bfd-row sent 192.0.2.1 peer.row 12:exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show bfd | limit address 192.0.2.2 | json compact":exit=0
+expect=stdout:contains="state":"down"
+cmd=foreground:seq=13:exec=le test fixture daemon/bfd-row quiet 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show warnings | json":exit=0
+expect=stdout:contains=doctor-bfd-instance-loop
+reject=stdout:contains=doctor-bfd-send-failed
+
+# The case under test: the device is back, and both ends come up.
+cmd=foreground:seq=15:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=16:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=17:exec=ip link set dev eth0 master red:exit=0
+cmd=foreground:seq=18:exec=le test fixture daemon/bfd-row kept 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/await-absent doctor-bfd-instance-loop "show warnings | json":exit=0
+
+cmd=stop:seq=21:name=daemon:signal=term

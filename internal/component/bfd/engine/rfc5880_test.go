@@ -11,6 +11,7 @@ package engine
 
 import (
 	"encoding/binary"
+	"math"
 	"net/netip"
 	"testing"
 	"time"
@@ -60,12 +61,10 @@ func rfc5880Inbound(from, local netip.Addr, iface string, yd uint32, mut func(*p
 // ---------------------------------------------------------------------
 
 // RFC requirement: RFC5880-6.3-1 positive -- My Discriminator is a nonzero
-// value unique across all BFD sessions on the system. EnsureSession
-// (internal/component/bfd/engine/engine.go:354) draws it from
-// allocateDiscriminatorLocked (engine.go:445-464), which skips zero and any
-// value already present in the byDiscr index.
+// value, and 32 sessions of one loop have 32 different ones. EnsureSession draws it
+// from Discriminators.take (discriminators.go).
 // RFC requirement: RFC5880-6.8.1-3 positive -- bfd.LocalDiscr is that same
-// allocation, so it is unique across sessions and nonzero.
+// allocation, so it is nonzero and unique across those sessions.
 func TestRFC5880DiscriminatorsAreNonZeroAndUnique(t *testing.T) {
 	l := NewLoop(&captureTransport{}, clock.RealClock{})
 	seen := map[uint32]bool{}
@@ -89,9 +88,9 @@ func TestRFC5880DiscriminatorsAreNonZeroAndUnique(t *testing.T) {
 
 // RFC requirement: RFC5880-6.3-1 negative -- the allocator is not a naive
 // counter that could emit the reserved zero or a live value: with the counter
-// parked on zero and the next candidate already taken,
-// allocateDiscriminatorLocked (engine.go:449-462) skips both and returns a
-// fresh nonzero value.
+// parked on zero and the next candidate already taken, Discriminators.take
+// skips both and returns a fresh nonzero value. After the largest value the
+// counter wraps, and skips zero and the values in use again.
 // RFC requirement: RFC5880-6.8.1-3 negative -- the same skip logic is what
 // keeps bfd.LocalDiscr unique when the counter wraps into occupied space.
 func TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken(t *testing.T) {
@@ -100,10 +99,14 @@ func TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken(t *testing.T) {
 	l.mu.Lock()
 	// Park the counter on the reserved value and occupy the two slots
 	// immediately after it.
-	l.nextDiscr = 0
-	l.byDiscr[1] = &sessionEntry{}
-	l.byDiscr[2] = &sessionEntry{}
+	d := l.discriminators
+	d.next = 0
+	d.owners[1] = l
+	d.owners[2] = l
 	got, err := l.allocateDiscriminatorLocked()
+	d.next = math.MaxUint32
+	largest, largestErr := l.allocateDiscriminatorLocked()
+	wrapped, wrappedErr := l.allocateDiscriminatorLocked()
 	l.mu.Unlock()
 
 	if err != nil {
@@ -114,6 +117,22 @@ func TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken(t *testing.T) {
 	}
 	if got == 1 || got == 2 {
 		t.Fatalf("allocator handed out the already-taken discriminator %d", got)
+	}
+
+	if largestErr != nil {
+		t.Fatalf("allocateDiscriminatorLocked at the largest value: %v", largestErr)
+	}
+	if largest != math.MaxUint32 {
+		t.Fatalf("discriminator at the largest value = %d, want %d", largest, uint32(math.MaxUint32))
+	}
+	if wrappedErr != nil {
+		t.Fatalf("allocateDiscriminatorLocked after the wrap: %v", wrappedErr)
+	}
+	if wrapped == 0 {
+		t.Fatal("allocator handed out the reserved discriminator 0 after the wrap")
+	}
+	if wrapped == 1 || wrapped == 2 || wrapped == got {
+		t.Fatalf("allocator handed out the already-taken discriminator %d after the wrap", wrapped)
 	}
 }
 

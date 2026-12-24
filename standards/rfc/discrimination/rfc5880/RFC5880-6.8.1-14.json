@@ -24,6 +24,28 @@
   {
     "rid": "RFC5880-6.8.1-14",
     "polarity": "positive",
+    "unit": "internal/component/bfd/engine/rfc5880_sockets_test.go::TestAuthenticatedSessionOutlivesItsDevice",
+    "unit-sha": "63346aa3a83ec36d",
+    "claim-sha": "604a8567c3735092",
+    "route": "revert",
+    "producer": "internal/component/bfd/engine/sockets.go::CloseSockets",
+    "producer-sha": "2e93aa7ae8fc325b",
+    "break": "body of CloseSockets replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5880-6.8.1-14",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/rfc5880_instance_sockets_test.go::TestInstanceLoopKeepsItsClients",
+    "unit-sha": "e716329aeb254e0b",
+    "claim-sha": "98e6c823c266e571",
+    "route": "revert",
+    "producer": "internal/component/bfd/reopen.go::openOnDevice",
+    "producer-sha": "134240e4acd02872",
+    "break": "body of openOnDevice replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC5880-6.8.1-14",
+    "polarity": "positive",
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880StatePreservedForOneDetectionTime",
     "unit-sha": "9ccbe7deeed73455",
     "claim-sha": "f0901754efbfe509",

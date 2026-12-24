@@ -1,6 +1,8 @@
 // RFC: standards/rfc/short/rfc5880.md -- engine express-loop owning sessions and timers
 // Design: docs/research/bfd-implementation-guide.md -- BIRD express-loop pattern
 // Detail: loop.go -- express-loop goroutine and handle type
+// Detail: sockets.go -- a loop whose sockets are replaced under its sessions
+// Detail: discriminators.go -- the allocator all loops share
 //
 // Package engine implements the BFD express-loop runtime.
 //
@@ -67,8 +69,8 @@ const JitterMinFractionDetectMultOne = 0.10
 // ErrAlreadyStarted is returned by Start when the loop is already running.
 var ErrAlreadyStarted = errors.New("bfd: engine already started")
 
-// ErrForeignHandle is returned when a SessionHandle from a different
-// engine is passed to ReleaseSession.
+// ErrForeignHandle is returned when a SessionHandle that no Loop made is
+// passed to ReleaseSession or UpdateSession.
 var ErrForeignHandle = errors.New("bfd: foreign SessionHandle")
 
 // ErrDiscriminatorSpaceExhausted is returned by EnsureSession when no
@@ -186,7 +188,8 @@ func (s *issueSink) clearWarning(code, subject string, failed func(error)) error
 // once and Stop exactly once. EnsureSession and ReleaseSession may be
 // called from any goroutine after Start.
 //
-// Lock order: subsMu MUST NOT be held while acquiring mu. The reverse is
+// Lock order: subsMu MUST NOT be held while acquiring mu. The lock of
+// Discriminators is a leaf below mu. The reverse is
 // allowed: the express loop holds mu and may call into makeNotify which
 // briefly takes subsMu to fan out events. This split prevents the
 // notify-callback path from re-entering mu and deadlocking.
@@ -207,8 +210,16 @@ type Loop struct {
 	byDiscr  map[uint32]*sessionEntry
 	// byKey selects the session of a first packet. reindexLocked rebuilds it
 	// from the indexes of every entry.
-	byKey     map[firstPacketKey]*sessionEntry
-	nextDiscr uint32
+	byKey map[firstPacketKey]*sessionEntry
+	// discriminators gives each session its number. The plugin gives all its loops
+	// one allocator (SetDiscriminators).
+	discriminators *Discriminators
+	// sockets holds the two transports of a loop whose sockets can change
+	// (NewReplaceableLoop), nil in a loop that keeps the ones it was made with.
+	sockets *socketSet
+	// whenEmpty is called when the last session is removed (SetWhenEmpty), nil for
+	// no call.
+	whenEmpty func()
 	// profileAuth resolves a profile name in the config applied now, for
 	// this loop's hop mode (SetProfileAuth), nil when none is installed.
 	// Guarded by mu.
@@ -247,6 +258,38 @@ func (l *Loop) SetMetricsHook(h MetricsHook) {
 		return
 	}
 	l.metricsHook.Store(&h)
+}
+
+// SetDiscriminators makes the loop take its discriminators from d, which the other loops
+// of this router share. The caller MUST call it before the first EnsureSession.
+func (l *Loop) SetDiscriminators(d *Discriminators) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.discriminators = d
+}
+
+// SetWhenEmpty makes the loop call f each time its last session was removed. The call comes
+// from the express loop or from ReleaseSession, with the lock of the loop held, so f MUST NOT
+// block and MUST NOT call the loop. The caller MUST call it before Start.
+func (l *Loop) SetWhenEmpty(f func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.whenEmpty = f
+}
+
+// HasSessions reports whether the loop has a session, a released one that waits for its
+// Detection Time included.
+func (l *Loop) HasSessions() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.entries) > 0
+}
+
+// HasClients reports whether a client holds a session of the loop.
+func (l *Loop) HasClients() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.entries, func(entry *sessionEntry) bool { return !entry.released })
 }
 
 // SetIssueReporter installs the reporter the loop raises its warnings and
@@ -570,15 +613,15 @@ func NewLoop(t transport.Transport, clk clock.Clock) *Loop {
 		clk = clock.RealClock{}
 	}
 	return &Loop{
-		transport:   t,
-		clk:         clk,
-		sessions:    make(map[api.Key]*sessionEntry),
-		byDiscr:     make(map[uint32]*sessionEntry),
-		byKey:       make(map[firstPacketKey]*sessionEntry),
-		subscribers: make(map[*sessionEntry][]chan api.StateChange),
-		stopCh:      make(chan struct{}),
-		doneCh:      make(chan struct{}),
-		nextDiscr:   1, // start at 1 because zero is reserved by RFC 5880
+		transport:      t,
+		clk:            clk,
+		sessions:       make(map[api.Key]*sessionEntry),
+		byDiscr:        make(map[uint32]*sessionEntry),
+		byKey:          make(map[firstPacketKey]*sessionEntry),
+		discriminators: NewDiscriminators(),
+		subscribers:    make(map[*sessionEntry][]chan api.StateChange),
+		stopCh:         make(chan struct{}),
+		doneCh:         make(chan struct{}),
 	}
 }
 
@@ -648,7 +691,7 @@ func (l *Loop) Start() error {
 			// kernel sees a clean shutdown before reporting the
 			// echo-bind failure upstream. A control socket that fails
 			// to close is reported with the bind failure: the caller
-			// (runtimeState.loopFor) holds no other record of it.
+			// holds no other record of it.
 			stopErr := l.transport.Stop()
 			l.started.Store(false)
 			return errors.Join(err, stopErr)
@@ -681,6 +724,7 @@ func (l *Loop) Stop() error {
 		resetAuthWarning(entry)
 		clearSendWarnings(entry)
 		l.sessionRemovedLocked(entry)
+		l.discriminators.giveBack(l, entry.machine.LocalDiscriminator())
 	}
 	// A client can hold a handle after the stop, and release it or shut it down.
 	// Its session is no longer counted, so the hook hears of it no more.
@@ -779,8 +823,8 @@ func (l *Loop) reviveReleasedLocked(req api.SessionRequest, key api.Key, release
 // createSessionLocked builds the session for req on discriminator discr and
 // installs it in the loop's list and every lookup index. The session map then
 // names it for req's identity, whatever session it named before. Nothing is
-// installed when the authentication pair cannot be built. The caller MUST hold
-// l.mu.
+// installed when the authentication pair cannot be built, and discr is free
+// again. The caller MUST hold l.mu.
 func (l *Loop) createSessionLocked(req api.SessionRequest, discr uint32) (api.SessionHandle, error) {
 	key := req.Key()
 	m := &session.Machine{}
@@ -804,6 +848,7 @@ func (l *Loop) createSessionLocked(req api.SessionRequest, discr uint32) (api.Se
 	if req.Auth != nil {
 		pair, pairErr := buildAuthPair(req, key, entry.issues)
 		if pairErr != nil {
+			l.discriminators.giveBack(l, discr)
 			return nil, pairErr
 		}
 		m.SetAuth(pair)
@@ -875,35 +920,11 @@ func buildAuthPair(req api.SessionRequest, key api.Key, issues *issueSink) (*ses
 	return pair, nil
 }
 
-// allocateDiscriminatorLocked returns the next free local discriminator,
-// or ErrDiscriminatorSpaceExhausted if all 2^32-1 slots are taken.
-//
-// Zero is reserved by RFC 5880 §6.3 as "unknown" so it is never handed
-// out. The counter wraps cleanly around uint32 max; collisions are
-// resolved by walking until a free slot is found. Worst case is O(N)
-// in the live session count, which is fine because the loop runs only
-// at session creation time and the session count is bounded by config.
-//
-// Caller MUST hold l.mu.
+// allocateDiscriminatorLocked takes the next free local discriminator of this router, or
+// answers ErrDiscriminatorSpaceExhausted. The number stays in use until removeEntryLocked or
+// Stop gives it back. The caller MUST hold l.mu.
 func (l *Loop) allocateDiscriminatorLocked() (uint32, error) {
-	// 2^32 - 1 valid slots (zero excluded). Bail rather than spin
-	// forever if every slot is taken.
-	const maxAttempts = 1 << 32
-	for range maxAttempts {
-		d := l.nextDiscr
-		l.nextDiscr++
-		if l.nextDiscr == 0 {
-			l.nextDiscr = 1 // skip the reserved value on wrap
-		}
-		if d == 0 {
-			continue
-		}
-		if _, taken := l.byDiscr[d]; taken {
-			continue
-		}
-		return d, nil
-	}
-	return 0, ErrDiscriminatorSpaceExhausted
+	return l.discriminators.take(l)
 }
 
 // ReleaseSession removes the hold h carries from its session, and tears the
@@ -914,6 +935,11 @@ func (l *Loop) ReleaseSession(h api.SessionHandle) error {
 	hh, ok := h.(*handle)
 	if !ok {
 		return ErrForeignHandle
+	}
+	if hh.loop != l {
+		// The loop of h was stopped, and l runs in its place. The session of h was
+		// never one of l.
+		return hh.loop.ReleaseSession(h)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -973,11 +999,12 @@ func (l *Loop) retireReleasedLocked(entry *sessionEntry, now time.Time) bool {
 }
 
 // removeEntryLocked drops entry from the loop's list, the session map, where
-// it is found under key, and the discriminator index, closes its
-// authentication persister and any subscriber still registered, and withdraws
-// the warnings it raised. The first-packet index still names entry afterwards,
-// so one rebuild can serve every entry removed under one hold of l.mu: the
-// caller MUST hold l.mu, and MUST call reindexLocked before it releases it.
+// it is found under key, and the discriminator index, gives its discriminator
+// back, closes its authentication persister and any subscriber still registered,
+// and withdraws the warnings it raised. It calls whenEmpty after the last one.
+// The first-packet index still names entry afterwards, so one rebuild can serve
+// every entry removed under one hold of l.mu: the caller MUST hold l.mu, and
+// MUST call reindexLocked before it releases it.
 func (l *Loop) removeEntryLocked(key api.Key, entry *sessionEntry) {
 	closeAuth(entry)
 	resetAuthWarning(entry)
@@ -987,8 +1014,15 @@ func (l *Loop) removeEntryLocked(key api.Key, entry *sessionEntry) {
 	}
 	l.entries = slices.DeleteFunc(l.entries, func(held *sessionEntry) bool { return held == entry })
 	delete(l.byDiscr, entry.machine.LocalDiscriminator())
+	l.discriminators.giveBack(l, entry.machine.LocalDiscriminator())
 	l.sessionRemovedLocked(entry)
 	l.closeSubscribersLocked(entry)
+	if len(l.entries) > 0 {
+		return
+	}
+	if l.whenEmpty != nil {
+		l.whenEmpty()
+	}
 }
 
 // closeSubscribersLocked closes and forgets every subscriber channel of entry.

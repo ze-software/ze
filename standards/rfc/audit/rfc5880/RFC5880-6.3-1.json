@@ -1,13 +1,17 @@
 {
-  "note": "Forbidden: discriminator 0 or a value held by another session. Red: TestRFC5880DiscriminatorsAreNonZeroAndUnique Fatalf on d==0 or a repeat across 32 EnsureSession calls; TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken parks nextDiscr on 0 with 1 and 2 taken and Fatalf if 0, 1 or 2 is returned. 'Opaque' carries no testable behaviour.",
+  "note": "Rejudged 2026-12-24, second reading: the weak verdict of the same day said that no tagged test covered loopFor, and TestEveryLoopSharesOneAllocator now has the tag. Forbidden: discriminator 0, or a number that another session of the system has, whatever loop it runs in. Red, by reading: TestEveryLoopSharesOneAllocator when loopFor does not call SetDiscriminators, because the first sessions of its four loops (two instances, two hop modes) then all have number 1; TestDiscriminatorsAreUniqueOverLoops when Discriminators.take gives a number in use, that of a kept released session included, or when giveBack frees a number of another loop; the negative TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken, with Discriminators.next at 0 and at the largest number, on 0 or a number in use; TestRFC5880DiscriminatorsAreNonZeroAndUnique on 0 or a repeat in 32 sessions of one loop. Not proved: the end of the space (ErrDiscriminatorSpaceExhausted). 'Opaque' has no behaviour to test.",
   "requirement_sha": "1fdd8138075ac8f6",
   "tests": {
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken": "4b885928a870b00d",
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorsAreNonZeroAndUnique": "4b885928a870b00d"
+    "internal/component/bfd/engine/rfc5880_sockets_test.go::TestDiscriminatorsAreUniqueOverLoops": "0f24d18ccaabf0e4",
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken": "193a187791b108d7",
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorsAreNonZeroAndUnique": "193a187791b108d7",
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestEveryLoopSharesOneAllocator": "689f56a403eeab40"
   },
   "units": {
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken": "b8c705c4718c3093",
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorsAreNonZeroAndUnique": "fc1d32c23ece625a"
+    "internal/component/bfd/engine/rfc5880_sockets_test.go::TestDiscriminatorsAreUniqueOverLoops": "e568c1c3d9601a17",
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorAllocatorSkipsReservedAndTaken": "5d0f5c3b4020b989",
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880DiscriminatorsAreNonZeroAndUnique": "7e8a4100a7a50f01",
+    "internal/component/bfd/rfc5880_instance_sockets_test.go::TestEveryLoopSharesOneAllocator": "2fab83a0c2999674"
   },
   "verdict": "enforced"
 }

@@ -314,12 +314,18 @@ func (l *Loop) tick() {
 // sendLocked encodes the Control packet via the packet pool and pushes it
 // to the transport. Caller MUST hold l.mu.
 //
+// A loop with no socket sends nothing, so it signs nothing either: the sequence
+// number of an authenticated session stays the one that follows its last packet.
+//
 // The VRF and Interface fields come from the session key so the transport
 // layer can bind to the correct interface (SO_BINDTODEVICE on Linux) and
 // tag inbound replies with the matching tuple. A peer's reply then matches
 // the byKey index on (peer, vrf, mode, interface) exactly. transmitLocked
 // chooses the local address the packet leaves from.
 func (l *Loop) sendLocked(entry *sessionEntry, c packet.Control) {
+	if !l.hasControlSocketLocked() {
+		return
+	}
 	pb := packet.Acquire()
 	defer packet.Release(pb)
 	buf := pb.Data()

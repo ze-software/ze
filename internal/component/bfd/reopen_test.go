@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
-	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -35,20 +34,23 @@ type instanceFixture struct {
 	indexes map[string]int
 	refuse  bool
 	opened  int
+	// far is the other end of the last transport that was built for each loop.
+	far map[loopKey]*transport.Loopback
 }
 
 // newInstanceFixture applies one multi-hop session in the instance red.
 func newInstanceFixture(t *testing.T, sessionBody string) *instanceFixture {
 	t.Helper()
-	f := &instanceFixture{state: newRuntimeState(), indexes: map[string]int{"red": 7}}
+	f := &instanceFixture{state: newRuntimeState(), indexes: map[string]int{"red": 7}, far: map[loopKey]*transport.Loopback{}}
 	f.state.linkIndexes = func() (map[string]int, error) { return f.indexes, nil }
-	f.state.newLoop = func(key loopKey, _ string, _ bool) *engine.Loop {
+	f.state.newSockets = func(key loopKey, _ string, _ bool) (control, echo transport.Transport) {
 		f.opened++
-		near, _ := transport.Pair(key.mode, netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.7"))
+		near, far := transport.Pair(key.mode, netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.7"))
+		f.far[key] = far
 		if f.refuse {
-			return engine.NewLoop(refusedTransport{near}, clock.RealClock{})
+			return refusedTransport{near}, nil
 		}
-		return engine.NewLoop(near, clock.RealClock{})
+		return near, nil
 	}
 	t.Cleanup(func() {
 		runtimeStateGuard.Lock()
@@ -133,13 +135,13 @@ func (f *instanceFixture) onlySession(t *testing.T) api.SessionState {
 	return sessions[0]
 }
 
-// VALIDATES: AC-22: the VRF device of red is made again with another index, and
-// the pinned session runs on a new loop, under the same key, with no commit.
-// The next commit finds that session and opens no other.
+// VALIDATES: AC-22, and spec-vrf-4d AC-8: the VRF device of red is made again with another index,
+// and the pinned session runs on new sockets, on the same loop, under the same key and
+// discriminator, with no commit. The next commit finds that session and opens no other.
 // PREVENTS: a session that stays down until ze restarts, because its socket is
-// bound to a device that is gone.
-// MUTATION: drop the r.reopenLoop call from openOnDevice, and the old
-// loop stays.
+// bound to a device that is gone, and a peer that sees another discriminator.
+// MUTATION: drop the openSockets call from openOnDevice (one opening), or call dropInstanceLoop
+// for the closeSockets call in it (the loop is another one, or none).
 func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	old := f.state.loops[redLoop]
@@ -149,15 +151,21 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 	if err := f.look(); err != nil {
 		t.Fatalf("look: %v", err)
 	}
-	if f.state.loops[redLoop] == old {
-		t.Fatal("the loop is still the one bound to the device that is gone")
+	if f.state.loops[redLoop] != old {
+		t.Fatal("the loop is another one: its sessions and their clients did not stay")
 	}
 	after := f.onlySession(t)
 	if after.Peer != before.Peer || after.VRF != "red" {
 		t.Errorf("session after = %s in %s, want %s in red", after.Peer, after.VRF, before.Peer)
 	}
+	if after.LocalDiscr != before.LocalDiscr {
+		t.Errorf("local discriminator = %d, want %d as before", after.LocalDiscr, before.LocalDiscr)
+	}
 	if got := f.state.loopDevices[redLoop]; got != "red" {
 		t.Errorf("bound device = %q, want red", got)
+	}
+	if got := f.state.loopIndexes[redLoop]; got != 9 {
+		t.Errorf("the sockets are on index %d, want 9", got)
 	}
 
 	f.apply(t, `{"bfd":{"enabled":"true","multi-hop-session":{"192.0.2.7":{"local":"192.0.2.1","network-instance":"red"}}}}`)
@@ -165,50 +173,53 @@ func TestInstanceLoopReopensOnANewDevice(t *testing.T) {
 		t.Errorf("refcount after a commit = %d, want 1", got.Refcount)
 	}
 	if f.opened != 2 {
-		t.Errorf("%d loops opened, want 2: the first and the one on the new device", f.opened)
+		t.Errorf("sockets opened %d times, want 2: the first and the ones on the new device", f.opened)
 	}
 }
 
-// VALIDATES: a look that finds the same device, or no device, leaves the loop
-// and its sessions alone, and a loop of the default instance is never opened
-// again.
+// VALIDATES: a look that finds the same device leaves the sockets alone, one that finds no
+// device opens none and keeps the loop, and the sockets of the default instance are never
+// opened again.
 // PREVENTS: a BFD session that flaps, and takes BGP with it, each time some
 // other VRF device is made.
-// MUTATION: drop the index comparison, the `index == 0` guard or the DeleteFunc on
-// api.DefaultVRF, and one case opens a loop.
+// MUTATION: drop the index comparison or the `index == 0` branch of openOnDevice, or the
+// comparison with api.DefaultVRF in instanceLoopKeys, and one case opens sockets.
 func TestInstanceLoopStaysWhileItsDeviceDoes(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	defaultLoop := loopKey{vrf: api.DefaultVRF, mode: api.MultiHop}
-	runtimeStateGuard.Lock()
-	_, err := f.state.loopFor(defaultLoop, "")
-	runtimeStateGuard.Unlock()
-	if err != nil {
-		t.Fatalf("loopFor default: %v", err)
-	}
+	f.apply(t, twoInstanceSessions)
 	red, def := f.state.loops[redLoop], f.state.loops[defaultLoop]
+	opened := f.opened
 
-	for name, indexes := range map[string]map[string]int{
-		"same device":  {"red": 7, "default": 3},
-		"other device": {"red": 7, "blue": 12, "default": 4},
-		"device gone":  {"default": 5},
+	// The order counts: after "device gone" the sockets of red are closed.
+	for _, step := range []struct {
+		name    string
+		indexes map[string]int
+	}{
+		{"same device", map[string]int{"red": 7, "default": 3}},
+		{"other device", map[string]int{"red": 7, "blue": 12, "default": 4}},
+		{"device gone", map[string]int{"default": 5}},
 	} {
-		f.indexes = indexes
+		f.indexes = step.indexes
 		if err := f.look(); err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatalf("%s: %v", step.name, err)
 		}
 		if f.state.loops[redLoop] != red {
-			t.Errorf("%s: the loop of red was opened again", name)
+			t.Errorf("%s: the loop of red is another one", step.name)
 		}
 		if f.state.loops[defaultLoop] != def {
-			t.Errorf("%s: the loop of the default instance was opened again", name)
+			t.Errorf("%s: the loop of the default instance is another one", step.name)
+		}
+		if f.opened != opened {
+			t.Errorf("%s: sockets were opened %d times more, want none", step.name, f.opened-opened)
 		}
 	}
 }
 
 // VALIDATES: a session the operator shut down is still shut down on its new
-// loop.
+// sockets.
 // PREVENTS: a session that comes up against the config when a device returns.
-// MUTATION: drop the stored.shutdown branch of restorePinned.
+// MUTATION: call dropInstanceLoop for the closeSockets call of openOnDevice.
 func TestReopenedSessionStaysShutDown(t *testing.T) {
 	f := newInstanceFixture(t, `,"shutdown":"true"`)
 	want := packet.StateAdminDown.String()
@@ -220,15 +231,15 @@ func TestReopenedSessionStaysShutDown(t *testing.T) {
 		t.Fatalf("look: %v", err)
 	}
 	if got := f.onlySession(t).State; got != want {
-		t.Errorf("state on the new loop = %s, want %s", got, want)
+		t.Errorf("state on the new sockets = %s, want %s", got, want)
 	}
 }
 
-// VALIDATES: a loop that cannot be opened is reported, and the next look opens
-// it with its session, although no loop is left to compare.
+// VALIDATES: sockets that cannot be opened are reported, and the next look opens
+// them, although the device has the same index.
 // PREVENTS: a session lost for good by one failed bind.
-// MUTATION: drop the pinnedRequests loop from instanceLoopKeys, and the second
-// look finds nothing to open.
+// MUTATION: set r.loopIndexes[key] = index before the openSockets call of openOnDevice, and
+// the second look opens nothing.
 func TestFailedReopenIsTriedAgain(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	f.indexes["red"] = 9
@@ -241,12 +252,15 @@ func TestFailedReopenIsTriedAgain(t *testing.T) {
 		t.Fatalf("second look: %v", err)
 	}
 	f.onlySession(t)
+	if f.opened != 3 {
+		t.Errorf("sockets opened %d times, want 3: the first, the refused and the last", f.opened)
+	}
 }
 
-// VALIDATES: a loop whose sessions left the config is stopped and forgotten
-// when a device of that name returns, and none is opened for it.
+// VALIDATES: a loop whose sessions left the config is stopped and forgotten at the next look,
+// and no socket is opened for it.
 // PREVENTS: a socket kept for an instance nobody uses.
-// MUTATION: drop the len(sessions) == 0 return of reopenLoop.
+// MUTATION: drop the HasSessions branch of openOnDevice.
 func TestLoopWithoutSessionsIsDropped(t *testing.T) {
 	f := newInstanceFixture(t, "")
 	f.apply(t, `{"bfd":{"enabled":"true"}}`)
@@ -258,28 +272,40 @@ func TestLoopWithoutSessionsIsDropped(t *testing.T) {
 		t.Error("the loop of red is still open with no session")
 	}
 	if f.opened != 1 {
-		t.Errorf("%d loops opened, want 1", f.opened)
+		t.Errorf("sockets opened %d times, want 1", f.opened)
 	}
 }
 
-// createdBus is an event bus that hands the test the handler of the one
-// subscription the worker makes.
-type createdBus struct {
-	topic   string
-	handler func(any)
-	ended   bool
+// linkBus is an event bus that hands the test the handler of each subscription the
+// worker makes, by event type of the interface namespace.
+type linkBus struct {
+	handlers map[string]func(any)
+	ended    int
 }
 
-func (b *createdBus) Emit(_, _ string, _ any) (int, error) { return 0, nil }
+func newLinkBus() *linkBus { return &linkBus{handlers: map[string]func(any){}} }
 
-func (b *createdBus) Subscribe(namespace, eventType string, handler func(any)) func() {
-	b.topic = namespace + "/" + eventType
-	b.handler = handler
-	return func() { b.ended = true }
+func (b *linkBus) Emit(_, _ string, _ any) (int, error) { return 0, nil }
+
+func (b *linkBus) Subscribe(namespace, eventType string, handler func(any)) func() {
+	if namespace == ifaceevents.Namespace {
+		b.handlers[eventType] = handler
+	}
+	return func() { b.ended++ }
 }
 
-// VALIDATES: AC-22: the worker looks once at the start, and again after the
-// "created" event of a VRF device. It ends when it is stopped.
+// publish gives payload to the subscriber of eventType, which MUST exist.
+func (b *linkBus) publish(t *testing.T, eventType, payload string) {
+	t.Helper()
+	handler, subscribed := b.handlers[eventType]
+	if !subscribed {
+		t.Fatalf("nothing is subscribed to the interface event %q", eventType)
+	}
+	handler(payload)
+}
+
+// VALIDATES: AC-22, and spec-vrf-4d AC-7: the worker looks once at the start, and again after
+// the "created" and the "down" event of a VRF device. It ends when it is stopped.
 // PREVENTS: a worker that nothing wakes.
 // MUTATION: give the follower no Bus in startReopener, or drop its followInstances
 // call.
@@ -290,19 +316,18 @@ func TestVRFDeviceEventWakesTheReopener(t *testing.T) {
 		looks <- struct{}{}
 		return f.indexes, nil
 	}
-	bus := &createdBus{}
+	bus := newLinkBus()
 	stop := f.state.startReopener(bus, clock.RealClock{})
 	awaitLook(t, looks, "the look at the start")
 
-	if want := ifaceevents.Namespace + "/" + ifaceevents.EventCreated; bus.topic != want {
-		t.Fatalf("subscribed to %q, want %q", bus.topic, want)
+	for _, event := range []string{ifaceevents.EventCreated, ifaceevents.EventDown} {
+		bus.publish(t, event, `{"name":"red","unit":0,"type":"vrf","index":9,"mtu":65575}`)
+		awaitLook(t, looks, "the look after the VRF device was "+event)
 	}
-	bus.handler(`{"name":"red","unit":0,"type":"vrf","index":9,"mtu":65575}`)
-	awaitLook(t, looks, "the look after the VRF device was made")
 	stop()
 
-	if !bus.ended {
-		t.Error("the subscription outlives the worker")
+	if bus.ended != len(bus.handlers) {
+		t.Errorf("%d of %d subscriptions ended with the worker", bus.ended, len(bus.handlers))
 	}
 }
 

@@ -88,8 +88,8 @@ func joinAuthCheck(entry *sessionEntry, req api.SessionRequest, key api.Key, pro
 	}
 	current := sourceCurrent(profiles, entry.auth, entry.authFrom)
 	what, fix := authMismatchCase(entry.auth, entry.authFrom, current, req)
-	return fmt.Errorf("bfd: session to peer %s%s in network instance %s: %w: %s; %s; to fix it, %s",
-		key.Peer, refusalInterface(key.Interface), key.VRF, ErrAuthMismatch, what,
+	return fmt.Errorf("bfd: session to peer %s%s%s: %w: %s; %s; to fix it, %s",
+		key.Peer, refusalInterface(key.Interface), refusalInstance(key.VRF), ErrAuthMismatch, what,
 		authMismatchWhy, fix)
 }
 
@@ -122,6 +122,18 @@ func refusalInterface(name string) string {
 		return ""
 	}
 	return " interface " + strconv.Quote(name)
+}
+
+// refusalInstance names the network instance of a refused session, and says
+// nothing for the default instance, where most routers run every session.
+func refusalInstance(name string) string {
+	if name == "" {
+		return ""
+	}
+	if name == api.DefaultVRF {
+		return ""
+	}
+	return " in network instance " + name
 }
 
 // authMismatchWhy says why a client whose authentication differs gets no

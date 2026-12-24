@@ -7,7 +7,7 @@
     "claim-sha": "aee9d2c4ce84e401",
     "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::sendLocked",
-    "producer-sha": "3aba4bb559f70834",
-    "break": "line 304: \"entry.machine.PeerAddr()\" -\u003e \"key.Local\""
+    "producer-sha": "fcfc974f159dbfe6",
+    "break": "line 346: \"entry.machine.PeerAddr()\" -\u003e \"key.Local\""
   }
 ]

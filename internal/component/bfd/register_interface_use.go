@@ -80,10 +80,11 @@ func instanceSessionInterfaces(root map[string]any) []ni.InstanceInterfaceValue 
 		if device == "" {
 			continue
 		}
-		values = append(values, ni.InstanceInterfaceValue{Instance: vrf, InterfaceUseValue: ni.InterfaceUseValue{
-			Value: device,
-			Path:  configRoot + " " + list + " " + entry.Key,
-		}})
+		values = append(values, ni.InstanceInterfaceValue{
+			Instance: vrf,
+			Value:    device,
+			Path:     configRoot + " " + list + " " + entry.Key,
+		})
 	}
 	return values
 }

@@ -23,7 +23,11 @@ func shareTestPort(t *testing.T, addr string) uint16 {
 	if err != nil {
 		t.Fatalf("find a free port: %v", err)
 	}
-	port := free.LocalAddr().(*net.UDPAddr).AddrPort().Port()
+	bound, ok := free.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatalf("the probe socket has address %v, want a UDP address", free.LocalAddr())
+	}
+	port := bound.AddrPort().Port()
 	if err := free.Close(); err != nil {
 		t.Fatalf("close the probe socket: %v", err)
 	}

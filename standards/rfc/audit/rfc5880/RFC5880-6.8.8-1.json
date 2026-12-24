@@ -3,8 +3,8 @@
   "requirement_sha": "df50cef55ae3cf09",
   "tests": {
     "internal/component/bfd/engine/rfc5880_echo_session_test.go::TestRFC5880EchoDemultiplexedAmongSessions": "88282a65c3374034",
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoDemultiplexedToItsSession": "4b885928a870b00d",
-    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880UnknownEchoDropped": "4b885928a870b00d"
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880EchoDemultiplexedToItsSession": "193a187791b108d7",
+    "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880UnknownEchoDropped": "193a187791b108d7"
   },
   "units": {
     "internal/component/bfd/engine/rfc5880_echo_session_test.go::TestRFC5880EchoDemultiplexedAmongSessions": "da6af90199897a51",

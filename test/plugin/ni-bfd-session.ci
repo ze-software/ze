@@ -1,5 +1,5 @@
-# Test: a BFD session of a network instance comes up, and comes up again after
-#       the VRF device of the instance is made again
+# Test: a BFD session of a network instance comes up, and stays the same session
+#       after the VRF device of the instance is made again
 #
 # QUESTION: does a session with `network-instance red` reach a peer behind a member
 # of `red`, and does it do so again, with no restart, once the device is a new one?
@@ -11,16 +11,16 @@
 # VALIDATES: spec-vrf-3-linux-instances AC-22. ni-bfd-start-refused.ci has the
 #            start of a config with no instance at all.
 #            spec-vrf-4a-instance-base-and-static AC-10 (b), its BFD loop, and AC-103
-#            with the event bus.
+#            with the event bus. spec-vrf-4d-bfd AC-8 for a configured session.
 # PREVENTS:  a session that stays down until Ze restarts, a loop of the default
 #            instance and one of `red` that refuse each other the BFD port, and a
 #            session bound to a device made by hand that no instance has.
 #
 # One Ze runs both ends. eth0 is in `red`, and its veth peer host0 stays in the
 # default instance with the address 192.0.2.2. The session to 192.0.2.1 is the
-# far end. It lives through the reload, so its history says what happened: it
-# goes down when the socket of `red` is closed, and it is up at the end only if
-# a new socket answers it.
+# far end. The session of `red` keeps its local discriminator, and after the device
+# is a new one it receives packets only if a new socket gets them. It can stay up over
+# the reload, because Ze can be faster than the Detection Time.
 
 option=needs-linux:caps=net-admin
 option=netns-link:name=eth0:peer=host0
@@ -194,41 +194,42 @@ cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show bfd | li
 cmd=foreground:seq=8:exec=ze cli -c "show bfd | limit address 192.0.2.1 | json compact":exit=0
 reject=stdout:contains="from":"up"
 
-cmd=foreground:seq=9:exec=le test fixture plugin/bus-sighup-reload table.conf ze-bgp.conf table.applied:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/bfd-row save 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-sighup-reload table.conf ze-bgp.conf table.applied:exit=0
 expect=stdout:contains=OK: SIGHUP reload table.conf applied
-cmd=foreground:seq=10:exec=ip -d link show dev red:exit=0
+cmd=foreground:seq=11:exec=ip -d link show dev red:exit=0
 expect=stdout:pattern=\bvrf table 1002\b
 
-# The case under test: the far end went down and is up again.
-cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"from":"up","to":"down"' '"state":"up"':exit=0
-cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+# The case under test: the same session receives on the new device, and the far end is up.
+cmd=foreground:seq=12:exec=le test fixture daemon/bfd-row kept 192.0.2.2 red.row:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
 
 # The same with no commit: somebody deletes the device, and makes it again by hand. The far
 # end goes down when the socket of `red` has no device, and only a socket on the new device
 # brings it up.
-cmd=foreground:seq=13:exec=ip link del dev red:exit=0
-cmd=foreground:seq=14:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
-cmd=foreground:seq=15:exec=ip link add red type vrf table 1002:exit=0
-cmd=foreground:seq=16:exec=ip link set dev red up:exit=0
-cmd=foreground:seq=17:exec=ip link set dev eth0 master red:exit=0
-cmd=foreground:seq=18:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
-cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"state":"up"':exit=0
+cmd=foreground:seq=14:exec=ip link del dev red:exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"down"':exit=0
+cmd=foreground:seq=16:exec=ip link add red type vrf table 1002:exit=0
+cmd=foreground:seq=17:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=18:exec=ip link set dev eth0 master red:exit=0
+cmd=foreground:seq=19:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.1 | json compact" '"state":"up"':exit=0
+cmd=foreground:seq=20:exec=le test fixture daemon/bfd-row kept 192.0.2.2 red.row:exit=0
 
 # `green` has a device and no instance, with an instance in the config and without.
-cmd=foreground:seq=20:exec=ze config validate green.conf:exit=1
+cmd=foreground:seq=21:exec=ze config validate green.conf:exit=1
 expect=stdout:contains=192.0.2.7
 expect=stdout:contains=no network instance is named "green"
 expect=stdout:contains=instance green { table
-cmd=foreground:seq=21:exec=ze config validate green-alone.conf:exit=1
+cmd=foreground:seq=22:exec=ze config validate green-alone.conf:exit=1
 expect=stdout:contains=192.0.2.7
 expect=stdout:contains=no network instance is named "green"
 expect=stdout:contains=instance green { table
 
-cmd=foreground:seq=22:exec=le test fixture plugin/bus-sighup-reload-refused green.conf ze-bgp.conf green.failed:exit=0
+cmd=foreground:seq=23:exec=le test fixture plugin/bus-sighup-reload-refused green.conf ze-bgp.conf green.failed:exit=0
 expect=stdout:contains=OK: SIGHUP reload green.conf failed
 
-cmd=stop:seq=23:name=daemon:signal=term
+cmd=stop:seq=24:name=daemon:signal=term
 
-cmd=foreground:seq=24:exec=ze start green.conf
+cmd=foreground:seq=25:exec=ze start green.conf
 expect=exit:code=1
 expect=stderr:contains=no network instance is named "green"

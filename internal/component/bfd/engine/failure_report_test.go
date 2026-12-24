@@ -168,8 +168,7 @@ var (
 
 // VALIDATES: when the echo transport fails to start, Loop.Start rolls the
 // control transport back and returns BOTH failures, so its caller
-// (runtimeState.loopFor, which wraps the error with %w) observes a control
-// socket that failed to close.
+// observes a control socket that failed to close.
 // PREVENTS: the control stop failure reaching only a Debug line, which the
 // default WARN level hides.
 // Method: a Loop over a control transport whose Stop fails and an echo

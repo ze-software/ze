@@ -13,8 +13,8 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
-// vrfCreated is the "created" event of a VRF device.
-const vrfCreated = `{"name":"red","unit":0,"type":"vrf","index":9,"mtu":65575}`
+// redLink is the event of the VRF device red, made or deleted.
+const redLink = `{"name":"red","unit":0,"type":"vrf","index":9,"mtu":65575}`
 
 // errRefusedOpen is what a registration of these tests answers while it cannot open.
 var errRefusedOpen = errors.New("no such device")
@@ -39,20 +39,32 @@ func (c stepClock) After(delay time.Duration) <-chan time.Time {
 	return fire
 }
 
-// createdBus is an event bus that hands the test the handler of the one subscription
-// the worker makes.
-type createdBus struct {
-	topic   string
-	handler func(any)
-	ended   bool
+// linkBus is an event bus that hands the test the handler of each subscription the
+// worker makes, by event type of the interface namespace.
+type linkBus struct {
+	handlers map[string]func(any)
+	ended    int
 }
 
-func (b *createdBus) Emit(_, _ string, _ any) (int, error) { return 0, nil }
+func newLinkBus() *linkBus { return &linkBus{handlers: map[string]func(any){}} }
 
-func (b *createdBus) Subscribe(namespace, eventType string, handler func(any)) func() {
-	b.topic = namespace + "/" + eventType
-	b.handler = handler
-	return func() { b.ended = true }
+func (b *linkBus) Emit(_, _ string, _ any) (int, error) { return 0, nil }
+
+func (b *linkBus) Subscribe(namespace, eventType string, handler func(any)) func() {
+	if namespace == ifaceevents.Namespace {
+		b.handlers[eventType] = handler
+	}
+	return func() { b.ended++ }
+}
+
+// publish gives payload to the subscriber of eventType, which MUST exist.
+func (b *linkBus) publish(t *testing.T, eventType, payload string) {
+	t.Helper()
+	handler, subscribed := b.handlers[eventType]
+	if !subscribed {
+		t.Fatalf("nothing is subscribed to the interface event %q", eventType)
+	}
+	handler(payload)
 }
 
 // receive answers the next value of ch.
@@ -123,12 +135,12 @@ func newFollowed(bus ze.EventBus) *followed {
 // are never more than FollowRetryMax apart.
 // PREVENTS: a socket that stays on a device that is gone, in a process with no event bus.
 // MUTATION: drop the `f.inputs.Bus == nil` branch of run (no bus: no wait is asked for),
-// the onCreatedLink subscription of Start (bus: no second look), the min of run (the
+// the EventCreated subscription of Start (bus: no second look), the min of run (the
 // wait passes a minute), or the call of open for an absent name in look (bus: the user is
 // not told that its device is gone).
 func TestFollowerOpensOnReturnedDevice(t *testing.T) {
 	t.Run("with a bus", func(t *testing.T) {
-		bus := &createdBus{}
+		bus := newLinkBus()
 		f := newFollowed(bus)
 		f.indexes = map[string]int{"red": 7}
 		stop := f.follower.Start()
@@ -139,25 +151,22 @@ func TestFollowerOpensOnReturnedDevice(t *testing.T) {
 
 		// The device is gone: a look finds nothing to open.
 		f.indexes = map[string]int{}
-		bus.handler(vrfCreated)
+		bus.publish(t, ifaceevents.EventCreated, redLink)
 		_ = receive(t, f.looks, "the look with no device")
 		if f.absent != 1 {
 			t.Errorf("the user was told %d times that its device is gone, want 1", f.absent)
 		}
 
 		f.indexes = map[string]int{"red": 9}
-		bus.handler(vrfCreated)
+		bus.publish(t, ifaceevents.EventCreated, redLink)
 		if got := receive(t, f.opened, "the device made again"); got != 9 {
 			t.Errorf("opened on index %d, want 9", got)
 		}
 		_ = receive(t, f.looks, "the end of the last look")
 		stop()
 
-		if want := ifaceevents.Namespace + "/" + ifaceevents.EventCreated; bus.topic != want {
-			t.Errorf("subscribed to %q, want %q", bus.topic, want)
-		}
-		if !bus.ended {
-			t.Error("the subscription outlives the worker")
+		if bus.ended != len(bus.handlers) {
+			t.Errorf("%d of %d subscriptions ended with the worker", bus.ended, len(bus.handlers))
 		}
 		if waits := len(f.clock.waits); waits != 0 {
 			t.Errorf("%d waits on the clock, want none: the bus tells of each device", waits)
@@ -216,7 +225,7 @@ func TestFollowerOpensOnReturnedDevice(t *testing.T) {
 // PREVENTS: a socket lost for good by one failed bind.
 // MUTATION: make `again` false when the look failed, or give Looked nil.
 func TestFollowerTriesAgainAfterAnError(t *testing.T) {
-	f := newFollowed(&createdBus{})
+	f := newFollowed(newLinkBus())
 	f.indexes = map[string]int{"red": 9}
 	f.refuse = errRefusedOpen
 	stop := f.follower.Start()
@@ -270,7 +279,7 @@ func TestFirstFailureIsTriedAgainSoon(t *testing.T) {
 // gets none, and with no user left the links are not read and the clock is not asked.
 // PREVENTS: a device that nobody opens on, because it was made just before the registration,
 // and a worker that reads every link of a router with no instance each minute.
-// MUTATION: drop the signal call of Register, the DeleteFunc of its answer, or the return
+// MUTATION: drop the Look call of Register, the DeleteFunc of its answer, or the return
 // of look for no registration.
 func TestRegistrationStartsALook(t *testing.T) {
 	f := newFollowed(nil)
@@ -301,24 +310,80 @@ func TestRegistrationStartsALook(t *testing.T) {
 	}
 }
 
-// VALIDATES: only the "created" event of a VRF device, or one that cannot be read, starts a
-// look, and the second is told to Unread.
-// PREVENTS: a read of every link of the host each time any link is made.
-// MUTATION: drop the kind comparison of onCreatedLink, or its Unread call.
-func TestOnlyAVRFDeviceStartsALook(t *testing.T) {
-	for payload, want := range map[string]struct{ looks, unread int }{
-		vrfCreated: {looks: 1},
-		`{"name":"dum0","unit":0,"type":"dummy","index":8,"mtu":1500}`: {},
-		`not json`: {looks: 1, unread: 1},
+// VALIDATES: spec-vrf-4d AC-7 and A-7: the device of red is deleted, and its user is told index
+// 0. With an event bus the "down" event of the link starts that look, and the clock starts none.
+// With no bus a look on the clock does it.
+// PREVENTS: sockets that stay on a deleted device, and a session that is down with no warning
+// that names the device.
+// MUTATION: drop EventDown from the list in Start (with a bus: nothing is subscribed), or make
+// look skip a registration whose name is absent (both: the user is never told).
+func TestFollowerLearnsOfADeletedDevice(t *testing.T) {
+	t.Run("with a bus", func(t *testing.T) {
+		bus := newLinkBus()
+		f := newFollowed(bus)
+		f.indexes = map[string]int{"red": 7}
+		stop := f.follower.Start()
+		_ = receive(t, f.looks, "the look at the start")
+
+		f.indexes = map[string]int{}
+		bus.publish(t, ifaceevents.EventDown, redLink)
+		_ = receive(t, f.looks, "the look after the deletion")
+		stop()
+		if f.absent != 1 {
+			t.Errorf("the user was told %d times that its device is gone, want 1", f.absent)
+		}
+		if waits := len(f.clock.waits); waits != 0 {
+			t.Errorf("%d waits on the clock, want none: the bus tells of the deletion", waits)
+		}
+	})
+
+	t.Run("with no bus", func(t *testing.T) {
+		f := newFollowed(nil)
+		f.indexes = map[string]int{"red": 7}
+		stop := f.follower.Start()
+		wait := receive(t, f.clock.waits, "the wait after the look at the start")
+		f.indexes = map[string]int{}
+		wait.fire <- time.Time{}
+		_ = receive(t, f.clock.waits, "the wait after the look on the clock")
+		stop()
+		if f.absent != 1 {
+			t.Errorf("the user was told %d times that its device is gone, want 1", f.absent)
+		}
+	})
+}
+
+// VALIDATES: spec-vrf-4d R-7: only an event of a link that has the name of a registration, or an
+// event that cannot be read, starts a look, and the second is told to Unread. The type of the
+// link does not count. Many events before the worker looks give one look.
+// PREVENTS: a read of every link of the host each time any link is made or changes its state.
+// MUTATION: make follows answer true ("another VRF device" and "a dummy" look), or drop the
+// Unread call or the Look call after it in onLinkEvent ("not JSON").
+func TestOnlyARegisteredLinkStartsALook(t *testing.T) {
+	for name, tc := range map[string]struct {
+		payload       string
+		looks, unread int
+	}{
+		"the registered device": {payload: redLink, looks: 1},
+		"no type in the event":  {payload: `{"name":"red","unit":0,"index":8}`, looks: 1},
+		"another VRF device":    {payload: `{"name":"blue","unit":0,"type":"vrf","index":8,"mtu":65575}`},
+		"a dummy":               {payload: `{"name":"dum0","unit":0,"type":"dummy","index":8,"mtu":1500}`},
+		"not JSON":              {payload: `not json`, looks: 1, unread: 1},
+		"no name":               {payload: `{"index":8}`, looks: 1, unread: 1},
 	} {
-		unread := 0
-		f := NewFollower(FollowerInputs{Unread: func(error) { unread++ }})
-		f.onCreatedLink(payload)
-		if got := len(f.wake); got != want.looks {
-			t.Errorf("%s: %d looks due, want %d", payload, got, want.looks)
-		}
-		if unread != want.unread {
-			t.Errorf("%s: %d unread events, want %d", payload, unread, want.unread)
-		}
+		t.Run(name, func(t *testing.T) {
+			unread := 0
+			f := NewFollower(FollowerInputs{Unread: func(error) { unread++ }})
+			f.Register("red", func(int) error { return nil })
+			<-f.wake // The look that a registration starts.
+			for range 2 {
+				f.onLinkEvent(tc.payload)
+			}
+			if got := len(f.wake); got != tc.looks {
+				t.Errorf("%d looks due, want %d", got, tc.looks)
+			}
+			if unread != 2*tc.unread {
+				t.Errorf("%d unread events, want %d", unread, 2*tc.unread)
+			}
+		})
 	}
 }

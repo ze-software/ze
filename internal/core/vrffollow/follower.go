@@ -1,9 +1,9 @@
 // Design: docs/architecture/bfd.md -- a loop follows the VRF device of its instance
 // Related: ../vrfnet/vrfnet.go -- what a named network instance is, and how a socket goes into one
 
-// Package vrffollow calls the users of a named network instance when its VRF device is made
-// again. It is not part of package vrfnet, because it needs the event bus, which needs the
-// logger. The logger opens its own sockets through vrfnet, so vrfnet imports no package that
+// Package vrffollow calls the users of a named network instance when its VRF device is deleted
+// or made again. It is not part of package vrfnet, because it needs the event bus, which needs
+// the logger. The logger opens its own sockets through vrfnet, so vrfnet imports no package that
 // logs.
 package vrffollow
 
@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
-	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -34,8 +33,8 @@ const (
 
 // FollowerInputs is what a Follower works with. Every field but Bus MUST be set.
 type FollowerInputs struct {
-	// Bus tells of each link that is made. It is nil in a process that has no event
-	// bus, where the Follower looks on Clock alone.
+	// Bus tells of each link that is made or deleted. It is nil in a process that has
+	// no event bus, where the Follower looks on Clock alone.
 	Bus ze.EventBus
 	// Clock times the looks that no event starts.
 	Clock clock.Clock
@@ -45,8 +44,8 @@ type FollowerInputs struct {
 	// Looked gets the outcome of each look: every error joined, nil when there is none.
 	// One cause gives one text while the registrations stay the same.
 	Looked func(err error)
-	// Unread gets the error of a "created" event that could not be read. A look follows,
-	// so nothing is lost. The interface component writes the event: this is a defect of Ze.
+	// Unread gets the error of a link event that could not be read. A look follows, so
+	// nothing is lost. The interface component writes the event: this is a defect of Ze.
 	Unread func(err error)
 }
 
@@ -54,12 +53,13 @@ type FollowerInputs struct {
 //
 // Linux binds a socket to the index of a device. A device that is deleted and made
 // again keeps its name and has a new index, so the old socket receives nothing and
-// sends nothing until it is opened again.
+// sends nothing until it is opened again. A look that finds no device tells the user
+// so.
 //
 // One worker does each look: it reads the links once, and calls the function of each
 // registration with the index of its device. Create it with NewFollower, register,
-// call Start, and end it with the function Start answers. Register is safe for
-// concurrent use.
+// call Start, and end it with the function Start answers. Register and Look are safe
+// for concurrent use.
 type Follower struct {
 	inputs FollowerInputs
 	// wake has one slot. A wake that waits is for a look that has not started, and
@@ -96,7 +96,7 @@ func (f *Follower) Register(instance string, open func(index int) error) (withdr
 	f.mu.Lock()
 	f.registered = append(f.registered, added)
 	f.mu.Unlock()
-	f.signal()
+	f.Look()
 	return func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -108,55 +108,74 @@ func (f *Follower) Register(instance string, open func(index int) error) (withdr
 // ends the worker and waits for it, so the caller MUST NOT hold a lock that a function
 // of the inputs or of a registration takes.
 func (f *Follower) Start() (stop func()) {
-	unsubscribe := func() {}
+	var unsubscribe []func()
 	if f.inputs.Bus != nil {
-		unsubscribe = f.inputs.Bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(f.onCreatedLink))
+		// The interface monitor publishes a deleted link as "down". No event says "deleted".
+		for _, event := range []string{ifaceevents.EventCreated, ifaceevents.EventDown} {
+			unsubscribe = append(unsubscribe, f.inputs.Bus.Subscribe(ifaceevents.Namespace, event, events.AsString(f.onLinkEvent)))
+		}
 	}
-	// A device made again before the subscription sent its event to nobody.
-	f.signal()
+	// A device that changed before the subscription sent its event to nobody.
+	f.Look()
 
 	done := make(chan struct{})
 	var worker sync.WaitGroup
 	worker.Go(func() { f.run(done) })
 	return func() {
-		unsubscribe()
+		for _, end := range unsubscribe {
+			end()
+		}
 		close(done)
 		worker.Wait()
 	}
 }
 
-// signal starts a look, or does nothing when one is due already.
-func (f *Follower) signal() {
+// Look asks the worker for a look, or does nothing when one is due already. It never
+// waits, so the caller can hold a lock that a registration takes.
+func (f *Follower) Look() {
 	select {
 	case f.wake <- struct{}{}:
 	default:
 	}
 }
 
-// onCreatedLink is the handler of the interface "created" event. Only a VRF device
-// starts a look.
-func (f *Follower) onCreatedLink(payload string) {
-	kind, err := createdLinkKind(payload)
+// onLinkEvent is the handler of the interface events "created" and "down". Only a link
+// that has the name of a registration starts a look.
+func (f *Follower) onLinkEvent(payload string) {
+	name, err := linkEventName(payload)
 	if err != nil {
 		// A registration compares indexes, so one look too many changes nothing.
 		f.inputs.Unread(err)
-		f.signal()
+		f.Look()
 		return
 	}
-	if kind == vrfnet.LinkKindVRF {
-		f.signal()
+	if f.follows(name) {
+		f.Look()
 	}
 }
 
-// createdLinkKind reads the kind of link an interface "created" event is about.
-func createdLinkKind(payload string) (string, error) {
+// follows reports whether a registration is for the device name.
+func (f *Follower) follows(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.registered, func(r *registration) bool { return r.instance == name })
+}
+
+// errLinkEventNoName says that an interface event does not name its link.
+var errLinkEventNoName = errors.New("the event names no interface")
+
+// linkEventName reads the name of the link an interface event is about.
+func linkEventName(payload string) (string, error) {
 	var link struct {
-		Type string `json:"type"`
+		Name string `json:"name"`
 	}
 	if err := json.Unmarshal([]byte(payload), &link); err != nil {
-		return "", fmt.Errorf("read the created event of an interface: %w", err)
+		return "", fmt.Errorf("read an interface event: %w", err)
 	}
-	return link.Type, nil
+	if link.Name == "" {
+		return "", fmt.Errorf("read an interface event: %w", errLinkEventNoName)
+	}
+	return link.Name, nil
 }
 
 // run is the worker. It ends when done closes.
@@ -181,7 +200,7 @@ func (f *Follower) run(done <-chan struct{}) {
 		}
 		failing = failed
 
-		// With a bus, the event of the next device starts the next look. Without one
+		// With a bus, the event of the device starts the next look. Without one
 		// only the clock does, while there is a device to follow.
 		again := failed
 		if f.inputs.Bus == nil && followed {

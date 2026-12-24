@@ -260,7 +260,7 @@ func (metricsHook) OnEchoRTT(mode string, rtt time.Duration) {
 }
 
 // attachMetricsHook installs the metricsHook on a newly-created Loop.
-// Called from loopFor immediately after engine.NewLoop so every TX/RX
+// Called from loopFor immediately after engine.NewReplaceableLoop so every TX/RX
 // and state change flows through the same hook regardless of which
 // (network instance, mode) tuple created the loop.
 func attachMetricsHook(loop *engine.Loop) {
