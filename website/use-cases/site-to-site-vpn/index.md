@@ -13,6 +13,11 @@ Site A (Ze, 10.78.1.0/24)                  Site B (strongSwan or Ze, 10.78.2.0/2
 ## Ze configuration: route-based IPsec IKEv2
 
 Route-based IPsec binds an IKEv2 peer to an `xfrm` interface (`if-id 42`) and routes remote subnets into that interface (based on `demos/terminal/topics/ipsec/` and `test/interop-ipsec/scenarios/psk-site-to-site/ze.conf`):
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- xfrm and if-id -->
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- site-to-site and vti -->
+<!-- source: internal/plugins/iface/netlink/xfrm_linux.go -- netlinkBackend.CreateXFRM -->
+<!-- source: internal/component/ike/engine/child.go -- installChildSA -->
+<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- xfrmBackend.InstallSA -->
 
 ```ze
 interface {
@@ -80,6 +85,7 @@ vpn {
 ```
 
 X.509 certificate authentication uses `pki { ca ...; certificate ...; }` with `authentication { mode x509; remote-id ...; ca-certificate ...; certificate ...; }` (see `test/interop-topology/cpe/ze-cpe.conf`). Set `remote-id` to the identity in the peer's certificate: without it, any certificate from that CA authenticates as the peer.
+<!-- source: internal/component/ike/engine/cert_payload.go -- getRemoteCert -->
 
 ## Ze configuration: WireGuard site-to-site
 
@@ -89,6 +95,8 @@ Replace the placeholders with the local private key and the remote public key.
 If you use a preshared key, configure the same one on both ends of this tunnel.
 Otherwise remove the `preshared-key` line.
 <!-- source: test/reload/tx-iface-wireguard-apply.ci -->
+<!-- source: internal/plugins/iface/netlink/wireguard_linux.go -- netlinkBackend.ConfigureWireguardDevice -->
+<!-- source: internal/plugins/diag/diag.go -- runWgKeypair -->
 
 ```ze-wireguard
 interface {
@@ -166,6 +174,7 @@ show rib static
 ```
 
 `show vpn ipsec dataplane drift` checks that each Child SA the IKE engine expects is present in the kernel, and exits non-zero if one is missing. It does not check policies and does not report extra SAs. Use `show vpn ipsec dataplane policy` to read the kernel policies.
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneDrift, handleShowVPNIPsecDataplanePolicy -->
 
 ## Lab evidence
 
@@ -179,7 +188,11 @@ show rib static
 - **Experimental status:** Ze's native IPsec engine is currently marked Experimental / Pre-Alpha.
 - **Linux kernel backend only for XFRM:** `interface { xfrm }` requires Linux with `backend kernel`. Establishing an IKE and Child SA does not install routes automatically; add a static route or run a routing protocol over the XFRM interface.
 - **MOBIKE kernel requirement:** MOBIKE address migration requires Linux 7.2's `XFRM_MSG_MIGRATE_STATE` API (`CONFIG_XFRM_MIGRATE`).
-- **WireGuard constraints:** `endpoint.ip` accepts a numeric IP address only (no DNS resolution). `$9$` values in configuration files are reversible obfuscation rather than encryption. VPP WireGuard device creation is not wired, and interface-only static next-hops (`next { interface wg0 {} }`) do not support BFD.
+- **WireGuard constraints:** `endpoint.ip` accepts a numeric IP address only (no DNS resolution). `$9$` values in configuration files are reversible obfuscation rather than encryption. A WireGuard interface on VPP needs `vpp plugins wireguard true`, and VPP is not supported in the first release. Interface-only static next-hops (`next { interface wg0 {} }`) do not support BFD.
+<!-- source: internal/component/ike/dataplane/xfrm_migrate_linux.go -- xfrmMigrationProbe -->
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- the endpoint of a wireguard peer -->
+<!-- source: internal/plugins/iface/vpp/wireguard.go -- CreateWireguardDevice -->
+<!-- source: internal/plugins/static/config.go -- parseInterfaceNextHop -->
 
 ## Related guides
 

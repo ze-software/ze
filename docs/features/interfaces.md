@@ -264,7 +264,10 @@ and Prometheus gauges are also implemented. Unit tests,
 (`CONFIG_BONDING=y`) in QEMU. The post-release VPP backend (`backend vpp`,
 `ze_vpp`) is implemented with `vpp.plugins.lacp`, `doctor-vpp-lacp`, LCP
 pairing on bonds, member role guards, and `OnDrain` withdrawal on managed VPP
-stops. `TestVPPBondLACPDeployment` proves it against real VPP v26.06.
+stops. `TestVPPBondLACPDeployment` proves an `802.3ad` bond against real VPP v26.06.
+VPP takes the five modes. It hashes in `802.3ad` and `balance-xor` only, and in the
+other three it uses the load balance of the mode.
+<!-- source: internal/plugins/iface/vpp/bond.go -- mapVPPBondModeAndLB -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 <!-- source: test/plugin/iface-bond-member-refused.ci -->
@@ -1354,10 +1357,14 @@ not 1).
 The `autoconf` and `accept-ra` leaves of the per-unit `ipv6` container each carry
 `ze:backend "kernel"`. The kernel builds a SLAAC address only when Router
 Advertisements reach the device it owns. On the kernel backend that device is
-the NIC. On the vpp backend VPP owns the NIC, the kernel sees the Linux Control
-Plane tap, and no advertisement reaches it. Ze writes
-`net.ipv6.conf.<device>.autoconf` and `net.ipv6.conf.<device>.accept_ra` on the
-tap, the kernel waits, and no address appears.
+the NIC. On the vpp backend VPP owns the NIC and the kernel sees the Linux Control
+Plane tap. VPP v26.06 keeps the advertisements that a port receives, so the tap gets
+none and no address could appear.
+
+Ze also turns `net.ipv6.conf.<device>.autoconf` and
+`net.ipv6.conf.<device>.accept_ra` off on each tap it asked for. That is a guard: if an
+advertisement did reach the tap, Linux would learn no address and no route from it. A
+`sysctl` value of the operator for the device wins.
 
 A tree that sets either leaf with `backend vpp` is rejected at config verify with
 `feature not supported by backend "vpp" (supported: kernel)`, and the message
@@ -1367,6 +1374,7 @@ names the unit. This matches the refusal the `dhcp`, `dhcpv6` and
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- leaf autoconf, leaf accept-ra -->
 <!-- source: internal/component/config/backend_gate.go -- validateBackendFeatures, backendAnnotation -->
 <!-- source: internal/component/iface/config_sysctl.go -- applySysctl emits the two keys -->
+<!-- source: internal/component/iface/host_side_settings.go -- hostSideSettings.write, writeHostSideLeaf -->
 
 ### Container leaves
 
@@ -2223,6 +2231,22 @@ release. Most methods drive the VPP binary API through GoVPP; the ones marked
 lazily on first method call; before the first successful acquire, every
 method returns `iface.ErrBackendNotReady`.
 
+With `vpp lcp enabled`, the default, these interfaces of VPP have a Linux device that
+holds their addresses, so BGP and SSH can use them:
+
+| Interface | Linux device |
+|-----------|--------------|
+| Ethernet port, VXLAN or GRETAP tunnel, dummy, bond | a TAP with the name of the interface in the configuration |
+| GRE tunnel, IPIP tunnel, WireGuard | a TUN with that name |
+| VLAN | a VLAN device on the TAP of its parent, such as `wan0.100` |
+| Bond member, mirror destination | none: it carries the traffic of another interface |
+
+An interface whose device cannot be made still forwards. [Linux devices of VPP
+interfaces](../guide/vpp.md#linux-devices-of-vpp-interfaces) gives the reasons and what
+to do for each.
+<!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide, pairHostType -->
+<!-- source: internal/component/iface/host_side_apply.go -- hostSidePass -->
+
 The first call then reads the interfaces VPP already holds, so that Ze finds the
 ones it made before. When VPP leaves that read unanswered, the call fails and the
 next call reads again. An interface whose delete VPP does not answer, or refuses,
@@ -2327,6 +2351,13 @@ the interface down, raises the link, and sets it up again, which interrupts the
 link for that moment. An MTU the link already carries never stops the port, since
 the protocol MTU serves it, and an interface left down because VPP would not set
 it up again fails the commit saying so.
+
+VPP creates a VLAN sub-interface down, and drops every packet for it. Ze sets up each
+one it creates. The first apply after a start also sets up a configured VLAN that VPP
+already holds and that is down. A later apply leaves it, so a VLAN that an operator
+took down stays down.
+<!-- source: internal/component/iface/config_apply.go -- applyConfigPass -->
+<!-- test: internal/component/iface/instance_ports_test.go TestStartRaisesAVLANThatWasThere -->
 
 A VLAN sub-interface Ze creates in VPP takes its parent's MTU: VPP creates it with
 an MTU of 0, which it reads as 9000, so without this a parent with no `mtu` leaf

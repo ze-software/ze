@@ -110,8 +110,8 @@ kernel path: `bond_integration_linux_test.go` plus
 `test/plugin/iface-bond-composition.ci`. The post-release VPP bond backend
 (`backend vpp`, `ze_vpp`) is implemented with `vpp.plugins.lacp`,
 `doctor-vpp-lacp`, LCP pairing on bonds, member role guards, and `OnDrain`
-withdrawal on managed VPP stops, and is proven against real VPP v26.06 by
-`TestVPPBondLACPDeployment`.
+withdrawal on managed VPP stops. `TestVPPBondLACPDeployment` proves an `802.3ad`
+bond against real VPP v26.06.
 <!-- source: internal/component/iface/bond.go -- BondSpec, BondInfo, BondMemberInfo, parseBondEntry -->
 <!-- source: internal/component/iface/config_bond_verify.go -- verifyBonds -->
 <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, applyBondReload, enslaveBondMembers -->

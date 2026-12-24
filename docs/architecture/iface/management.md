@@ -811,8 +811,9 @@ The undo removes only the pairs that this apply made, and makes again only those
 that it removed. An interface that the undo makes again gets its Linux side with it.
 
 Ze turns off two kernel settings on each Linux side it made, `accept_ra` and
-`autoconf` of `net.ipv6.conf.<device>`. The kernel could otherwise learn a default
-route from a router advertisement. In Ze's own namespace the sysctl component
+`autoconf` of `net.ipv6.conf.<device>`. They are a guard. VPP v26.06 keeps the router
+advertisements that a port receives, so the Linux side gets none. If one did reach it,
+the kernel could learn a default route from it. In Ze's own namespace the sysctl component
 writes them as defaults, so a value of the operator wins. The backend writes them
 in another namespace, and where no sysctl component runs. When one cannot be
 written, a port, a VLAN or a tunnel loses its Linux side, with those of the VLANs
