@@ -98,7 +98,7 @@ type storeDoctorCheck struct {
 // holds the free-space reserve a fetch leaves (codeStoreFull).
 // container-storage-usage runs at order 812 (after orderUnhealthy = 811;
 // container-stopped owns 797 in DoctorPhaseRuntime) and reports capped
-// writable layers and volumes that have reached their limit (codeStorageFull).
+// writable layers and volumes at or above 90% of their limit (codeStorageFull).
 var storeDoctorChecks = []storeDoctorCheck{
 	{
 		decl:   rpc.DoctorCheckDecl{Name: "container-store", Phase: rpc.DoctorPhaseRuntime, Order: 796, Codes: []string{codeStoreUnwritable, codeStoreFull}},
@@ -156,9 +156,11 @@ func answerStoreUsable(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 }
 
 // answerStorageUsage answers container-storage-usage by reporting every
-// capped writable layer and persistent volume whose kernel quota usage has
-// reached its hard limit under codeStorageFull. A store that does not
-// implement StoreUsageChecker answers no finding (the same guard as
+// capped writable layer and persistent volume whose kernel quota usage is at
+// or above 90% of its hard limit under codeStorageFull. The message says
+// "nearly full" below the limit and "reached its storage cap" from the limit
+// up: a folder whose writes are refused can be in either state. A store that
+// does not implement StoreUsageChecker answers no finding (the same guard as
 // answerStoreUsable for fixture stores with no folder or quota tracking).
 func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	checker, ok := store.(StoreUsageChecker)
@@ -185,7 +187,15 @@ func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 			msg.Str(" volume ").Str(f.Volume)
 			fix.Str("set container instance ").Str(f.Instance).Str(" volume ").Str(f.Volume).Str(" size <SIZE>")
 		}
-		msg.Str(" reached its storage cap (").Uint(f.UsedBytes).Str(" of ").Uint(f.LimitBytes).Str(" bytes)")
+		if f.UsedBytes < f.LimitBytes {
+			msg.Str(" is nearly full (")
+		} else {
+			msg.Str(" reached its storage cap (")
+		}
+		writeFlooredMiB(&msg, f.UsedBytes)
+		msg.Str(" of ")
+		writeFlooredMiB(&msg, f.LimitBytes)
+		msg.Str(" MiB)")
 		diagnostics = append(diagnostics, rpc.DoctorCheckDiagnostic{
 			Code:     codeStorageFull,
 			Severity: severityWarning,
@@ -194,6 +204,17 @@ func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 		})
 	}
 	return diagnostics, nil
+}
+
+// writeFlooredMiB writes size in MiB, with one decimal when it is not zero. It
+// rounds down, unlike formatBytes, so a usage below a cap of whole MiB never
+// reads as the cap.
+func writeFlooredMiB(msg *textbuf.Buffer, size uint64) {
+	const mib = 1 << 20
+	msg.Uint(size / mib)
+	if tenths := size % mib * 10 / mib; tenths > 0 {
+		msg.Byte('.').Uint(tenths)
+	}
 }
 
 // storeFindings answers the one finding storeFinding builds for refused, or
@@ -285,8 +306,8 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:        codeStorageFull,
-		Title:       "A container writable layer or volume has reached its storage cap",
-		Description: "A container's writable layer or persistent volume has reached its configured hard project-quota limit, so further writes fail with EDQUOT until space is freed or the cap is raised. Clear a full writable layer with ze clear container layer name <instance>, or raise a full volume's cap with set container instance <instance> volume <vol> size <SIZE>.",
+		Title:       "A container writable layer or volume is at or near its storage cap",
+		Description: "A container's writable layer or persistent volume uses 90% or more of its storage cap. The kernel refuses a write that does not fit under the cap with EDQUOT (disk quota exceeded), and the usage can then stay just below the cap, so Ze warns before the cap is reached. One large write to a very small cap can still be refused below 90%, with no warning. Clear a full writable layer with ze clear container layer name <instance>, or raise a full volume's cap with set container instance <instance> volume <vol> size <SIZE>.",
 		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze clear container layer name NAME", "set container instance NAME volume VOLUME size SIZE", "ze show diagnostic " + codeStorageFull},
 	},
 	{

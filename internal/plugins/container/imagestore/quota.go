@@ -33,6 +33,10 @@ const (
 	// projectIDProbeLimit bounds how many consecutive candidate project IDs
 	// allocateProjectID checks for existing usage or limits before refusing.
 	projectIDProbeLimit = 10000
+	// storageFreePartWarn sets where CheckStorageUsage starts to report a
+	// capped folder: when no more than one part in storageFreePartWarn of the
+	// cap is free, so at 90% used. The kernel still enforces the whole cap.
+	storageFreePartWarn uint64 = 10
 )
 
 // quotaOps holds the ext4 project-quota operations used by Store so unit tests
@@ -239,10 +243,24 @@ func (s *Store) folderUsage(root *storeRoot, relPath string, enforced bool) (uin
 	return usage.UsedBytes, nil
 }
 
+// storageNearCap reports whether used is at or above 90% of limit. It compares
+// the free space with one tenth of limit: that is exact for every pair of
+// whole byte counts, since the free space is whole too and rounding the tenth
+// down excludes none, and nothing is multiplied, so nothing can overflow.
+func storageNearCap(used, limit uint64) bool {
+	if used >= limit {
+		return true
+	}
+	return limit-used <= limit/storageFreePartWarn
+}
+
 // CheckStorageUsage returns capped writable layers and volumes whose kernel
-// quota usage has reached their hard limit. When project quota enforcement is
-// inactive on the store filesystem it returns nil, nil. It only reads and
-// never prepares or modifies store directories.
+// quota usage is at or above 90% of their hard limit. It does not wait for the
+// limit itself: the kernel releases what a refused write reserved, so a folder
+// whose writes are refused can stay just below its cap. One large write to a
+// very small cap can still be refused below 90%, and is not reported. When
+// project quota enforcement is inactive on the store filesystem it returns
+// nil, nil. It only reads and never prepares or modifies store directories.
 func (s *Store) CheckStorageUsage() ([]container.StorageUsageFinding, error) {
 	if s.pathErr != nil {
 		return nil, s.pathErr
@@ -278,15 +296,14 @@ func (s *Store) CheckStorageUsage() ([]container.StorageUsageFinding, error) {
 		if usage.LimitBytes == 0 {
 			return nil
 		}
-		if usage.UsedBytes < usage.LimitBytes {
-			return nil
+		if storageNearCap(usage.UsedBytes, usage.LimitBytes) {
+			findings = append(findings, container.StorageUsageFinding{
+				Instance:   instance,
+				Volume:     volume,
+				UsedBytes:  usage.UsedBytes,
+				LimitBytes: usage.LimitBytes,
+			})
 		}
-		findings = append(findings, container.StorageUsageFinding{
-			Instance:   instance,
-			Volume:     volume,
-			UsedBytes:  usage.UsedBytes,
-			LimitBytes: usage.LimitBytes,
-		})
 		return nil
 	}
 	scanErr := scanStorageUsage(root, inspect)

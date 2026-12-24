@@ -41,10 +41,10 @@ Linux 7.3.0-ze, and the appliance boot proof (`./le test qemu container-boot`,
 overlay exe sealing, and root privilege on a booted appliance image. A build with
 `ze_container`, the default daemon build and the appliance build included, links
 the image store package, so its store answers a start; a `zetest` build answers
-with the test store instead when its key is set (below). That store answers all ten image store commands, supports uncapped volumes,
-`registry trust-anchor`, `store largest-image`, report-bus fetch events, and
-non-mutating writability checks; Phase 6 capped storage is deferred
-post-release ([image-store.md](image-store.md)).
+with the test store instead when its key is set (below). The image store answers all ten image store commands and supports
+`registry trust-anchor`, `store largest-image`, report-bus fetch events,
+non-mutating writability checks, and storage caps on writable layers and
+volumes ([image-store.md](image-store.md)).
 This page states what exists and grows with the work.
 <!-- source: internal/component/plugin/all/all_ze_container.go -- imagestore import -->
 <!-- source: internal/plugins/container/storeseam_engine.go -- engineStoreFactory -->

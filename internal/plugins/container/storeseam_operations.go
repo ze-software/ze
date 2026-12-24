@@ -97,8 +97,8 @@ type StoreDetail interface {
 }
 
 // StorageUsageFinding reports one capped writable layer or persistent volume
-// whose kernel quota usage has reached its hard limit. Volume is empty for a
-// container's writable layer.
+// whose kernel quota usage is at or above 90% of its hard limit. Volume is
+// empty for a container's writable layer.
 type StorageUsageFinding struct {
 	Instance   string
 	Volume     string
@@ -111,10 +111,11 @@ type StorageUsageFinding struct {
 // folder or quota tracking of their own omit it cleanly.
 type StoreUsageChecker interface {
 	// CheckStorageUsage returns capped writable layers and volumes whose
-	// kernel quota usage has reached their hard limit. When project quota
-	// enforcement is inactive on the store's filesystem it returns nil, nil.
-	// It MUST change nothing, because doctor only reads. Safe for concurrent
-	// use.
+	// kernel quota usage is at or above 90% of their hard limit: a folder whose
+	// writes the kernel refuses can stay just below the limit. When project
+	// quota enforcement is inactive on the store's filesystem it returns nil,
+	// nil. It MUST change nothing, because doctor only reads. Safe for
+	// concurrent use.
 	CheckStorageUsage() ([]StorageUsageFinding, error)
 }
 

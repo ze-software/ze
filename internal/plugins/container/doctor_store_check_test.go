@@ -259,8 +259,8 @@ func (u usageCheckedStore) CheckStorageUsage() ([]StorageUsageFinding, error) {
 
 // TestContainerStorageUsageDoctorCheck proves container-storage-usage is
 // declared at runtime phase order 812 under codeStorageFull, formats warning
-// findings and exact fixes for full writable layers and declared volumes,
-// answers empty when clean or when the store does not implement
+// findings and exact fixes for full and nearly full writable layers and
+// declared volumes, answers empty when clean or when the store does not implement
 // StoreUsageChecker, and propagates store check errors.
 //
 // Method: engineRegistration declaration check, then answerDoctorCheck across
@@ -310,17 +310,66 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("got %d findings, want 2: %+v", len(got), got)
 		}
-		wantLayerMsg := "container app writable layer reached its storage cap (2097152 of 2097152 bytes)"
+		wantLayerMsg := "container app writable layer reached its storage cap (2 of 2 MiB)"
 		wantLayerFix := "ze clear container layer name app"
 		if got[0].Code != codeStorageFull || got[0].Severity != severityWarning || got[0].Message != wantLayerMsg || got[0].Fix != wantLayerFix {
 			t.Errorf("layer finding = %+v, want code=%s severity=%s message=%q fix=%q", got[0], codeStorageFull, severityWarning, wantLayerMsg, wantLayerFix)
 		}
-		wantVolMsg := "container app volume data reached its storage cap (1048576 of 1048576 bytes)"
+		wantVolMsg := "container app volume data reached its storage cap (1 of 1 MiB)"
 		wantVolFix := "set container instance app volume data size <SIZE>"
 		if got[1].Code != codeStorageFull || got[1].Severity != severityWarning || got[1].Message != wantVolMsg || got[1].Fix != wantVolFix {
 			t.Errorf("volume finding = %+v, want code=%s severity=%s message=%q fix=%q", got[1], codeStorageFull, severityWarning, wantVolMsg, wantVolFix)
 		}
 	})
+
+	// The usage is rounded down to one decimal, so it never reads as the cap
+	// while it is below it.
+	for _, tc := range []struct {
+		name    string
+		finding StorageUsageFinding
+		message string
+	}{
+		{
+			"layer nearly full in whole MiB",
+			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20},
+			"container app writable layer is nearly full (92 of 100 MiB)",
+		},
+		{
+			"volume 64 KiB below a 1 MiB cap",
+			StorageUsageFinding{Instance: "app", Volume: "data", UsedBytes: 1<<20 - 64<<10, LimitBytes: 1 << 20},
+			"container app volume data is nearly full (0.9 of 1 MiB)",
+		},
+		{
+			"layer one byte below its cap",
+			StorageUsageFinding{Instance: "app", UsedBytes: 100<<20 - 1, LimitBytes: 100 << 20},
+			"container app writable layer is nearly full (99.9 of 100 MiB)",
+		},
+		{
+			"layer at its cap",
+			StorageUsageFinding{Instance: "app", UsedBytes: 100 << 20, LimitBytes: 100 << 20},
+			"container app writable layer reached its storage cap (100 of 100 MiB)",
+		},
+		{
+			"volume above its cap",
+			StorageUsageFinding{Instance: "app", Volume: "data", UsedBytes: 33<<20 + 512<<10, LimitBytes: 32 << 20},
+			"container app volume data reached its storage cap (33.5 of 32 MiB)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := answer(usageCheckedStore{findings: []StorageUsageFinding{tc.finding}})
+			if err != nil {
+				t.Fatalf("answerDoctorCheck: %v", err)
+			}
+			wantFix := "ze clear container layer name app"
+			if tc.finding.Volume != "" {
+				wantFix = "set container instance app volume data size <SIZE>"
+			}
+			want := []rpc.DoctorCheckDiagnostic{{Code: codeStorageFull, Severity: severityWarning, Message: tc.message, Fix: wantFix}}
+			if !slices.Equal(got, want) {
+				t.Errorf("findings = %+v, want %+v", got, want)
+			}
+		})
+	}
 
 	t.Run("empty findings", func(t *testing.T) {
 		got, err := answer(usageCheckedStore{})

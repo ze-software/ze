@@ -514,7 +514,7 @@ fetch event codes on the report bus:
 |-------|-------|---------|------|
 | `container-store` | 796 | a store root under the data directory that cannot be used: no data directory, absent, a symbolic link, not a folder, owned by another user, open to group or others, on a read-only filesystem, or refusing writes (`checkStoreWritable`: `Fstatfs` `ST_RDONLY` + `Faccessat` `W_OK` on Linux; `Access` on non-Linux), as an error, with the store's own fix | `doctor-container-store-unwritable` |
 | `container-store` | 796 | for a usable root, a filesystem holding less free space than the store's reserve (the larger of 64 MiB and 5% of the filesystem), or whose free space cannot be read, as a warning naming the free bytes and the reserve, with the store's own fix | `doctor-container-store-full` |
-| `container-storage-usage` | 812 | a capped writable layer or persistent volume whose kernel ext4 project-quota usage has reached its hard limit, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` | `doctor-container-storage-full` |
+| `container-storage-usage` | 812 | a capped writable layer or persistent volume whose kernel ext4 project-quota usage is at or above 90% of its hard limit, as a warning naming the instance (and volume), the usage and the limit in MiB, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` | `doctor-container-storage-full` |
 
 The checks open and inspect the store without creating or modifying any file. A
 store with no folder of its own, such as the runtime's fixture store in a

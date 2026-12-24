@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -504,8 +505,9 @@ func TestStoreTotalsAndVolumesReportQuota(t *testing.T) {
 
 // TestCheckStorageUsageReportsFullFolders validates AC-4: CheckStorageUsage
 // returns nil when quotas are not enforced, reports full writable layers
-// (Volume == "") and volumes sorted by instance then volume, and omits
-// folders below limit, unlimited, or uncapped (id == 0).
+// (Volume == "") and volumes sorted by instance then volume, reports a folder
+// from exactly 90% of its limit, and omits folders below that, unlimited, or
+// uncapped (id == 0).
 func TestCheckStorageUsageReportsFullFolders(t *testing.T) {
 	store := openStore(t.TempDir(), nil)
 	digestA := "sha256-" + strings.Repeat("a", digestHexLength)
@@ -559,5 +561,51 @@ func TestCheckStorageUsageReportsFullFolders(t *testing.T) {
 	}
 	if findings[1].Instance != "beta" || findings[1].Volume != "" || findings[1].UsedBytes != 64<<20 || findings[1].LimitBytes != 64<<20 {
 		t.Errorf("findings[1] = %+v, want beta layer full", findings[1])
+	}
+
+	// A folder is reported from 90% of its cap, to the byte. The kernel
+	// releases what a refused write reserved, so usage can stay below the cap
+	// while writes fail.
+	for _, tc := range []struct {
+		name     string
+		used     uint64
+		limit    uint64
+		reported bool
+	}{
+		{"exactly 90%", 90 << 20, 100 << 20, true},
+		{"one byte below 90%", 90<<20 - 1, 100 << 20, false},
+		{"first byte above 90% of 1 MiB", 943719, 1 << 20, true},
+		{"last byte below 90% of 1 MiB", 943718, 1 << 20, false},
+		{"64 KiB below a 1 MiB cap", 1<<20 - 64<<10, 1 << 20, true},
+		{"64 KiB below a 2 MiB cap", 2<<20 - 64<<10, 2 << 20, true},
+		{"one byte below the cap", 100<<20 - 1, 100 << 20, true},
+		{"empty", 0, 1 << 20, false},
+		{"half of a limit whose multiples overflow", 1 << 61, 1 << 62, false},
+		{"first byte above 90% of the largest limit", 16602069666338596454, math.MaxUint64, true},
+		{"last byte below 90% of the largest limit", 16602069666338596453, math.MaxUint64, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nearStore := openStore(t.TempDir(), nil)
+			volume := filepath.Join(nearStore.path, volumesFolder, "app", "data")
+			if err := os.MkdirAll(volume, storeMode); err != nil {
+				t.Fatal(err)
+			}
+			nearQuota := newFakeQuota(projquota.StateEnforced)
+			nearQuota.projects[volume] = 1000
+			nearQuota.usage[1000] = projquota.Usage{UsedBytes: tc.used, LimitBytes: tc.limit}
+			nearStore.quota = nearQuota.ops()
+
+			got, err := nearStore.CheckStorageUsage()
+			if err != nil {
+				t.Fatalf("CheckStorageUsage: %v", err)
+			}
+			var want []container.StorageUsageFinding
+			if tc.reported {
+				want = []container.StorageUsageFinding{{Instance: "app", Volume: "data", UsedBytes: tc.used, LimitBytes: tc.limit}}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("used %d of %d: findings = %+v, want %+v", tc.used, tc.limit, got, want)
+			}
+		})
 	}
 }

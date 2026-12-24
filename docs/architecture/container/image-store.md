@@ -702,7 +702,7 @@ storage-cap codes are registered on every platform alongside the store codes.
 | `doctor-container-kernel-quota-unknown` | Ze cannot determine whether the kernel was built with `CONFIG_QUOTA` | The same `container-quota` enrolment when `/proc/sys/fs` cannot be read (warning) |
 | `doctor-container-storage-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config host check `container-storage-quota` (order `792`), from `checkStorageQuotaDir(storageQuotaDataDir(), storageQuotaProbe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Error naming `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 | `doctor-container-storage-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-storage-quota` check when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning naming `export ZE_DATA_DIR=<ext4-with-prjquota>`) |
-| `doctor-container-storage-full` | A container writable layer or persistent volume reached its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), used bytes, limit bytes, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
+| `doctor-container-storage-full` | A container writable layer or persistent volume is at or above 90% of its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), the usage and the cap in MiB, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
 | `doctor-container-registry-unreachable` | A fetch got no usable answer from the registry: it could not be reached, or its certificate was refused | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | Same report-bus lifecycle |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | Same report-bus lifecycle |
@@ -718,7 +718,23 @@ image the store does not hold is refused, as `ze doctor` warns below 5% free
 on the config filesystem. The space is read only once the root is usable:
 an unusable root is already the error, and its path may name no folder.
 
-<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, storeFinding -->
+`container-storage-usage` warns from 90% of the cap, not at the cap. The kernel
+releases what a refused write reserved, so a container whose writes are refused
+can sit just below its cap, and a check for a full folder would say nothing. The
+cap the kernel enforces is still the whole configured size. The message is
+"nearly full" below the cap and "reached its storage cap" from the cap up:
+
+```
+container app writable layer is nearly full (92 of 100 MiB)
+container app writable layer reached its storage cap (100 of 100 MiB)
+```
+
+The usage is rounded down to one decimal, so it never reads as the cap while it
+is below it. The check has a limit: one large write to a very small cap can be
+refused while the folder is below 90%, and that refusal gives no warning.
+
+<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, writeFlooredMiB, storeFinding -->
+<!-- source: internal/plugins/container/imagestore/quota.go -- storageNearCap, CheckStorageUsage -->
 <!-- source: internal/plugins/container/kernelcap_linux.go -- capabilityQuota, quotaProbe, sysctlPresence -->
 <!-- source: internal/plugins/container/doctor_host_linux.go -- registerHostDoctorChecks, checkContainerStorageQuota, checkStorageQuotaDir -->
 <!-- source: internal/plugins/container/storeseam_operations.go -- StorageUsageFinding, StoreUsageChecker -->
@@ -745,3 +761,9 @@ the data directory, never keys.
 | `meta/container/project-id` | The counter the next storage project id comes from |
 
 <!-- source: pkg/zefs/keys.go -- KeyContainerBinding, KeyContainerGeneration, KeyContainerProjectID -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| `ze doctor` warns when a container's writable layer or volume reaches 90% of its storage cap, not only at the cap | A check that reports only a folder at or above its cap | plan/records/ruling-container-storage-warning-at-90-percent.md | 2026-12-24 |
