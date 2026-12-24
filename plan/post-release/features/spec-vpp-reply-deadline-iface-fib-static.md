@@ -752,7 +752,8 @@ Should Ze kill a slow VPP after 5 seconds without an answer to its check?
 - **An interface that VPP creates after the limit.** Ze has no record of it. It has no name tag, because `finishCreate` (`kept.go`, 37cdf1b538) writes the tag only after VPP answered the create. At the next connection it appears under VPP's own name (`loop0`, `gre0`), and Ze does not remove it. A loopback is then made a second time, and VPP refuses a second tunnel with the same endpoints. This happens while the VPP process lives on: an external VPP, or a managed one that still answers the pings. When Ze kills a managed VPP, the interface goes with it. What 37cdf1b538 covers is an interface whose create VPP answered: when only the tag request gets no answer, Ze tries to delete the interface, and if VPP wrote the tag all the same, the next connection recognizes it.
 - **A VPP that answers pings and not the requests.** The connection stays up, so each undo step of `iface` and each route of a `fib-vpp` batch can wait for a limit of its own. The same happens with a limit below about 6 seconds, until the connection is lost.
 - **A managed VPP that misses one check is killed**, with all its traffic ("What a failed ping costs"). Today's behavior, unchanged here.
-- **What an undo leaves in a VPP that keeps running**, which is an external one, or a managed one that still answers the pings. When the interface apply itself failed, an undo step that VPP does not answer, or that finds no connection, leaves its change in VPP. The next commit that touches the interface, or a restart of VPP, settles it. When that apply had succeeded and another participant failed, the earlier configuration stays owed, and the next connection or the next interface commit settles it.
+- **What an undo leaves in a VPP that keeps running**, which is an external one, or a managed one that still answers the pings. An undo step that VPP does not answer, or that finds no connection, leaves its change in VPP. The earlier configuration then stays owed (65b1e1333f), whether the interface apply itself failed or another participant did, and `ze show doctor` reports it. The next connection, or the next interface commit before it does anything else, takes the refused commit back. When the first interface configuration was the refused one, only the next commit does. When VPP refuses that undo, no interface commit starts until VPP takes it or restarts.
+- **`dhcp-auto` asks VPP after the apply of the commit has succeeded** (`reconcileDHCP`, `internal/component/iface/register.go`), and not through the commit's view. When VPP goes silent just then, the commit is accepted, and a warning in the log says that the DHCP client was not started or that the port was not set up.
 - **`static-route-skipped` says nothing for a forked `static`.** It reads the daemon's own process. A forked `static` reports through the report bus and `show rib static`. It has no connection to VPP, so with VPP all its named-table routes are skipped, under `doctor-static-vpp-channel`.
 - **No new try on a timer** in `fib-vpp` and `static` ("Limits, budgets and lost connections").
 - **Each BFD or device event is a pass of its own in `static`**, so several events against a silent VPP can wait one limit each.
@@ -769,9 +770,210 @@ Moved here on 2026-11-28 from `plan/release/fixes/spec-one-owner-per-domain-fact
 | `guard-added-to-one-half-of-a-pair.md` | 2026-08-23 | IKE VPP dataplane: fifth unbounded govpp consumer |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-10-15 | IKE `newVPPBackend` channel without `SetReplyTimeout` |
 
+## Implementation Summary
+
+### What Was Implemented
+- The limit: `(*Connector).NewChannel` sets `ze.vpp.reply-timeout` on each channel, a used one too (7ad23a4c0d).
+- `iface`: each step of a commit works on a view of VPP that keeps the first missing answer and sends nothing after it (e075913489, 9883644f2b). The commit fails, is undone, and the earlier configuration stays owed until VPP took it back (9883644f2b, 65b1e1333f).
+- `fib-vpp`: each route that failed is recorded, in `show fib vpp` and in the doctor check `fib-vpp-route-failures`. A batch ends when the connection is gone, a refusal no longer counts as uncertain, and the sweep keeps a wanted route (652c3293fd).
+- `static`: a pass ends at the first missing answer, the routes left are listed as skipped, and they are sent again (657545832e, 920f64826c, a689749624).
+- One counter of missing answers for each of the three, and commit budgets that leave room for one missing answer.
+- The VPP stub can leave a chosen request unanswered (7550e86e0c), and three daemon tests use it (d979c894c9, 80d597d7bf).
+
+### Bugs Found/Fixed
+- After a refused commit, VPP could get the refused interfaces back at its next start: `TestRefusedCommitIsNotPutBackAfterVPPRestart`.
+- One refused route could stop all later SRv6 changes, the sweep could remove a wanted route, and a failed SRv6 step dropped the rest of a batch without naming it: `TestFibRefusalIsNotUncertain`, `TestSweepKeepsWantedRouteThatFailed`, `TestFibRecordsRoutesDroppedBySRv6`.
+- The three defects that the review found (code-1 to code-3 below), each with its test.
+
+### Documentation Updates
+- Landed with the code: `docs/guide/vpp.md`, `docs/guide/static-routes.md`, `docs/guide/environment-variables.md`, `docs/guide/command-reference.md`, `docs/guide/health-checks.md`, `docs/features/interfaces.md`, `docs/architecture/static-routes.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/iface/management.md`, `docs/plugin-development/metrics.md`, `docs/research/vpp-deployment-reference.md`, `docs/functional-tests.md`.
+- At closure: `docs/guide/vpp.md` says what an interface that VPP makes after the limit does and how to remove it (anchors: `kept.go` `finishCreate`, `config_apply.go` `reconcileOnVPPEvent`), and the `Doc review` row of `features/interfaces.md` is renewed.
+- `./le doc check links` passes. `./le doc check all` is an owed command of the closure.
+
+### Public Pages
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/interfaces.md` | The page it declares gained the behavior of a silent VPP, so its `Doc review` was old | closure |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/guide/static-routes.md`, `docs/guide/environment-variables.md`, `docs/guide/command-reference.md`, `docs/guide/health-checks.md`, `docs/features/interfaces.md`; `docs/guide/pppoe.md` checked, no change | The limit, the errors, the reports and what to do | with the code |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | Checked, no change: `website/use-cases/igp-edge/index.md`, `website/labs/vpp-dataplane/index.html` | Nothing: they link a changed file and say nothing about a VPP that does not answer | closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -n VPP docs/comparison.md website/compare/nos.md` finds only that the backend exists | Nothing | closure |
+| Wiki (`grep -il "reply-timeout\|show fib vpp\|show rib static" ../wiki/*.md`) | `vpp.md`, `static-routes.md`, `show-commands.md`, `command-reference.md`, `command-catalog.md`, `srv6.md`, `cli.md` | They follow the pages above | wiki sync |
+
+### Deviations from Plan
+- The tests of `iface` are in `internal/component/iface/commit_step_test.go`, not in `config_apply_test.go`, because the code of a commit step has a file of its own, `commit_step.go`.
+- The undo of an interface apply that itself failed is owed too (65b1e1333f). The design had it owed only after the failure of another participant.
+- Commits with the `Spec-work:` line of this spec also carry design work of other specs: ecff2cf2cc, 0e83c35acb, 036950f544 and 97e4a8f0c5. Nothing of it is judged here.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | An apply that failed was not owed, because its undo was taken to be enough | A silent VPP does not answer the undo either, so the same commit made again was accepted and not applied | review (code-2, code-3) | 65b1e1333f |
+| approach | `static` read a lost connection as an answer | The connection can go while VPP runs on with the old route | review (code-1) | a689749624 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Each VPP answer has a time limit | Done | `internal/component/vpp/conn.go`, `(*Connector).NewChannel` | Every channel, IPsec included |
+| Locks are released | Done | `internal/component/iface/config_apply.go` `applyConfig`, `internal/plugins/fib/vpp/fibvpp.go` `processEvent`, `internal/plugins/static/unanswered.go` `sendLocked` | - |
+| The operator reads that VPP does not answer | Done | `internal/component/iface/commit_step.go` `missingAnswerError`, `internal/plugins/fib/vpp/doctor_reply_timeout.go` `routeFailureDoctorFindings`, `internal/plugins/static/unanswered.go` `reportUnansweredLocked` | - |
+| Way 2: undo on a missing answer too | Done | `internal/component/iface/commit_step.go`, `internal/plugins/firewall/vpp/backend_linux.go` `reconcileWithOps` | Decision of 2026-11-24 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestNewChannelInstallsReplyDeadline`, `TestChannelSetMarksMissingAnswer`, `TestFibReportsWedgedDataplane`, `TestStaticReportsWedgedDataplaneAndKeepsIsolation` | - |
+| AC-2 | Done | The same three plugin tests and the three `vpp-wedged-*` daemon tests | - |
+| AC-3 | Done | `TestIfaceCommitFailsOnWedgedDataplane`, `vpp-wedged-iface-commit-reports` | - |
+| AC-4 | Done | `TestFibReportsWedgedDataplane`, `vpp-wedged-fib-reports` | - |
+| AC-5 | Done | `TestStaticReportsWedgedDataplaneAndKeepsIsolation`, `vpp-wedged-static-reports` | - |
+| AC-6 | Done | `TestReplyDeadlineClamps` | - |
+| AC-7 | Done | `TestRollbackVerdictMatchesFirewall`, `TestFirewallVPPRollsBackOnReplyTimeout` | In one run |
+| AC-8 | Done | `TestRecycledChannelKeepsItsDeadline` | - |
+| AC-9 | Done | `TestRejectionIsNotAWedgedDataplane` in the three plugins | - |
+| AC-10 | Done | The three plugin tests, the recovery step of each daemon test, `./le test vpp -a` | - |
+| AC-11 | Done | `TestEveryVPPChannelHasReplyDeadline` | Red when the IPsec backend opens its own channel |
+| AC-12 | Done | `TestIfaceBudgetsFollowReplyLimit`, `TestStaticApplyBudgetFollowsReplyLimit` | - |
+| AC-13 | Done | `TestIfaceCommitFailsOnAnyMissingAnswer`, `TestCommitViewKeepsFirstMissingAnswer` | `dhcp-auto` asks after the apply: Known Limitations |
+| AC-14 | Done | `TestFibStopsBatchWhenConnectionIsGone` | - |
+| AC-15 | Done | `TestFibRefusalIsNotUncertain`, `TestSweepKeepsWantedRouteThatFailed`, `TestFibRecordsRoutesDroppedBySRv6` | - |
+| AC-16 | Done | The four tests of the plan in `unanswered_test.go`, `TestStaticReconnectKeepsTheReasonOfTheRouteAsked` | - |
+| AC-17 | Done | `TestStaticResendKeepsHeldNextHopOut` | - |
+| AC-18 | Done | `TestCommitViewAfterLostConnection`, `TestRefusedCommitIsNotPutBackAfterVPPRestart` | - |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| The four connector tests | Done | `internal/component/vpp/reply_timeout_test.go`, `internal/component/vpp/conn_test.go` | - |
+| The five `iface` tests | Changed | `internal/component/iface/commit_step_test.go`, `internal/component/iface/restored_test.go` | File differs from the plan |
+| The four `iface/vpp` tests | Done | `internal/plugins/iface/vpp/channels_test.go`, `internal/plugins/iface/vpp/apply_test.go` | - |
+| The six `fib-vpp` tests | Done | `internal/plugins/fib/vpp/apply_test.go`, `internal/plugins/fib/vpp/routesource_test.go`, `internal/plugins/fib/vpp/srv6_lifecycle_repair_test.go` | - |
+| The `static` tests | Done | `internal/plugins/static/unanswered_test.go`, `internal/plugins/static/backend_vpp_linux_test.go` | - |
+| `TestFirewallVPPRollsBackOnReplyTimeout` | Done | `internal/plugins/firewall/vpp/timeout_linux_test.go` | - |
+| The three daemon tests | Done | `test/plugin/vpp-wedged-iface-commit-reports.ci`, `test/plugin/vpp-wedged-fib-reports.ci`, `test/plugin/vpp-wedged-static-reports.ci` | - |
+
+Added by the review, in `commit_step_test.go`: `TestRefusedCommitCommittedAgainIsApplied`, `TestEveryRefusedCommitIsTakenBack`, `TestFirstCommitThatIsRefusedIsTakenBack`.
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| Files to Modify | Done | Each is in the change set, apart from `internal/plugins/static/vpp/backend.go`, which needed no change |
+| Files to Create | Done | All seven exist |
+| `internal/component/iface/commit_step.go` | Changed | Added: the step of a commit and the owed undo |
+| `internal/plugins/fib/vpp/route_failure.go` | Changed | Added: the record of failed routes |
+
+### Audit Summary
+- **Total items:** 33 (4 requirements, 18 acceptance criteria, 7 test rows, 4 file rows)
+- **Done:** 30
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 (the test file in Deviations, the two added files in their rows)
+
+## Goal Validation (BLOCKING)
+
+Runs of 2026-12-24, made by the main session.
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A silent VPP no longer holds a commit or the routes for ever | functional | `vpp-wedged-iface-commit-reports`, `vpp-wedged-fib-reports`, `vpp-wedged-static-reports`: 80 runs each under load with no failure |
+| The operator reads the cause | functional | Each of the three is red with its report taken out: `ErrBackendTimeout` not wrapped, `noteOutcomeLocked` not called, `unanswered.silent` not set |
+| A refused commit is undone and does not come back | unit | `TestEveryRefusedCommitIsTakenBack`, `TestRefusedCommitCommittedAgainIsApplied`, `TestFirstCommitThatIsRefusedIsTakenBack`: red without `endOwedUndo`, `settleOwedUndo` or `afterOwedUndo`. The `.ci` stays green without the undo, because its commit is one operation |
+| No channel without a limit | unit | `TestEveryVPPChannelHasReplyDeadline`: red with an IPsec backend that opens its own channel |
+| A healthy VPP is not disturbed | functional | `./le test vpp -a`: exit 0 at 80d597d7bf |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| The analyzer shape that refuses `conn.NewAPIChannel` outside `internal/component/vpp` | The analyzer does not exist yet. `TestEveryVPPChannelHasReplyDeadline` refuses the shape until then | `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md` |
+
 ## Review Gate
 
-Populated during `/ze-review` and `/ze-review-spec` before closure (`plan/templates/TEMPLATE-CLOSURE.md`).
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-reply-deadline-iface-fib-static-0604a365-45fc-4987-b317-2b24496c7cbc.md` (149 files) |
+| `./le spec review check` | clean on the two files checked by the closing agent; `./le commit create` checks the whole change set |
+| Rounds | 2 |
+| Reviewer lenses used | Round 1, two reviewers over the landed work: logic and wiring; security, edge cases and tests. Round 2, the closing agent, which wrote none of the code: the fixes, `/ze-review-spec`, the design documents, the style of the changed Go |
+
+Round 2: 0 BLOCKER, 0 ISSUE. Its notes:
+
+- `dhcp-auto` asks VPP after the commit was applied (Known Limitations).
+- A commit changes the interface backend from `kernel` to `vpp`, and VPP answers neither the commit nor its undo. The kernel configuration is then measured against the refused one, so a kernel tunnel that the same commit changed is made again once.
+- `static` does not send its routes again after the first connection to VPP. `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` owns it (its AC-12).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER | A lost connection ended the wait for a static route, so Ze forgot a route that VPP can still hold | `internal/plugins/static/backend_vpp_linux.go` `asMissingAnswer` | a689749624 |
+| code-2 | ISSUE | After a refused commit, the same commit made again was accepted and not applied | `internal/component/iface/config_apply.go` `applyConfig` | 65b1e1333f |
+| code-3 | ISSUE | A second refused commit could leave interfaces in VPP that nothing removed | `internal/component/iface/commit_step.go` `oweUndo` | 65b1e1333f |
+| spec-1 | ISSUE | The test of AC-11 was missing | `internal/component/vpp/conn_test.go` | f71c43ad62 |
+| spec-2 | ISSUE | The three daemon tests were missing | `test/plugin/` | 80d597d7bf |
+
+### Security review
+- The limit cannot be switched off: `ReplyTimeout` clamps 0 and a negative value to 1 second (`TestReplyDeadlineClamps`).
+- A missing answer fails the operation, or lists the route as skipped. Nothing is recorded as installed.
+- No new input is read. The messages name prefixes, tables, interfaces and limits, and no key.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/vpp-wedged-iface-commit-reports.ci`, `test/plugin/vpp-wedged-fib-reports.ci`, `test/plugin/vpp-wedged-static-reports.ci` | Yes | `ls -la`: 1.5K, 1.4K, 1.4K |
+| `internal/component/iface/commit_step.go`, `internal/component/iface/commit_step_test.go` | Yes | `ls -la`: 14K, 28K |
+| `internal/component/vpp/reply_timeout.go`, `internal/component/vpp/reply_timeout_test.go` | Yes | `ls -la`: 1.4K, 2.9K |
+| `internal/plugins/fib/vpp/doctor_reply_timeout.go`, `internal/plugins/fib/vpp/route_failure.go` | Yes | `ls -la`: 4.7K, 7.6K |
+| `internal/plugins/iface/vpp/apply_view.go` | Yes | `ls -la`: 9.6K |
+| `internal/plugins/static/unanswered.go`, `internal/plugins/static/unanswered_test.go`, `internal/plugins/static/metrics.go` | Yes | `ls -la`: 12K, 24K, 1014 bytes |
+| `internal/test/cli/cmd_vpp_stub_inject.go`, `internal/test/cli/cmd_vpp_stub_inject_test.go` | Yes | `ls -la`: 2.5K, 4.2K |
+| `internal/test/fixture/vpp_fixture_wedged.go`, `internal/test/fixture/vpp_fixture_wedged_drivers.go`, `internal/test/fixture/vpp_fixture_wedged_test.go`, `internal/test/fixture/register_vpp_wedged.go` | Yes | `ls -la`: 17K, 12K, 3.7K, 383 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-11 | One place opens a channel, and it sets the limit | `grep -rn 'NewAPIChannel()' internal/`: the one production call is in `conn.go` `NewChannel`, and `ch.SetReplyTimeout(ReplyTimeout())` follows it |
+| AC-6, AC-8 | The clamp, and the limit on a used channel | `reply_timeout.go` `ReplyTimeout`; `TestReplyDeadlineClamps`, `TestRecycledChannelKeepsItsDeadline`: pass |
+| AC-2, AC-3, AC-7, AC-13, AC-18 | The commit fails, is undone, and is not put back | Race run on the Linux server at a689749624: pass. After 65b1e1333f, in a container: `iface/vpp` passes, and `iface` passes apart from `TestRFC7084PointToPointLinkReturnsNothing`, which fails in a container only |
+| AC-4, AC-14, AC-15 | Failed routes are recorded and reported | `noteOutcomeLocked` and `connectionLostLocked` in `processEvent`; the same server run: pass |
+| AC-5, AC-16, AC-17 | `static` keeps the good routes and sends the others again | `sendLocked`, `reprogramLocked`, `withdrawUnansweredLocked`; the same server run: pass |
+| AC-9 | A refusal is an answer | `(*channelSet).explain` returns `api.VPPApiError` as it is; `TestRejectionIsNotAWedgedDataplane`: pass |
+| AC-10 | A healthy VPP works | `./le test vpp -a`: exit 0 |
+| AC-12 | The budgets follow the limit | `applyBudgetSeconds` in `internal/plugins/static/register.go`, `commitBudgets` in `internal/component/iface/commit_step.go`; both tests: pass |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| An interface commit | `test/plugin/vpp-wedged-iface-commit-reports.ci` | Read: a daemon, and a VPP stub that leaves `sw_interface_add_del_address` unanswered. Refused, undone, then accepted |
+| A route from the system RIB | `test/plugin/vpp-wedged-fib-reports.ci` | Read: `show fib vpp`, `show doctor` and the metrics name the route, and stop when VPP answers |
+| A static route in a named table | `test/plugin/vpp-wedged-static-reports.ci` | Read: `show rib static`, the warning and the doctor finding name the routes, and the next commit sends them again |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestEveryVPPChannelHasReplyDeadline` |
+| A-2 | confirmed | `TestReplyDeadlineClamps`; the firewall, traffic and `fib-vpp` still set their own limit after `NewChannel` |
+| A-3 | confirmed | `receiveReplyInternal` in `vendor/go.fd.io/govpp/core/channel.go`: only the timer arm answers `ErrReplyTimeout`; `TestRejectionIsNotAWedgedDataplane` |
+| A-4 | confirmed | `TestRecycledChannelKeepsItsDeadline` |
+| A-5 | confirmed | The packages compile in the runs above |
+| A-6 | confirmed | `connectionProbeInterval` and `connectionProbeTimeout` in `conn_health.go`: a ping each second with a limit of 5 seconds, below the default of 10. It does not hold for a VPP that answers pings, or for a limit below 6 seconds: Known Limitations says so |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| The limit, its range and its default | `internal/component/vpp/reply_timeout.go` `ReplyTimeout` | Yes |
+| The two errors of an interface commit, the undo that stays owed | `internal/component/iface/commit_step.go` `missingAnswerError`, `oweUndo`, `settleOwedUndo` | Yes |
+| `show fib vpp` and `doctor-fib-vpp-route-failed` | `internal/plugins/fib/vpp/doctor_reply_timeout.go`, `internal/plugins/fib/vpp/route_failure.go` | Yes |
+| When static routes are sent again | `internal/plugins/static/unanswered.go`, `internal/plugins/static/restored.go` | Yes |
+| The three counters | `internal/component/iface/rate.go`, `internal/plugins/fib/vpp/stats.go`, `internal/plugins/static/metrics.go` | Yes |
+| No comparison page is wrong | `grep -n VPP docs/comparison.md website/compare/nos.md`: the backend only | Yes |
+
+## Core Insight
+
+A missing answer is not a refusal: Ze does not know what VPP did. So each owner has to keep what it does not know, and settle it before it does anything else. The two defects that lost the most were places that forgot it.
 
 ## Checklist
 

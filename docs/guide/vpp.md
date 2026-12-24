@@ -665,6 +665,14 @@ commit changed can go down for a moment. If VPP does not answer the removal, or
 refuses it, the new commit fails before it changes anything of its own, and the
 finding stays. If the refused commit was the first interface configuration, there is no
 earlier one to put back, and only a new commit removes what it left.
+
+VPP can also make a loopback or a tunnel after Ze stopped waiting for it. Ze does not
+know that interface and does not remove it. It stays under VPP's own name, such as
+`loop0` or `gre0`, until VPP restarts, and VPP then refuses a second tunnel with the
+same endpoints. `vppctl show interface` lists it. When a commit is refused for it,
+restart VPP: Ze then applies its own configuration to the new process.
+<!-- source: internal/plugins/iface/vpp/kept.go -- finishCreate -->
+<!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent -->
 <!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, settleOwedUndo, reportUndoOwed -->
 <!-- source: internal/component/iface/instance_undo.go -- configUndo.begin -->
 <!-- test: internal/component/iface/commit_step_test.go TestIfaceCommitFailsOnWedgedDataplane, TestRollbackVerdictMatchesFirewall, TestRefusedCommitCommittedAgainIsApplied, TestEveryRefusedCommitIsTakenBack, TestFirstCommitThatIsRefusedIsTakenBack -->

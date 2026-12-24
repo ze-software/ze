@@ -140,7 +140,8 @@ Declared when this spec moves to `design`, one bullet per narrowest directory, f
 |------|-------|
 | iface resolver `onLinkEvent` keeps the old drop shape (guard row 2026-08-18) | `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`, whose AC-2 makes `onLinkEvent` lossless and non-blocking on the monitor loop |
 | Hub TLS rotation, hub CR handling, the policy-route protocol leaf (umbrella AC-10) | `plan/release/fixes/spec-daemon-runtime-one-off-defects.md`, `plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md`, `plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md` |
-| The VPP ARP/ND verifier pair (umbrella AC-10) and the bounded govpp channel (umbrella AC-6) | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (AC-2), `plan/post-release/features/spec-vpp-reply-deadline-iface-fib-static.md` (AC-11) |
+| The VPP ARP/ND verifier pair (umbrella AC-10) | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md` (AC-2) |
+| The bounded govpp channel (umbrella AC-6) | none: done in 7ad23a4c0d, `(*Connector).NewChannel` in `internal/component/vpp/conn.go`, held by `TestEveryVPPChannelHasReplyDeadline` |
 | The fact-owner analyzer shape for a procfs sysctl write outside `internal/core/sysctl` (umbrella AC-1) | `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md` |
 
 ## Owned journal rows
