@@ -239,8 +239,9 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	if liveErr != nil {
 		header.Str("; live verification failed")
 	}
+	headerText := header.String()
 	var b textbuf.Buffer
-	b.Str(header.String())
+	b.Str(headerText)
 	if len(issues) > 0 {
 		appendIssueSummary(&b, issues, m.operatorPosition())
 	}
@@ -250,7 +251,7 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	if liveErr != nil {
 		b.Str("\n  live verify error: ").Err(liveErr)
 	}
-	return commandResult{statusMessage: header.String(), output: b.Byte('\n').String()}, nil
+	return commandResult{statusMessage: headerText, output: b.Byte('\n').String()}, nil
 }
 
 // issuesInViewport answers a refusal or a report of issues as the conflicts

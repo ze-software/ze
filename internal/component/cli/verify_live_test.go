@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -75,7 +76,7 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
 	alice.editor.SetReloadWithOriginNotifier(func(origin sourceaccess.CommitOrigin) error {
 		origins = append(origins, origin)
-		return nil
+		return storage.PromoteCandidate(f.store, f.configPath)
 	})
 
 	require.NoError(t, alice.editor.SetValue([]string{"bgp"}, "router-id", "2.2.2.2"))
