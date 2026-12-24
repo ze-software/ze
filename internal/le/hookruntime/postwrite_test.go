@@ -359,8 +359,14 @@ func TestPostLintCommandTakesNoIndexLock(t *testing.T) {
 	if !slices.ContainsFunc(command.Env, func(entry string) bool { return strings.HasSuffix(entry, "=diff.autoRefreshIndex") }) {
 		t.Errorf("lint environment does not turn diff.autoRefreshIndex off")
 	}
-	if !slices.Contains(command.Args, "--new-from-rev=HEAD") || !slices.Contains(command.Args, "./internal/le/x/...") {
-		t.Errorf("lint argv lost its revision or package: %v", command.Args)
+	if !slices.Contains(command.Args, "--new-from-rev=HEAD") || !slices.Contains(command.Args, "./internal/le/x") {
+		t.Errorf("lint argv lost its revision or single package: %v", command.Args)
+	}
+	if slices.Contains(command.Args, "./internal/le/x/...") {
+		t.Errorf("lint argv used recursive /... instead of single package: %v", command.Args)
+	}
+	if got := postLintPackage("root.go"); got != "." {
+		t.Errorf("postLintPackage(root.go) = %q, want %q", got, ".")
 	}
 	if !slices.Contains(command.Args, "--allow-parallel-runners") {
 		t.Errorf("lint argv lacks --allow-parallel-runners: %v", command.Args)
@@ -393,7 +399,7 @@ func exitWith(t *testing.T, code int) error {
 // PREVENTS: the silent pass. A run killed while it waited behind another
 // session's lint printed nothing, and the empty output read as a clean package.
 func TestPostLintVerdictTellsANotRunFromAPass(t *testing.T) {
-	const pkg = "./internal/le/x/..."
+	const pkg = "./internal/le/x"
 	const file = "internal/le/x/x.go"
 	if result := postLintVerdict(pkg, file, "0 issues.\n", nil, false); result != nil {
 		t.Errorf("a clean run was reported: %q", result.message)
@@ -431,7 +437,7 @@ func TestPostLintVerdictTellsANotRunFromAPass(t *testing.T) {
 // golangci-lint 2.14's text format as captured from a real run: an issue line,
 // its source excerpt and caret, then the per-linter summary.
 func TestPostLintVerdictJudgesOnlyTheEditedFile(t *testing.T) {
-	const pkg = "./internal/le/x/..."
+	const pkg = "./internal/le/x"
 	const file = "internal/le/x/x.go"
 	foreign := "internal/le/x/y_test.go:89:5: deferInLoop: Possible resource leak (gocritic)\n" +
 		"\t\t\t\tdefer first.Clear()\n\t\t\t\t^\n" +

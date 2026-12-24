@@ -1420,3 +1420,35 @@ func writeRedFixture(t *testing.T) string {
 	}
 	return root
 }
+
+// VALIDATES: `test unit pkg path <dir> fast` omits -race, sets CGO_ENABLED=0,
+// labels the summary `race=off (fast)`, and refuses `fast` combined with `vet`.
+// PREVENTS: a fast inner-loop run from compiling the race universe or being
+// mistaken for a -race run.
+func TestPkgFastRunsWithoutRaceAndRefusesVet(t *testing.T) {
+	calls := recordQuietRuns(t, 0)
+
+	_, result, code := answerPkgLine(t, pkgVerb, pathKeyword, "./internal/le/job/", fastKeyword)
+	report := pkgReportOf(t, result)
+	if code != 0 || report.Code != 0 || !report.Fast {
+		t.Fatalf("fast run answered code=%d report.Code=%d fast=%v, want 0/0/true", code, report.Code, report.Fast)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("got %d quiet calls, want 1", len(*calls))
+	}
+	call := (*calls)[0]
+	if slices.Contains(call.argv, "-race") {
+		t.Errorf("fast run argv includes -race: %v", call.argv)
+	}
+	if !slices.Contains(call.environ, "CGO_ENABLED=0") {
+		t.Errorf("fast run env lacks CGO_ENABLED=0")
+	}
+	if !strings.Contains(report.Text(), "race=off (fast)") {
+		t.Errorf("fast run summary omits race=off (fast): %q", report.Text())
+	}
+
+	noQuietRun(t)
+	if _, _, code := answerPkgLine(t, pkgVerb, pathKeyword, "./internal/le/job/", fastKeyword, vetKeyword); code != 2 {
+		t.Errorf("fast + vet answered exit %d, want 2", code)
+	}
+}

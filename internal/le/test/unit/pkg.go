@@ -3,7 +3,7 @@
 // Related: groups.go -- the host group whose tags, race detector and environment the action reuses, and place
 // Related: ../../runlog/runlog.go -- the log readers the answer is built from
 //
-// `le test unit pkg path <package> [path <package>...] [run <regex>] [vet]`
+// `le test unit pkg path <package> [path <package>...] [run <regex>] [vet] [fast]`
 // tests or vets the packages it names under the checkout's feature tags, with
 // the race detector, admitted under a job label, its output in this session's
 // scratch log. `le test unit pkg changed [vet]` does the same for the packages
@@ -44,6 +44,7 @@ const (
 	pathKeyword          = "path"
 	runKeyword           = "run"
 	vetKeyword           = "vet"
+	fastKeyword          = "fast"
 	changedKeyword       = "changed"
 	vendorPatchesKeyword = "vendor-patches"
 )
@@ -129,6 +130,8 @@ func pkgParameters() []leaction.Parameter {
 			Help: "run only the tests matching the regex (go test -run)"},
 		{Keyword: vetKeyword, Kind: leaction.KindSwitch,
 			Help: "vet the packages and test files instead of testing"},
+		{Keyword: fastKeyword, Kind: leaction.KindSwitch,
+			Help: "run without -race (CGO_ENABLED=0) for fast iteration"},
 		{Keyword: changedKeyword, Kind: leaction.KindSwitch,
 			Help: "test the packages the change reaches, in place of path"},
 		{Keyword: vendorPatchesKeyword, Kind: leaction.KindSwitch,
@@ -145,7 +148,7 @@ func pkgAction(tc gotoolchain.Toolchain) leaction.Action {
 		Summary: "test or vet named packages under the feature tags",
 		Why: "test the named packages with the feature tags, the race detector and the toolchain timeout," +
 			" admitted under the unit-pkg job label, the output in this session's scratch log." +
-			" `vet` type-checks them and their test files instead, under vet-pkg. `changed` takes the packages" +
+			" `vet` type-checks them and their test files instead, under vet-pkg. `fast` runs without the race detector (CGO_ENABLED=0) for fast iteration. `changed` takes the packages" +
 			" the change reaches. `vendor-patches` takes the packages with tests Ze carries in vendor.",
 		// admittedQuietRun takes the slot, with the run's own log and report.
 		// The row is heavy by its area (leroot.RegisterHeavy).
@@ -160,6 +163,7 @@ type pkgLine struct {
 	Packages []string
 	Run      string
 	Vet      bool
+	Fast     bool
 	Changed  bool
 }
 
@@ -188,7 +192,7 @@ func answerPkg(tc gotoolchain.Toolchain, args leaction.Arguments) (any, int) {
 			return nil, 2
 		}
 	}
-	report := PkgReport{Vet: line.Vet, Run: line.Run}
+	report := PkgReport{Vet: line.Vet, Fast: line.Fast, Run: line.Run}
 	if line.Changed {
 		packages, leftOut, code := changedPackages(tc.Root, module)
 		if code != 0 {
@@ -204,8 +208,12 @@ func answerPkg(tc gotoolchain.Toolchain, args leaction.Arguments) (any, int) {
 		return nil, metadataOnly().Refuse(pkgVerb, err)
 	}
 
+	group := packageGroup
+	if line.Fast {
+		group = Group{Verb: pkgVerb, Race: false}
+	}
 	label, argv := line.command(tc)
-	ran, code := quietRun(label, argv, tc.Root, tc.Environment(packageGroup.EnvOptions()))
+	ran, code := quietRun(label, argv, tc.Root, tc.Environment(group.EnvOptions()))
 	report.Job = ran
 	report.read(tc.Root, code)
 	return &report, report.Code
@@ -233,10 +241,15 @@ func pkgLineOf(args leaction.Arguments) (pkgLine, error) {
 		return pkgLine{}, errors.New("test unit pkg takes run or vet, not both: vet runs no test for run to select;" +
 			" drop run to vet, or drop vet to test")
 	}
+	if args.Has(fastKeyword) && args.Has(vetKeyword) {
+		return pkgLine{}, errors.New("test unit pkg takes fast or vet, not both: vet already runs without -race;" +
+			" drop fast to vet, or drop vet to run fast tests")
+	}
 	return pkgLine{
 		Packages: args.Values(pathKeyword),
 		Run:      args.One(runKeyword),
 		Vet:      args.Has(vetKeyword),
+		Fast:     args.Has(fastKeyword),
 		Changed:  args.Has(changedKeyword),
 	}, nil
 }
@@ -341,17 +354,21 @@ func placementRefusal(subject string, at placement) error {
 }
 
 // command answers the job label and the argv for this line, built by the
-// toolchain with the host group's options.
+// toolchain with the host group's options (or Race: false when Fast is set).
 func (l pkgLine) command(tc gotoolchain.Toolchain) (string, []string) {
+	group := packageGroup
+	if l.Fast {
+		group = Group{Verb: pkgVerb, Race: false}
+	}
 	if l.Vet {
-		return vetLabel, tc.GoVet(packageGroup.options(), l.Packages...)
+		return vetLabel, tc.GoVet(group.options(), l.Packages...)
 	}
 	words := make([]string, 0, 2+len(l.Packages))
 	if l.Run != "" {
 		words = append(words, "-run", l.Run)
 	}
 	words = append(words, l.Packages...)
-	return testLabel, tc.GoTest(packageGroup.options(), words...)
+	return testLabel, tc.GoTest(group.options(), words...)
 }
 
 // pkgOutcome is what a `pkg` line came to. Zero is no outcome, never a pass.
@@ -411,6 +428,7 @@ type PkgReport struct {
 	Outcome  pkgOutcome           `json:"outcome"`
 	Job      job.Report           `json:"job"`
 	Vet      bool                 `json:"vet,omitempty"`
+	Fast     bool                 `json:"fast,omitempty"`
 	Run      string               `json:"run,omitempty"`
 	Packages runlog.PackageCounts `json:"packages"`
 	Failures []string             `json:"failures,omitempty"`
@@ -552,6 +570,9 @@ func (r *PkgReport) counts(text *textbuf.Buffer) {
 	}
 	if r.Packages.Cached > 0 {
 		text.Str(", ").Int(int64(r.Packages.Cached)).Str(" from the test cache")
+	}
+	if r.Fast {
+		text.Str(", race=off (fast)")
 	}
 }
 

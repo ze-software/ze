@@ -441,7 +441,7 @@ func runGating(ctx context.Context, tc gotoolchain.Toolchain) (any, int) {
 	if ctx.Err() != nil {
 		return interrupted("before the binary set was built", len(plan.Running))
 	}
-	set, err := Prepare(tc, "functional")
+	set, err := PrepareFor(tc, "functional", plan.Running)
 	if err != nil {
 		gaterun.Note(reportLine(err))
 		return nil, 1

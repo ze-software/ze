@@ -185,7 +185,57 @@ func coverRoot(root string) (string, error) {
 // covering reports whether this run records coverage.
 func covering() bool { return env.Get("ze.cover") != "" }
 
-// buildCommands answers the builds one isolated set needs, in order.
+// const allSecondaryBinaries names every optional secondary binary built for
+// callers that do not enumerate a suite subset.
+const allSecondaryBinaries = needStripped | needStrippedFlow | needUpgrade | needFakeFilter | needContainerProbe
+
+// binaryNeedOf returns the union of BinaryNeed flags across suites. A non-empty
+// slice sets needNoDaemon only when every suite declares it; an empty slice
+// selects every binary for callers that do not enumerate suites.
+func binaryNeedOf(suites []Suite) BinaryNeed {
+	if len(suites) == 0 {
+		return allSecondaryBinaries
+	}
+	var need BinaryNeed
+	allNoDaemon := true
+	for _, suite := range suites {
+		need |= suite.Binaries &^ needNoDaemon
+		if suite.Binaries&needNoDaemon == 0 {
+			allNoDaemon = false
+		}
+	}
+	if allNoDaemon {
+		need |= needNoDaemon
+	}
+	return need
+}
+
+// buildCommandsFor answers the builds required by suites. It always includes
+// le, includes ze unless every suite sets needNoDaemon, and includes each
+// secondary binary declared by any suite in suites.
+func buildCommandsFor(tc gotoolchain.Toolchain, binaries string, suites []Suite) [][]string {
+	need := binaryNeedOf(suites)
+	cover := []string{}
+	if covering() {
+		cover = []string{"-cover"}
+	}
+	build := func(extra []string, tags, name string) []string {
+		argv := []string{"go", goBuild}
+		argv = append(argv, extra...)
+		return append(argv, "-tags", tags, "-o", filepath.Join(binaries, name), "./cmd/ze")
+	}
+	commands := daemonBuildCommandsFor(tc, binaries, cover, need)
+	commands = append(commands, build(nil, tagString(tc, append([]string{repofeaturetags.LEBase}, tc.Features...)...), LE))
+	if need&needFakeFilter != 0 {
+		commands = append(commands, fakeFilterBuildCommand(binaries))
+	}
+	if need&needContainerProbe != 0 {
+		commands = append(commands, containerProbeBuildCommand(binaries))
+	}
+	return commands
+}
+
+// buildCommands answers the full isolated binary set (every secondary binary).
 //
 // The DUT build mirrors runner.TestBuildTags (internal/test/runner/runner.go).
 // It includes the zetest plugins, full command surface, and default feature gates.
@@ -200,30 +250,14 @@ func covering() bool { return env.Get("ze.cover") != "" }
 // by bare name off the child PATH, and the harness's plugin-external looks up
 // the engine's plugin registry in it, which a feature gate compiles out.
 func buildCommands(tc gotoolchain.Toolchain, binaries string) [][]string {
-	cover := []string{}
-	if covering() {
-		cover = []string{"-cover"}
-	}
-
-	build := func(extra []string, tags, name string) []string {
-		argv := []string{"go", goBuild}
-		argv = append(argv, extra...)
-		return append(argv, "-tags", tags, "-o", filepath.Join(binaries, name), "./cmd/ze")
-	}
-
-	// NOT instrumented: le is the harness, not the subject, and neither is
-	// the fakefilter binary, a third party's plugin a test forks.
-	return append(daemonBuildCommands(tc, binaries, cover),
-		build(nil, tagString(tc, append([]string{repofeaturetags.LEBase}, tc.Features...)...), LE),
-		fakeFilterBuildCommand(binaries),
-		containerProbeBuildCommand(binaries))
+	return buildCommandsFor(tc, binaries, nil)
 }
 
 // containerProbeBuildCommand answers the build of the container test store's
 // fixture program (runner.ContainerProbeBinary, runner.ContainerProbePackage),
 // which the test daemon copies from beside itself into its fixture image. It
-// takes no feature tag, because it links no ze package. Every binary set
-// carries it, as fakeFilterBuildCommand's does.
+// takes no feature tag, because it links no ze package. Built for suites whose
+// Binaries mask sets needContainerProbe (and by buildCommands / guestBuildCommands).
 func containerProbeBuildCommand(binaries string) []string {
 	return []string{"go", goBuild, "-o", filepath.Join(binaries, runner.ContainerProbeBinary), runner.ContainerProbePackage}
 }
@@ -231,9 +265,8 @@ func containerProbeBuildCommand(binaries string) []string {
 // fakeFilterBuildCommand answers the build of the SDK-only test plugin a .ci
 // forks as `run "ze-fakefilter"` off the child PATH (runner.FakeFilterBinary,
 // runner.FakeFilterPackage, the names runner.Build reads too). It takes no
-// feature tag, because it links no ze package that a tag gates. Every binary
-// set carries it: the isolated set (buildCommands) and the QEMU guest set
-// (guestBuildCommands), so a prebuilt run finds it beside ze.
+// feature tag, because it links no ze package that a tag gates. Built for suites
+// whose Binaries mask sets needFakeFilter (and by buildCommands / guestBuildCommands).
 func fakeFilterBuildCommand(binaries string) []string {
 	return []string{"go", goBuild, "-o", filepath.Join(binaries, runner.FakeFilterBinary), runner.FakeFilterPackage}
 }
@@ -256,6 +289,10 @@ var upgradeBuildFlags = []string{"-ldflags", runner.UpgradeLDFlags}
 // daemonBuildCommands answers the builds of the four daemons a test runs
 // against, ze, ze-stripped, ze-stripped-flow and ze-upgrade, into binaries.
 func daemonBuildCommands(tc gotoolchain.Toolchain, binaries string, extra []string) [][]string {
+	return daemonBuildCommandsFor(tc, binaries, extra, allSecondaryBinaries)
+}
+
+func daemonBuildCommandsFor(tc gotoolchain.Toolchain, binaries string, extra []string, need BinaryNeed) [][]string {
 	build := func(stamp []string, tags, name string) []string {
 		argv := []string{"go", goBuild}
 		argv = append(argv, extra...)
@@ -263,12 +300,20 @@ func daemonBuildCommands(tc gotoolchain.Toolchain, binaries string, extra []stri
 		return append(argv, "-tags", tags, "-o", filepath.Join(binaries, name), "./cmd/ze")
 	}
 	dutTags := append([]string{"ze_core", "ze_distro", "ze_setup", "zetest"}, tc.Features...)
-	return [][]string{
-		build(nil, tagString(tc, dutTags...), "ze"),
-		build(nil, tagString(tc, "ze_core", "ze_ssh"), "ze-stripped"),
-		build(nil, tagString(tc, strippedFlowTags...), "ze-stripped-flow"),
-		build(upgradeBuildFlags, tagString(tc, dutTags...), runner.UpgradeBinary),
+	commands := make([][]string, 0, 4)
+	if need&needNoDaemon == 0 {
+		commands = append(commands, build(nil, tagString(tc, dutTags...), "ze"))
 	}
+	if need&needStripped != 0 {
+		commands = append(commands, build(nil, tagString(tc, "ze_core", "ze_ssh"), "ze-stripped"))
+	}
+	if need&needStrippedFlow != 0 {
+		commands = append(commands, build(nil, tagString(tc, strippedFlowTags...), "ze-stripped-flow"))
+	}
+	if need&needUpgrade != 0 {
+		commands = append(commands, build(upgradeBuildFlags, tagString(tc, dutTags...), runner.UpgradeBinary))
+	}
+	return commands
 }
 
 // guestBuildCommands answers the builds of the set a QEMU guest runs a test
@@ -354,13 +399,19 @@ func binaryRoot(root, label string) (dir string, remove bool, err error) {
 // ErrBuildFailed says one of the builds an isolated set needs did not succeed.
 var ErrBuildFailed = errors.New("functional: the isolated test binaries could not be built")
 
-// Prepare builds the set this invocation runs against.
+// Prepare builds the full isolated binary set this invocation runs against.
 //
 // The directory name contains the PID and run label.
 // Thus, concurrent invocations and suites on one command line cannot delete each other's binaries.
 // The directory is inside the session directory.
 // A set therefore survives a missed cleanup but leaves with its session.
 func Prepare(tc gotoolchain.Toolchain, label string) (BinarySet, error) {
+	return PrepareFor(tc, label, nil)
+}
+
+// PrepareFor builds only the binaries required by suites (or the full set when
+// suites is empty).
+func PrepareFor(tc gotoolchain.Toolchain, label string, suites []Suite) (BinarySet, error) {
 	if env.Get("ze.test.canonical") != "" {
 		dir, err := canonicalBinDir(tc.Root)
 		if err != nil {
@@ -373,7 +424,7 @@ func Prepare(tc gotoolchain.Toolchain, label string) (BinarySet, error) {
 	if err != nil {
 		return BinarySet{}, err
 	}
-	return prepareHostSet(tc, root, remove)
+	return prepareHostSet(tc, root, remove, suites)
 }
 
 // PrepareVariant builds the usual functional set with a case's selected tag
@@ -396,7 +447,7 @@ func PrepareVariant(tc gotoolchain.Toolchain, guestParent, guestArch string) (Bi
 		return BinarySet{}, err
 	}
 	if guestArch == "" {
-		return prepareHostSet(tc, root, true)
+		return prepareHostSet(tc, root, true, nil)
 	}
 	binaries := filepath.Join(root, "bin")
 	if err := PrepareGuest(tc, binaries, guestArch); err != nil {
@@ -406,7 +457,7 @@ func PrepareVariant(tc gotoolchain.Toolchain, guestParent, guestArch string) (Bi
 	return BinarySet{Dir: binaries, Remove: true}, nil
 }
 
-func prepareHostSet(tc gotoolchain.Toolchain, root string, remove bool) (BinarySet, error) {
+func prepareHostSet(tc gotoolchain.Toolchain, root string, remove bool, suites []Suite) (BinarySet, error) {
 	if _, err := yangglue.EnsureBuildCache(context.Background(), tc.Root); err != nil {
 		if remove {
 			removeTree(root)
@@ -428,7 +479,7 @@ func prepareHostSet(tc gotoolchain.Toolchain, root string, remove bool) (BinaryS
 		Str("/...").String())
 
 	environ := tc.Environment(gotoolchain.EnvOptions{})
-	for _, argv := range buildCommands(tc, binaries) {
+	for _, argv := range buildCommandsFor(tc, binaries, suites) {
 		if gaterun.Stream(argv, tc.Root, environ) != 0 {
 			if remove {
 				removeTree(root)

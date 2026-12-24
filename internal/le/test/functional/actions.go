@@ -412,7 +412,7 @@ func newSession(args []string) *session {
 		if err != nil {
 			return BinarySet{}, err
 		}
-		return Prepare(tc, current.label)
+		return PrepareFor(tc, current.label, named)
 	}
 	current.warmFn = func() error {
 		tc, err := current.toolchain()

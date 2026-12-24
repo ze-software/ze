@@ -49,6 +49,18 @@ func readEdited(ctx context) string {
 // the start of a line, exactly as `go generate` specifies it.
 var generatedMarkerRE = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
 
+// postLintPackage returns the single-package pattern for the edited file:
+// "." for a module-root file, "./<dir>" otherwise. It deliberately omits "/..."
+// because postLintVerdict judges only the edited file, and a recursive pattern
+// makes an edit in a parent directory lint every subpackage beneath it.
+func postLintPackage(relative string) string {
+	dir := filepath.ToSlash(filepath.Dir(relative))
+	if dir == "." {
+		return "."
+	}
+	return "./" + dir
+}
+
 // postLintCommand builds the golangci-lint run over the edited file's package.
 //
 // --allow-parallel-runners skips golangci-lint's machine-wide lock so an edit
@@ -65,7 +77,7 @@ var generatedMarkerRE = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDI
 // (postLinter), never the shim, so the run is this hook's own child and its
 // budget's SIGKILL ends the linter itself.
 func postLintCommand(timeout stdcontext.Context, linter job.Tool, module, relative string) *exec.Cmd {
-	command := exec.CommandContext(timeout, linter.Path, "run", "-j", strconv.Itoa(gotoolchain.CoresPerJob()), "--allow-parallel-runners", "--new-from-rev=HEAD", "--timeout=30s", "./"+filepath.ToSlash(filepath.Dir(relative))+"/...") //nolint:gosec // the real golangci-lint from PATH, run on the package the developer just edited
+	command := exec.CommandContext(timeout, linter.Path, "run", "-j", strconv.Itoa(gotoolchain.CoresPerJob()), "--allow-parallel-runners", "--new-from-rev=HEAD", "--timeout=30s", postLintPackage(relative)) //nolint:gosec // the real golangci-lint from PATH, run on the package the developer just edited
 	command.Dir = module
 	command.Env = gitenv.ReadOnlyPatch(linter.Environ)
 	return command
@@ -162,7 +174,7 @@ func postFormatGo(ctx context) *verdict {
 		return nil
 	}
 	relative, _ := filepath.Rel(module, absolutePath(ctx))
-	pkg := "./" + filepath.ToSlash(filepath.Dir(relative)) + "/..."
+	pkg := postLintPackage(relative)
 	linter, err := postLinter(module)
 	if err != nil {
 		return lintNotRun(pkg, "golangci-lint could not be resolved past the le shims", err.Error(), "./le setup tools")

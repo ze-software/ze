@@ -67,8 +67,8 @@ func TestTablePinsEveryUnitGroup(t *testing.T) {
 	if list.Area != Area || len(list.Actions) != len(want)+2 {
 		t.Fatalf("action population is area %q with %d rows, want %q with %d", list.Area, len(list.Actions), Area, len(want)+2)
 	}
-	if pkg := list.Actions[len(want)]; pkg.Verb != pkgVerb || len(pkg.Parameters) != 5 {
-		t.Errorf("the row after the groups is %#v, want %q with its five keywords", pkg, pkgVerb)
+	if pkg := list.Actions[len(want)]; pkg.Verb != pkgVerb || len(pkg.Parameters) != 6 {
+		t.Errorf("the row after the groups is %#v, want %q with its six keywords", pkg, pkgVerb)
 	}
 	for index, row := range list.Actions {
 		if index < len(want) && (row.Verb != want[index].Verb || row.Why != want[index].Why) {

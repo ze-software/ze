@@ -1052,3 +1052,91 @@ func TestThePluginBudgetKeepsItsWarningAboveTheMeasurement(t *testing.T) {
 		t.Errorf("the plugin budget is %ds, at or below the %ds it was measured at", budget, pluginMeasuredSeconds)
 	}
 }
+
+// VALIDATES: buildCommandsFor builds only the binaries each suite declares:
+// ze+le by default, le alone for needNoDaemon, and the declared secondary
+// binaries for ui, plugin, reload, container, and appliance.
+// PREVENTS: rebuilding all 7 binaries (~700 MB across 5 tag sets) on every
+// single-suite functional run.
+func TestBuildCommandsForSelectsOnlyNeededBinaries(t *testing.T) {
+	env.ResetCache()
+	tc, err := gotoolchain.New(repoRootForTest(t))
+	if err != nil {
+		t.Fatalf("load the toolchain: %v", err)
+	}
+	namesOf := func(suiteName string) []string {
+		suite, ok := SuiteNamed(suiteName)
+		if !ok {
+			t.Fatalf("unknown suite %q", suiteName)
+		}
+		cmds := buildCommandsFor(tc, filepath.Join("out", "bin"), []Suite{suite})
+		names := make([]string, 0, len(cmds))
+		for _, argv := range cmds {
+			names = append(names, filepath.Base(argAfter(argv, "-o")))
+		}
+		return names
+	}
+	cases := map[string][]string{
+		"ospf":      {"ze", LE},
+		"runner":    {"ze", LE},
+		"ui":        {"ze", "ze-stripped", "ze-stripped-flow", runner.UpgradeBinary, LE},
+		"plugin":    {"ze", LE, runner.FakeFilterBinary, runner.ContainerProbeBinary},
+		"reload":    {"ze", LE, runner.ContainerProbeBinary},
+		"container": {"ze", LE, runner.ContainerProbeBinary},
+		"appliance": {"ze", LE, runner.ContainerProbeBinary},
+	}
+	for suite, want := range cases {
+		t.Run(suite, func(t *testing.T) {
+			if got := namesOf(suite); !slices.Equal(got, want) {
+				t.Errorf("suite %s builds %v, want %v", suite, got, want)
+			}
+		})
+	}
+}
+
+// VALIDATES: every secondary binary referenced by a suite's .ci files is
+// declared in that suite's Binaries bitmask.
+// PREVENTS: a test failing with "binary not found" after lazy per-suite builds.
+func TestEverySuiteDeclaresTheSecondaryBinariesItsCIFilesReference(t *testing.T) {
+	root := repoRootForTest(t)
+	needles := []struct {
+		name string
+		flag BinaryNeed
+	}{
+		{"ze-stripped-flow", needStrippedFlow},
+		{"ze-stripped", needStripped},
+		{runner.UpgradeBinary, needUpgrade},
+		{runner.FakeFilterBinary, needFakeFilter},
+		{runner.ContainerProbeBinary, needContainerProbe},
+	}
+	for _, suite := range Suites {
+		dir := filepath.Join(root, "test", suite.Name)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || filepath.Ext(entry.Name()) != ".ci" {
+				continue
+			}
+			body, err := os.ReadFile(filepath.Join(dir, entry.Name())) //nolint:gosec // test corpus under repo root
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(body)
+			for _, needle := range needles {
+				if !strings.Contains(text, needle.name) {
+					continue
+				}
+				// ze-stripped is a substring of ze-stripped-flow; only check
+				// ze-stripped if it appears outside ze-stripped-flow.
+				if needle.name == "ze-stripped" && !strings.Contains(strings.ReplaceAll(text, "ze-stripped-flow", ""), "ze-stripped") {
+					continue
+				}
+				if suite.Binaries&needle.flag == 0 {
+					t.Errorf("test/%s/%s references %s, but suite %q does not declare it in Binaries", suite.Name, entry.Name(), needle.name, suite.Name)
+				}
+			}
+		}
+	}
+}

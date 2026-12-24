@@ -357,8 +357,11 @@ feature-gates.txt feature-tags` at the commit it was built from. When HEAD's key
 differs from the newest build's, and that build landed 15 minutes ago or more
 (`build_young`), the call starts one detached build and still
 runs the newest; later calls see the lock (`bin/builds/.building`) and run the
-newest too. The builder exports HEAD with `git archive` into the lock directory, compiles with
-the patched GOROOT into `bin/builds/.staging-<pid>/le`, smoke-tests it (`le
+newest too. The builder exports HEAD with `git archive` into the lock directory
+(symlinking `vendor/` to the checkout's clean `HEAD` directory when its tree
+matches), builds the patched GOROOT first so `yang/glue/gen ensure` runs under
+it and reuses the build cache, compiles with `GOMAXPROCS` capped to `ncpu/4` and
+`-p` capped to `procs/2` into `bin/builds/.staging-<pid>/le`, smoke-tests it (`le
 help`, `le spec wip`, `le spec current`, with `ZE_REPO_ROOT` naming the
 checkout), and renames the directory into place. A commit that changes no input
 reuses the newest build, so it starts nothing. Commits that land inside the 15
@@ -2401,15 +2404,18 @@ main thread runs it (`ai/rules/commands.md`).
 ./le test unit pkg path ./internal/component/ike/... run TestEAPTLS
 ./le test unit pkg path ./internal/le/job/ path ./internal/le/runlog/
 ./le test unit pkg path ./internal/le/commit/ vet
+./le test unit pkg path ./internal/le/job/ fast
 ./le test unit pkg changed
 ./le test unit pkg vendor-patches
 ```
 
 It runs `go test` with the toolchain's timeout, the checkout's feature tags and
 `-race`, built by the same toolchain call a unit group uses, so no tag list is
-copied by hand. `run <regex>` becomes `-run <regex>`. `vet` runs `go vet` under
-the same tags instead, which type-checks the packages and their test files.
-`changed` takes the packages `./le repo changed scope print packages` answers
+copied by hand. `run <regex>` becomes `-run <regex>`. `fast` omits `-race`
+(`CGO_ENABLED=0`) for fast inner-loop iteration and marks the summary
+`race=off (fast)` so it is never mistaken for a `-race` run. `vet` runs `go vet`
+under the same tags instead, which type-checks the packages and their test
+files (`fast` and `vet` cannot be combined). `changed` takes the packages `./le repo changed scope print packages` answers
 for this checkout, in place of `path`. Each value follows its own keyword, and
 a value that begins with a dash is refused, so no word can become a `go` flag.
 

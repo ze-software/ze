@@ -30,6 +30,25 @@ const LE = "le"
 // leTestWord is the namespace every harness command sits under.
 const leTestWord = "test"
 
+// BinaryNeed identifies the optional secondary binaries a functional suite
+// executes beyond the default ze and le pair.
+type BinaryNeed uint16
+
+const (
+	// needStripped includes ze-stripped (ze_core ze_ssh).
+	needStripped BinaryNeed = 1 << iota
+	// needStrippedFlow includes ze-stripped-flow (flow features, no ze_bgp).
+	needStrippedFlow
+	// needUpgrade includes ze-upgrade (DUT tags with release stamp).
+	needUpgrade
+	// needFakeFilter includes ze-fakefilter (SDK-only test plugin).
+	needFakeFilter
+	// needContainerProbe includes ze-containerprobe (container store fixture).
+	needContainerProbe
+	// needNoDaemon marks a suite (such as runner) that runs without ze.
+	needNoDaemon
+)
+
 // Suite defines what one functional suite runs and why it is separate.
 //
 // Args is the harness command line after `le test`.
@@ -44,6 +63,9 @@ type Suite struct {
 	// Warm compiles packages that this suite's .ci commands build inside
 	// their own deadlines before the suite starts.
 	Warm bool
+	// Binaries declares which optional secondary binaries (or needNoDaemon)
+	// this suite's tests execute.
+	Binaries BinaryNeed
 }
 
 // Rerun is the command a failure report tells the reader to type.
@@ -193,20 +215,23 @@ var Suites = []Suite{
 	},
 	{
 		Name: suitePlugin, Args: []string{bgpVerb, "plugin", allTests}, Scaled: true,
-		Summary: "run the plugin behavior suite",
-		Why:     "plugin behavior: 663 .ci files, and the one suite with a budget of its own",
+		Binaries: needFakeFilter | needContainerProbe,
+		Summary:  "run the plugin behavior suite",
+		Why:      "plugin behavior: 663 .ci files, and the one suite with a budget of its own",
 	},
 	{Name: suiteParse, Args: []string{bgpVerb, "parse", allTests}, Summary: "run the config-parsing suite", Why: "config parsing"},
 	{Name: suiteDecode, Args: []string{bgpVerb, "decode", allTests}, Summary: "run the wire-decoding suite", Why: "wire decoding"},
 	{
 		Name: suiteReload, Args: []string{bgpVerb, "reload", allTests, "-p", "1"},
-		Summary: "run the config-reload suite, serially",
-		Why:     "config reload; serial, because it shares the kernel routing table with managed",
+		Binaries: needContainerProbe,
+		Summary:  "run the config-reload suite, serially",
+		Why:      "config reload; serial, because it shares the kernel routing table with managed",
 	},
 	{
 		Name: suiteUi, Args: []string{"ui", allTests, "-p", "8"},
-		Summary: "run the CLI and completion suite",
-		Why:     "CLI and completion, bounded because native le fixtures compile Go tools during their deadlines",
+		Binaries: needStripped | needStrippedFlow | needUpgrade,
+		Summary:  "run the CLI and completion suite",
+		Why:      "CLI and completion, bounded because native le fixtures compile Go tools during their deadlines",
 	},
 	{Name: suiteEditor, Args: []string{"editor", allTests}, Summary: "run the TUI editor suite (.et files)", Why: "the TUI editor (.et files)"},
 	{
@@ -237,8 +262,9 @@ var Suites = []Suite{
 	{Name: suiteInstall, Args: []string{"install", allTests}, Summary: "run the installer, PXE and kernel config suite", Why: "installer, PXE, kernel config"},
 	{
 		Name: suiteAppliance, Args: []string{"appliance", allTests},
-		Summary: "run the appliance CLI suite",
-		Why:     "the appliance CLI: build, iso, list, serial-login",
+		Binaries: needContainerProbe,
+		Summary:  "run the appliance CLI suite",
+		Why:      "the appliance CLI: build, iso, list, serial-login",
 	},
 	{Name: suiteL2tpWire, Args: []string{wireVerb, "l2tp", allTests}, Summary: "run the L2TP wire-level suite", Why: "L2TP wire level"},
 	{Name: suiteIsisWire, Args: []string{wireVerb, "isis", allTests}, Summary: "run the IS-IS wire-level decode suite", Why: "IS-IS wire-level decode"},
@@ -246,9 +272,8 @@ var Suites = []Suite{
 	{
 		Name: suiteRunner, Args: []string{"runner", allTests},
 		Summary: "run the test-runner primitives suite",
-		Why: "the test-runner primitives (test/runner/*.ci). Host-safe: it spawns only" +
-			" sh and tail helpers, no ze daemon and no privileged tooling, which is why" +
-			" it stays in the gating run",
+		Why: "the test-runner primitives (test/runner/*.ci). Host-safe: it spawns sh, tail," +
+			" and isolated ze processes with no privileged tooling, which is why it stays in the gating run",
 	},
 	{
 		Name: suiteBfd, Args: []string{"bfd", allTests},
@@ -307,7 +332,8 @@ var Suites = []Suite{
 	},
 	{
 		Name: suiteContainer, Args: []string{"container", allTests},
-		Summary: "run the container suite as root on Linux",
+		Binaries: needContainerProbe,
+		Summary:  "run the container suite as root on Linux",
 		Why: "containers ze runs itself; a test that starts one needs root, control" +
 			" groups and ze's runtime kernel, so the suite runs in the QEMU guest" +
 			" (release evidence only)",

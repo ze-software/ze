@@ -52,7 +52,7 @@ Claude/agent hook runtime.
   helper shared by both sides lives outside `internal/le`.
 - **Run one package test through the short action.** A bare `go test` omits
   the feature tags, so plugins do not register and unrelated tests fail. Run
-  one package through `./le test unit pkg path <dir>/ [run <regex>] [vet]`,
+  one package through `./le test unit pkg path <dir>/ [run <regex>] [vet] [fast]`,
   which supplies the toolchain's feature tags, race detector, and job
   admission (`docs/contributing/running-commands.md`, "Testing one package
   while you develop it"). For flags the short action does not express (`-v`,

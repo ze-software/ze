@@ -213,16 +213,34 @@ build_le() {
 	# The YANG generator is also standalone. Its checkout is the tree being
 	# built, which can be an export of HEAD. cache.go identifies versions
 	# that support ensure. Earlier generators have no such command.
-	if [ -f "$source_dir/internal/le/yang/glue/cache.go" ]; then
-		(cd "$source_dir" && eval "$host_target_only" && go run ./internal/le/yang/glue/gen ensure) || return 1
-	fi
+	# Build the patched GOROOT first (stdpatch imports only stdlib) so the
+	# YANG generator runs under the patched GOROOT and reuses its build cache.
 	tree=$(cd "$source_dir" && eval "$host_target_only" && go run ./internal/le/go/stdpatch/goroot) || {
 		echo "le: the patched standard library could not be built, so le cannot be built; the message above says how to repair the patch" >&2
 		return 1
 	}
+	if [ -f "$source_dir/internal/le/yang/glue/cache.go" ]; then
+		(cd "$source_dir" && eval "$host_target_only" && GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" "$tree/bin/go" run ./internal/le/yang/glue/gen ensure) || return 1
+	fi
+
+	# Cap background/launcher le builds to the same core and package share as
+	# gotoolchain.CoresPerJob (ncpu/4, min 1) and PackagesPerJob (procs/2, min 1)
+	# so detached candidate builds do not saturate the shared machine.
+	le_ncpu=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 8)
+	case $le_ncpu in
+	'' | *[!0-9]*) le_ncpu=8 ;;
+	esac
+	le_procs=$((le_ncpu / 4))
+	if [ "$le_procs" -lt 1 ]; then
+		le_procs=1
+	fi
+	le_pkgs=$((le_procs / 2))
+	if [ "$le_pkgs" -lt 1 ]; then
+		le_pkgs=1
+	fi
 
 	mkdir -p "$(dirname "$out")" || return 1
-	(cd "$source_dir" && eval "$host_target_only" && GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" "$tree/bin/go" build -tags "$tags" -o "$out" ./cmd/ze)
+	(cd "$source_dir" && eval "$host_target_only" && GOROOT="$tree" GOTOOLCHAIN=local GOMAXPROCS="$le_procs" PATH="$tree/bin:$PATH" "$tree/bin/go" build -p "$le_pkgs" -tags "$tags" -o "$out" ./cmd/ze)
 }
 
 # The build inputs of the le personality, as git paths: the module's own Go and
@@ -248,9 +266,25 @@ le_input_key() {
 export_commit() {
 	mkdir -p "$2" || return 1
 	export_paths=$(git -C "$root" ls-tree --name-only "$1" -- $le_inputs) || return 1
+	# When the commit's vendor tree matches a clean HEAD working-tree vendor/,
+	# symlink it instead of archiving and extracting ~132 MB on every HEAD build.
+	link_vendor=
+	if [ -d "$root/vendor" ] && [ ! -L "$root/vendor" ]; then
+		commit_vendor=$(git -C "$root" rev-parse --verify "$1:vendor" 2>/dev/null || :)
+		head_vendor=$(git -C "$root" rev-parse --verify "HEAD:vendor" 2>/dev/null || :)
+		if [ -n "$commit_vendor" ] && [ "$commit_vendor" = "$head_vendor" ] &&
+			[ "$(git -C "$root" cat-file -t "$commit_vendor" 2>/dev/null || :)" = tree ] &&
+			[ -z "$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal -- vendor 2>/dev/null || echo dirty)" ]; then
+			link_vendor=yes
+			export_paths=$(printf '%s\n' "$export_paths" | awk '$0 != "vendor"')
+		fi
+	fi
 	# Word splitting of the path list is intended: each input is one git path
 	# with no space in it.
-	git -C "$root" archive --format=tar "$1" -- $export_paths | tar -x -f - -C "$2"
+	git -C "$root" archive --format=tar "$1" -- $export_paths | tar -x -f - -C "$2" || return 1
+	if [ "$link_vendor" = yes ]; then
+		ln -s "$root/vendor" "$2/vendor" || return 1
+	fi
 }
 
 # True when $1 names a build: <time>-<sha>[-<goos>-<goarch>], where time is a
