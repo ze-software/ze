@@ -5,6 +5,7 @@ module ze-update-firmware-cmd {
     // These handlers drive the firmware update lifecycle through the config and
     // system backends. See ai/rules/plugin-self-containment.md.
     description "The update system firmware command tree, owned by the update component.";
+    revision 2026-12-22 { description "State that a gokrazy appliance refuses every firmware command."; }
     revision 2026-12-06 { description "Document package-manager ownership on DEB, RPM, and Homebrew installs."; }
     revision 2026-06-06 { description "Relocated update system firmware out of the central update schema (plugin self-containment)."; }
 
@@ -22,9 +23,10 @@ module ze-update-firmware-cmd {
 
             container firmware {
                 config false;
-                description "Apply hard-links and renames version directories on direct Linux installs,
-                             or updates signed A/B images on gokrazy appliances. On DEB, RPM, and
-                             Homebrew installs, package-manager ownership applies: all in-place
+                description "Apply hard-links and renames version directories on direct Linux installs.
+                             A gokrazy appliance refuses every command here, because gokrazy manages
+                             its image updates. On DEB, RPM, and Homebrew installs,
+                             package-manager ownership applies: all in-place
                              binary mutations are refused and the host package-manager upgrade
                              command is returned (apt, dnf, or brew).";
                 ze:help "Manage firmware lifecycle or report package-manager ownership.";
@@ -34,8 +36,9 @@ module ze-update-firmware-cmd {
                     ze:command "ze-update:system-firmware-check";
                     ze:rpc "ze-update-api:system-firmware-check";
                     description "Bypasses the scheduled interval timer and contacts the update server
-immediately on direct or gokrazy installs. Package-managed DEB, RPM, and
-Homebrew installs keep package-manager ownership, refuse the check, and return
+immediately on direct installs. A gokrazy appliance refuses the check, because
+gokrazy manages its image updates. Package-managed DEB, RPM, and Homebrew
+installs keep package-manager ownership, refuse the check, and return
 the host package-manager upgrade command. Compare with 'show system update'.";
                     ze:help "Check for a new firmware version right now.";
                 }
@@ -55,9 +58,10 @@ and return the host package-manager upgrade command.";
                     config false;
                     ze:command "ze-update:system-firmware-apply";
                     ze:rpc "ze-update-api:system-firmware-apply";
-                    description "Runs the complete update cycle in one command on platforms where Ze owns
-the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and
-Homebrew installs, package-manager ownership applies: in-place binary mutations
+                    description "Runs the complete update cycle in one command where Ze owns the update
+lifecycle (direct Linux installs). A gokrazy appliance refuses the command,
+because gokrazy manages its image updates. On DEB, RPM, and Homebrew
+installs, package-manager ownership applies: in-place binary mutations
 are refused and the host package-manager upgrade command is returned.";
                     ze:help "Run full upgrade or report package-manager upgrade ownership.";
                 }
@@ -66,8 +70,9 @@ are refused and the host package-manager upgrade command is returned.";
                     config false;
                     ze:command "ze-update:system-firmware-restart";
                     ze:rpc "ze-update-api:system-firmware-restart";
-                    description "Activates an already-staged version on direct or appliance installs
-without downloading. Package-managed DEB, RPM, and Homebrew installs keep
+                    description "Activates an already-staged version on direct installs without
+downloading. A gokrazy appliance refuses the command, because gokrazy manages
+its image updates. Package-managed DEB, RPM, and Homebrew installs keep
 package-manager ownership, refuse in-place restart mutations, and return the
 host package-manager upgrade command.";
                     ze:help "Reboot into the already-staged firmware.";

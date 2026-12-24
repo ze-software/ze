@@ -561,7 +561,7 @@ func writeVerifierLimitsSection(tb *textbuf.Buffer) {
 		Str("Per-rule and per-qdisc compatibility limits are enforced in code by each VPP\n").
 		Str("backend verifier and stay hand-written beside their source anchors:\n\n").
 		Str("- [Firewall VPP compatibility and limits](firewall.md#vpp-backend-compatibility-and-limits): ").
-		Str("ACL and NAT44 filter/action limits, SNAT/masquerade source-match refusal, and ").
+		Str("ACL filter and action limits, NAT, which VPP does not translate yet, and ").
 		Str("commit-time verification of producer tables (`firewall-producer-tables`).\n").
 		Str("- [Traffic control VPP compatibility matrix](traffic-control.md#vpp-backend-compatibility-matrix): ").
 		Str("supported qdisc types, multi-class steering filters, root rate, mark filter, ").

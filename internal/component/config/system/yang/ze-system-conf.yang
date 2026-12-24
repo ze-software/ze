@@ -165,13 +165,15 @@ module ze-system-conf {
                 }
                 default "off";
                 description
-                    "RFC 4035 defines the stub model. off leaves resolution
-                     unchanged. permissive and strict set the EDNS0 DO bit, and
-                     rely on a validating upstream (CD=0) to answer SERVFAIL on a
-                     broken chain. strict rejects such an answer as an error.
-                     permissive logs it and returns the empty result. An insecure
-                     zone and an unsigned zone (NOERROR, AD=0) are always
-                     accepted.";
+                    "DNSSEC signatures show that an answer was not changed on its way.
+                     Ze does not check them itself. permissive and strict ask for them
+                     (the DO bit, RFC 4035), and a DNS server that checks them answers
+                     SERVFAIL when a check fails. strict rejects that answer as an
+                     error and asks no other server. permissive logs a warning and
+                     asks the next server, and the result is empty when no server
+                     gives a better answer. SERVFAIL can also have another cause, and
+                     Ze cannot tell them apart. Every mode accepts an answer from an
+                     unsigned zone. off, the default, does not ask for signatures.";
                 ze:help
                     "Upstream-answer DNSSEC validation for the stub resolver.";
             }

@@ -1035,7 +1035,10 @@ func addSemanticWarnings(result *validationResult, bgpTree map[string]any) {
 			}
 			sendHoldTime := treeUint32(timerMap["send-hold-time"])
 			if sendHoldTime > 0 && sendHoldTime < 480 {
-				result.addWarning("config-warning", "peer "+name+": send-hold-time too low (RFC 9687 minimum 480)")
+				var msg textbuf.Buffer
+				msg.Str("peer ").Str(name).Str(": send-hold-time ").Uint32(sendHoldTime)
+				msg.Str(" is below Ze's minimum of 480 seconds, so Ze refuses this peer; set timer send-hold-time to 0 (automatic) or 480..65535")
+				result.addWarning("config-warning", msg.String())
 			}
 		}
 	}
