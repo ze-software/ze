@@ -6612,14 +6612,15 @@ Column orders: `prefix`, `next-hop`
 ### `show fib vpp`
 
 Lists the routes fib-vpp programmed into the VPP forwarding table, each with
-its prefix, next hop, VRF table and MPLS labels. The command takes no argument: a word
-typed after it is refused.
+its prefix, its next hop, its VPP table, and mpls when it carries MPLS labels. A route VPP
+did not take is listed too, with skipped, and skip-reason says why. The command takes no
+argument: a word typed after it is refused.
 
 Mode: read-only | Wire: `ze-fib:show-fib-vpp`
 Usage: `show fib vpp`
 Answer shape: `tab`
 Address fields: `prefix`, `next-hop`
-Column orders: `prefix`, `next-hop`, `table-id`, `mpls`
+Column orders: `prefix`, `next-hop`, `table-id`, `mpls`, `skipped`, `skip-reason`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`, `resolve`, `origin`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
