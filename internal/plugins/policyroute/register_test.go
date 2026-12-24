@@ -40,19 +40,13 @@ func TestPolicyRegistration(t *testing.T) {
 	}
 }
 
-// VALIDATES: policy/route[*] is registered as a service block so startup
-// validation isolates an invalid policy route entry instead of failing boot.
-// PREVENTS: a bad policy group reference under one policy route from failing
-// daemon startup or excluding unrelated policy routes.
-func TestPolicyRouteServiceBlockRegistered(t *testing.T) {
+// VALIDATES: policy/route[*] is not registered as a service block so startup
+// validation never leaves out one invalid policy route (ruling of 2026-12-23).
+// PREVENTS: a bad policy group reference under one policy route from being
+// silently excluded at boot instead of running the earlier configuration.
+func TestPolicyRouteServiceBlockNotRegistered(t *testing.T) {
 	concretePath, service, matched := config.MatchServiceBlock("policy/route[pbr]/rule[r1]/when/source-address")
-	if !matched {
-		t.Fatal("policy/route[pbr]/rule[r1]/when/source-address did not match any service block")
-	}
-	if concretePath != "policy/route[pbr]" {
-		t.Errorf("concretePath = %q, want policy/route[pbr]", concretePath)
-	}
-	if service != "policy route pbr" {
-		t.Errorf("service = %q, want %q", service, "policy route pbr")
+	if matched {
+		t.Fatalf("policy/route[pbr]/rule[r1]/when/source-address unexpectedly matched service block %q (%q)", concretePath, service)
 	}
 }

@@ -280,7 +280,7 @@ func (m *ConfigSessionManager) Commit(req *ConfigCommitRequest) error {
 	if confirmWindow != nil {
 		window = confirmWindow()
 	}
-	writeErr := confirm.WriteOutside(window, func() error {
+	writeErr := confirm.WriteOutside(window, confirm.WriteChange, func() error {
 		return commitSession(session.Editor, req.Username, onCommit)
 	})
 	if writeErr != nil {

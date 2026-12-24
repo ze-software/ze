@@ -6545,17 +6545,21 @@ expression. The forms each surface prints are in
 ### Upgrading from a release that validated only on demand
 
 The daemon now applies the same value rules at startup that `ze config validate`
-applies, so a config that started a daemon yesterday can stop one today. Read
-this before you upgrade.
+applies, so a config that started a daemon yesterday can be refused today. Run
+`ze config validate <file>` with the new release before restarting.
 
-**A value a registered validator refuses now stops the daemon.** Until this
+**A value a registered validator refuses is refused at startup.** Until this
 release the rules ran in `ze config validate`, in the API commit hook and in the
 web editor, and nowhere else. A file edited by hand and loaded with `ze start`
-or `ze -` reached the protocol encoders unchecked. It no longer does: ze exits
-with status 1, prints each refused value on a line of its own below the header,
-and binds nothing, so the daemon does not half-start. That line names the
-section, the leaf and the rule. Some refusals add the reason and the fix on the
-lines below it:
+or `ze -` reached the protocol encoders unchecked. It no longer does: Ze prints
+each refused value on a line of its own below the header, naming the section,
+the leaf, and the rule. If an earlier configuration version has run on this
+router and still passes startup validation, Ze executes itself once in place and
+runs that earlier configuration instead, reporting `doctor-config-rescue` on the
+terminal, in the log, in `ze show doctor`, and at each SSH login. Only when no
+earlier version is recorded, on `ze -`, or when that earlier version is refused
+too does Ze exit with status 1 and bind nothing. Some refusals add the reason and
+the fix on the lines below it:
 
 ```
 error: load config: config validation failed:
@@ -6567,10 +6571,12 @@ The rules cover `interface`, `sysctl`, `fib`, `bus`, `telemetry`, `vpp`, `vpn`,
 `routing`. A BGP value is unaffected here because BGP has always had its
 own deeper check at startup.
 
-**A missing mandatory field stops the daemon too.** A leaf the YANG schema marks
+**A missing mandatory field is refused at startup too.** A leaf the YANG schema marks
 `mandatory true` is required whenever its closest ancestor that is not a plain
 (non-presence) container exists, as RFC 7950 Section 7.6.5 says, even when every
-container between them is absent from the file. This holds in every section
+container between them is absent from the file. As with validator refusals,
+Ze runs the last accepted configuration recorded on this router when one exists
+and passes validation, and exits with status 1 otherwise. This holds in every section
 the config writes, not only the ones the rules above cover: a `bfd` profile
 with an `auth` block needs its `type`, `key-id` and `secret`. A section the file
 leaves out entirely is not checked. So a `bgp` block needs

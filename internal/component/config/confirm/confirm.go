@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -42,7 +43,73 @@ var (
 		contract.CommitCommand(contract.CommitAbort) + "' to revert it")
 	// ErrStopped answers every call once the window's worker has stopped.
 	ErrStopped = errors.New("the confirmed-commit window is stopped")
+	// ErrWriteKindUnspecified refuses a WriteOutside call that did not classify
+	// the write. There is no default write kind.
+	ErrWriteKindUnspecified = errors.New("BUG: WriteOutside called with unspecified write kind")
 )
+
+// WriteKind classifies a config write submitted to WriteOutside so a rescue
+// gate can distinguish an edit from a full-text replacement or a fleet hub
+// push. There is no default: WriteKindUnspecified is refused.
+type WriteKind uint8
+
+const (
+	WriteKindUnspecified WriteKind = iota
+	// WriteChange is an editor commit, rollback-in-editor, API config session,
+	// update bgp config, or web source editor commit. Refused while Ze runs an
+	// earlier configuration.
+	WriteChange
+	// WriteReplacement is a full-text replacement (rollback, import, restore,
+	// or SSH upload). Allowed on stored configurations during rescue and
+	// refused on explicit files.
+	WriteReplacement
+	// WriteHubPush is a push from the fleet hub. Allowed during rescue.
+	WriteHubPush
+)
+
+func (k WriteKind) valid() bool {
+	switch k {
+	case WriteChange, WriteReplacement, WriteHubPush:
+		return true
+	case WriteKindUnspecified:
+		return false
+	default:
+		return false
+	}
+}
+
+// RescueGate decides whether a write of kind may run while Ze runs an earlier
+// configuration. It returns nil to allow the write or a refusal error.
+type RescueGate func(kind WriteKind) error
+
+// rescueRefusal marks an operator error returned by a RescueGate so callers
+// pass it through unchanged (RescueRefusal), matching storage.FreezeRefusal.
+type rescueRefusal struct {
+	refusal *opererr.Error
+}
+
+func (r *rescueRefusal) Error() string { return r.refusal.Error() }
+
+func (r *rescueRefusal) Unwrap() error { return r.refusal }
+
+// WrapRescueRefusal marks refusal as a rescue refusal so callers pass it on
+// unchanged through RescueRefusal.
+func WrapRescueRefusal(refusal *opererr.Error) error {
+	if refusal == nil {
+		return nil
+	}
+	return &rescueRefusal{refusal: refusal}
+}
+
+// RescueRefusal returns the operator error produced by a rescue gate, or
+// (nil, false) when err carries none.
+func RescueRefusal(err error) (*opererr.Error, bool) {
+	marked, found := errors.AsType[*rescueRefusal](err)
+	if !found {
+		return nil, false
+	}
+	return marked.refusal, true
+}
 
 // OtherUserError refuses a user who does not own the open window (AC-18 b).
 // Revert is the error of the window's last failed deadline revert, nil while
@@ -150,6 +217,12 @@ type Window struct {
 	timeouts atomic.Uint64
 	trial    atomic.Uint64
 
+	// rescueGate is checked atomically on the worker at the start of Now,
+	// Confirmed, and WriteOutside before any comparison or window check. An
+	// atomic pointer lets an accepted reload clear the gate while running on
+	// the worker without deadlocking.
+	rescueGate atomic.Pointer[RescueGate]
+
 	// Owned by the worker goroutine alone. trials counts the windows it began
 	// to open, which is where trial comes from. revertErr and revertAttempts
 	// describe the failed deadline reverts of the open window: while
@@ -228,6 +301,25 @@ func newWindow(revert Reverter, record Recorder, retry revertRetry) *Window {
 	return w
 }
 
+// SetRescueGate installs or clears the gate checked at the start of Now,
+// Confirmed, and WriteOutside while Ze runs an earlier configuration. Safe for
+// concurrent use, including from inside a write running on the worker.
+func (w *Window) SetRescueGate(gate RescueGate) {
+	if gate == nil {
+		w.rescueGate.Store(nil)
+		return
+	}
+	w.rescueGate.Store(&gate)
+}
+
+func (w *Window) checkRescue(kind WriteKind) error {
+	gate := w.rescueGate.Load()
+	if gate == nil {
+		return nil
+	}
+	return (*gate)(kind)
+}
+
 // Stop ends the worker and waits for it. A window still open stays recorded,
 // so the next start reverts it (AC-19). Calling Stop twice is safe.
 func (w *Window) Stop() {
@@ -237,6 +329,7 @@ func (w *Window) Stop() {
 		close(w.quit)
 	}
 	<-w.done
+	w.rescueGate.Store(nil)
 }
 
 // run is the worker. It loops until Stop: the loop has no other bound because
@@ -323,16 +416,24 @@ func (w *Window) otherUserError() *OtherUserError {
 
 // WriteOutside runs apply, a config write that no editor makes (an API
 // config session, a data restore, a raw-source commit), on window's worker:
-// refused with OtherUserError while any window is open, whoever asks, because
-// the window's revert would wipe the write. The worker runs one request at a
-// time, so a second write that arrives while one is applying waits its turn
-// and then applies on its own (owner decision 2026-10-12). A nil window, a
-// daemon with no window, runs apply directly.
-func WriteOutside(window *Window, apply func() error) error {
+// checked first against any rescue gate using kind, then refused with
+// OtherUserError while any window is open, whoever asks, because the window's
+// revert would wipe the write. The worker runs one request at a time, so a
+// second write that arrives while one is applying waits its turn and then
+// applies on its own (owner decision 2026-10-12). A nil window, a daemon with
+// no window, runs apply directly. There is no default kind:
+// WriteKindUnspecified is refused with ErrWriteKindUnspecified.
+func WriteOutside(window *Window, kind WriteKind, apply func() error) error {
+	if !kind.valid() {
+		return ErrWriteKindUnspecified
+	}
 	if window == nil {
 		return apply()
 	}
 	return window.do(func() error {
+		if err := window.checkRescue(kind); err != nil {
+			return err
+		}
 		if window.pending != nil {
 			return window.otherUserError()
 		}
@@ -340,9 +441,13 @@ func WriteOutside(window *Window, apply func() error) error {
 	})
 }
 
-// Now runs `commit now [force]`: refused while any window is open (AC-18).
+// Now runs `commit now [force]`: refused during rescue or while any window is
+// open (AC-18).
 func (w *Window) Now(user string, commit Commit) error {
 	return w.do(func() error {
+		if err := w.checkRescue(WriteChange); err != nil {
+			return err
+		}
 		if err := w.refuse(user); err != nil {
 			return err
 		}
@@ -350,14 +455,17 @@ func (w *Window) Now(user string, commit Commit) error {
 	})
 }
 
-// Confirmed runs `commit confirmed <seconds> [force]`. With no window it
-// snapshots the running config, applies, and opens a window for user. Inside
-// the owner's window it is refused unless force, which applies, keeps the
-// first rollback, and restarts the countdown at seconds, counted from when
-// the new changes have applied (AC-23). An answer wrapping
+// Confirmed runs `commit confirmed <seconds> [force]`. Refused during rescue.
+// With no window it snapshots the running config, applies, and opens a window
+// for user. Inside the owner's window it is refused unless force, which
+// applies, keeps the first rollback, and restarts the countdown at seconds,
+// counted from when the new changes have applied (AC-23). An answer wrapping
 // ErrDeadlineNotRecorded is a commit that applied with its window open.
 func (w *Window) Confirmed(user string, seconds time.Duration, force bool, commit Commit) error {
 	return w.do(func() error {
+		if err := w.checkRescue(WriteChange); err != nil {
+			return err
+		}
 		if w.pending == nil {
 			return w.open(user, seconds, commit)
 		}

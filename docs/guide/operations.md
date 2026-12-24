@@ -967,8 +967,21 @@ journalctl -u ze.service -b -n 100 --no-pager
 
 - **Active but unreachable.** [Check SSH access](production-diagnostics.md#15-cli-ssh-unresponsive).
 - **Configuration error.** If you started Ze with a file, run
-  `ze config validate config.conf` with that file's path. For a stored
-  configuration, run [`ze doctor`](health-checks.md) as the service
+  `ze config validate config.conf` with that file's path (run it before
+  restarting after an upgrade). If an earlier configuration version has run on
+  this router and still validates, Ze starts that earlier configuration instead
+  of exiting 1 and reports `doctor-config-rescue` on the terminal, in the log,
+  in `ze show doctor`, and at each SSH login. Commits stay refused until a
+  corrected configuration is accepted:
+  - For an explicit file: correct the file and run `ze signal reload`.
+  - For a stored configuration: inspect the refused text with
+    `ze config cat file/active/<name>` (note: `ze config cat` and
+    `show config cat` include secrets in plain text), correct a copy, and run
+    `ze config import --name <name> <file>`. When the earlier version runs
+    whole, the startup notice also prints the `ze config rollback <rev> <name>`
+    command that keeps it; when a block or data-plane feature was left out,
+    correct and import that version or stop Ze for an offline rollback.
+  For a stored configuration, run [`ze doctor`](health-checks.md) as the service
   account with the same configuration directory.
 - **Address in use.** Run `ss -ltnp` on Linux. Compare the listening
   addresses and ports with the BGP or SSH endpoint in the error.

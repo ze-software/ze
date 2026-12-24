@@ -141,3 +141,36 @@ func TestRevertFallsBackToSeedConfig(t *testing.T) {
 		t.Errorf("active config = %q, want seed %q", got, seed)
 	}
 }
+
+// VALIDATES: HealthRevert.Cancel stops the 30s health monitor immediately on
+// hub return without writing meta/config/last-known-good-pushed or reverting.
+func TestHealthMonitorEndsWithTheHub(t *testing.T) {
+	store := setupHealthRevertTest(t)
+	preChange := []byte("set environment log level warn\n")
+
+	hr := newHealthRevert(store, "ze.conf")
+	hr.Start(preChange)
+
+	start := time.Now()
+	hr.Cancel()
+	hr.Wait()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Cancel + Wait took %v, expected immediate return", elapsed)
+	}
+	if hr.Reverted() {
+		t.Fatal("Cancel must not mark the monitor as reverted")
+	}
+	if store.Exists(zefs.KeyConfigLastGoodPushed.Pattern) {
+		t.Fatal("Cancel must not write meta/config/last-known-good-pushed")
+	}
+
+	// Subsequent timer/peer callbacks after Cancel are safe no-ops.
+	hr.onHealthy()
+	hr.OnPeerClosed(nil, "flap-after-cancel")
+	if store.Exists(zefs.KeyConfigLastGoodPushed.Pattern) {
+		t.Fatal("onHealthy after Cancel must not write meta/config/last-known-good-pushed")
+	}
+	if hr.Reverted() {
+		t.Fatal("OnPeerClosed after Cancel must not revert")
+	}
+}

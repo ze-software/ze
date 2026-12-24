@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -76,8 +77,12 @@ func recordBootConfig(store storage.Storage, path string, content []byte) error 
 	err := initializeConfigSource(store, path, content)
 	if err != nil {
 		slogutil.Logger("hub.config").Error("boot configuration not recorded in the store; configuration changes are refused until ze restarts", "source", path, "error", err, "fix", "run `ze data check`, then restart ze")
+		return err
 	}
-	return err
+	if recErr := recordRecoveryIfSettled(store, path, daemonConfirmWindow.Load()); recErr != nil {
+		slogutil.Logger("hub.config").Warn("could not record recovery config pointer after boot", "source", path, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
+	}
+	return nil
 }
 
 // awaitBootRecordAtStop holds a stop until the boot record has returned.
@@ -231,17 +236,19 @@ func recoverFileCommit(store storage.Storage, path string) error {
 }
 
 // commitRuntimeConfig commits content as the daemon's config through reload,
-// the commit behind `update bgp config`, SSH upload and the web source editor. While
-// window, the daemon's confirmed-commit window, is open it is refused with
-// the window's refusal: the window's revert would wipe it (confirm.WriteOutside).
-func commitRuntimeConfig(store storage.Storage, sourcePath, path string, expected, content []byte, reload func() error, window *confirm.Window) error {
+// the commit behind `update bgp config`, SSH upload and the web source editor.
+// kind classifies whether the caller brings a change or a full-text
+// replacement for the rescue gate. While window, the daemon's confirmed-commit
+// window, is open it is refused with the window's refusal: the window's revert
+// would wipe it (confirm.WriteOutside).
+func commitRuntimeConfig(store storage.Storage, kind confirm.WriteKind, sourcePath, path string, expected, content []byte, reload func() error, window *confirm.Window) error {
 	if store == nil {
 		return errors.New("configuration commits require a persistent store")
 	}
 	if reload == nil {
 		return errors.New("configuration commit has no daemon reload handler")
 	}
-	return confirm.WriteOutside(window, func() error {
+	return confirm.WriteOutside(window, kind, func() error {
 		return writeRuntimeConfig(store, sourcePath, path, expected, content, reload)
 	})
 }

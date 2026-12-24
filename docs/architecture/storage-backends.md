@@ -178,7 +178,28 @@ the raw mirror does not replace that failure. Editor resume, replay, review,
 discard and commit use `ReadActiveConfigWithGuard` while holding the existing
 configuration guard. Drafts and per-account change records still use raw file
 reads. Explicit loose-file editors keep their filesystem source.
-<!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig, ReadActiveConfigWithGuard -->
+
+The `recovery` pointer (`zefs.KeyConfigRecovery`) records the last version that
+actually ran on this router. Only a running daemon moves it, through
+`RecordActiveAsRecovery`, at three moments: (1) after the boot record lands,
+(2) after a reload or commit becomes active with no confirmed-commit window
+open, and (3) after a confirmed-commit window clears. Offline imports,
+rollbacks, and edits never move it.
+
+When startup refuses the current configuration text and runs that earlier
+version, `SetRescueRunning` attaches an in-memory overlay to the bound store
+handle so it answers two questions without modifying the store: `active`
+readers (`ReadActiveConfig*`) receive the running earlier version, while
+authority readers (`ReadConfigSource`, `ReadAuthorityConfig*`, managed-device
+hold comparison, and candidate staging) still receive the refused text on
+trial. `ClearRescueRunning` removes the overlay when an accepted configuration
+ends the state. On `confirm.Window`, every `WriteOutside` caller passes an
+explicit `confirm.WriteKind` (`WriteChange`, `WriteReplacement`, or
+`WriteHubPush`); there is no default, and `WriteKindUnspecified` is refused.
+<!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig, ReadActiveConfigWithGuard, ReadAuthorityConfig, ReadAuthorityConfigStamped, ReadAuthorityConfigWithGuard -->
+<!-- source: internal/component/config/storage/recovery.go -- ReadRecoveryConfig, RecordActiveAsRecovery -->
+<!-- source: internal/component/config/storage/source.go -- SetRescueRunning, ClearRescueRunning, ReadConfigSource -->
+<!-- source: internal/component/config/confirm/confirm.go -- WriteKind, RescueGate, Window.WriteOutside -->
 <!-- source: internal/component/cli/editor.go -- NewEditorWithStorage, NewLooseFileEditor -->
 <!-- source: internal/component/config/cli/cmd_show.go -- openBackupShowEditor -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- readDiffSource -->

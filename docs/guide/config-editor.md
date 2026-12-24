@@ -756,7 +756,11 @@ the folder's store holds, the rule shell rollback follows, see
 [Rollback](#rollback)) edits the store's active version and publishes the
 result as a new active version, the previous one kept as its rollback, as
 import's replace and shell rollback do: `ze config cat` prints it and bare
-`ze start` boots it. A file of the same name in the folder is left as it is.
+`ze start` boots it. Note that `ze config cat` and `show config cat` print the
+raw configuration text, including secrets in plain text; handle their output
+accordingly. While Ze runs an earlier configuration after refusing the stored
+text at startup, `ze config cat file/active/<name>` still shows the refused
+text on trial. A file of the same name in the folder is left as it is.
 Such an edit is refused, naming `ze start <config>`, while a daemon that
 stopped during a confirmed commit left its window recorded, because that
 daemon's next start would revert it. Any other name is a loose file: the

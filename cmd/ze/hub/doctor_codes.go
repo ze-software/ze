@@ -15,6 +15,9 @@ const (
 	// codeDoctorMonitorSessionFailed: an interactive monitor session failed
 	// in a way it could not show its operator (ssh_monitor_session.go).
 	codeDoctorMonitorSessionFailed = "doctor-monitor-session-failed"
+	// codeDoctorConfigRescue reports that Ze refused the startup configuration
+	// text and runs an earlier configuration instead (rescue_report.go).
+	codeDoctorConfigRescue = "doctor-config-rescue"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -62,6 +65,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"its handler's error arrived after the operator stopped it, or the temporary .ze-save- files of a failed monitor could not be removed. " +
 			"The hub.ssh log line names the user and the error. Read it, remove any .ze-save- file left beside the save destination, and run the monitor again.",
 		Examples: []string{monitorSessionFailedFix, "ze show diagnostic doctor-monitor-session-failed"},
+	},
+	{
+		Code:  codeDoctorConfigRescue,
+		Title: "Ze runs an earlier configuration after refusing the startup text",
+		Description: "Ze refused the configuration text at startup and started the last configuration that ran on this router instead. " +
+			"The refused text stays untouched, no change made after that earlier version is in force, and configuration commits are refused until a corrected configuration is accepted. " +
+			"For an explicit file, correct the file and run ze signal reload. For a stored configuration, inspect it with ze config cat file/active/<name>, correct a copy, and run ze config import --name <name> <file>, or roll back when the earlier version runs whole.",
+		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-config-rescue"},
 	},
 }
 

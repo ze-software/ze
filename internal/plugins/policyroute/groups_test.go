@@ -428,11 +428,13 @@ func TestPolicyRouteGroupSets(t *testing.T) {
 		}
 	})
 
-	t.Run("service block matches policy/route address leaf", func(t *testing.T) {
+	t.Run("policy/route address leaf is not a service block", func(t *testing.T) {
+		// Per the 2026-12-23 ruling, Ze never starts with a policy route left
+		// out; a refusal inside policy/route leads to the earlier configuration.
 		concretePath, service, matched := config.MatchServiceBlock("policy/route[pbr]/rule[r1]/when/source-address")
-		if !matched || concretePath != "policy/route[pbr]" || service != "policy route pbr" {
-			t.Fatalf("MatchServiceBlock = (%q, %q, %v), want (policy/route[pbr], policy route pbr, true)",
-				concretePath, service, matched)
+		if matched {
+			t.Fatalf("MatchServiceBlock = (%q, %q, true), want no match",
+				concretePath, service)
 		}
 	})
 }

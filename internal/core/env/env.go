@@ -24,6 +24,7 @@ package env
 import (
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,17 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// startupEnviron captures os.Environ() at package init before any Get call
+// can clear Secret keys from the OS environment via clearSecretFromEnv.
+var startupEnviron = os.Environ()
+
+// StartupEnviron returns a copy of the OS environment captured before the first
+// Get call cleared any Secret variables. It leaves package state unchanged.
+// Safe for concurrent use.
+func StartupEnviron() []string {
+	return slices.Clone(startupEnviron)
+}
 
 // cache maps normalized keys (lowercase underscores) to values.
 // Built lazily from os.Environ() on first access, updated by Set().
@@ -358,6 +370,39 @@ func Set(key, value string) error {
 	}
 	cache[norm] = value
 	return nil
+}
+
+// Unset removes every case/separator spelling of key (and its registered
+// aliases) from both the OS environment and the cache. Aborts if key is not
+// registered via MustRegister (programming error).
+func Unset(key string) error {
+	canonical := resolveAlias(key)
+	mustBeRegistered(canonical)
+	ensureCache()
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	norms := map[string]bool{normalize(canonical): true}
+	if e, ok := registered[canonical]; ok {
+		for _, alias := range e.Aliases {
+			norms[normalize(alias)] = true
+		}
+	}
+	var firstErr error
+	for _, entry := range os.Environ() {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if norms[normalize(name)] {
+			if err := os.Unsetenv(name); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	for norm := range norms {
+		delete(cache, norm)
+	}
+	return firstErr
 }
 
 // SetInt sets an integer Ze environment variable.

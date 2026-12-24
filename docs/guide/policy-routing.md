@@ -18,7 +18,10 @@ Because policy routing programs Linux kernel `ip rule` entries and nftables
 marks only, configuring `policy route` under `interface backend vpp` is refused
 at `ze config validate`, commit, reload, and daemon start (and reported by
 `ze doctor` under `doctor-dataplane-mismatch`), with the fix
-`set interface backend kernel`. See
+`set interface backend kernel`. A refused policy route or an invalid group
+reference inside one policy route is never left out at startup: Ze runs the
+earlier configuration recorded on this router under `doctor-config-rescue`
+instead, or exits 1 when no earlier accepted version can run. See
 [Features by Data Plane](dataplane-features.md).
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 

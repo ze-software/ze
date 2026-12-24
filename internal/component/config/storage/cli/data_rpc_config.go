@@ -201,7 +201,7 @@ func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string,
 		window = target.Window()
 	}
 	var stamp string
-	err := confirm.WriteOutside(window, func() error {
+	err := confirm.WriteOutside(window, confirm.WriteReplacement, func() error {
 		var stageErr error
 		stamp, stageErr = restoreDaemonConfig(ctx, target, content)
 		return stageErr
@@ -223,6 +223,9 @@ func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string,
 // than its own.
 func daemonConfigImportRefusal(name string, err error) *opererr.Error {
 	if refusal, given := storage.FreezeRefusal(err); given {
+		return refusal
+	}
+	if refusal, rescued := confirm.RescueRefusal(err); rescued {
 		return refusal
 	}
 	problem := pathUpdateDataConfig + ": " + name + " was not imported"

@@ -1808,6 +1808,46 @@ Phase 1: Hub Foundation ──────► Phase 2: Config Parsing
 | The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits. Apply interfaces, then SSH, then eligible routing changes by configured RIB distance. Measure one second between the beginnings of successive protocol applies. | Ordering process launches instead of applying configuration in order. Delaying unrelated plugins or skipping the stops needed before an address move. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 | Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured, and by `rib distance ibgp` (default 200) when only iBGP peers are configured. | Always applying BGP at a fixed distance that ignores whether eBGP peers exist in the configuration. | plan/records/ruling-essential-services-hold-boot.md | 2026-12-14 |
 
+## Starting from an earlier accepted configuration
+
+When `runYANGConfig` refuses startup configuration text (local CA block, plugin
+module schema, load/parse/validation failure including policy routes, invalid
+`plugin hub`, or failed schema evolution), it finishes teardown (stopping held
+plugins and closing the store lock) and, if no stop signal is waiting and
+cleanup succeeded, invokes `ConfigRescue`. The launcher executes the running
+binary once in place (`crashlog.Exec`) with `env.StartupEnviron()` plus the
+private `ze.internal.config.rescue` mark carrying only safe refusal metadata
+(config path, reason, setting path, and line — never the refused value).
+
+The second process clears the mark before starting any plugin, reads the
+`recovery` pointer (`storage.ReadRecoveryConfig`), skips store-writing startup
+steps (`checkPushedConfig`, active hash write, `HealthRevert`, downgrade
+recovery, and `BootRecord`), and installs a two-answer view on the bound store
+handle (`storage.SetRescueRunning`). The refused text remains untouched.
+
+During this state:
+
+- `confirm.Window` enforces a `RescueGate` at the start of `Now`, `Confirmed`,
+  and `WriteOutside` before any comparison. Changes (`WriteChange`) are always
+  refused; replacements (`WriteReplacement`) are refused for explicit files and
+  allowed for stored configurations; fleet hub pushes (`WriteHubPush`) are
+  allowed.
+- `activateAndReportRescue` populates `activeRescue` with the source mode,
+  any excluded service blocks or data-plane features, and the 1-based rollback
+  revision for stored configurations. `buildRescueReport` drives the terminal
+  notice, one error log line under `doctor-config-rescue`, the runtime doctor
+  check `hub-config-rescue` (`Order: 2800`), and SSH login warnings. All
+  surfaces say "earlier configuration" and never expose refused values or the
+  word "rescue" outside `doctor-config-rescue`.
+- An accepted reload, import, rollback, restore, or hub push calls `endRescue`
+  (clearing the overlay, `activeRescue`, and the window gate) and then moves
+  the `recovery` pointer via `recordRecoveryIfSettled`.
+
+<!-- source: cmd/ze/hub/rescue.go -- BuildRescueMark, newRescueGate, endRescue, recordRecoveryIfSettled -->
+<!-- source: cmd/ze/hub/rescue_report.go -- buildRescueReport, activateAndReportRescue, checkConfigRescue, rescueLoginWarning -->
+<!-- source: cmd/ze/hub/register_config_rescue.go -- init -->
+<!-- source: cmd/ze/ze_core_start_recovery.go -- execRescueOrReport -->
+
 ## Related Documents
 
 ### Architecture

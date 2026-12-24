@@ -403,17 +403,17 @@ func TestConfirmWindowRefusesWritersOutsideTheEditors(t *testing.T) {
 	d := newFakeDaemon("v1")
 	w := newTestWindow(t, d)
 
-	require.NoError(t, WriteOutside(w, d.commit("v2").Apply), "no window open: the write applies")
+	require.NoError(t, WriteOutside(w, WriteChange, d.commit("v2").Apply), "no window open: the write applies")
 	assert.Equal(t, "v2", d.config())
 
 	require.NoError(t, w.Confirmed("alice", time.Minute, false, d.commit("v3")))
-	err := WriteOutside(w, d.commit("v4").Apply)
+	err := WriteOutside(w, WriteChange, d.commit("v4").Apply)
 	var other *OtherUserError
 	require.ErrorAs(t, err, &other)
 	assert.Equal(t, "alice", other.Owner)
 	assert.Contains(t, err.Error(), "seconds left")
 	assert.Equal(t, "v3", d.config(), "the refused write applied nothing")
 
-	require.NoError(t, WriteOutside(nil, d.commit("v5").Apply), "no daemon window: the write applies")
+	require.NoError(t, WriteOutside(nil, WriteChange, d.commit("v5").Apply), "no daemon window: the write applies")
 	assert.Equal(t, "v5", d.config())
 }

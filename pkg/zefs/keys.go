@@ -29,7 +29,7 @@ var (
 	KeyConfigActive             = MustRegister(KeyEntry{Pattern: "meta/config/{name}/active", Description: "Active config version pointer"})
 	KeyConfigCandidate          = MustRegister(KeyEntry{Pattern: "meta/config/{name}/candidate", Description: "Pending config version pointer"})
 	KeyConfigRollback           = MustRegister(KeyEntry{Pattern: "meta/config/{name}/rollback", Description: "Previous active config version pointer"})
-	KeyConfigRecovery           = MustRegister(KeyEntry{Pattern: "meta/config/{name}/recovery", Description: "Operator-selected recovery config version pointer"})
+	KeyConfigRecovery           = MustRegister(KeyEntry{Pattern: "meta/config/{name}/recovery", Description: "Last config version that ran on this router"})
 	KeyConfigFileCommit         = MustRegister(KeyEntry{Pattern: "meta/config/{name}/file-commit", Description: "Durable explicit-file commit intent", Private: true})
 	KeyConfigConfirmPending     = MustRegister(KeyEntry{Pattern: "meta/config/{name}/confirm-pending", Description: "Open confirmed-commit window: owner, deadline and rollback config (JSON)", Private: true})
 	KeyConfigHeld               = MustRegister(KeyEntry{Pattern: "meta/config/{name}/held", Description: "Hub copy of the configuration a managed client holds: its bytes, hash, activation time and any revert decision (JSON)", Private: true})

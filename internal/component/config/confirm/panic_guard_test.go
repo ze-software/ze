@@ -72,7 +72,7 @@ func TestConfirmedApplyPanicArmsWindow(t *testing.T) {
 			}
 			// A write after the revert waits for the worker to finish it, and
 			// is refused while the window would still be open.
-			if err := WriteOutside(w, func() error { return nil }); err != nil {
+			if err := WriteOutside(w, WriteChange, func() error { return nil }); err != nil {
 				t.Fatalf("the write after the deadline revert failed: %v", err)
 			}
 			if got := d.config(); got != "v1" {
@@ -102,7 +102,7 @@ func TestConfirmWritePanicContained(t *testing.T) {
 	w := NewWindow(d.Revert, d)
 	t.Cleanup(w.Stop)
 
-	err := WriteOutside(w, func() error { panic("boom: apply defect") })
+	err := WriteOutside(w, WriteChange, func() error { panic("boom: apply defect") })
 	if err == nil {
 		t.Fatal("WriteOutside answered nil for a write that panicked")
 	}
@@ -114,7 +114,7 @@ func TestConfirmWritePanicContained(t *testing.T) {
 	}
 
 	applied := false
-	if err := WriteOutside(w, func() error { applied = true; return nil }); err != nil {
+	if err := WriteOutside(w, WriteChange, func() error { applied = true; return nil }); err != nil {
 		t.Fatalf("the write after the contained panic failed: %v", err)
 	}
 	if !applied {

@@ -99,7 +99,7 @@ func (o *configMutationOwner) Commit(ctx context.Context, expected, content []by
 	if runtime == nil {
 		return errConfigRuntimeStarting
 	}
-	return stoodDownAnswer(ctx, runtime.commit(ctx, expected, content))
+	return stoodDownAnswer(ctx, runtime.commit(ctx, confirm.WriteChange, expected, content))
 }
 
 // Upload validates a fully received replacement before using the same canonical
@@ -137,17 +137,27 @@ func (o *configMutationOwner) Upload(ctx context.Context, content []byte) error 
 	if err != nil {
 		return opererr.New("configuration upload could not read the accepted source", "No replacement was staged; check the device storage", "ze doctor")
 	}
+	running := expected
+	if ActiveRescue() != nil {
+		running, err = storage.ReadActiveConfig(runtime.store, runtime.path)
+		if err != nil {
+			return opererr.New("configuration upload could not read the running configuration", "No replacement was staged; check the device storage", "ze doctor")
+		}
+	}
 	origin, ok := sourceaccess.CommitOriginFromContext(ctx)
 	if !ok {
 		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
 	}
-	if lockErr := zeconfig.CheckCommitLockoutContent(origin, nil, string(expected), string(content)); lockErr != nil {
+	if lockErr := zeconfig.CheckCommitLockoutContent(origin, nil, string(running), string(content)); lockErr != nil {
 		return lockErr
 	}
-	if err := runtime.commit(ctx, expected, content); err != nil {
+	if err := runtime.commit(ctx, confirm.WriteReplacement, expected, content); err != nil {
 		// A managed device refuses the change at staging. That refusal names
 		// the one fix that works, so it is answered as the freeze wrote it.
 		if refusal, frozen := storage.FreezeRefusal(err); frozen {
+			return refusal
+		}
+		if refusal, rescued := confirm.RescueRefusal(err); rescued {
 			return refusal
 		}
 		// A daemon stop ended the commit. The answer carries no cause, as the
@@ -160,11 +170,11 @@ func (o *configMutationOwner) Upload(ctx context.Context, content []byte) error 
 	return nil
 }
 
-func (r *configMutationRuntime) commit(ctx context.Context, expected, content []byte) error {
+func (r *configMutationRuntime) commit(ctx context.Context, kind confirm.WriteKind, expected, content []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return commitRuntimeConfig(r.store, r.path, r.path, expected, content, func() error {
+	return commitRuntimeConfig(r.store, kind, r.path, r.path, expected, content, func() error {
 		return r.reload(ctx)
 	}, r.window)
 }

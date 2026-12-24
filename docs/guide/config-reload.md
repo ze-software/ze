@@ -215,7 +215,10 @@ the staged candidate is cleared, and the daemon keeps the configuration it is
 already running. There is no override and no force flag. The message is
 `reload error: reload: config validation failed: ...` and it names
 the section, the leaf and the rule. See "Upgrading from a release that validated
-only on demand" in `docs/guide/configuration.md`.
+only on demand" in `docs/guide/configuration.md`. If Ze started from an
+earlier configuration because startup refused the text, a successful
+`ze signal reload` of the corrected configuration applies it without a restart,
+clears `doctor-config-rescue`, and enables commits again.
 <!-- source: internal/component/config/loader.go -- LoadConfig refuses through ValidateCustomSections -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReload loadErr branch, before ReloadConfig -->
 

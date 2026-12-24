@@ -947,7 +947,7 @@ and continues.
 |------|--------------------------------|
 | `ze passwd` | Prints `error: password too long (<n> bytes; bcrypt limit is 72)` and exits 1 |
 | `ze config edit`, at commit | `hashPlaintextSibling` returns `<leaf>: password too long (<n> bytes; bcrypt limit is 72)`. The commit wraps it as `hash password: ...` and fails. The config file is not rewritten |
-| `plaintext-password` in a config file | `LoadConfig` wraps the same error as `hash password: ...`. The daemon refuses to start, unless the config stamp is newer than the binary: that error is recoverable, so `RecoverConfig` can start the daemon on a rollback version instead. A SIGHUP reload fails with `reload: parse config: hash password: ...` and the running configuration stays in place |
+| `plaintext-password` in a config file | `LoadConfig` wraps the same error as `hash password: ...`. If the config stamp is newer than the binary, `RecoverConfig` tries a compatible rollback version first. Otherwise, if an earlier configuration has run on this router and validates, Ze runs that earlier configuration under `doctor-config-rescue`; it exits 1 only when none can run. A SIGHUP reload fails with `reload: parse config: hash password: ...` and the running configuration stays in place |
 
 <!-- source: internal/component/config/password_hash.go -- hashPlaintextSibling -->
 <!-- source: internal/component/config/loader.go -- LoadConfig -->

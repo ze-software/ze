@@ -119,6 +119,23 @@ func (h *HealthRevert) onHealthy() {
 	close(h.done)
 }
 
+// Cancel stops the health check timer without reverting or confirming the
+// active config, and wakes any Wait caller immediately. Safe for concurrent
+// use with OnPeerClosed and the timer callback.
+func (h *HealthRevert) Cancel() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.completed {
+		return
+	}
+	h.completed = true
+	if h.timer != nil {
+		h.timer.Stop()
+	}
+	close(h.done)
+}
+
 // Wait joins the store work started by Start. It MUST run before the store's
 // owner closes or replaces it; Start MUST have been called exactly once first.
 func (h *HealthRevert) Wait() {

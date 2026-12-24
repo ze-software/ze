@@ -190,12 +190,12 @@ func (access *BaselineAccess) read() (active, baseline ConfigVersion, err error)
 	return active, baseline, nil
 }
 
-// activeConfig reads the bytes ActiveVersion hashes: the configuration the
-// daemon runs, which is the version the active pointer names and the plain
-// file only while nothing is pointed (storage.ReadActiveConfig). The plain
-// file alone is not it: a write that changes that file and not what boots
-// would make the device hold over bytes it never ran. stored is false when the
-// store holds no configuration under the device's own name.
+// activeConfig reads the bytes ActiveVersion hashes: the authority version the
+// active pointer names and the plain file only while nothing is pointed
+// (storage.ReadAuthorityConfigStamped). Reading the authority bypasses any
+// rescue running overlay so a managed device does not mistake a rescue for a
+// local edit and still accepts a hub push. stored is false when the store holds
+// no configuration under the device's own name.
 func activeConfig(store storage.Storage) (content []byte, stored bool, err error) {
 	content, _, stored, err = activeConfigStamped(store)
 	return content, stored, err
@@ -203,14 +203,14 @@ func activeConfig(store storage.Storage) (content []byte, stored bool, err error
 
 // activeConfigStamped is activeConfig that also answers when the version it
 // read was written into the store, from the same pointer read
-// (storage.ReadActiveConfigStamped). stamp is the zero time when no version
+// (storage.ReadAuthorityConfigStamped). stamp is the zero time when no version
 // stamp describes the bytes: the plain file, or the bytes of a pending boot.
 func activeConfigStamped(store storage.Storage) (content []byte, stamp time.Time, stored bool, err error) {
 	configName, err := resolve.DefaultConfig(store)
 	if err != nil {
 		return nil, time.Time{}, false, err
 	}
-	content, stamp, _, err = storage.ReadActiveConfigStamped(store, configName)
+	content, stamp, _, err = storage.ReadAuthorityConfigStamped(store, configName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, time.Time{}, false, nil
 	}

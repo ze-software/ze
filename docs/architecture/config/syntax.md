@@ -1255,7 +1255,11 @@ the old shape.
 #### Downgrade Recovery
 
 Automatic recovery applies at boot when a persistent configuration stamped by
-a newer Ze release fails to load. A `ze:validate` refusal is reported directly.
+a newer Ze release fails to load. Downgrade recovery runs first and keeps its
+rewrite. A `ze:validate` refusal is reported directly, and Ze then runs the
+earlier configuration recorded on the router if one exists
+(`docs/architecture/hub-architecture.md`, "Starting from an earlier accepted
+configuration").
 Before trying older versions Ze identifies the current `pki local-ca` source
 from the issuer already given to early plugins, or by inspecting the active
 configuration's selection without generating a CA.

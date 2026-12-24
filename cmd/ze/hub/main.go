@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -33,6 +34,7 @@ import (
 	commandregistry "github.com/ze-software/ze/internal/component/command/registry"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
@@ -263,45 +265,76 @@ func run(store storage.Storage, configPath string, plugins []string, chaosSeed i
 	// Read config content first (to probe type without parsing).
 	// When reading from stdin, we look for a NUL sentinel that signals
 	// "config complete but pipe stays open for liveness monitoring."
-	if recoverErr := storage.RecoverConfigFilterRestoreBeforeStart(store, configPath, func(backend, receipt string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), liveRestoreApplyBudget)
-		defer cancel()
-		return firewall.RecoverPreviousTableRestore(ctx, backend, receipt)
-	}); recoverErr != nil {
-		refusal, typed := errors.AsType[*opererr.Error](recoverErr)
-		if !typed {
-			refusal = opererr.Wrap(recoverErr, "cannot open configuration storage for filter restore recovery",
-				"Ze must check for an interrupted filter restore before loading "+configPath, "ze data check")
-		}
-		fmt.Fprintln(os.Stderr, "error:", refusal.Error())
-		return 1
-	}
-	if recoverErr := recoverFileCommit(store, configPath); recoverErr != nil {
-		fmt.Fprintf(os.Stderr, "error: recover explicit config commit: %v\n", recoverErr)
-		return 1
-	}
-	if recoverErr := recoverConfirmWindow(store, configPath); recoverErr != nil {
-		fmt.Fprintf(os.Stderr, "error: recover confirmed commit: %v\n", recoverErr)
-		return 1
-	}
+	// During a rescue (starting from an earlier accepted configuration), skip
+	// store-writing recovery steps and read the recovery pointer directly.
 	var err error
-	switch configPath {
-	case "-":
-		if !stdinRead {
-			data, stdinOpen, err = readStdinConfig()
+	if rescue := activeRescue.Load(); rescue != nil {
+		if configPath == "-" {
+			fmt.Fprintln(os.Stderr, "error:", NoRescueError(rescue.Mark, "stdin has no earlier configuration recorded.").Error())
+			return 1
 		}
-	default:
-		data, err = storage.ReadConfigSource(store, configPath)
-	}
-	if err != nil {
-		refusal := readConfigOperatorError(configPath, err)
-		fmt.Fprintln(os.Stderr, "error:", refusal.Error())
-		logStartupFailure("read config", refusal)
-		return 1
-	}
-	if clearErr := clearStaleCandidateOnBoot(store, configPath); clearErr != nil {
-		fmt.Fprintf(os.Stderr, "error: clear stale candidate: %v\n", clearErr)
-		return 1
+		recoveryData, recoveryStamp, ok, readErr := storage.ReadRecoveryConfig(store, configPath)
+		if readErr != nil {
+			fmt.Fprintln(os.Stderr, "error:", NoRescueError(rescue.Mark, "the last configuration that ran on this router could not be read.").Error())
+			logStartupFailure("read recovery config", readErr)
+			return 1
+		}
+		if !ok {
+			fmt.Fprintln(os.Stderr, "error:", NoRescueError(rescue.Mark, "no earlier configuration is recorded on this router.").Error())
+			return 1
+		}
+		data = recoveryData
+		SetActiveRescue(rescue.WithRunning(recoveryData, recoveryStamp))
+		if setErr := storage.SetRescueRunning(store, configPath, recoveryData, recoveryStamp); setErr != nil {
+			refusal := opererr.Wrap(setErr, "could not bind the earlier configuration view",
+				"Ze must expose the running earlier configuration on the store before loading it", "ze data check")
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			logStartupFailure("bind rescue running config", setErr)
+			SetActiveRescue(nil)
+			return 1
+		}
+		defer storage.ClearRescueRunning(store)
+		defer SetActiveRescue(nil)
+	} else {
+		if recoverErr := storage.RecoverConfigFilterRestoreBeforeStart(store, configPath, func(backend, receipt string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), liveRestoreApplyBudget)
+			defer cancel()
+			return firewall.RecoverPreviousTableRestore(ctx, backend, receipt)
+		}); recoverErr != nil {
+			refusal, typed := errors.AsType[*opererr.Error](recoverErr)
+			if !typed {
+				refusal = opererr.Wrap(recoverErr, "cannot open configuration storage for filter restore recovery",
+					"Ze must check for an interrupted filter restore before loading "+configPath, "ze data check")
+			}
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			return 1
+		}
+		if recoverErr := recoverFileCommit(store, configPath); recoverErr != nil {
+			fmt.Fprintf(os.Stderr, "error: recover explicit config commit: %v\n", recoverErr)
+			return 1
+		}
+		if recoverErr := recoverConfirmWindow(store, configPath); recoverErr != nil {
+			fmt.Fprintf(os.Stderr, "error: recover confirmed commit: %v\n", recoverErr)
+			return 1
+		}
+		switch configPath {
+		case "-":
+			if !stdinRead {
+				data, stdinOpen, err = readStdinConfig()
+			}
+		default:
+			data, err = storage.ReadConfigSource(store, configPath)
+		}
+		if err != nil {
+			refusal := readConfigOperatorError(configPath, err)
+			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
+			logStartupFailure("read config", refusal)
+			return 1
+		}
+		if clearErr := clearStaleCandidateOnBoot(store, configPath); clearErr != nil {
+			fmt.Fprintf(os.Stderr, "error: clear stale candidate: %v\n", clearErr)
+			return 1
+		}
 	}
 
 	// One config, one parser, one runtime. Every config the YANG schema accepts
@@ -472,22 +505,57 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// the outer store owner MUST use before applying a pending full restore.
 	var cleanupFailure error
 	var stopFailure *opererr.Error
+	var pendingRescue *RescueRequest
+	var stdinRefusal *RescueMark
+	// stopCh is declared here so the outermost defer can check whether a stop
+	// signal already waits before invoking ConfigRescue.
+	stopCh := make(chan os.Signal, 1)
 	defer func() {
 		if stopFailure != nil {
 			exitStatus = 1
 			var tb textbuf.Buffer
 			tb.Str("error: ").Err(stopFailure).Byte('\n').StdErr() //nolint:errcheck // reporting failure cannot change the failed stop result
 		}
-		if cleanupFailure == nil {
+		if cleanupFailure != nil {
+			exitStatus = 1
+			failure := opererr.Wrap(cleanupFailure, "Ze could not finish stopping its services",
+				"an incomplete stop cannot safely authorize an in-place restart or apply a pending full-store restore",
+				"ze doctor")
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // reporting failure cannot change the failed stop result
 			return
 		}
-		exitStatus = 1
-		failure := opererr.Wrap(cleanupFailure, "Ze could not finish stopping its services",
-			"an incomplete stop cannot safely authorize an in-place restart or apply a pending full-store restore",
-			"ze doctor")
-		var tb textbuf.Buffer
-		tb.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // reporting failure cannot change the failed stop result
+		if stdinRefusal != nil {
+			fmt.Fprintln(os.Stderr, "error:", NoRescueError(*stdinRefusal, "stdin has no earlier configuration recorded.").Error())
+			return
+		}
+		if pendingRescue != nil {
+			if stopSignalWaiting(stopCh) {
+				return
+			}
+			if ConfigRescue != nil {
+				ConfigRescue(*pendingRescue)
+			}
+		}
 	}()
+	captureRescue := func(reason RescueReason, cause error) *RescueRequest {
+		if activeRescue.Load() != nil {
+			return nil
+		}
+		if configPath == "-" && cause != nil && !diagnostic.IsHostVerdict(cause) && ConfigRefused == nil {
+			mark := BuildRescueMark(RescueRequest{ConfigPath: configPath, Reason: reason, Cause: cause})
+			stdinRefusal = &mark
+			return nil
+		}
+		req := newRescueRequest(configPath, reason, cause)
+		if req == nil {
+			return nil
+		}
+		if len(data) > 0 {
+			req.RefusedData = slices.Clone(data)
+		}
+		return req
+	}
 	retainCleanupFailure := func(owner string, failure error) {
 		if failure != nil {
 			cleanupFailure = errors.Join(cleanupFailure, fmt.Errorf("%s: %w", owner, failure))
@@ -512,7 +580,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// queued SIGHUP dropped the SIGTERM that followed it during startup: the
 	// daemon reloaded and then ran on, stop lost. On separate channels a
 	// dropped signal only ever duplicates one already queued of its own kind.
-	stopCh := make(chan os.Signal, 1)
 	signal.Notify(stopCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(stopCh)
 	hupCh := make(chan os.Signal, 1)
@@ -604,17 +671,23 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 		if joinErr != nil {
 			if earlyCAErr != nil {
+				pendingRescue = captureRescue(RescueReasonLocalCA, joinErr)
 				return refuseBootLocalCA(joinErr)
 			}
 			if localCAIssuerRefused(joinErr) {
+				pendingRescue = captureRescue(RescueReasonLocalCA, joinErr)
 				return refuseBootLocalCA(joinErr)
 			}
 			var tb textbuf.Buffer
 			tb.Str("error: external plugin schema: ").Err(joinErr).Byte('\n')
 			tb.StdErr() //nolint:errcheck // the process is exiting on the next line
 			logStartupFailure("external plugin schema", joinErr)
-			if caConfigErr != nil && ConfigRefused != nil {
-				ConfigRefused(caConfigErr)
+			if caConfigErr != nil {
+				if ConfigRefused != nil {
+					ConfigRefused(caConfigErr)
+				} else {
+					pendingRescue = captureRescue(RescueReasonLocalCA, caConfigErr)
+				}
 			}
 			// declarations is set when the plugins ran and their modules
 			// were refused, which is a verdict on the config; it is nil when
@@ -628,6 +701,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				pluginserver.RecordRefusedSchemaStop(joinErr)
 				if ConfigRefused != nil {
 					ConfigRefused(joinErr)
+				} else {
+					pendingRescue = captureRescue(RescueReasonPluginSchema, joinErr)
 				}
 			}
 			return 1
@@ -658,7 +733,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var recovered *recoveredBootConfig
 	loadResult, err := zeconfig.ReadConfigForStart(string(data), configPath, plugins)
 	if err != nil {
-		if recoverableLoadError(err) && store != nil && newerConfig(data) {
+		if recoverableLoadError(err) && store != nil && activeRescue.Load() == nil && newerConfig(data) {
 			var recoveryErr error
 			recovered, recoveryErr = recoverBootConfig(store, configPath, data, plugins, caRoot)
 			if recoveryErr != nil {
@@ -674,8 +749,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			// command that fixes it, beside the refusal. No plugin's missing
 			// schema explains any other refusal, so they are named only
 			// beside the refusal of a name no schema defines.
+			unknownFromFailedPlugin := false
 			if zeconfig.RefusesUnknownNode(err) && firstPassErr == nil {
 				schemaless := schemalessPlugins(firstPass.External, declarations)
+				unknownFromFailedPlugin = hasFailedDeclaration(declarations)
 				for _, declared := range schemaless {
 					pluginserver.ReportUndeclaredSchema(declared.Name, pluginserver.SchemalessRefusal(declared))
 				}
@@ -692,6 +769,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			logStartupFailure("load config", err)
 			if ConfigRefused != nil {
 				ConfigRefused(err)
+			} else if !unknownFromFailedPlugin {
+				pendingRescue = captureRescue(RescueReasonLoadConfig, err)
 			}
 			return 1
 		}
@@ -728,6 +807,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		slogutil.Logger("hub").LogAttrs(context.Background(), slog.LevelError, refusal.Problem(), refusal.LogAttrs(
 			slog.String("code", diagnostic.CodeConfigHubInvalid),
 			slog.String("stage", "plugin hub config"))...)
+		pendingRescue = captureRescue(RescueReasonPluginHub, hubErr)
 		return 1
 	}
 	var caSource zepki.LocalCASource
@@ -739,6 +819,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		if sourceErr != nil {
 			if ConfigRefused != nil {
 				ConfigRefused(sourceErr)
+			} else {
+				pendingRescue = captureRescue(RescueReasonLocalCA, sourceErr)
 			}
 			return refuseBootLocalCA(sourceErr)
 		}
@@ -785,7 +867,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// recovery, data holds the rollback re-stamped with this binary's release,
 	// and scanning it would skip every evolution the rollback is owed.
 	evolveLogger := slogutil.Logger("hub.evolve")
-	saveToStore := len(loadResult.ExcludedBlocks) == 0 && len(loadResult.ExcludedDataPlane) == 0
+	saveToStore := activeRescue.Load() == nil && len(loadResult.ExcludedBlocks) == 0 && len(loadResult.ExcludedDataPlane) == 0
 	outcome, evolveErr := applyEvolutions(evolveLogger, store, configPath, data, loadResult.Tree, loadResult.StampRelease, saveToStore)
 	if evolveErr != nil {
 		var b textbuf.Buffer
@@ -793,6 +875,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			"an older config is rewritten at start before it is applied, and that rewrite failed",
 			"run ze config migrate --dry-run "+configPath+" to see the failing transformation").Error()).Byte('\n')
 		b.StdErr() //nolint:errcheck // terminal output, advisory
+		pendingRescue = captureRescue(RescueReasonSchemaEvolution, evolveErr)
 		return 1
 	}
 	loadResult.Tree = outcome.tree
@@ -822,6 +905,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 
+	activateAndReportRescue(store, configPath, loadResult, slogutil.Logger("hub.config"), os.Stderr)
+
 	// show mtu defaults its reference address to the first name server. The
 	// list is published from the post-evolution tree here, before the API
 	// server starts any plugin, so no command a plugin dispatches at startup
@@ -836,7 +921,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// (storage.BootRecord). A crash before it lands loses nothing: the next
 	// start reads the same source and records it then.
 	var bootRecord *storage.BootRecord
-	if store != nil && configPath != "" && configPath != "-" {
+	if store != nil && configPath != "" && configPath != "-" && activeRescue.Load() == nil {
 		var deferErr error
 		bootRecord, deferErr = storage.DeferBootRecord(store, data)
 		if deferErr != nil {
@@ -1362,7 +1447,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		defer storagecli.InstallDataRPC(nil)
 	}
 	commandregistry.SetRuntimeConfigCommit(func(path string, expected, content []byte) error {
-		return commitRuntimeConfig(store, configPath, path, expected, content, reloadAfterCommit, daemonConfirmWindow.Load())
+		return commitRuntimeConfig(store, confirm.WriteChange, configPath, path, expected, content, reloadAfterCommit, daemonConfirmWindow.Load())
 	})
 	defer commandregistry.SetRuntimeConfigCommit(nil)
 

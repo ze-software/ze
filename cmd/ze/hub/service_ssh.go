@@ -279,10 +279,13 @@ func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbac
 		return apiServer.HandleAdHocPluginSession(reader, writer)
 	})
 	sshSrv.SetLoginWarnings(func() []contract.LoginWarning {
+		var warnings []contract.LoginWarning
+		if w, ok := rescueLoginWarning(); ok {
+			warnings = append(warnings, contract.LoginWarning{Message: w.Message, Command: w.Command})
+		}
 		bw := callbacks.CollectLoginWarnings(apiServer.Reactor())
-		warnings := make([]contract.LoginWarning, len(bw))
-		for i, w := range bw {
-			warnings[i] = contract.LoginWarning{Message: w.Message, Command: w.Command}
+		for _, w := range bw {
+			warnings = append(warnings, contract.LoginWarning{Message: w.Message, Command: w.Command})
 		}
 		return warnings
 	})

@@ -57,9 +57,16 @@ func startConfirmWindow(store storage.Storage, configPath string, reload func() 
 	if configPath == "" || configPath == "-" {
 		return nil
 	}
-	recorder := &announcingRecorder{Recorder: confirm.NewStoreRecorder(store, configPath)}
+	recorder := &announcingRecorder{
+		Recorder:   confirm.NewStoreRecorder(store, configPath),
+		store:      store,
+		configPath: configPath,
+	}
 	window := confirm.NewWindow(confirmRevert(store, configPath, reload), recorder)
 	recorder.trial = window.Trial // Before the first request to the window, which its worker reads.
+	if activeRescue.Load() != nil {
+		window.SetRescueGate(newRescueGate(store))
+	}
 	if reg := registry.GetMetricsRegistry(); reg != nil {
 		confirm.SetPanicMetrics(reg)
 	}
@@ -72,14 +79,21 @@ func startConfirmWindow(store storage.Storage, configPath string, reload func() 
 // window learns the end from here.
 type announcingRecorder struct {
 	confirm.Recorder
-	trial func() uint64
+	store      storage.Storage
+	configPath string
+	trial      func() uint64
 }
 
-// Clear deletes the record and then publishes the end of the window. An error
-// of the event does not keep the window open: its record is gone.
+// Clear deletes the record, moves the recovery pointer to the settled active
+// version (unless in rescue mode), and then publishes the end of the window.
+// An error of the event or pointer update does not keep the window open: its
+// record is gone.
 func (r *announcingRecorder) Clear() error {
 	if err := r.Recorder.Clear(); err != nil {
 		return err
+	}
+	if recErr := recordRecoveryIfSettled(r.store, r.configPath, nil); recErr != nil {
+		slogutil.Logger("hub").Warn("confirmed commit: could not record recovery config pointer after window ended", "source", r.configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 	bus := registry.GetEventBus()
 	if bus == nil {

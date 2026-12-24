@@ -275,7 +275,11 @@ func signalReload(ctx context.Context, s *pluginserver.Server, eng *engine.Engin
 	if err := stageSIGHUPCandidate(store, configPath); err != nil {
 		return err
 	}
-	return doReloadContext(ctx, reloadSourceSignal, s, eng, cp, store, configPath, load, lm)
+	err := doReloadContext(ctx, reloadSourceSignal, s, eng, cp, store, configPath, load, lm)
+	if err != nil {
+		updateRescueMarkOnRefusal(configPath, err)
+	}
+	return err
 }
 
 // awaitConfigTransaction waits for the config transaction holding the lock to
@@ -618,15 +622,27 @@ const (
 // promoteReloadCandidate promotes the candidate a successful reload applied,
 // by the rule its source owns.
 func promoteReloadCandidate(source reloadSource, store storage.Storage, configPath string) error {
+	var err error
 	switch source {
 	case reloadSourceCommit:
-		return promoteConfigCandidate(store, configPath)
+		err = promoteConfigCandidate(store, configPath)
 	case reloadSourceSignal:
-		return promoteSignalCandidate(store, configPath)
+		err = promoteSignalCandidate(store, configPath)
 	case reloadSourceUnspecified:
 		panic("BUG: reload promotion with an unspecified source")
+	default:
+		panic("BUG: reload promotion with an unknown source")
 	}
-	panic("BUG: reload promotion with an unknown source")
+	if err != nil {
+		return err
+	}
+	if activeRescue.Load() != nil {
+		endRescue(store, daemonConfirmWindow.Load())
+	}
+	if recErr := recordRecoveryIfSettled(store, configPath, daemonConfirmWindow.Load()); recErr != nil {
+		slogutil.Logger("hub.reload").Warn("could not record recovery config pointer after reload", "source", configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
+	}
+	return nil
 }
 
 // promotionRefusal answers a reload whose runtime applied and whose candidate

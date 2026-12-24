@@ -1602,7 +1602,7 @@ func (e *Editor) deleteLive() {
 // The window's refusal names its owner; that owner's refusal also points to
 // `commit abort`, which ends the window.
 func (e *Editor) Rollback(backupPath string) error {
-	err := confirm.WriteOutside(e.daemonWindow(), func() error {
+	err := confirm.WriteOutside(e.daemonWindow(), confirm.WriteChange, func() error {
 		return e.rollback(backupPath)
 	})
 	var other *confirm.OtherUserError

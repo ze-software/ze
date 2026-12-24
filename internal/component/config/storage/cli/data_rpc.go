@@ -303,7 +303,7 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 		window = target.Window()
 	}
 	var stamp string
-	writeErr := confirm.WriteOutside(window, func() error {
+	writeErr := confirm.WriteOutside(window, confirm.WriteReplacement, func() error {
 		var restoreErr error
 		if hasInputs {
 			stamp, restoreErr = target.RestoreWithInputs(ctx, selected)
@@ -313,6 +313,9 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 		return restoreErr
 	})
 	if writeErr != nil {
+		if refusal, rescued := confirm.RescueRefusal(writeErr); rescued {
+			return zePlugin.OperatorErrorResponse(refusal)
+		}
 		return dataRefusal(fmt.Errorf("request data restore: %w", writeErr))
 	}
 	return &zePlugin.Response{

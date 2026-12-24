@@ -151,7 +151,7 @@ func StageMachineCandidateOver(store Storage, configPath string, data []byte, st
 		return "", err
 	}
 	defer func() { err = releaseGuard(guard, err) }()
-	active, err := ReadActiveConfigWithGuard(store, guard, configPath)
+	active, err := ReadAuthorityConfigWithGuard(store, guard, configPath)
 	if err != nil {
 		return "", fmt.Errorf("read the active configuration of %s: %w", configPath, err)
 	}
@@ -302,7 +302,7 @@ func readSourceLocked(store Storage, guard WriteGuard, configPath string) ([]byt
 		}
 		return os.ReadFile(configPath) //nolint:gosec // explicit operator-supplied config
 	case ConfigSourceStored:
-		return ReadActiveConfigWithGuard(store, guard, configPath)
+		return ReadAuthorityConfigWithGuard(store, guard, configPath)
 	case ConfigSourceStdin:
 		return nil, errors.New("stdin configuration has no reload source")
 	case ConfigSourceUnspecified:
@@ -313,10 +313,22 @@ func readSourceLocked(store Storage, guard WriteGuard, configPath string) ([]byt
 }
 
 // ReadActiveConfigWithGuard is ReadActiveConfig under a configuration guard.
-// The caller MUST hold a guard from store and retain it while consuming the
-// returned bytes. AcquireLock already waits for a pending boot record.
+// During a rescue it returns the running (earlier) version bytes. The caller
+// MUST hold a guard from store and retain it while consuming the returned
+// bytes. AcquireLock already waits for a pending boot record.
 // Not safe for concurrent use with another operation on that guard.
 func ReadActiveConfigWithGuard(store Storage, guard WriteGuard, configPath string) ([]byte, error) {
+	if running, _, active := rescueRunningConfigFor(store, configPath); active {
+		return running, nil
+	}
+	return ReadAuthorityConfigWithGuard(store, guard, configPath)
+}
+
+// ReadAuthorityConfigWithGuard reads the real stored active version under a
+// configuration guard, bypassing any rescue running overlay. The caller MUST
+// hold a guard from store and retain it while consuming the returned bytes.
+// Not safe for concurrent use with another operation on that guard.
+func ReadAuthorityConfigWithGuard(store Storage, guard WriteGuard, configPath string) ([]byte, error) {
 	stamp, ok, err := readPointerLocked(store, guard, configPath, pointerActive)
 	if err != nil {
 		return nil, err
@@ -623,7 +635,7 @@ func HasActivePointer(store Storage, configPath string) (bool, error) {
 //
 // While the boot record is pending (boot_record.go) the bound name answers the
 // bytes the daemon booted from: they are the accepted configuration before
-// they are durable.
+// they are durable. During a rescue it answers the running (earlier) version.
 func ReadActiveConfig(store Storage, configPath string) ([]byte, error) {
 	data, _, _, err := ReadActiveConfigStamped(store, configPath)
 	return data, err
@@ -636,8 +648,30 @@ func ReadActiveConfig(store Storage, configPath string) ([]byte, error) {
 // points at, and a rollback points again at a version written earlier, whose
 // stamp is that earlier time. stamped is false when no stamp describes the
 // bytes: no active pointer (the plain file), or a pending boot record (the
-// bytes the daemon booted from, not yet a version).
+// bytes the daemon booted from, not yet a version). During a rescue it answers
+// the running (earlier) version and its stamp.
 func ReadActiveConfigStamped(store Storage, configPath string) (data []byte, stamp time.Time, stamped bool, err error) {
+	if booted, pending := pendingBootConfig(store, configPath); pending {
+		return booted, time.Time{}, false, nil
+	}
+	if running, runningStamp, active := rescueRunningConfigFor(store, configPath); active {
+		return running, runningStamp, !runningStamp.IsZero(), nil
+	}
+	return ReadAuthorityConfigStamped(store, configPath)
+}
+
+// ReadAuthorityConfig reads the real stored active version, bypassing any
+// rescue running overlay. Callers that judge the text on trial (reload,
+// managed hold, pre-replace comparison) MUST use this or ReadConfigSource.
+func ReadAuthorityConfig(store Storage, configPath string) ([]byte, error) {
+	data, _, _, err := ReadAuthorityConfigStamped(store, configPath)
+	return data, err
+}
+
+// ReadAuthorityConfigStamped is ReadAuthorityConfig that also answers the
+// stamp of the version the active pointer names, bypassing any rescue running
+// overlay.
+func ReadAuthorityConfigStamped(store Storage, configPath string) (data []byte, stamp time.Time, stamped bool, err error) {
 	if booted, pending := pendingBootConfig(store, configPath); pending {
 		return booted, time.Time{}, false, nil
 	}

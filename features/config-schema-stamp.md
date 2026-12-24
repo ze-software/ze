@@ -18,4 +18,4 @@
 
 ## Description
 
-Config files carry a schema version stamp. When a config written by a newer release fails to load at startup, recovery keeps it in history, walks the rollback versions newest first, skips those a newer release wrote, loads the first that parses, and re-stamps it with this release. No field is pruned. <!-- source: internal/component/config/stamp.go -- RecoverConfig -->
+Config files carry a schema version stamp. When a config written by a newer release fails to load at startup, recovery keeps it in history, walks the rollback versions newest first, skips those a newer release wrote, loads the first that parses, and re-stamps it with this release. No field is pruned. Downgrade recovery runs before the earlier-configuration start path (`features/config-rescue.md`), which takes over when a `ze:validate` refusal or another text refusal stops startup. <!-- source: internal/component/config/stamp.go -- RecoverConfig -->

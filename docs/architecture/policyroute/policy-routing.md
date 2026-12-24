@@ -21,18 +21,20 @@ can read sourced and packet sets.
 
 ## Decisions
 
-### A plugin with `policy/route[*]` service-block scoping
+### A plugin without `policy/route[*]` service-block scoping
 
 <!-- source: internal/plugins/policyroute/register.go -- init, configRoot, configRootPolicy -->
 
 Policy routing registers as a plugin, like static routes. It owns the nested
 root `policy/route` (so a `policy {}` block holding only filters or groups does
 not auto-load policy routing), reads `policy` through `ConfigReads`, and
-depends on the firewall component for nftables backend access. Its `init()`
-registers `policy/route[*]` as a service block (`config.RegisterServiceBlock`),
-so an invalid group reference inside one policy route excludes only that policy
-route at startup with its original cause and fix while other valid policy routes
-stay installed.
+depends on the firewall component for nftables backend access. It does not
+register `policy/route[*]` as a service block (`config.RegisterServiceBlock`):
+a refused policy route or an invalid group reference inside one policy route
+never excludes that route at startup. Instead, startup treats it as a refused
+configuration text and runs the earlier configuration recorded on this router
+(`docs/architecture/hub-architecture.md`, "Starting from an earlier accepted
+configuration").
 
 ### One `ze_pr` table for every policy
 

@@ -47,7 +47,7 @@ These answers cover what Ze does, its release status, and what adopting it invol
       <details class="faq-card cat-meta" id="today">
         <summary>What can Ze actually do today?</summary>
         <div>
-          <p>Ze implements BGP and manages Linux interfaces and forwarding tables. You can change configuration through SSH, a web interface, or APIs, review and commit those changes, and roll them back. It also provides monitoring and a plugin system.</p>
+          <p>Ze implements BGP and manages Linux interfaces and forwarding tables. You can change configuration through SSH, a web interface, or APIs, review and commit those changes, and roll them back. If startup refuses the current configuration text, Ze also starts the last configuration version that ran on the router and reports the refusal until a corrected configuration is accepted. It also provides monitoring and a plugin system.</p>
           <p>OSPF, IS-IS, MPLS, firewall, VPN, PPPoE, and L2TP code also exists, but those areas remain experimental. Use the <a href="../features/">feature catalog</a> for current status instead of treating this answer as a compatibility matrix.</p>
         </div>
       </details>

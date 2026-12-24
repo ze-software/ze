@@ -5378,6 +5378,28 @@ The Junos row is what another vendor does when a boot refuses its configuration
 | A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix. Each prefix of the group then becomes a route-matching entry that carries the written entry's `ge` and `le` bounds, or matches its exact length when neither is set, and a group that holds both families yields entries of both. A prefix-list stays the route-filter concept: it matches a route by its prefix and length, while an address group stays a list of addresses and prefixes. Relayed by the main session as Thomas's ruling of 2026-12-11; no words of his were transcribed for it. | A group named by an entry matching with any bounds other than that entry's own `ge` and `le`; copying a group's prefixes into prefix-list entries by hand or by a converter; replacing a prefix-list by an address group, or an address group by a prefix-list | plan/records/ruling-policy-address-group-everywhere.md | 2026-12-11 |
 | Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already uses, and raises the warning `doctor-bgp-router-id-shared`, which names both neighbors and the fix. Approved by Thomas in answer to the question whether Ze should accept that session by default and log a warning. The agent's reading for the leaf `bgp session allow-shared-router-id`: absent accepts and warns, `true` accepts with no warning, `false` refuses with Bad BGP Identifier. | A default that refuses one router's IPv6 session because its IPv4 session is up, or one that accepts two neighbors with one router-id and says nothing. | plan/records/ruling-shared-router-id-default.md | 2026-12-22 |
 | Ze never starts with a policy route (`policy route`) left out because its configuration was refused, and refusing to start is not the answer either: Ze gets a rescue feature, as Junos has, and runs an earlier configuration that it accepts. Asked whether Ze should start without the refused route, Thomas answered (voice-transcribed): "start it and traffic goes where it should not, none one notice and your security is fucked up. break and the problem is noticed and fixed." Then: "not starting is not right. but changing the traffic is not right neither. what are other vendor doing ?" After he was shown that Junos activates a rescue configuration, and a proposal that Ze run the last configuration it accepted: "Should create a spec for the rescue feature because that's a real good thing we need from this discussion". Which earlier configuration runs, and what happens when none is accepted, is the design of that spec and awaits his approval. | Starting Ze with a policy route left out because its configuration was refused. | plan/release/fixes/spec-start-from-an-accepted-configuration.md | 2026-12-23 |
+| The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path: a service that fails a post-parse check (other than a policy route) is still left out alone, and essential services are still never left out or cut down. When startup refuses the configuration text itself (including a refused value inside an additional or essential service, or a missing group in a policy route), Ze executes itself once and runs the last configuration that ran on this router whole (or with whatever that earlier version itself left out), reports it under `doctor-config-rescue`, leaves the refused text untouched, and exits 1 only when no earlier version is recorded or that version is refused too. A plugin that fails while it starts still stops startup as before. | Exiting 1 on a refused startup configuration text when an earlier accepted configuration is recorded and valid; leaving out a policy route whose check failed; running an essential service cut down; reporting internal terminology instead of "earlier configuration" outside `doctor-config-rescue`. | plan/release/fixes/spec-start-from-an-accepted-configuration.md | 2026-12-24 |
+
+<!-- source: internal/component/config/storage/recovery.go -- ReadRecoveryConfig, RecordActiveAsRecovery -->
+<!-- source: internal/component/config/storage/boot_record.go -- BootRecord.covers -->
+<!-- source: cmd/ze/hub/rescue.go -- BuildRescueMark, newRescueGate, endRescue, recordRecoveryIfSettled -->
+<!-- source: cmd/ze/hub/register_config_rescue.go -- init -->
+<!-- source: cmd/ze/hub/rescue_report.go -- buildRescueReport, activateAndReportRescue -->
+<!-- source: cmd/ze/hub/doctor_codes.go -- codeDoctorConfigRescue -->
+<!-- source: cmd/ze/hub/confirm_window.go -- startConfirmWindow, announcingRecorder -->
+<!-- source: cmd/ze/hub/managed.go -- wireManagedCommit -->
+<!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
+<!-- source: cmd/ze/ze_core_start_recovery.go -- execRescueOrReport -->
+<!-- source: internal/core/env/env.go -- StartupEnviron -->
+<!-- source: pkg/zefs/keys.go -- KeyConfigRecovery -->
+<!-- source: internal/plugins/policyroute/register.go -- init -->
+<!-- source: internal/component/managed/baseline.go -- activeConfigStamped -->
+<!-- source: internal/component/config/confirm/confirm.go -- WriteKind, ErrWriteKindUnspecified -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- restoreSelectedConfigFromSource -->
+<!-- source: internal/component/config/storage/cli/data_rpc_config.go -- importDaemonConfig -->
+<!-- source: internal/component/config/storage/cli/data_rpc_rollback.go -- rollbackDaemonConfig -->
+<!-- source: internal/component/cli/testing/fixture.go -- headlessDaemon.commitOutOfBand -->
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager.Commit -->
 
 ---
 

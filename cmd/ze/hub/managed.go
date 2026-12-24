@@ -39,7 +39,7 @@ func wireManagedCommit(client *managed.ClientConfig, store storage.Storage, conf
 		if window != nil {
 			open = window()
 		}
-		return confirm.WriteOutside(open, func() error {
+		return confirm.WriteOutside(open, confirm.WriteHubPush, func() error {
 			return applyManagedPush(store, configPath, func() error {
 				_, err := storage.StageMachineCandidateOver(store, configPath, data, time.Now(), check)
 				return err

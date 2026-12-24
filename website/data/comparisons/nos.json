@@ -2230,6 +2230,15 @@
           }
         },
         {
+          "feature": "Refused configuration at start",
+          "notes": "Ze runs the last configuration version that ran on the router (the recovery pointer), leaves the refused text untouched, refuses commits, and reports `doctor-config-rescue`. For context outside this matrix, Junos activates an operator-saved rescue configuration when boot cannot activate the current configuration (`UI_DEVICE_IN_RECOVERY_MODE`, `docs/architecture/core-design.md` Facts).",
+          "cells": {
+            "ze": {"status": "Yes", "qualification": "(runs last accepted version automatically)", "explanation": "Added after snapshot 3451913435 in cmd/ze/hub/rescue.go, cmd/ze/hub/rescue_report.go, and cmd/ze/ze_core_start_recovery.go.", "reviewed": "2026-12-24"},
+            "vyos": {"status": "Not checked", "reviewed": "2026-12-24"},
+            "free": {"status": "Not checked", "reviewed": "2026-12-24"}
+          }
+        },
+        {
           "feature": "Config diff/compare",
           "notes": "Evidence exists for all three.",
           "cells": {

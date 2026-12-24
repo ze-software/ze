@@ -135,7 +135,7 @@ func (d *headlessDaemon) commitOutOfBand(fixture editorFixture) error {
 			"commit publishes into the active configuration of the test's config file",
 			"option=file:path=test.conf")
 	}
-	return confirm.WriteOutside(d.window, func() (err error) {
+	return confirm.WriteOutside(d.window, confirm.WriteChange, func() (err error) {
 		ed, err := cli.NewEditorWithStorage(d.store, d.configPath)
 		if err != nil {
 			return err

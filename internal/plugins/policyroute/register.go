@@ -38,9 +38,6 @@ const pluginName = "policy-routes"
 
 func init() {
 	config.MustRegisterMisplacedBlock([]string{"policy", "route", "rule"}, "from", "when")
-	if err := config.RegisterServiceBlock("policy/route[*]", "policy route"); err != nil {
-		panic("BUG: policy-routes: service block registration failed: " + err.Error())
-	}
 	if err := tx.RegisterOperationDecomposer(configRoot, decomposePolicyOperations, operationFurtherRoots...); err != nil {
 		panic("BUG: policy-routes: operation decomposer registration failed: " + err.Error())
 	}

@@ -171,7 +171,7 @@ func TestExplicitRuntimeCommitPublishesBothAuthorities(t *testing.T) {
 	if err := initializeConfigSource(store, path, before); err != nil {
 		t.Fatal(err)
 	}
-	err := commitRuntimeConfig(store, path, path, before, after, func() error {
+	err := commitRuntimeConfig(store, confirm.WriteChange, path, path, before, after, func() error {
 		return promoteConfigCandidate(store, path)
 	}, nil)
 	if err != nil {
@@ -220,7 +220,7 @@ func TestExplicitRuntimeCommitOnAMemoryStore(t *testing.T) {
 	if err := initializeConfigSource(store, path, before); err != nil {
 		t.Fatal(err)
 	}
-	err := commitRuntimeConfig(store, path, path, before, after, func() error {
+	err := commitRuntimeConfig(store, confirm.WriteChange, path, path, before, after, func() error {
 		return promoteConfigCandidate(store, path)
 	}, nil)
 	if err != nil {
@@ -271,7 +271,7 @@ func TestRuntimeCommitRefusedDuringConfirmWindow(t *testing.T) {
 	}
 
 	reloaded := false
-	err := commitRuntimeConfig(store, path, path, before, after, func() error {
+	err := commitRuntimeConfig(store, confirm.WriteChange, path, path, before, after, func() error {
 		reloaded = true
 		return promoteConfigCandidate(store, path)
 	}, window)

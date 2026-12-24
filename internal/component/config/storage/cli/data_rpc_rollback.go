@@ -89,7 +89,7 @@ func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarge
 	var selected storage.VersionInfo
 	var stamp string
 	var refusalErr error
-	err := confirm.WriteOutside(window, func() error {
+	err := confirm.WriteOutside(window, confirm.WriteReplacement, func() error {
 		// The live worker excludes window opens during this stored-record
 		// check, giving the same ownership guarantee as an offline writer.
 		return confirm.WriteOutsideRecorded(target.Store, target.ConfigPath, func() error {
@@ -140,6 +140,9 @@ func configRolledBack(name string, revision int, selected storage.VersionInfo, s
 // own.
 func configRollbackRefusal(problem string, cause error) *zePlugin.Response {
 	if refusal, given := storage.FreezeRefusal(cause); given {
+		return zePlugin.OperatorErrorResponse(refusal)
+	}
+	if refusal, rescued := confirm.RescueRefusal(cause); rescued {
 		return zePlugin.OperatorErrorResponse(refusal)
 	}
 	return zePlugin.OperatorErrorResponse(opererr.Wrap(cause,

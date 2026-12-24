@@ -320,7 +320,8 @@ When the check fails, the config is not applied:
 - **At startup, with a plugin compiled into Ze,** the peer or group whose chain
   holds the reference is not started. Ze reports it with the fix, in the log and
   in `ze doctor`, and runs the others. When the chain of the `bgp` block itself
-  holds it, ze does not start.
+  holds it, Ze runs the earlier configuration recorded on this router under
+  `doctor-config-rescue`, or exits 1 when no earlier accepted version can run.
 - **At startup, with any other plugin,** ze does not start. The plugin is refused
   at its first stage, whatever its failure policy, and ze exits with the reason
   and the fix.

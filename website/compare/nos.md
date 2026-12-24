@@ -244,6 +244,7 @@ The scope of the evidence matters for these features.
 
 ### Gaps and unclear items
 
+- **Ze refused configuration at start:** After snapshot `3451913435`, Ze starts the last configuration version that ran on the router (`recovery` pointer), leaves the refused text untouched, refuses commits, and reports `doctor-config-rescue` (`cmd/ze/hub/rescue.go`, `cmd/ze/hub/rescue_report.go`, `cmd/ze/ze_core_start_recovery.go`). VyOS and freeRtr were not checked for this row. Outside this matrix, Junos activates an operator-saved rescue configuration when boot cannot activate the current configuration (`UI_DEVICE_IN_RECOVERY_MODE`, `docs/architecture/core-design.md` Facts).
 - The [Ze SSH server](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/cmd/ze/hub/service_ssh.go#L190-L204) registers a configuration upload subsystem and has no NETCONF handler.
 - **Ze commit-confirm without a daemon:** `commit confirmed` works in daemon sessions and in file mode. A session editor refuses it when no daemon runs that configuration ([commit_window.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/cli/commit_window.go) `errCommitConfirmedNeedsDaemon`).
 - VyOS generates commands from its [service definitions](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions). These provide no gNMI or NETCONF server option.

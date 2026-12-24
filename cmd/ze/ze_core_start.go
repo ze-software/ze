@@ -216,6 +216,19 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 		}
 	}
 
+	// Consume and remove any private rescue handoff mark BEFORE startprep,
+	// privilege drop, or plugin start so no child process ever inherits it.
+	rescueMark, inRescue, rescueErr := hub.TakeRescueMark()
+	if rescueErr != nil {
+		crashlog.Init()
+		fmt.Fprintln(os.Stderr, "error:", rescueErr.Error())
+		return 1
+	}
+	if inRescue {
+		hub.SetActiveRescue(&hub.RescueState{Mark: *rescueMark})
+		defer hub.SetActiveRescue(nil)
+	}
+
 	// The registered start steps run before the store is opened and before
 	// anything enumerates interfaces: bootstrapFromDiscovery below and the
 	// iface component's apply in hub.Run both list the NICs, and a step may
@@ -256,7 +269,7 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			fmt.Fprintf(os.Stderr, "error: resolve config path: %v\n", err)
 			return 1
 		}
-		if os.Getuid() == 0 {
+		if os.Getuid() == 0 && !inRescue {
 			if data, readErr := os.ReadFile(configPath); readErr == nil { //nolint:gosec // operator-supplied config path
 				if cfg := earlyDropConfigFromBytes(data, configPath); cfg.User != "" {
 					if dropErr := privilege.Drop(cfg); dropErr != nil {
@@ -340,14 +353,19 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 			}
 		}
 
-		applied, preChange := checkPushedConfig(store, configName, plugins)
-		writeConfigActiveHash(store, configName)
+		if !inRescue {
+			applied, preChange := checkPushedConfig(store, configName, plugins)
+			writeConfigActiveHash(store, configName)
 
-		if applied {
-			hr := newHealthRevert(store, configName)
-			hr.Start(preChange)
-			defer hr.Wait()
-			hub.PeerLifecycleCallback = hr
+			if applied {
+				hr := newHealthRevert(store, configName)
+				hr.Start(preChange)
+				defer func() {
+					hr.Cancel()
+					hr.Wait()
+				}()
+				hub.PeerLifecycleCallback = hr
+			}
 		}
 
 		// No config-type gate on --web. Every config the YANG schema accepts runs on

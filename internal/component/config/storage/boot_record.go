@@ -90,15 +90,9 @@ func (r *BootRecord) finish(err error) {
 	})
 }
 
-// covers reports whether a lock or read of path concerns the bound name. It
-// compares the store key each path resolves to (resolveKey), not the base name
-// alone, so a namespaced key that merely ends in the same name (meta/.../ze.conf)
-// is not mistaken for the configuration, and file/active/<name> is.
+// covers reports whether a lock or read of path concerns the bound name.
 func (r *BootRecord) covers(path string) bool {
-	if path == "" {
-		return false
-	}
-	return resolveKey(path) == resolveKey(r.bound.path)
+	return r.bound.covers(path)
 }
 
 // await is the write gate: nil once the record landed, its failure if it
