@@ -23,7 +23,7 @@ testpass
 $PORT2
 EOF_INIT
 
-tmpfs=bad.conf:refused=config-syntax:terminator=EOF_BAD
+tmpfs=bad.conf:refused=config-parse:terminator=EOF_BAD
 system {
 	host bad-router;
 	authentication {

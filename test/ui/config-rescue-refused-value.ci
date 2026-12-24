@@ -47,7 +47,7 @@ environment {
 }
 EOF_GOOD
 
-tmpfs=bad.conf:terminator=EOF_BAD
+tmpfs=bad.conf:refused=config-parse:terminator=EOF_BAD
 system {
 	host bad-router;
 	authentication {
