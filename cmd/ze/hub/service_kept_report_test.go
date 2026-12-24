@@ -5,6 +5,8 @@ package hub
 
 import (
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,4 +44,47 @@ func TestKeptBlockReportSaysWhatItDoes(t *testing.T) {
 	diag = serviceNotStartedDiagnostic(excludedBlockReport(block, "ze.conf"))
 	require.Contains(t, diag.Message, "a value is refused")
 	require.Contains(t, diag.Fix, "`system guard noc`")
+}
+
+// TestClearKeptServicesNotStartedPreservesRestartRequired checks that an
+// accepted strict reload clears startup records for kept/closed blocks while
+// keeping records that still require a restart.
+//
+// VALIDATES: AC-15 of spec-ipsec-local-address-explicit — once the correcting
+// commit reloads cleanly, doctor-service-not-started clears for held peers,
+// while dropped blocks, left-out definitions, and notStarted services stay.
+// PREVENTS: stale kept-block doctor reports remaining forever after reload, or
+// clearing unrelated restart-required diagnostics.
+func TestClearKeptServicesNotStartedPreservesRestartRequired(t *testing.T) {
+	resetServicesNotStarted()
+	t.Cleanup(resetServicesNotStarted)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
+		Service:    "IPsec VPN held-missing",
+		Path:       "vpn/ipsec/site-to-site/peer[held-missing]",
+		KeptEffect: "peer is kept in the configuration and not started",
+		Cause:      opererr.New("local-address is not set", "Ze opens this connection", "set vpn ipsec site-to-site peer held-missing local-address auto"),
+	}, "ze.conf"))
+	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
+		Service: "web server",
+		Path:    "environment/web",
+		Cause:   errors.New("dropped block"),
+	}, "ze.conf"))
+	reportServiceNotStarted(log, io.Discard, excludedBlockReport(zeconfig.ExcludedBlock{
+		Service:    "prefix-list bad",
+		Path:       "policy/prefix-list[bad]",
+		Definition: true,
+		Key:        "bad",
+		Cause:      errors.New("bad definition"),
+	}, "ze.conf"))
+	reportServiceNotStarted(log, io.Discard, notStarted("MCP server", opererr.New("cannot start", "bad port", "fix port")))
+
+	clearKeptServicesNotStarted(log)
+
+	remaining := servicesNotStartedSnapshot()
+	require.Len(t, remaining, 3)
+	require.Equal(t, "web server", remaining[0].service)
+	require.Equal(t, "prefix-list bad", remaining[1].service)
+	require.Equal(t, "MCP server", remaining[2].service)
 }

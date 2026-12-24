@@ -60,6 +60,9 @@ type serviceNotStarted struct {
 	effect string
 	// problem is what is wrong, why, and the fix.
 	problem *opererr.Error
+	// clearedByReload reports whether an accepted strict reload resolves this
+	// record, as for a kept/closed block that stays in the tree until corrected.
+	clearedByReload bool
 }
 
 func (d serviceNotStarted) doctorCode() string {
@@ -228,9 +231,10 @@ func configBlockDisplay(path string) string {
 func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) serviceNotStarted {
 	if block.KeptEffect != "" {
 		return serviceNotStarted{
-			service: block.Service,
-			effect:  block.KeptEffect + keepsRunning,
-			problem: keptBlockRefusal(block, configPath),
+			service:         block.Service,
+			effect:          block.KeptEffect + keepsRunning,
+			problem:         keptBlockRefusal(block, configPath),
+			clearedByReload: true,
 		}
 	}
 	if block.Definition {
@@ -263,6 +267,29 @@ func keptBlockRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.
 	}
 	return opererr.New("The "+block.Service+" cannot be used as written.", block.Cause.Error(),
 		"Correct `"+configBlockDisplay(block.Path)+"` as `ze config validate "+configPath+"` reports, then commit.")
+}
+
+// clearKeptServicesNotStarted drops every startup record of a kept/closed block
+// once a strict reload is accepted, because the accepted configuration satisfied
+// the entry checks that held those blocks at start.
+func clearKeptServicesNotStarted(log *slog.Logger) {
+	servicesNotStarted.Lock()
+	keep := 0
+	for _, down := range servicesNotStarted.list {
+		if down.clearedByReload {
+			continue
+		}
+		servicesNotStarted.list[keep] = down
+		keep++
+	}
+	cleared := len(servicesNotStarted.list) - keep
+	clear(servicesNotStarted.list[keep:])
+	servicesNotStarted.list = servicesNotStarted.list[:keep]
+	servicesNotStarted.Unlock()
+	if cleared == 0 {
+		return
+	}
+	log.Info("kept configuration blocks now follow the committed configuration", "cleared", cleared)
 }
 
 func splitExclusionCauses(cause error) []error {

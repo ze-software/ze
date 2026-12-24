@@ -1408,6 +1408,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 				closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
 			}
 		}
+		clearKeptServicesNotStarted(slogutil.Logger("hub.config"))
 		storeAcceptedConfigTree(parsedTree)
 		return acceptReload(true)
 	}
