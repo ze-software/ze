@@ -59,6 +59,10 @@ environment {
 		}
 	}
 }
+fib {
+	kernel {
+	}
+}
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -127,6 +131,10 @@ environment {
 			ip 127.0.0.1;
 			port $PORT2;
 		}
+	}
+}
+fib {
+	kernel {
 	}
 }
 interface {
@@ -199,6 +207,10 @@ environment {
 		}
 	}
 }
+fib {
+	kernel {
+	}
+}
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -261,9 +273,10 @@ cmd=foreground:seq=1:exec=ip netns add zeli$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zeli$PORT:exit=0
 cmd=foreground:seq=3:exec=ip -n zeli$PORT address add 192.0.2.2/24 dev host0:exit=0
 cmd=foreground:seq=4:exec=ip -n zeli$PORT link set dev host0 up:exit=0
-# Ze adds the MPLS guard rule (1011) when its kernel routes start, which can be after the
-# policy is there, and keeps it for good (docs/architecture/mpls/mpls-kernel.md). The lists
-# are taken once it is there, in both families. The watches start before Ze does.
+# The plugin of the kernel routes adds the MPLS guard rule (1011) when it starts, and keeps
+# it for good (docs/architecture/mpls/mpls-kernel.md). Without `fib { kernel { } }` the
+# first reload starts it, so the rule would count as left behind. The lists are taken once
+# it is there, in both families. The watches start before Ze does.
 cmd=background:seq=5:exec=ip -4 monitor rule:name=guard4
 cmd=background:seq=6:exec=ip -6 monitor rule:name=guard6
 # A value of the operator that is not the one of the kernel, so a restore is seen.
