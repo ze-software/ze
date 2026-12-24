@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Chaos MCP Server - Ze</title>
+        <meta name="description" content="Ze documentation: guide/mcp/chaos.md" />
+        <meta property="og:title" content="Chaos MCP Server - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/mcp/chaos.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Chaos MCP Server - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/mcp/chaos.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/mcp/chaos/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/mcp/chaos/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="chaos-mcp-server">Chaos MCP Server</h1>
+    <p><code>./le chaos run</code> includes an MCP (Model Context Protocol) server that lets AI assistants
+query chaos test state, detect problems, and control the chaos scheduler.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#starting">Starting</a></li>
+<li><a href="#ze-mcp-injection">Ze MCP Injection</a></li>
+<li><a href="#tools">Tools</a>
+<ol>
+<li><a href="#chaos-status">chaos_status</a></li>
+<li><a href="#chaos-problems">chaos_problems</a></li>
+<li><a href="#chaos-peers">chaos_peers</a></li>
+<li><a href="#chaos-scenario">chaos_scenario</a></li>
+<li><a href="#chaos-control">chaos_control</a></li>
+<li><a href="#chaos-execute">chaos_execute</a></li>
+</ol></li>
+<li><a href="#watchdog">Watchdog</a>
+<ol>
+<li><a href="#stateful-anomalies-tracked-over-time">Stateful anomalies (tracked over time)</a></li>
+<li><a href="#instant-anomalies-single-event">Instant anomalies (single event)</a></li>
+</ol></li>
+<li><a href="#protocol">Protocol</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="starting">Starting</h2>
+<pre><code class="language-bash">./le chaos run --mcp :8001 --mcp-token mcp-secret-token --web :8000 --peers 4 --routes 1000
+</code></pre>
+<p>The <code>--mcp</code> flag starts an HTTP MCP server on the given address. The <code>--web</code>
+flag is required because the MCP server reads from the web dashboard's shared
+state.</p>
+<p>Every request needs the bearer token, on loopback too. Set it with
+<code>--mcp-token</code>, or with <code>ze.chaos.mcp.token</code> in the environment to keep it out of
+the process arguments. With neither, the run makes a random token and prints it
+on stderr with the header to send:</p>
+<pre><code>le chaos run | MCP token: &lt;token&gt; (send it as Authorization: Bearer &lt;token&gt;)
+</code></pre>
+<p>Use <code>--ai-help</code> to print the tool definitions as JSON (for configuring AI
+clients):</p>
+<pre><code class="language-bash">./le chaos run --ai-help
+</code></pre>
+<h2 id="ze-mcp-injection">Ze MCP Injection</h2>
+<p>The <code>--ze-mcp</code> option starts a separate MCP listener in the Ze daemon.
+For example, this run exposes Ze commands on the loopback address at port 9718.</p>
+<pre><code class="language-bash">./le chaos run --ze-mcp 9718 --mcp-token mcp-secret-token
+</code></pre>
+<p>The scenario generator adds this listener to the Ze configuration, with the
+token of the run as its secret. One token serves both <code>--mcp</code> and <code>--ze-mcp</code>.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true;
+        auth-mode secret;
+        secret "mcp-secret-token";
+        server main {
+            ip 127.0.0.1;
+            port 9718;
+        }
+    }
+}
+</code></pre>
+<h2 id="tools">Tools</h2>
+<h3 id="chaos-status">chaos_status</h3>
+<p>Full snapshot of the chaos test state: peer counts, route counts, convergence
+statistics (min/avg/max/p50/p90/p99 with histogram), per-family convergence,
+throughput, scheduler <code>control</code> state (<code>status</code>, <code>paused</code>, <code>rate</code>), and
+property results.</p>
+<h3 id="chaos-problems">chaos_problems</h3>
+<p>Filtered list of actionable issues. Returns an empty JSON array when healthy.
+Problem types: missing-routes, peer-stuck-down, route-plateau, slow-convergence,
+dropped-events, property-violation.</p>
+<h3 id="chaos-peers">chaos_peers</h3>
+<p>Per-peer detail. Omit the <code>peer</code> argument for a summary of all peers. Provide
+a peer index for full detail including recent chaos history (last 5 actions).</p>
+<h3 id="chaos-scenario">chaos_scenario</h3>
+<p>Static scenario metadata: seed, peer count.</p>
+<h3 id="chaos-control">chaos_control</h3>
+<p>Control chaos scheduling and trigger synchronous faults in both fork and
+<code>--in-process</code> modes. Actions: <code>pause</code>, <code>resume</code>, <code>trigger</code>, <code>rate</code>, <code>stop</code>.
+For <code>trigger</code>, pass <code>chaos-action</code> (any registered action name), optional
+<code>peer</code> (single index) or <code>peers</code> (index list, mutually exclusive with <code>peer</code>),
+and optional <code>params</code> (string map of action parameters such as <code>count</code>,
+<code>cycles</code>, <code>interval</code>, <code>drift</code>, <code>delay</code>, <code>duration</code>, <code>family</code>, <code>iface</code>, <code>addr</code>).
+The call waits for the scheduler's verdict and returns JSON naming <code>dispatched</code>,
+<code>blocked</code> (with reasons), and <code>dropped</code> peers; a trigger that reaches zero peers
+or targets an unknown action or out-of-range peer fails with an MCP tool error.</p>
+<h3 id="chaos-execute">chaos_execute</h3>
+<p>Escape hatch for arbitrary orchestrator commands. Prefer the specific tools
+when possible.</p>
+<h2 id="watchdog">Watchdog</h2>
+<p>The Watchdog is a report consumer that prints structured <code>PROBLEM:</code> lines to
+stderr for real-time anomaly detection. It runs regardless of whether the MCP
+server is enabled.</p>
+<h3 id="stateful-anomalies-tracked-over-time">Stateful anomalies (tracked over time)</h3>
+<table>
+<thead>
+<tr>
+<th>Anomaly</th>
+<th>Detection</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Peer not reconnecting</td>
+<td>No Established within 30s after Disconnected</td>
+</tr>
+<tr>
+<td>Route count plateau</td>
+<td>recv &lt; sent AND no change for 10s</td>
+</tr>
+<tr>
+<td>Route regression</td>
+<td>recv decreased without chaos withdrawal</td>
+</tr>
+<tr>
+<td>Convergence stall</td>
+<td>No EOR within 2x warmup after Established</td>
+</tr>
+</tbody>
+</table>
+<h3 id="instant-anomalies-single-event">Instant anomalies (single event)</h3>
+<table>
+<thead>
+<tr>
+<th>Anomaly</th>
+<th>Trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Error</td>
+<td>EventError</td>
+</tr>
+<tr>
+<td>Dropped events</td>
+<td>EventDroppedEvents</td>
+</tr>
+<tr>
+<td>Property violation</td>
+<td>Property transitions pass to fail</td>
+</tr>
+</tbody>
+</table>
+<p>All problems are rate-limited: the same (anomaly-type, peer-index) pair prints
+at most once per 10 seconds.</p>
+<h2 id="protocol">Protocol</h2>
+<p>The chaos MCP server speaks JSON-RPC 2.0 over the MCP 2026-07-28 Streamable
+HTTP transport at the <code>/mcp</code> endpoint. This server uses the same implementation
+as the ze daemon's MCP server: <code>NewStreamable</code> with the chaos <code>ToolProvider</code>.</p>
+<p>The transport is stateless, so every request stands alone: no handshake, no
+session id to thread. Provider mode changes only which tools the server offers.
+Provider mode does not change how the server validates a request. A chaos
+request therefore carries the same standard headers and the same
+<code>params._meta</code> block as any other MCP request.</p>
+<p>The server uses <code>auth-mode secret</code> with the token of the run, so a request
+without it is answered HTTP 401. This request matches the first example on this
+page.</p>
+<pre><code class="language-bash">curl -s http://127.0.0.1:8001/mcp \
+  -H 'Authorization: Bearer mcp-secret-token' \
+  -H 'Content-Type: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: chaos_status' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"chaos_status","arguments":{},
+        "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                 "io.modelcontextprotocol/clientCapabilities":{}}}}'
+</code></pre>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Reader paths</h2>
+                    <a class="page-sidebar-link" href="../../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to the guide map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quickstart/">
+                        <span class="page-sidebar-link-label">Quickstart</span>
+                        <small>Start from a minimal working setup.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../ai-agent/">
+                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
+                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../ubuntu-build-install/">
+                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
+                        <small>Install Ze, create the store, and start SSH.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Debug by symptom when something is wrong.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">SSH and RBAC</span>
+                        <small>Set up operator accounts and profiles.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../reference/command-equivalents/">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

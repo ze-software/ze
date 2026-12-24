@@ -9,12 +9,12 @@
     "total": 32,
     "kept": 32,
     "ze-proven": 9,
-    "os-verified": 0,
-    "os-gap": 19,
+    "os-verified": 16,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 4,
+    "not-built": 7,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,11 +31,15 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
+    "os": 16,
     "unit": 9
   },
   "unmet": [
     "RFC4302-2.5-5",
     "RFC4302-2.5.1-1",
+    "RFC4302-3.3.3.2.2-1",
+    "RFC4302-3.3.3.2.2-2",
+    "RFC4302-3.3.3.2.2-4",
     "RFC4302-4-1",
     "RFC4302-A2-1"
   ]

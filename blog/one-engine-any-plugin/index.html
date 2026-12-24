@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -71,7 +71,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -83,7 +83,7 @@
 <p>The same workflow is available in Ze. Use <code>commit confirmed 120</code> to apply the change with a two-minute window, then open a fresh SSH connection from your usual management network. For a routing change, check that the affected peers have returned and that they see the routes you expect before issuing <code>commit accept</code>.</p>
 <p>The Ze daemon owns the timer and starts restoring the previous configuration when the timer expires, even if the SSH client that issued the commit has disconnected. <a href="https://github.com/ze-software/ze/blob/main/docs/guide/config-editor.md#commit-confirmed" target="_blank" rel="noopener">Ze confirmed commits</a> · <a href="https://github.com/ze-software/ze/blob/main/test/plugin/session-editor-commit-confirmed-disconnect.ci" target="_blank" rel="noopener">SSH disconnect test</a></p>
 <h2 id="what-yang-checks-before-a-commit">What YANG checks before a commit</h2>
-<p>Each plugin that supplies a YANG module contributes settings and constraints to Ze’s configuration schema. For example, the BGP listener uses a shared port type whose YANG range is 1 through 65535, so Ze can refuse a port of <code>0</code> before opening a socket. The editor and the configuration loader get that range from the same declaration. <a href="../../guides/configuration-model/">Ze’s configuration model</a></p>
+<p>Each plugin that supplies a YANG module contributes settings and constraints to Ze’s configuration schema. For example, the BGP listener uses a shared port type whose YANG range is 1 through 65535, so Ze can refuse a port of <code>0</code> before opening a socket. The editor and the configuration loader get that range from the same declaration. <a href="../../release/master/guides/configuration-model/">Ze’s configuration model</a></p>
 <p>Ze extends YANG so a schema can name checks registered in the daemon. A setting marked with <code>ze:validate</code> calls a validator by name. BGP uses it to refuse <code>0.0.0.0</code> as a router ID even though it has the form of an IPv4 address. <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#extensions-ze-extensionsyang" target="_blank" rel="noopener">Ze’s validation extensions</a></p>
 <p><code>ze:reference</code> lets a setting name a source of values in the proposed configuration. BGP peers and static next hops both use <code>ze:reference "bfd-profile"</code> to refer to a named Bidirectional Forwarding Detection (BFD) profile. The editor offers the profiles you’ve defined, and Ze refuses a commit that names a missing profile. The two components get the same behaviour from the same lookup. <a href="https://github.com/ze-software/ze/blob/main/internal/component/bfd/api/profile_reference.go" target="_blank" rel="noopener">BFD profile lookup</a></p>
 <p>Built-in and external plugins can import the same extension module and reuse the validators and reference sources registered in the running Ze build. Ze refuses a module that names one it cannot find. The engine checks <code>ze:reference</code> across the proposed configuration. The shared <code>ze:validate</code> pass currently covers selected sections, and BGP runs its own validation. An external plugin can enforce additional rules in its verify step before Ze applies its changes. <a href="https://github.com/ze-software/ze/blob/main/docs/plugin-development/schema.md" target="_blank" rel="noopener">Plugin schema guide</a> · <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#where-a-validator-actually-runs" target="_blank" rel="noopener"><code>ze:validate</code> coverage</a></p>
@@ -103,7 +103,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 22 November 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 22 November 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

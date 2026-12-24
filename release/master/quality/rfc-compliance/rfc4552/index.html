@@ -1,0 +1,1476 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 4552 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 4552: Authentication/Confidentiality for OSPFv3. 27 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 4552 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 4552: Authentication/Confidentiality for OSPFv3. 27 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 4552 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 4552: Authentication/Confidentiality for OSPFv3. 27 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc4552/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc4552/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">OSPFv3 IPsec authentication</span>
+    <h1 id="rfc-detail-title">RFC 4552 - Authentication/Confidentiality for OSPFv3</h1>
+    <p>Every requirement listed for RFC 4552, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>6</strong><b>of 27 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>11</strong><b>of 27 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 27 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 27 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 30 tests linked to requirements, 8 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>6</strong><b>of 27 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 27 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 27 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>4</strong><b>of 27 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 27 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 27 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>27</strong><b>of 38 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 27 mandatory requirements: they add up to 27. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>OSPFv3 IPsec authentication</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>38</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>27</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>6</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>30</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>30</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>6</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>22</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc4552.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc4552.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc4552.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: Authentication/Confidentiality for OSPFv3 (RFC 4552): OSPFv3 IPsec SA/policy installer over kernel XFRM. 5 MET (authentication support, discard of unprotected packets, confidentiality via ESP not AH, stream-cipher prohibition, hexadecimal key configuration) + 12 single-polarity positive (discard of packets without ESP, transport-mode SA + policies, per-interface SPD selection, source/dest/proto/direction selectors, inbound interface tagging, manual keying, shared inbound/outbound SA, IPsec barrier around all OSPF, protect + bypass SPD rules) + 5 gap (virtual-link IPsec: distinct SA, source/destination LA-bit selection, transit-area SPD rules) + 4 lower-layer (discard of packets that fail the AH or ESP check, ESP encapsulation and multi-SA storage performed by Linux XFRM on the state ze installs) + 1 gap (the §6 clause that imports RFC 4305 algorithm keyword levels, with no test of ze&#39;s algorithm enums against them)</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> OSPFv3 IPsec authentication</p>
+<p><strong>Test verification:</strong> 21 of 27 MUST proven</p>
+<p><strong>Evidence:</strong> unit 17, os 4</p>
+<p><strong>Unmet:</strong> RFC4552-11-4, RFC4552-6-7, RFC4552-9-1, RFC4552-9-2, RFC4552-9-3, RFC4552-9-4</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>6</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>21</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>27</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (6):</strong> <a href="#rfc4552-3-1"><code>RFC4552-3-1</code></a>, <a href="#rfc4552-3-4"><code>RFC4552-3-4</code></a>, <a href="#rfc4552-4-2"><code>RFC4552-4-2</code></a>, <a href="#rfc4552-6-6"><code>RFC4552-6-6</code></a>, <a href="#rfc4552-7-1"><code>RFC4552-7-1</code></a>, <a href="#rfc4552-12-1"><code>RFC4552-12-1</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (21):</strong> <a href="#rfc4552-2-2"><code>RFC4552-2-2</code></a>, <a href="#rfc4552-3-2"><code>RFC4552-3-2</code></a>, <a href="#rfc4552-3-5"><code>RFC4552-3-5</code></a>, <a href="#rfc4552-4-3"><code>RFC4552-4-3</code></a>, <a href="#rfc4552-4-4"><code>RFC4552-4-4</code></a>, <a href="#rfc4552-6-1"><code>RFC4552-6-1</code></a>, <a href="#rfc4552-6-2"><code>RFC4552-6-2</code></a>, <a href="#rfc4552-6-3"><code>RFC4552-6-3</code></a>, <a href="#rfc4552-6-4"><code>RFC4552-6-4</code></a>, <a href="#rfc4552-6-5"><code>RFC4552-6-5</code></a>, <a href="#rfc4552-6-7"><code>RFC4552-6-7</code></a>, <a href="#rfc4552-6-9"><code>RFC4552-6-9</code></a>, <a href="#rfc4552-6-11"><code>RFC4552-6-11</code></a>, <a href="#rfc4552-9-1"><code>RFC4552-9-1</code></a>, <a href="#rfc4552-9-2"><code>RFC4552-9-2</code></a>, <a href="#rfc4552-9-3"><code>RFC4552-9-3</code></a>, <a href="#rfc4552-9-4"><code>RFC4552-9-4</code></a>, <a href="#rfc4552-11-1"><code>RFC4552-11-1</code></a>, <a href="#rfc4552-11-2"><code>RFC4552-11-2</code></a>, <a href="#rfc4552-11-3"><code>RFC4552-11-3</code></a>, <a href="#rfc4552-11-4"><code>RFC4552-11-4</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc4552:must">Ze verified 17, OS verified 4, Not built 6</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc4552:overview">Ze MUST verified 17, OS verified 4, Not assessed 11, Not built 6</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc4552:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc4552:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc4552:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc4552:must.total">27</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc4552:must.kept">27</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc4552:must.ze-proven">17</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc4552:must.os-verified">4</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4552:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc4552:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4552:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc4552:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc4552:must.not-built">6</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc4552:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4552:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4552:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4552:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc4552:should.total">11</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc4552:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc4552:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc4552:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc4552:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4552:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4552:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4552:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4552:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4552:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc4552:should.not-assessed">11</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc4552:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-2-2">RFC4552-2-2</code></td><td colspan="3"><span class="rfc-subject">All implementations conforming to this specification MUST support transport mode SA to provide required IPsec security to OSPFv3 packets (§2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L363" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecSAPerDestinationWithOSPFSelector</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the installer only ever builds a transport-mode SA (buildIPsecSA Mode=ModeTransport, ipsec_install.go), so there is no tunnel-mode reject path to exercise</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-3-1">RFC4552-3-1</code></td><td colspan="3"><span class="rfc-subject">Implementations conforming to this specification MUST support authentication for OSPFv3 (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L49" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestParseOSPFIPsecConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L105" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPRequiresIntegrity</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-3-2">RFC4552-3-2</code></td><td colspan="3"><span class="rfc-subject">In order to provide authentication to OSPFv3, implementations MUST support ESP (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L146" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecInstallOnInterfaceUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> an esp interface always installs an SA with Proto=ProtoESP (ipsecProtoNumber, ipsec_install.go); &#34;supporting ESP&#34; has no reject path of its own</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-3-4">RFC4552-3-4</code></td><td colspan="3"><span class="rfc-subject">o OSPFv3 packets that are not protected with AH or ESP MUST be silently discarded. (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-3-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L37" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L38" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-3-5">RFC4552-3-5</code></td><td colspan="3"><span class="rfc-subject">o OSPFv3 packets that fail the authentication checks MUST be silently discarded. (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-3-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L39" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux XFRM AH and ESP input (net/ipv6/ah6.c, net/ipv6/esp6.c), linux:CONFIG_INET6_AH with CONFIG_INET6_ESP; internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams installs the integrity transform and its truncation length, and Linux XFRM discards a packet whose ICV does not verify. Ze holds no verifying branch of its own and reads only the XfrmInStateProtoError counter, which a wrong ICV raises</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-4-2">RFC4552-4-2</code></td><td colspan="3"><span class="rfc-subject">If confidentiality is provided, ESP MUST be used (§4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L200" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPConfidentialityValid</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L88" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecAHWithEncryptionRejected</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-4-3">RFC4552-4-3</code></td><td colspan="3"><span class="rfc-subject">o OSPFv3 packets that are not protected with ESP MUST be silently discarded. (§4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-4-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L47" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> ipsecInstaller.secure (ipsec_install.go) makes every OSPFv3 socket and the inbound policy require ESP before OSPF reads the socket, and the interface stays closed when it cannot. The other polarity, a protected packet that is delivered, is the negative of RFC4552-3-4</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-4-4">RFC4552-4-4</code></td><td colspan="3"><span class="rfc-subject">o OSPFv3 packets that fail the confidentiality checks MUST be silently discarded. (§4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-4-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L48" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux XFRM ESP (net/ipv6/esp6.c), linux:CONFIG_INET6_ESP; internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams installs the ESP encryption transform beside the integrity one, and Linux XFRM discards a packet whose decryption or integrity check fails</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-1">RFC4552-6-1</code></td><td colspan="3"><span class="rfc-subject">IPsec in transport mode MUST be supported (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L394" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> every installed policy is transport mode (buildIPsecPolicies Mode=ModeTransport, ipsec_install.go); there is no non-transport policy to reject</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-2">RFC4552-6-2</code></td><td colspan="3"><span class="rfc-subject">The implementation MUST support multiple SPDs with an SPD selection function that provides an ability to choose a specific SPD based on interface. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L396" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> each interface&#39;s policies are scoped by IfIndex (buildIPsecPolicies IfIndex, ipsec_install.go), so the per-interface policy set is the interface-selected SPD; there is no reject path</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-3">RFC4552-6-3</code></td><td colspan="3"><span class="rfc-subject">The implementation MUST be able to use source address, destination address, protocol, and direction as selectors in the SPD (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L399" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> every policy carries source, destination, upper-protocol 89, and direction selectors (buildIPsecPolicies, ipsec_install.go); a selector set is emitted, never rejected</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-4">RFC4552-6-4</code></td><td colspan="3"><span class="rfc-subject">The implementation MUST be able to tag the inbound packets with the ID of the interface (physical or virtual) via which it arrived. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L402" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the inbound require-policy is scoped to the arrival ifindex (buildIPsecPolicies SADirIn IfIndex, ipsec_install.go); the kernel does the per-packet tagging, ze only supplies the interface selector</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-5">RFC4552-6-5</code></td><td colspan="3"><span class="rfc-subject">Manually configured keys MUST be able to secure the specified traffic (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L452" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestSAParamsSharedKey</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the SA is keyed from the statically configured SPI+key with no IKE (buildIPsecSA, ipsec_install.go); manual keying has no reject path</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-6">RFC4552-6-6</code></td><td colspan="3"><span class="rfc-subject">The implementation MUST NOT allow the user to choose stream ciphers as the encryption algorithm for securing OSPFv3 packets (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L202" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPConfidentialityValid</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L221" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecStreamCipherRejected</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-7">RFC4552-6-7</code></td><td colspan="3"><span class="rfc-subject">Except when in conflict with the above statement, the key words &#34;MUST&#34;, &#34;MUST NOT&#34;, &#34;REQUIRED&#34;, &#34;SHOULD&#34;, and &#34;SHOULD NOT&#34; that appear in the [N6] document for algorithms to be supported are to be interpreted as described in [N7] for OSPFv3 support as well. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> an interpretation clause importing the RFC 4305 algorithm levels for OSPFv3, with no role the gate can name; ze&#39;s OSPFv3 IPsec algorithm enums (internal/plugins/ospf/config.go, ipsecAuthKeyLen and ipsecEncKeyLen) carry the algorithms, and no test checks them against the levels RFC 4305 assigns</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-9">RFC4552-6-9</code></td><td colspan="3"><span class="rfc-subject">IP encapsulation of ESP packets MUST be supported (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L119" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestESPIsCarriedDirectlyInIP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux XFRM ESP (net/ipv6/esp6.c), linux:CONFIG_INET6_ESP; internal/plugins/ospf/ipsec_install.go::buildIPsecSA installs the transport-mode ESP SA and asks for no UDP encapsulation, so xfrmStateFromParams writes no Encap, and Linux XFRM carries every ESP packet directly in IP</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-11">RFC4552-6-11</code></td><td colspan="3"><span class="rfc-subject">Different SAs for different Differentiated Services Code Points (DSCPs) As per [N3], the IPsec implementation MUST support the establishment and maintenance of multiple SAs with the same selectors between a given sender and receiver. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L259" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestTwoSAsWithTheSameSelectors</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux XFRM SAD (net/xfrm/xfrm_state.c, the XFRM core linux:CONFIG_XFRM_USER selects); internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams writes each state with its own SPI, and Linux XFRM keys the SAD by destination, SPI and protocol, so several SAs carrying one selector set coexist between a given sender and receiver</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-7-1">RFC4552-7-1</code></td><td colspan="3"><span class="rfc-subject">Therefore, the implementations MUST use manually configured keys with the same SA parameters (Security Parameter Index (SPI), keys, etc.) for both inbound and outbound SAs (as shown in Figure 3). (§7)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-7-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L328" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecSAPerDestinationWithOSPFSelector</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_same_keys_test.go#L38" title="internal/plugins/ospf/rfc4552_same_keys_test.go" target="_blank" rel="noopener"><code>TestRFC4552EveryStateSharesSPIAndKeys</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_same_keys_test.go#L41" title="internal/plugins/ospf/rfc4552_same_keys_test.go" target="_blank" rel="noopener"><code>TestRFC4552EveryStateSharesSPIAndKeys</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-9-1">RFC4552-9-1</code></td><td colspan="3"><span class="rfc-subject">A different SA than the SA of the underlying interface MUST be provided for virtual links (§9)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>9</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-9-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> OSPFv3 virtual-link IPsec is unimplemented; the installer consumes only configured-interface IPsec blocks (setConfig over cfg.Interfaces, ipsec_install.go) and no virtual link ever installs an SA. Disclosed in docs/features/rfc-status.md RFC 4552 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-9-2">RFC4552-9-2</code></td><td colspan="3"><span class="rfc-subject">Hence, routers that implement this specification MUST change the way the source and destination addresses are chosen for packets exchanged over virtual links when IPsec is enabled. (§9)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>9</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-9-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze never enables IPsec on a virtual link, so it does not switch virtual-link source/destination selection when IPsec is on; the endpoints stay RFC 5340 §2.9 routed globals (v6ResolveVirtualEndpointLocked, virtuallink_v6.go:28-35). Disclosed in docs/features/rfc-status.md RFC 4552 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-9-3">RFC4552-9-3</code></td><td colspan="3"><span class="rfc-subject">The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes advertised in intra-area-prefix-LSAs in the transit area MUST be used as the source address for packets exchanged over the virtual link. (§9)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>9</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-9-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> virtual-link IPsec is unimplemented, so the RFC 4552 §9 rule of using the first LA-bit intra-area-prefix address as the source is not applied; ze selects the source from RFC 5340 routed globals (v6RouterGlobalAddr, virtuallink_v6.go:42-81). Disclosed in docs/features/rfc-status.md RFC 4552 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-9-4">RFC4552-9-4</code></td><td colspan="3"><span class="rfc-subject">The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes received in intra-area-prefix-LSAs from the virtual neighbor in the transit area MUST be used as the destination address for packets exchanged over the virtual link. (§9)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>9</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-9-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the matching destination rule (first LA-bit intra-area-prefix address of the virtual neighbor) is likewise unapplied because virtual-link IPsec is unimplemented (virtuallink_v6.go:28-35). Disclosed in docs/features/rfc-status.md RFC 4552 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-11-1">RFC4552-11-1</code></td><td colspan="3"><span class="rfc-subject">The IPsec protection barrier MUST be around the OSPF protocol. (§11)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-11-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L405" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_barrier_test.go#L27" title="internal/plugins/ospf/rfc4552_barrier_test.go" target="_blank" rel="noopener"><code>TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the out/in/fwd proto-89 policies put the IPsec barrier around all OSPF traffic on the interface (buildIPsecPolicies, ipsec_install.go); the barrier is installed, never rejected</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-11-2">RFC4552-11-2</code></td><td colspan="3"><span class="rfc-subject">The SPD selection function MUST return an SPD with the following rule for all the interfaces that have OSPFv3 authentication/confidentiality disabled. No. source destination protocol action 1 any any OSPF bypass (§11)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-11-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L484" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecDisabledInterfaceBypass</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> a disabled interface installs no require-policy (setConfig adds only interfaces with an IPsec block, ipsec_install.go), so its OSPF is bypassed by the kernel default; the bypass has no reject path</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-11-3">RFC4552-11-3</code></td><td colspan="3"><span class="rfc-subject">The SPD selection function MUST return an SPD with the following rules for all the interfaces that have OSPFv3 authentication/confidentiality enabled. No. source destination protocol action 2 fe80::/10 any OSPF protect 3 fe80::/10 any ESP/OSPF or AH/OSPF protect (§11)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-11-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L156" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecInstallOnInterfaceUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_barrier_test.go#L30" title="internal/plugins/ospf/rfc4552_barrier_test.go" target="_blank" rel="noopener"><code>TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> an enabled interface installs the out/in/fwd protect (require) policies (installLocked, ipsec_install.go); the protect rules are installed, never rejected. Ze&#39;s source selector is ::/0 scoped to the interface and to protocol 89, wider than fe80::/10, so every OSPF packet on the interface is protected, not only link-local-sourced ones. The virtual-link rules 4 and 5 of the same table are the gap row RFC4552-11-4</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-11-4">RFC4552-11-4</code></td><td colspan="3"><span class="rfc-subject">These rules MUST be installed in the SPD for the interfaces that are connected to the transit area for the virtual link. (§11)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-11-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> no virtual-link SPD rules are installed on transit-area interfaces because virtual-link IPsec is unimplemented (ipsec_install.go installs only configured-interface policies). Disclosed in docs/features/rfc-status.md RFC 4552 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-12-1">RFC4552-12-1</code></td><td colspan="3"><span class="rfc-subject">The implementations MUST allow the administrator to configure the cryptographic and authentication keys in hexadecimal format (§12)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>12</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-12-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L43" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestParseOSPFIPsecConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L235" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecNonHexKeyRejected</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-4-1">RFC4552-4-1</code></td><td colspan="3"><span class="rfc-subject">Implementations conforming to this specification SHOULD support confidentiality for OSPFv3 (§4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-8">RFC4552-6-8</code></td><td colspan="3"><span class="rfc-subject">The routing module SHOULD be able to configure, modify, and delete IPsec rules on the fly. This is needed mainly for securing virtual links. (§6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-6-10">RFC4552-6-10</code></td><td colspan="3"><span class="rfc-subject">For simplicity, UDP encapsulation of ESP packets SHOULD NOT be used (§6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-6-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-8-1">RFC4552-8-1</code></td><td colspan="3"><span class="rfc-subject">The user SHOULD be given the choice of sharing the same SA among multiple interfaces or using a unique SA per interface (§8)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>8</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-8-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-10-1">RFC4552-10-1</code></td><td colspan="3"><span class="rfc-subject">To maintain the security of a link, the authentication and encryption key values SHOULD be changed periodically (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-10-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-10.1-1">RFC4552-10.1-1</code></td><td colspan="3"><span class="rfc-subject">The following three-step procedure SHOULD be provided to rekey the routers on a link without dropping OSPFv3 protocol packets or disrupting the adjacency. (§10.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-10.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-10.3-1">RFC4552-10.3-1</code></td><td colspan="3"><span class="rfc-subject">recommends that the encryption and authentication keys SHOULD be changed at least every 90 days (§10.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-10.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-2-1">RFC4552-2-1</code></td><td colspan="3"><span class="rfc-subject">Two hosts MAY establish a tunnel mode SA between themselves (§2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-2-3">RFC4552-2-3</code></td><td colspan="3"><span class="rfc-subject">They MAY also support tunnel mode SA to provide required IPsec security to OSPFv3 packets. (§2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-3-3">RFC4552-3-3</code></td><td colspan="3"><span class="rfc-subject">In order to provide authentication to OSPFv3, implementations MUST support ESP and MAY support AH. (§3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4552-11-5">RFC4552-11-5</code></td><td colspan="3"><span class="rfc-subject">These rules MAY alternatively be installed on all the interfaces. (§11)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4552-11-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc4552-6-7"><code>RFC4552-6-7</code></a> Except when in conflict with the above statement, the key words &#34;MUST&#34;, &#34;MUST NOT&#34;, &#34;REQUIRED&#34;, &#34;SHOULD&#34;, and &#34;SHOULD NOT&#34; that appear in the [N6] document for algorithms to be supported are to be interpreted as described in [N7] for OSPFv3 support as well. (§6)</td>
+<td>{gap}, no test</td>
+<td>an interpretation clause importing the RFC 4305 algorithm levels for OSPFv3, with no role the gate can name; ze&#39;s OSPFv3 IPsec algorithm enums (internal/plugins/ospf/config.go, ipsecAuthKeyLen and ipsecEncKeyLen) carry the algorithms, and no test checks them against the levels RFC 4305 assigns</td>
+</tr>
+<tr><td><a href="#rfc4552-9-1"><code>RFC4552-9-1</code></a> A different SA than the SA of the underlying interface MUST be provided for virtual links (§9)</td>
+<td>{gap}, no test</td>
+<td>OSPFv3 virtual-link IPsec is unimplemented; the installer consumes only configured-interface IPsec blocks (setConfig over cfg.Interfaces, ipsec_install.go) and no virtual link ever installs an SA. Disclosed in docs/features/rfc-status.md RFC 4552 row</td>
+</tr>
+<tr><td><a href="#rfc4552-9-2"><code>RFC4552-9-2</code></a> Hence, routers that implement this specification MUST change the way the source and destination addresses are chosen for packets exchanged over virtual links when IPsec is enabled. (§9)</td>
+<td>{gap}, no test</td>
+<td>ze never enables IPsec on a virtual link, so it does not switch virtual-link source/destination selection when IPsec is on; the endpoints stay RFC 5340 §2.9 routed globals (v6ResolveVirtualEndpointLocked, virtuallink_v6.go:28-35). Disclosed in docs/features/rfc-status.md RFC 4552 row</td>
+</tr>
+<tr><td><a href="#rfc4552-9-3"><code>RFC4552-9-3</code></a> The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes advertised in intra-area-prefix-LSAs in the transit area MUST be used as the source address for packets exchanged over the virtual link. (§9)</td>
+<td>{gap}, no test</td>
+<td>virtual-link IPsec is unimplemented, so the RFC 4552 §9 rule of using the first LA-bit intra-area-prefix address as the source is not applied; ze selects the source from RFC 5340 routed globals (v6RouterGlobalAddr, virtuallink_v6.go:42-81). Disclosed in docs/features/rfc-status.md RFC 4552 row</td>
+</tr>
+<tr><td><a href="#rfc4552-9-4"><code>RFC4552-9-4</code></a> The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes received in intra-area-prefix-LSAs from the virtual neighbor in the transit area MUST be used as the destination address for packets exchanged over the virtual link. (§9)</td>
+<td>{gap}, no test</td>
+<td>the matching destination rule (first LA-bit intra-area-prefix address of the virtual neighbor) is likewise unapplied because virtual-link IPsec is unimplemented (virtuallink_v6.go:28-35). Disclosed in docs/features/rfc-status.md RFC 4552 row</td>
+</tr>
+<tr><td><a href="#rfc4552-11-4"><code>RFC4552-11-4</code></a> These rules MUST be installed in the SPD for the interfaces that are connected to the transit area for the virtual link. (§11)</td>
+<td>{gap}, no test</td>
+<td>no virtual-link SPD rules are installed on transit-area interfaces because virtual-link IPsec is unimplemented (ipsec_install.go installs only configured-interface policies). Disclosed in docs/features/rfc-status.md RFC 4552 row</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc4552-2-2"><code>RFC4552-2-2</code></a></h3>
+<p>All implementations conforming to this specification MUST support transport mode SA to provide required IPsec security to OSPFv3 packets (§2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L363" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecSAPerDestinationWithOSPFSelector</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-3-1"><code>RFC4552-3-1</code></a></h3>
+<p>Implementations conforming to this specification MUST support authentication for OSPFv3 (§3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L105" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPRequiresIntegrity</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L49" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestParseOSPFIPsecConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-3-2"><code>RFC4552-3-2</code></a></h3>
+<p>In order to provide authentication to OSPFv3, implementations MUST support ESP (§3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L146" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecInstallOnInterfaceUp</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-3-4"><code>RFC4552-3-4</code></a></h3>
+<p>o OSPFv3 packets that are not protected with AH or ESP MUST be silently discarded. (§3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L38" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L37" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-3-5"><code>RFC4552-3-5</code></a></h3>
+<p>o OSPFv3 packets that fail the authentication checks MUST be silently discarded. (§3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L39" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-4-2"><code>RFC4552-4-2</code></a></h3>
+<p>If confidentiality is provided, ESP MUST be used (§4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L88" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecAHWithEncryptionRejected</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L200" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPConfidentialityValid</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-4-3"><code>RFC4552-4-3</code></a></h3>
+<p>o OSPFv3 packets that are not protected with ESP MUST be silently discarded. (§4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L47" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-4-4"><code>RFC4552-4-4</code></a></h3>
+<p>o OSPFv3 packets that fail the confidentiality checks MUST be silently discarded. (§4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L48" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFv3IPsecDiscardsWhatFailsItsChecks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-1"><code>RFC4552-6-1</code></a></h3>
+<p>IPsec in transport mode MUST be supported (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L394" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-2"><code>RFC4552-6-2</code></a></h3>
+<p>The implementation MUST support multiple SPDs with an SPD selection function that provides an ability to choose a specific SPD based on interface. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: one SPD applied regardless of interface. Ze realises the per-interface SPD as IfIndex-scoped XFRM policies; TestIPsecPoliciesInterfaceScopedWildcard asserts every installed policy has IfIndex == testIfIndex, red if a policy were global (IfIndex 0), and TestIPsecDisabledInterfaceBypass asserts a disabled interface on the same installer gets no policy. Single-polarity marker: no reject path.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L396" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-3"><code>RFC4552-6-3</code></a></h3>
+<p>The implementation MUST be able to use source address, destination address, protocol, and direction as selectors in the SPD (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L399" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-4"><code>RFC4552-6-4</code></a></h3>
+<p>The implementation MUST be able to tag the inbound packets with the ID of the interface (physical or virtual) via which it arrived. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: inbound OSPF handled without regard to its arrival interface. The kernel tags; Ze owns the interface selector it installs. TestIPsecPoliciesInterfaceScopedWildcard asserts the policy set contains the SADirIn direction and that every policy, the inbound one included, carries IfIndex == testIfIndex, red if the inbound policy were unscoped. Single-polarity marker.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L402" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-5"><code>RFC4552-6-5</code></a></h3>
+<p>Manually configured keys MUST be able to secure the specified traffic (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L452" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestSAParamsSharedKey</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-6"><code>RFC4552-6-6</code></a></h3>
+<p>The implementation MUST NOT allow the user to choose stream ciphers as the encryption algorithm for securing OSPFv3 packets (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L221" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecStreamCipherRejected</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L202" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecESPConfidentialityValid</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-7"><code>RFC4552-6-7</code></a></h3>
+<p>Except when in conflict with the above statement, the key words &#34;MUST&#34;, &#34;MUST NOT&#34;, &#34;REQUIRED&#34;, &#34;SHOULD&#34;, and &#34;SHOULD NOT&#34; that appear in the [N6] document for algorithms to be supported are to be interpreted as described in [N7] for OSPFv3 support as well. (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-6-7, so there is no linked test.</p>
+<h3><a href="#rfc4552-6-9"><code>RFC4552-6-9</code></a></h3>
+<p>IP encapsulation of ESP packets MUST be supported (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L119" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestESPIsCarriedDirectlyInIP</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-6-11"><code>RFC4552-6-11</code></a></h3>
+<p>Different SAs for different Differentiated Services Code Points (DSCPs) As per [N3], the IPsec implementation MUST support the establishment and maintenance of multiple SAs with the same selectors between a given sender and receiver. (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_wire_integration_linux_test.go#L259" title="internal/plugins/ospf/rfc4552_wire_integration_linux_test.go" target="_blank" rel="noopener"><code>TestTwoSAsWithTheSameSelectors</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-7-1"><code>RFC4552-7-1</code></a></h3>
+<p>Therefore, the implementations MUST use manually configured keys with the same SA parameters (Security Parameter Index (SPI), keys, etc.) for both inbound and outbound SAs (as shown in Figure 3). (§7)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-29 (independent judge). TestRFC4552EveryStateSharesSPIAndKeys builds the ESP interface&#39;s whole SA set (inbound unicast plus the two bidirectional multicast states) and asserts every state carries the one configured SPI and byte-identical integrity and encryption keys; the second half configures another SPI and other keys and finds those on every state, which refuses keys not taken from manual configuration. Records on buildIPsecInterfaceSAs and buildIPsecSA. The stale {single-polarity} annotation was removed from the row by the judge (./le rfc check demanded it). Not driven: the per-neighbour outbound unicast state (onNeighborSeen), which calls the same buildIPsecSA with the same spec.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_same_keys_test.go#L41" title="internal/plugins/ospf/rfc4552_same_keys_test.go" target="_blank" rel="noopener"><code>TestRFC4552EveryStateSharesSPIAndKeys</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L328" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecSAPerDestinationWithOSPFSelector</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_same_keys_test.go#L38" title="internal/plugins/ospf/rfc4552_same_keys_test.go" target="_blank" rel="noopener"><code>TestRFC4552EveryStateSharesSPIAndKeys</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-9-1"><code>RFC4552-9-1</code></a></h3>
+<p>A different SA than the SA of the underlying interface MUST be provided for virtual links (§9)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-9-1, so there is no linked test.</p>
+<h3><a href="#rfc4552-9-2"><code>RFC4552-9-2</code></a></h3>
+<p>Hence, routers that implement this specification MUST change the way the source and destination addresses are chosen for packets exchanged over virtual links when IPsec is enabled. (§9)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-9-2, so there is no linked test.</p>
+<h3><a href="#rfc4552-9-3"><code>RFC4552-9-3</code></a></h3>
+<p>The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes advertised in intra-area-prefix-LSAs in the transit area MUST be used as the source address for packets exchanged over the virtual link. (§9)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-9-3, so there is no linked test.</p>
+<h3><a href="#rfc4552-9-4"><code>RFC4552-9-4</code></a></h3>
+<p>The first IPv6 address with the &#34;LA-bit&#34; set in the list of prefixes received in intra-area-prefix-LSAs from the virtual neighbor in the transit area MUST be used as the destination address for packets exchanged over the virtual link. (§9)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-9-4, so there is no linked test.</p>
+<h3><a href="#rfc4552-11-1"><code>RFC4552-11-1</code></a></h3>
+<p>The IPsec protection barrier MUST be around the OSPF protocol. (§11)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (continuation 6, judge): single-polarity positive holds. TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection asserts out/in/fwd proto-89 protect policies with the ESP or AH transform on both esp and ah interfaces; the revert record on buildIPsecPolicies was re-observed red after the test gained selector assertions.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L405" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecPoliciesInterfaceScopedWildcard</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_barrier_test.go#L27" title="internal/plugins/ospf/rfc4552_barrier_test.go" target="_blank" rel="noopener"><code>TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-11-2"><code>RFC4552-11-2</code></a></h3>
+<p>The SPD selection function MUST return an SPD with the following rule for all the interfaces that have OSPFv3 authentication/confidentiality disabled. No. source destination protocol action 1 any any OSPF bypass (§11)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a protect policy or SA on an interface with OSPFv3 security disabled. TestIPsecDisabledInterfaceBypass configures an interface with no ipsec block, brings it up, and asserts zero SAs and zero policies, so OSPF falls to the kernel default (bypass); TestIPsecPoliciesInterfaceScopedWildcard asserts an enabled interface&#39;s policies are IfIndex-scoped, so they cannot cover the disabled one. Single-polarity marker.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L484" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecDisabledInterfaceBypass</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-11-3"><code>RFC4552-11-3</code></a></h3>
+<p>The SPD selection function MUST return an SPD with the following rules for all the interfaces that have OSPFv3 authentication/confidentiality enabled. No. source destination protocol action 2 fe80::/10 any OSPF protect 3 fe80::/10 any ESP/OSPF or AH/OSPF protect (§11)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (continuation 6, judge): the weak finding (source selector unasserted) is closed. TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection now asserts, for every out/in/fwd policy on esp and ah interfaces, that the source selector covers fe80::/10 (selectorCovers: prefix length &lt;= 10 containing fe80::; Ze installs ::/0, wider, as the row annotation states) and the destination is any (::/0), plus upper protocol 89 and the protect transform. Records: installLocked mutant and buildIPsecPolicies revert, observed red. Single-polarity positive per annotation (the rules are installed, never refused). Virtual-link rules 4 and 5 stay gap row RFC4552-11-4.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_install_test.go#L156" title="internal/plugins/ospf/ipsec_install_test.go" target="_blank" rel="noopener"><code>TestIPsecInstallOnInterfaceUp</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4552_barrier_test.go#L30" title="internal/plugins/ospf/rfc4552_barrier_test.go" target="_blank" rel="noopener"><code>TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4552-11-4"><code>RFC4552-11-4</code></a></h3>
+<p>These rules MUST be installed in the SPD for the interfaces that are connected to the transit area for the virtual link. (§11)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4552-11-4, so there is no linked test.</p>
+<h3><a href="#rfc4552-12-1"><code>RFC4552-12-1</code></a></h3>
+<p>The implementations MUST allow the administrator to configure the cryptographic and authentication keys in hexadecimal format (§12)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L235" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestIPsecNonHexKeyRejected</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/config_ipsec_test.go#L43" title="internal/plugins/ospf/config_ipsec_test.go" target="_blank" rel="noopener"><code>TestParseOSPFIPsecConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-21</td>
+</tr>
+<tr><td>Register</td>
+<td>prose</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc4552.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>13a1f16d1a8257fb</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc4552.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>28</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>9</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>9</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>9</code></td>
+<td>not stated</td>
+<td>6</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10.1</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10.3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>13</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>14</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>15</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>15.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>15.2</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>2:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Descriptive of the IPsec architecture, not of an OSPFv3 implementation: the lowercase &#39;must&#39; restates when the IPsec architecture calls for a tunnel mode SA. The same paragraph then removes the case from OSPFv3: &#39;since the packets are locally delivered, the routers assume the role of hosts in the context of tunnel mode SA.&#39;</td>
+<td>The SA must be a tunnel mode SA if either end of the security association is a router/gateway.</td>
+</tr>
+<tr><td><code>6:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>The lead-in sentence that introduces the capability list in section 6. It carries no obligation of its own; the obligations are the numbered capability entries that follow, sites 6:2 through 6:9.</td>
+<td>In order to implement this specification, the following IPsec capabilities are required.</td>
+</tr>
+<tr><td><code>7:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Describes the shape of the problem on a broadcast interface. &#39;required&#39; names the security service OSPFv3 needs, and the sentence states no obligation on an implementation.</td>
+<td>While running OSPFv3 over a broadcast interface, the authentication/confidentiality required is &#34;one to many&#34;.</td>
+</tr>
+<tr><td><code>7:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Describes IKE, another system: it explains why a Diffie-Hellman two-party protocol cannot serve the one-to-many case. It places no obligation on an OSPFv3 implementation.</td>
+<td>Since IKE is based on the Diffie-Hellman key agreement protocol and works only for two communicating parties, it is not possible to use IKE for providing the required &#34;one to many&#34; authentication/confidentiality.</td>
+</tr>
+<tr><td><code>7:3</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>A forward reference to the scalability discussion that follows. It is the rationale for the obligation in site 7:4, not an obligation itself.</td>
+<td>The following discussion explains that it is not scalable and is practically infeasible to use different security associations for inbound and outbound traffic to provide the required &#34;one to many&#34; security.</td>
+</tr>
+<tr><td><code>9:3</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>The rationale sentence for the address-selection obligations that follow. &#39;the source address also needs to be predictable&#39; explains why sites 9:4, 9:5 and 9:6 exist; the obligations are those three sentences.</td>
+<td>In order to install the required security rules for virtual links, the source address also needs to be predictable.</td>
+</tr>
+<tr><td><code>10.1:1</code></td>
+<td><code>advisory-in-context</code><br /><strong>never bound Ze</strong><br />the sentence advises on applying a rule stated elsewhere and adds no obligation of its own</td>
+<td>A step-ordering note inside the rekey procedure, which section 10.1 opens as &#39;The following three-step procedure SHOULD be provided to rekey the routers on a link without dropping OSPFv3 protocol packets or disrupting the adjacency.&#39; The enclosing construction is a SHOULD, recorded as RFC4552-10.1-1.</td>
+<td>Note that all routers on the link must complete step 1 before any begin step 2.</td>
+</tr>
+<tr><td><code>10.1:2</code></td>
+<td><code>advisory-in-context</code><br /><strong>never bound Ze</strong><br />the sentence advises on applying a rule stated elsewhere and adds no obligation of its own</td>
+<td>The second half of the same step-ordering note, inside the same construction: &#39;The following three-step procedure SHOULD be provided to rekey the routers on a link without dropping OSPFv3 protocol packets or disrupting the adjacency.&#39; Recorded as RFC4552-10.1-1.</td>
+<td>Likewise, all the routers on the link must complete step 2 before any begin step 3.</td>
+</tr>
+<tr><td><code>15.2:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>IETF intellectual property boilerplate in the back matter. It addresses any interested party about patent disclosure and carries no protocol obligation.</td>
+<td>The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights that may cover technology that may be required to implement this standard.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 4552, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

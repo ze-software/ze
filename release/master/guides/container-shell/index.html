@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Container Shell Sessions - Ze</title>
+        <meta name="description" content="Ze documentation: guide/container-shell.md" />
+        <meta property="og:title" content="Container Shell Sessions - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/container-shell.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Container Shell Sessions - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/container-shell.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/container-shell/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/container-shell/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="container-shell-sessions">Container Shell Sessions</h1>
+    <p>This guide covers opening interactive shells, running piped commands, and
+executing bounded one-shot programs inside running OCI containers managed by
+Ze. For container configuration, image fetching, networking, logs, and state,
+see <a href="../containers/">Containers</a>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#overview-of-surfaces">Overview of Surfaces</a></li>
+<li><a href="#live-interactive-shell-sessions">Live Interactive Shell Sessions</a>
+<ol>
+<li><a href="#ssh-exec-with-a-terminal">SSH exec with a terminal</a></li>
+<li><a href="#ze-cli">ze cli</a></li>
+<li><a href="#grpc-zeservicesession">gRPC ZeService.Session</a></li>
+</ol></li>
+<li><a href="#piped-non-terminal-ssh-exec-sessions">Piped Non-Terminal SSH Exec Sessions</a></li>
+<li><a href="#bounded-one-shot-runs">Bounded One-Shot Runs</a></li>
+<li><a href="#managing-open-sessions">Managing Open Sessions</a></li>
+<li><a href="#configuration-container-shell">Configuration (container shell)</a></li>
+<li><a href="#server-initiated-close-notices">Server-Initiated Close Notices</a></li>
+<li><a href="#security-model-entry-design-a1">Security Model (Entry Design A1)</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Container shell support is built into the <code>container</code> plugin under the
+<code>ze_container</code> build tag (included in the default daemon and appliance builds).
+It runs on Linux only; non-Linux builds refuse shell launches with an operator
+error naming Linux as required.</p>
+<h2 id="overview-of-surfaces">Overview of Surfaces</h2>
+<p>All surfaces invoke the same operational command:
+<code>request container shell name &lt;container&gt;</code>. The <code>command</code> leaf is optional on
+live surfaces and defaults to <code>/bin/sh</code>. When <code>command</code> is supplied, Ze splits
+it with its quoted-word grammar (<code>command.ScanInvocation</code>) without invoking a
+host shell, so unquoted <code>|</code> is passed as a literal argument to the program
+inside the container.</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Mode</th>
+<th>Terminal (PTY)</th>
+<th>Streams</th>
+<th>Defaults / Limits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH exec with PTY (<code>ssh -t ... request container shell name &lt;name&gt;</code>)</td>
+<td>Live session</td>
+<td>Yes (<code>TERM</code>, cols, rows, window resize)</td>
+<td>Combined <code>pty</code> stream</td>
+<td><code>idle-timeout</code> / <code>absolute-timeout</code> / <code>session-limit</code></td>
+</tr>
+<tr>
+<td><code>ze cli</code> interactive session</td>
+<td>Live session</td>
+<td>When stdin/stdout is a terminal</td>
+<td><code>pty</code> or separated <code>stdout</code>/<code>stderr</code></td>
+<td>Same</td>
+</tr>
+<tr>
+<td>gRPC <code>ZeService.Session</code></td>
+<td>Live bidirectional stream</td>
+<td>Optional <code>SessionTerminal</code></td>
+<td><code>pty</code>, or separated <code>stdout</code> and <code>stderr</code></td>
+<td>Same</td>
+</tr>
+<tr>
+<td>SSH exec without PTY (<code>ssh ... request container shell name &lt;name&gt; [command "..."]</code>)</td>
+<td>Live piped session</td>
+<td>No</td>
+<td>Separated <code>stdin</code>, <code>stdout</code>, <code>stderr</code>; exit status returned</td>
+<td>Same</td>
+</tr>
+<tr>
+<td>REST (<code>POST /api/v1/execute</code>)</td>
+<td>Bounded one-shot</td>
+<td>No</td>
+<td>JSON kebab-case record</td>
+<td><code>timeout</code> <code>1..600</code> s (default <code>30</code> s), <code>1 MiB</code> per output stream</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>Bounded one-shot</td>
+<td>No</td>
+<td>JSON kebab-case record</td>
+<td>Same</td>
+</tr>
+<tr>
+<td>Web console / terminal</td>
+<td>Bounded one-shot</td>
+<td>No</td>
+<td>JSON kebab-case record</td>
+<td>Same</td>
+</tr>
+<tr>
+<td>gRPC <code>ZeService.Execute</code></td>
+<td>Bounded one-shot</td>
+<td>No</td>
+<td>JSON kebab-case record</td>
+<td>Same</td>
+</tr>
+</tbody>
+</table>
+<h2 id="live-interactive-shell-sessions">Live Interactive Shell Sessions</h2>
+<h3 id="ssh-exec-with-a-terminal">SSH exec with a terminal</h3>
+<p>Request a PTY from SSH to launch an interactive shell (defaulting to <code>/bin/sh</code>
+when <code>command</code> is omitted):</p>
+<pre><code class="language-sh">ssh -t router request container shell name web
+</code></pre>
+<p>Ze forwards raw terminal bytes, window resize events (<code>cols</code> and <code>rows</code>
+validated to <code>1..1000</code>), signals (<code>HUP</code>, <code>INT</code>, <code>QUIT</code>, <code>TERM</code>, <code>KILL</code>, <code>USR1</code>,
+<code>USR2</code>, <code>WINCH</code>, <code>STOP</code>, <code>CONT</code>), and exit status or signal exit code
+(<code>128 + signal</code>). If the client omits <code>TERM</code>, Ze defaults it to
+<code>xterm-256color</code>.</p>
+<h3 id="ze-cli"><code>ze cli</code></h3>
+<p>Run <code>request container shell name &lt;container&gt;</code> inside <code>ze cli</code> to open a live
+session bound to the operator's terminal and identity.</p>
+<h3 id="grpc-zeservicesession">gRPC <code>ZeService.Session</code></h3>
+<p><code>ZeService.Session</code> is a bidirectional streaming RPC carrying live interactive
+sessions. The client MUST send <code>SessionClientMessage.open</code> first, carrying
+<code>command</code>, optional <code>params</code>, and optional <code>terminal</code> (<code>term</code>, <code>cols</code>, <code>rows</code>).
+The server sends <code>SessionServerMessage.opened</code> first (with <code>session-id</code>,
+<code>idle-timeout-seconds</code>, and <code>absolute-timeout-seconds</code>), followed by zero or
+more <code>output</code> frames (<code>stream</code> set to <code>"pty"</code>, <code>"stdout"</code>, or <code>"stderr"</code>), and
+finally one <code>exit</code> frame (<code>exit-status</code> or <code>signal</code>, <code>reason</code>, and optional
+<code>error</code>). Client frames after <code>open</code> may send <code>input</code> (<code>data</code> and/or <code>eof</code>),
+<code>resize</code>, <code>signal</code>, or <code>close</code>.</p>
+<h2 id="piped-non-terminal-ssh-exec-sessions">Piped Non-Terminal SSH Exec Sessions</h2>
+<p>Without a PTY, SSH exec opens a live piped session. <code>command</code> is optional
+(defaulting to <code>/bin/sh</code> when omitted):</p>
+<pre><code class="language-sh">echo "id" | ssh router request container shell name web
+ssh router 'request container shell name web command "/bin/echo hello"'
+</code></pre>
+<p>Ze keeps <code>stdin</code>, <code>stdout</code>, and <code>stderr</code> separated over dedicated OS pipes,
+delivers EOF on <code>stdin</code> cleanly without closing output streams, drains both
+<code>stdout</code> and <code>stderr</code> pipes to EOF before returning so trailing bytes are not
+lost, and returns the child's exit status (or <code>128 + signal</code> when ended by a
+signal).</p>
+<p>A piped command line containing an unquoted pipe separator (<code>|</code>) falls through
+to one-shot bounded dispatch so Ze's pipe operators can format the returned
+bounded record.</p>
+<h2 id="bounded-one-shot-runs">Bounded One-Shot Runs</h2>
+<p>One-shot surfaces — REST (<code>POST /api/v1/execute</code>), MCP, the web console /
+terminal, and gRPC <code>ZeService.Execute</code> — cannot hold an interactive terminal.
+Instead, Ze derives a bounded non-terminal run using the optional <code>command</code>,
+<code>input</code> (up to 65,536 bytes delivered to stdin before closing it), and
+<code>timeout</code> (<code>1..600</code> seconds, default <code>30</code> seconds) leaves.</p>
+<pre><code class="language-sh">curl -X POST http://localhost:8081/api/v1/execute \
+  -H "Authorization: Bearer alice:password123" \
+  -H "Content-Type: application/json" \
+  -d '{"command":"request container shell name web command \"/bin/sh -c id\"","params":{}}'
+</code></pre>
+<p>Every one-shot surface returns the same kebab-case JSON record
+(<code>InteractiveBoundedResult</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exit-status</code></td>
+<td>integer (omitted when ended by signal)</td>
+<td>Process exit status</td>
+</tr>
+<tr>
+<td><code>signal</code></td>
+<td>string (omitted on normal exit)</td>
+<td>Signal name that ended the process</td>
+</tr>
+<tr>
+<td><code>stdout</code></td>
+<td>string</td>
+<td>Captured standard output (capped at <code>1 MiB</code>)</td>
+</tr>
+<tr>
+<td><code>stderr</code></td>
+<td>string</td>
+<td>Captured standard error (capped at <code>1 MiB</code>)</td>
+</tr>
+<tr>
+<td><code>truncated</code></td>
+<td>boolean</td>
+<td><code>true</code> if <code>stdout</code> or <code>stderr</code> exceeded <code>1 MiB</code></td>
+</tr>
+<tr>
+<td><code>timed-out</code></td>
+<td>boolean</td>
+<td><code>true</code> if <code>timeout</code> elapsed before the process exited</td>
+</tr>
+<tr>
+<td><code>duration</code></td>
+<td>string</td>
+<td>Elapsed wall-clock duration</td>
+</tr>
+</tbody>
+</table>
+<p>A bare invocation without <code>command</code> and without <code>input</code> is refused on web,
+REST, and MCP with an operator error explaining that one-shot surfaces cannot
+carry a live terminal, naming <code>command</code> and pointing at the live terminal
+surfaces (SSH, <code>ze cli</code>, and gRPC <code>Session</code>).</p>
+<h2 id="managing-open-sessions">Managing Open Sessions</h2>
+<p>List all open shell sessions across containers, sorted by ascending session ID:</p>
+<pre><code>ze show container session list
+</code></pre>
+<p>Each row in <code>sessions</code> carries <code>id</code> (<code>1..4294967295</code>), <code>container</code>, <code>user</code>,
+<code>surface</code>, <code>remote-address</code>, <code>started-at</code>, and <code>idle-seconds</code>.</p>
+<p>Force-close a single open session without affecting other sessions or the
+container itself:</p>
+<pre><code>ze delete container session id &lt;id&gt;
+</code></pre>
+<p>Closing a session sends <code>operator-closed</code> as its end reason and waits briefly
+for the session waiter to remove the row so an immediate
+<code>show container session list</code> reflects the close. An unknown or out-of-range ID
+is refused with <code>ze show container session list</code> as its fix.</p>
+<h2 id="configuration-container-shell">Configuration (<code>container shell</code>)</h2>
+<p>Configure session timeouts and concurrency caps under <code>container shell</code>.
+Changing these values does not restart running containers or end existing
+sessions; new sessions pick up the updated limits.</p>
+<pre><code class="language-ze">set container shell idle-timeout 900
+set container shell absolute-timeout 28800
+set container shell session-limit 4
+</code></pre>
+<p>Review the changes, then run <code>commit now</code> in the editor.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type and range</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>idle-timeout</code></td>
+<td><code>uint32</code> <code>30..86400</code> seconds</td>
+<td><code>900</code></td>
+<td>Ends a session after this long with no input and no output. Must not exceed <code>absolute-timeout</code></td>
+</tr>
+<tr>
+<td><code>absolute-timeout</code></td>
+<td><code>uint32</code> <code>60..86400</code> seconds</td>
+<td><code>28800</code></td>
+<td>Ends a session after this total duration regardless of activity. Must be <code>&gt;= idle-timeout</code></td>
+</tr>
+<tr>
+<td><code>session-limit</code></td>
+<td><code>uint8</code> <code>1..16</code></td>
+<td><code>4</code></td>
+<td>Maximum concurrent open sessions per container</td>
+</tr>
+</tbody>
+</table>
+<p>In addition to the per-container <code>session-limit</code>, the daemon enforces a fixed
+global cap of <code>16</code> open shell sessions across all containers
+(<code>shellDaemonSessionCap</code>).</p>
+<h2 id="server-initiated-close-notices">Server-Initiated Close Notices</h2>
+<p>When Ze ends a live interactive SSH session rather than the container process
+exiting on its own, SSH writes one plain-text notice line to <code>stderr</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>Notice written to <code>stderr</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>idle-timeout</code></td>
+<td><code>session closed: idle timeout reached (configure container shell idle-timeout)</code></td>
+</tr>
+<tr>
+<td><code>absolute-timeout</code></td>
+<td><code>session closed: absolute timeout reached (configure container shell absolute-timeout)</code></td>
+</tr>
+<tr>
+<td><code>operator-closed</code></td>
+<td><code>session closed by operator</code></td>
+</tr>
+<tr>
+<td><code>container-stopped</code></td>
+<td><code>session closed: container stopped</code></td>
+</tr>
+<tr>
+<td><code>daemon-stopping</code></td>
+<td><code>session closed: daemon stopping</code></td>
+</tr>
+<tr>
+<td><code>plugin-stopped</code></td>
+<td><code>session closed: plugin stopped</code></td>
+</tr>
+</tbody>
+</table>
+<p>During daemon shutdown, the container plugin drains all open shell sessions in
+parallel with reason <code>daemon-stopping</code> within a <code>2</code>-second grace period before
+stopping containers.</p>
+<h2 id="security-model-entry-design-a1">Security Model (Entry Design A1)</h2>
+<p>Ze runs with cgo disabled and therefore has no C <code>nsenter</code> stage. Under entry
+design A1, Ze starts a second <code>ze</code> process that joins the container's
+non-mount namespaces on a disposable locked OS thread (never <code>m0</code>, returning
+without unlocking so Go terminates the tainted thread) and then enters the
+container's mount namespace inside the child before calling
+<code>libcontainer.Init</code>:</p>
+<ul>
+<li><strong>Sealed runtime binary:</strong> The entering process executes from a sealed copy
+of <code>ze</code> rather than the on-disk binary path, preventing a container from
+writing back to the host executable.</li>
+<li><strong>Close-on-exec sweep:</strong> Namespace, cgroup, console, and control-message
+descriptors are opened with <code>O_CLOEXEC</code> / <code>MSG_CMSG_CLOEXEC</code>, and the patched
+runtime passes only the intended mount-namespace descriptor (<code>_ZE_CONTAINER_MNTNS_FD</code>)
+while <code>libcontainer/utils.CloseExecFrom</code> marks higher descriptors
+close-on-exec so daemon descriptors never leak into the container.</li>
+<li><strong>Non-dumpable child and <code>fs_struct</code> isolation:</strong> Before joining the mount
+namespace, <code>prepareSecondProcessInit</code> disables dumpability (<code>PR_SET_DUMPABLE</code>,
+<code>0</code>) and unshares <code>CLONE_FS</code> on its locked main thread.</li>
+<li><strong><code>/dev/pts</code> mountinfo verification:</strong> When a terminal is requested,
+<code>verifyContainerPTS</code> reads <code>/proc/&lt;initPid&gt;/mountinfo</code> and confirms the last
+mount at <code>/dev/pts</code> has filesystem type <code>devpts</code> (so a <code>tmpfs</code> shadowing
+<code>/dev/pts</code> is refused) and that <code>/dev/pts</code> is a directory.</li>
+<li><strong>Verified PTY master handoff:</strong> <code>receiveConsoleMaster</code> receives exactly one
+descriptor over a mode-<code>0700</code> Unix console socket with <code>MSG_CMSG_CLOEXEC</code>
+(rejecting truncated control messages or multiple descriptors) and
+<code>verifyTerminalMaster</code> checks <code>S_IFCHR</code>, <code>TCGETS</code>, and <code>TIOCGPTN</code> so a slave,
+FIFO, regular file, symlink, or socket is closed immediately, the entering
+process is killed, and the refusal names <code>doctor-container-terminal-refused</code>.</li>
+<li><strong><code>CAP_SYS_PTRACE</code> and <code>all</code> refusal:</strong> Because a trace-capable container
+could attach to an entering process under A1 before privileges are dropped,
+<code>traceCapableGrant</code> refuses shells into any container granting
+<code>CAP_SYS_PTRACE</code> or <code>all</code> (<code>CAP_ALL</code>).</li>
+<li><strong>Audit without keystrokes:</strong> Ze writes <code>session-start</code> (before the first
+output byte) and <code>session-end</code> audit records carrying session ID, command,
+actor, remote address, outcome, end reason, exit status or signal, duration,
+and input/output byte counts. Terminal keystrokes and stream contents are
+never written to the audit log.</li>
+</ul>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom / Refusal</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>program /bin/sh was not found or is not executable in the image</code></td>
+<td>The container image lacks <code>/bin/sh</code> (common in minimal/scratch images) or the requested <code>command</code> is absent or not executable</td>
+<td>Pass an explicit executable present in the image with <code>ze request container shell name &lt;name&gt; command PROGRAM</code></td>
+</tr>
+<tr>
+<td><code>has no /dev/pts mount configured</code> or <code>has no devpts mount at /dev/pts</code></td>
+<td>No <code>devpts</code> mount exists at <code>/dev/pts</code> (or another mount shadows it) when a PTY was requested</td>
+<td>Omit the PTY and run <code>ze request container shell name &lt;name&gt; command PROGRAM</code></td>
+</tr>
+<tr>
+<td><code>container &lt;name&gt; is not running (state: ...)</code></td>
+<td>The container is <code>stopped</code>, <code>restarting</code>, or <code>failed</code></td>
+<td><code>ze request container restart name &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>container &lt;name&gt; is disabled in the configuration</code></td>
+<td><code>enabled</code> is <code>false</code></td>
+<td><code>set container instance &lt;name&gt; enabled true</code></td>
+</tr>
+<tr>
+<td><code>container &lt;name&gt; is waiting for its image &lt;ref&gt;</code></td>
+<td>Image is absent from the store</td>
+<td><code>ze create container image reference &lt;ref&gt;</code></td>
+</tr>
+<tr>
+<td><code>session limit reached</code></td>
+<td>Container reached <code>session-limit</code> or daemon reached global cap <code>16</code></td>
+<td><code>ze show container session list</code> then <code>ze delete container session id &lt;id&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-container-session-process-survived</code> (order <code>809</code>, warning)</td>
+<td>A shell session process remained alive after <code>SIGHUP</code> and <code>SIGKILL</code></td>
+<td><code>ze request container restart name &lt;name&gt;</code> (kills the container's control group)</td>
+</tr>
+<tr>
+<td><code>doctor-container-terminal-refused</code> (order <code>810</code>, warning)</td>
+<td>Container sent a non-PTY-master descriptor over the console socket; Ze closed the fd and killed the entering process</td>
+<td>Inspect <code>ze show container log | limit name &lt;name&gt;</code> and verify the container image before retrying</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Reader paths</h2>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to the guide map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../quickstart/">
+                        <span class="page-sidebar-link-label">Quickstart</span>
+                        <small>Start from a minimal working setup.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ai-agent/">
+                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
+                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ubuntu-build-install/">
+                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
+                        <small>Install Ze, create the store, and start SSH.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Debug by symptom when something is wrong.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">SSH and RBAC</span>
+                        <small>Set up operator accounts and profiles.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/command-equivalents/">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

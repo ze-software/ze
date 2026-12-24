@@ -107,7 +107,8 @@
     ],
     "optional_dependencies": [],
     "start_after": [
-      "interface"
+      "interface",
+      "firewall"
     ],
     "source_dir": "internal/component/bgp/plugin",
     "yang_files": [
@@ -1298,6 +1299,26 @@
     ]
   },
   {
+    "name": "network-instance",
+    "description": "Network instance names, kernel tables and interfaces",
+    "config_roots": [
+      "network"
+    ],
+    "dependencies": [
+      "interface"
+    ],
+    "optional_dependencies": [
+      "redistribute-orchestrator",
+      "static"
+    ],
+    "start_after": [],
+    "source_dir": "internal/plugins/networkinstance",
+    "yang_files": [
+      "internal/plugins/networkinstance/yang/ze-network-instance-cmd.yang",
+      "internal/plugins/networkinstance/yang/ze-network-instance-conf.yang"
+    ]
+  },
+  {
     "name": "ntp",
     "description": "NTP client: system clock synchronization",
     "config_roots": [
@@ -1368,7 +1389,8 @@
     "name": "redistribute-orchestrator",
     "description": "Redistribute orchestrator: dispatches protocol route events to registered consumers",
     "config_roots": [
-      "redistribute"
+      "redistribute",
+      "network/instance/*/redistribute"
     ],
     "dependencies": [
       "policy"
@@ -1439,7 +1461,8 @@
     "name": "static",
     "description": "Static routes: config-driven kernel/VPP route programming with ECMP",
     "config_roots": [
-      "static"
+      "static",
+      "network/instance/*/static"
     ],
     "dependencies": [
       "rib",

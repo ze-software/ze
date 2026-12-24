@@ -2,7 +2,7 @@
   "stem": "rfc9582",
   "title": "A Profile for Route Origin Authorizations (ROAs)",
   "walked": true,
-  "requirements": 22,
+  "requirements": 23,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,16 +19,18 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 6,
+    "total": 7,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
-    "not-owed": 0,
+    "not-owed": 2,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 6,
-    "not-built": 0,
-    "not-owed-by-kind": {}
+    "not-assessed": 3,
+    "not-built": 2,
+    "not-owed-by-kind": {
+      "not-applicable": 2
+    }
   },
   "proven-by-kind": {},
   "unmet": [
@@ -39,6 +41,7 @@
     "RFC9582-4.3.1-3",
     "RFC9582-4.3.1-4",
     "RFC9582-4.3.2.2-1",
+    "RFC9582-4.3.3-1",
     "RFC9582-5-1",
     "RFC9582-5-2",
     "RFC9582-5-3",
@@ -46,6 +49,7 @@
     "RFC9582-5-5",
     "RFC9582-5-6",
     "RFC9582-5-7",
+    "RFC9582-5-8",
     "RFC9582-6-1",
     "RFC9582-6-2"
   ]

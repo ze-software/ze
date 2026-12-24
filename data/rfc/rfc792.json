@@ -8,10 +8,10 @@
   "must": {
     "total": 10,
     "kept": 10,
-    "ze-proven": 6,
-    "os-verified": 0,
+    "ze-proven": 8,
+    "os-verified": 2,
     "os-gap": 0,
-    "proof-pending": 4,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 0,
@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 6
+    "os": 2,
+    "unit": 8
   },
   "unmet": []
 }

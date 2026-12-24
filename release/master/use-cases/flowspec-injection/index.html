@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>FlowSpec Injection - Ze</title>
+        <meta name="description" content="Inject and withdraw FlowSpec rules through an authorized workflow with visible state and logs." />
+        <meta property="og:title" content="FlowSpec Injection - Ze" />
+        <meta property="og:description" content="Inject and withdraw FlowSpec rules through an authorized workflow with visible state and logs." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="FlowSpec Injection - Ze" />
+        <meta name="twitter:description" content="Inject and withdraw FlowSpec rules through an authorized workflow with visible state and logs." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/use-cases/flowspec-injection/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/use-cases/flowspec-injection/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-secure">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Use case</span>
+    <h1 id="flowspec-injection">FlowSpec Injection</h1>
+    <p>Use Ze to inject or relay BGP FlowSpec rules when an automation system must distribute traffic filters to routers. Keep the route source, policy, and withdrawal path explicit because a stale FlowSpec rule can affect live traffic.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#choose-the-routers-role">Choose the router&#39;s role</a></li>
+<li><a href="#complete-injection-lab">Complete injection lab</a></li>
+<li><a href="#send-related-rules-together">Send related rules together</a></li>
+<li><a href="#authorization-and-policy">Authorization and policy</a></li>
+<li><a href="#verification">Verification</a></li>
+<li><a href="#failure-cases">Failure cases</a></li>
+</ol></details></nav><div class="doc-body">
+<p><strong>RFC completion:</strong> the <a href="../../quality/rfc-compliance/profiles/ddos-flowspec/">DDoS detection and mitigation by sending FlowSpec upstream coverage page</a> shows which requirements have passed the recorded test checks for this use case.</p>
+<h2 id="choose-the-routers-role">Choose the router's role</h2>
+<p>The router can take either of these roles:</p>
+<ol>
+<li>A FlowSpec route reflector receives rules from an authorized controller and reflects them to clients.</li>
+<li>A protected router receives FlowSpec and translates accepted rules into local firewall actions.</li>
+</ol>
+<p>The existing <a href="../../guides/flowspec-route-reflector/">FlowSpec route-reflector</a> and <a href="../../guides/flowspec-protected-router/">protected-router</a> guides cover those complete roles. This page explains how an automation system sends and withdraws rules.</p>
+<h2 id="complete-injection-lab">Complete injection lab</h2>
+<p>The destination peer must negotiate the FlowSpec family. Save this minimal
+sender configuration as <code>flowspec-sender.conf</code>; configure the remote router as
+AS 64501 at <code>192.0.2.20</code>.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.10;
+    session { asn { local 64500; } }
+    filter {
+        import { final deny; }
+        export { final accept; }
+    }
+
+    peer flowspec-client {
+        connection {
+            local { ip 192.0.2.10; }
+            remote { ip 192.0.2.20; }
+        }
+        session {
+            asn { remote 64501; }
+            family {
+                ipv4/flow { prefix { maximum 1000; } }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Validate and start the sender, then confirm family negotiation:</p>
+<pre><code class="language-console">ze config validate flowspec-sender.conf
+ze start flowspec-sender.conf
+ze cli -c "show bgp peer | limit name flowspec-client | capabilities"
+</code></pre>
+<p>In a lab, inject a discard rule for TCP destination port 443:</p>
+<pre><code class="language-console">ze cli -c "send bgp flowspec-client update text extended-community [rate-limit:0] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
+</code></pre>
+<p>The command uses the same registered dispatcher through CLI, REST, gRPC, and
+MCP. Confirm the remote router installed the rule, then withdraw the exact NLRI:</p>
+<pre><code class="language-console">ze cli -c "send bgp flowspec-client update text mp ipv4/flow del destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
+</code></pre>
+<h2 id="send-related-rules-together">Send related rules together</h2>
+<p>When several rules form one mitigation, stage and inspect them before release:</p>
+<pre><code class="language-console">ze cli -c "request commit start mitigation-42"
+ze cli -c "request commit announce mitigation-42 peer flowspec-client text extended-community [rate-limit:0] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol tcp destination-port =443"
+ze cli -c "request commit announce mitigation-42 peer flowspec-client text extended-community [rate-limit:9600] nhop self mp ipv4/flow add destination-ipv4 203.0.113.0/24 protocol udp destination-port =53"
+ze cli -c "request commit show mitigation-42"
+ze cli -c "request commit end mitigation-42"
+</code></pre>
+<p>Ze checks each rule when you stage it and sends nothing until <code>end</code>. If the
+review fails, use <code>request commit rollback mitigation-42</code> in place of <code>end</code>. No
+rule is sent.</p>
+<p><code>end</code> sends the rules one after another, so a client can hold the first for a
+moment before the second arrives. <code>send bgp</code> always sends at once, even while a
+commit is open.</p>
+<h2 id="authorization-and-policy">Authorization and policy</h2>
+<p>Treat route injection as a privileged operation:</p>
+<ul>
+<li>restrict it with Ze authorization profiles;</li>
+<li>bind the controller to only the intended peers and families;</li>
+<li>validate component ranges, actions, and traffic rates;</li>
+<li>reject rules outside the protected address space;</li>
+<li>record the actor and request in the audit trail;</li>
+<li>arrange for another service or an operator to withdraw temporary rules when they expire.</li>
+</ul>
+<p>A controller must be able to withdraw every rule it installs. Do not rely on process exit as cleanup.</p>
+<h2 id="verification">Verification</h2>
+<p>After injection:</p>
+<pre><code class="language-console">ze cli -c "show bgp peer | limit name flowspec-client | capabilities"
+ze cli -c "show rib bgp | status"
+ze cli -c "show warnings"
+ze cli -c "show errors"
+</code></pre>
+<p>Then verify the destination appropriate to the deployment:</p>
+<ul>
+<li>On a reflector, confirm the rule is present in the client's received FlowSpec RIB.</li>
+<li>On a protected router, confirm the translated firewall rule and counters.</li>
+<li>In both cases, withdraw the rule and confirm the destination state disappears.</li>
+</ul>
+<p>Test rule replacement as well as add and withdraw. A mitigation controller often changes rate or match criteria while an incident is active.</p>
+<h2 id="failure-cases">Failure cases</h2>
+<ul>
+<li>The peer did not negotiate the FlowSpec family.</li>
+<li>Import policy rejected the rule.</li>
+<li>The controller targeted the wrong peer selector.</li>
+<li>The commit was ended before all its rules were staged.</li>
+<li>The protected router cannot translate one component or action.</li>
+<li>The controller restarted without recovering its installed-rule inventory.</li>
+<li>The BGP withdrawal succeeded but local firewall cleanup failed.</li>
+</ul>
+<p>Monitor both BGP state and the enforcement backend. One without the other is incomplete evidence.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Use case</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related usage</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All usage examples</span>
+                        <small>Return to the deployment examples.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to guides and references.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/bgp-protocol/">
+                        <span class="page-sidebar-link-label">BGP protocol</span>
+                        <small>Behavior used by the route examples.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../labs/">
+                        <span class="page-sidebar-link-label concept-evidence">Lab evidence</span>
+                        <small>Real-daemon interop evidence.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

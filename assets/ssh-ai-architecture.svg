@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="640" viewBox="0 0 900 640" role="img" aria-labelledby="title desc">
+  <title id="title">SSH-forwarded AI assistant architecture</title>
+  <desc id="desc">On the left, the engineer's laptop holds ~/.config/ze/ai.conf and runs ze cli, which opens one single multiplexed SSH connection to the router's SSH server. Two channels share that single connection across the air-gap boundary: Channel 1 carries the interactive Terminal PTY and non-secret ZE_AI_* metadata, and Channel 2 is a server-initiated reverse SSH channel (ze-ai-forward@ze-software.com) that carries HTTP/1.1 and SSE back to the AI Relay Handler inside ze cli. The relay strips router auth, injects the laptop's local API key, and dials the chosen LLM backend over HTTP or HTTPS. On the right, the air-gapped Ze router holds zero AI configuration, keys, or listening TCP ports.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f5f3fc"/>
+      <stop offset="0.52" stop-color="#edf7ff"/>
+      <stop offset="1" stop-color="#eefbf7"/>
+    </linearGradient>
+    <linearGradient id="laptopRail" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0069b4"/>
+      <stop offset="1" stop-color="#0086cc"/>
+    </linearGradient>
+    <linearGradient id="routerRail" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7c4de6"/>
+      <stop offset="1" stop-color="#13a688"/>
+    </linearGradient>
+    <linearGradient id="tunnelBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e5f2fd"/>
+      <stop offset="0.48" stop-color="#eef6fd"/>
+      <stop offset="1" stop-color="#e6f7f2"/>
+    </linearGradient>
+    <filter id="panelShadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#122841" flood-opacity="0.1"/>
+    </filter>
+    <filter id="tunnelShadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#122841" flood-opacity="0.12"/>
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#0086cc"/>
+    </marker>
+    <marker id="arrow-mint" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#13a688"/>
+    </marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#8c5ce8"/>
+    </marker>
+    <style>
+      text { font-family: Lato, "Avenir Next", ui-sans-serif, system-ui, sans-serif; fill: #152538; }
+      .eyebrow { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 1.3px; fill: #4a627a; }
+      .headline { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -0.5px; fill: #152538; }
+      .zone-label { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 1.2px; }
+      .zone-sub { font-size: 10.6px; font-weight: 600; fill: #4a627a; }
+      .card-title { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 12.6px; font-weight: 700; fill: #152538; }
+      .body { font-size: 10.4px; font-weight: 500; fill: #485e75; }
+      .body-strong { font-size: 10.4px; font-weight: 700; fill: #152538; }
+      .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 9.6px; font-weight: 600; }
+      .mono-xs { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 8.9px; font-weight: 600; }
+      .pill-label { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 9.6px; font-weight: 700; letter-spacing: 0.4px; }
+      .badge-text { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 9.4px; font-weight: 700; }
+      .tunnel-title { font-family: Poppins, "Avenir Next", ui-sans-serif, sans-serif; font-size: 11px; font-weight: 800; letter-spacing: 0.9px; fill: #152538; }
+      .tunnel-sub { font-size: 10px; font-weight: 600; fill: #4a627a; }
+      .flow-blue { fill: none; stroke: #0086cc; stroke-width: 2.2; stroke-linecap: round; }
+      .flow-mint { fill: none; stroke: #13a688; stroke-width: 3.5; stroke-linecap: round; }
+      .flow-violet { fill: none; stroke: #8c5ce8; stroke-width: 2; stroke-linecap: round; }
+    </style>
+  </defs>
+
+  <rect width="900" height="640" fill="url(#bg)"/>
+  <circle cx="90" cy="88" r="150" fill="#bfe3ff" opacity="0.4"/>
+  <circle cx="820" cy="550" r="180" fill="#c2f0e3" opacity="0.42"/>
+  <circle cx="770" cy="96" r="130" fill="#dcc8ff" opacity="0.38"/>
+
+  <!-- Header -->
+  <text x="24" y="34" class="eyebrow">SSH-FORWARDED AI ASSISTANT · BUILT-IN</text>
+  <text x="24" y="66" class="headline">Reverse SSH channel. Zero keys on the router.</text>
+
+  <!-- Left Trust Boundary: ENGINEER'S LAPTOP -->
+  <g filter="url(#panelShadow)">
+    <rect x="20" y="84" width="310" height="536" rx="18" fill="#ffffff" stroke="#b9d6ee" stroke-width="1.8"/>
+    <rect x="20" y="84" width="310" height="6" rx="3" fill="url(#laptopRail)"/>
+  </g>
+  <text x="32" y="110" class="zone-label" fill="#0069b4">ENGINEER&#39;S LAPTOP</text>
+  <text x="32" y="128" class="zone-sub">API keys · DNS · TLS roots · LLM access</text>
+
+  <!-- Laptop config card -->
+  <rect x="32" y="138" width="286" height="48" rx="10" fill="#f8fbff" stroke="#c3d8eb" stroke-width="1.4"/>
+  <text x="44" y="159" class="mono" fill="#005d99" style="font-size:11.3px;">~/.config/ze/ai.conf</text>
+  <rect x="262" y="147" width="44" height="18" rx="9" fill="#e1f1fd" stroke="#0086cc" stroke-width="1"/>
+  <text x="284" y="159" text-anchor="middle" class="badge-text" fill="#005d99">0600</text>
+  <text x="44" y="176" class="body">Profiles · api-key-env stays local</text>
+
+  <!-- Arrow ai.conf -> ze cli -->
+  <path d="M175 186 V199" class="flow-blue" marker-end="url(#arrow-blue)"/>
+
+  <!-- Laptop process container: ze cli -->
+  <rect x="32" y="202" width="286" height="272" rx="14" fill="#f4f9fe" stroke="#b6d2ea" stroke-width="1.6"/>
+  <text x="44" y="224" class="mono" fill="#152538" style="font-size:10.3px;">ze cli --remote router.mgmt:2222</text>
+
+  <!-- Sub-box: Terminal PTY -->
+  <rect x="44" y="254" width="262" height="66" rx="10" fill="#ecf6fe" stroke="#0086cc" stroke-width="1.6"/>
+  <text x="56" y="275" class="card-title">Terminal PTY</text>
+  <text x="56" y="292" class="body">Interactive CLI &amp; config editor</text>
+  <text x="56" y="309" class="mono" fill="#005d99">request ai prompt · request ai chat</text>
+
+  <!-- Sub-box: AI Relay Handler -->
+  <rect x="44" y="366" width="262" height="98" rx="10" fill="#e8faf4" stroke="#13a688" stroke-width="1.8"/>
+  <text x="56" y="388" class="card-title" fill="#0a6d59">AI Relay Handler</text>
+  <text x="56" y="409" class="body">• Strips router auth; injects local key</text>
+  <text x="56" y="428" class="body">• Rewrites URL to base-url (no SSRF)</text>
+  <text x="56" y="447" class="body">• Uses laptop DNS &amp; TLS trust store</text>
+
+  <!-- Arrow AI Relay -> LLM Backend -->
+  <path d="M175 464 V513" class="flow-blue" marker-end="url(#arrow-blue)"/>
+  <rect x="81" y="482" width="188" height="22" rx="11" fill="#ecf6fe" stroke="#0086cc" stroke-width="1.1"/>
+  <text x="175" y="496" text-anchor="middle" class="pill-label" fill="#005d99">HTTP / HTTPS (from laptop)</text>
+
+  <!-- LLM Backend card -->
+  <rect x="32" y="516" width="286" height="90" rx="12" fill="#f8fbff" stroke="#a6cde9" stroke-width="1.6"/>
+  <text x="44" y="538" class="card-title">LLM Backend</text>
+  <text x="136" y="538" class="body">chosen by laptop profile</text>
+
+  <rect x="44" y="549" width="132" height="22" rx="11" fill="#ffffff" stroke="#c3d8eb" stroke-width="1.1"/>
+  <text x="110" y="564" text-anchor="middle" class="body-strong" style="font-size:10px;" fill="#324961">Local Ollama</text>
+
+  <rect x="184" y="549" width="122" height="22" rx="11" fill="#ffffff" stroke="#c3d8eb" stroke-width="1.1"/>
+  <text x="245" y="564" text-anchor="middle" class="body-strong" style="font-size:10px;" fill="#324961">Internal OOB</text>
+
+  <rect x="44" y="576" width="262" height="22" rx="11" fill="#ffffff" stroke="#c3d8eb" stroke-width="1.1"/>
+  <text x="175" y="591" text-anchor="middle" class="body-strong" style="font-size:10px;" fill="#324961">Cloud · Anthropic · OpenAI · Gemini</text>
+
+  <!-- Right Trust Boundary: AIR-GAPPED ZE ROUTER -->
+  <g filter="url(#panelShadow)">
+    <rect x="546" y="84" width="334" height="536" rx="18" fill="#ffffff" stroke="#cbbbf0" stroke-width="1.8"/>
+    <rect x="546" y="84" width="334" height="6" rx="3" fill="url(#routerRail)"/>
+  </g>
+  <text x="558" y="110" class="zone-label" fill="#6b3cd6">AIR-GAPPED ZE ROUTER</text>
+  <text x="558" y="128" class="zone-sub">No internet · No ai{} config · No keys · No port</text>
+
+  <!-- Zero router AI configuration banner -->
+  <rect x="558" y="138" width="310" height="48" rx="10" fill="#eefaf5" stroke="#85ccb5" stroke-width="1.4"/>
+  <text x="570" y="159" class="card-title" fill="#0a6d59">Zero router AI configuration</text>
+  <text x="570" y="176" class="body">No keys, internet, DNS, or listening port</text>
+
+  <!-- Ze Daemon container -->
+  <rect x="558" y="202" width="310" height="332" rx="14" fill="#f9f7fe" stroke="#c7b7eb" stroke-width="1.6"/>
+  <text x="570" y="224" class="card-title" style="font-size:12px;">Ze Daemon</text>
+  <rect x="776" y="210" width="80" height="18" rx="9" fill="#e8faf4" stroke="#13a688" stroke-width="1"/>
+  <text x="816" y="222" text-anchor="middle" class="badge-text" fill="#0a6d59">SSH + AI</text>
+
+  <!-- Sub-box: SSH Server -->
+  <rect x="570" y="254" width="286" height="60" rx="10" fill="#ecf6fe" stroke="#0086cc" stroke-width="1.6"/>
+  <text x="582" y="276" class="card-title">SSH Server</text>
+  <text x="660" y="276" class="mono" fill="#4a627a">charm.land/ssh</text>
+  <text x="582" y="297" class="body">Operator auth + pre-channel RBAC check</text>
+
+  <!-- Arrow SSH Server -> Session CLI -->
+  <path d="M713 314 V322" class="flow-violet" marker-end="url(#arrow-violet)"/>
+
+  <!-- Sub-box: Session CLI & Candidate Editor -->
+  <rect x="570" y="324" width="286" height="44" rx="10" fill="#ffffff" stroke="#c4d3e3" stroke-width="1.4"/>
+  <text x="582" y="343" class="card-title">Session CLI &amp; Candidate Editor</text>
+  <text x="582" y="360" class="body">Candidate tree · diff · validate · commit</text>
+
+  <!-- Two arrows down into AI Agent and Tools & Audit -->
+  <path d="M638 368 V376" class="flow-violet" marker-end="url(#arrow-violet)"/>
+  <path d="M788 368 V376" class="flow-violet" marker-end="url(#arrow-violet)"/>
+
+  <!-- Sub-box: AI Agent -->
+  <rect x="570" y="378" width="136" height="100" rx="10" fill="#e8faf4" stroke="#13a688" stroke-width="1.8"/>
+  <text x="580" y="400" class="card-title" style="font-size:11.8px;" fill="#0a6d59">AI Agent</text>
+  <text x="580" y="423" class="body">• Fantasy loop</text>
+  <text x="580" y="443" class="body">• Custom HTTP</text>
+  <text x="580" y="463" class="body">• Reverse dial</text>
+
+  <!-- Short arrow AI Agent -> Tools & Audit -->
+  <path d="M706 428 H718" class="flow-violet" marker-end="url(#arrow-violet)"/>
+
+  <!-- Sub-box: Tools & Audit -->
+  <rect x="720" y="378" width="136" height="100" rx="10" fill="#f5f0ff" stroke="#8c5ce8" stroke-width="1.8"/>
+  <text x="730" y="400" class="card-title" style="font-size:11.8px;" fill="#5b2ec2">Tools &amp; Audit</text>
+  <text x="730" y="423" class="body">• 7-tool bridge</text>
+  <text x="730" y="443" class="body">• [y/N] confirm</text>
+  <text x="730" y="463" class="body">• RBAC &amp; audit</text>
+
+  <!-- Invariant strip inside Ze Daemon -->
+  <rect x="570" y="490" width="286" height="32" rx="9" fill="#fff8e6" stroke="#d4961d" stroke-width="1.2"/>
+  <text x="713" y="510" text-anchor="middle" class="body-strong" fill="#8c5400">Staging-only · Human commits · Masked</text>
+
+  <!-- Session isolation & teardown card -->
+  <rect x="558" y="546" width="310" height="60" rx="12" fill="#f8fbff" stroke="#c8d6e6" stroke-width="1.4"/>
+  <text x="570" y="570" class="card-title">Session isolation &amp; teardown</text>
+  <text x="570" y="590" class="body">Per-session (max 4 channels) · Ctrl+C closes relay</text>
+
+  <!-- Center air-gap boundary (above and below the single SSH tunnel) -->
+  <path d="M438 118 V208 M438 474 V614" fill="none" stroke="#9ab0c7" stroke-width="1.6" stroke-dasharray="5 5"/>
+  <rect x="365" y="90" width="146" height="22" rx="11" fill="#f0f5fa" stroke="#9ab0c7" stroke-width="1.2"/>
+  <text x="438" y="104" text-anchor="middle" class="pill-label" fill="#324961">AIR-GAP BOUNDARY</text>
+
+  <!-- Single multiplexed SSH connection sleeve bridging ze cli (x=318) and Ze Daemon (x=558) -->
+  <g filter="url(#tunnelShadow)">
+    <rect x="318" y="208" width="240" height="266" rx="16" fill="url(#tunnelBg)" stroke="#0086cc" stroke-width="2"/>
+  </g>
+  <text x="438" y="226" text-anchor="middle" class="tunnel-title">ONE SSH CONNECTION</text>
+  <text x="438" y="241" text-anchor="middle" class="tunnel-sub">port 22 / 2222 · multiplexed</text>
+  <path d="M330 249 H546" stroke="#a8cde8" stroke-width="1.2"/>
+
+  <!-- Channel 1: Terminal PTY -->
+  <text x="438" y="269" text-anchor="middle" class="pill-label" fill="#005d99">Channel 1 · Terminal PTY</text>
+  <path d="M310 286 H566" class="flow-blue" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)"/>
+  <rect x="342" y="297" width="192" height="20" rx="10" fill="#ffffff" stroke="#a6cde9" stroke-width="1.1"/>
+  <text x="438" y="310" text-anchor="middle" class="mono-xs" fill="#324961">ZE_AI_FORWARD/PROVIDER/MODEL</text>
+
+  <!-- Subtle internal divider between the two multiplexed channels -->
+  <path d="M330 334 H546" stroke="#9abed9" stroke-width="1.2" stroke-dasharray="4 4"/>
+
+  <!-- Channel 2: Reverse AI channel -->
+  <text x="438" y="358" text-anchor="middle" class="pill-label" fill="#0a6d59">Channel 2 · Reverse AI channel</text>
+  <rect x="342" y="366" width="192" height="20" rx="10" fill="#e8faf4" stroke="#7bc9b7" stroke-width="1.1"/>
+  <text x="438" y="379" text-anchor="middle" class="mono-xs" fill="#0a6d59">ze-ai-forward@ze-software.com</text>
+  <path d="M568 414 H310" class="flow-mint" marker-end="url(#arrow-mint)"/>
+  <rect x="346" y="428" width="184" height="22" rx="11" fill="#ffffff" stroke="#7bc9b7" stroke-width="1.1"/>
+  <text x="438" y="442" text-anchor="middle" class="body-strong" style="font-size:9.6px;" fill="#324961">HTTP/1.1 + SSE · no router port</text>
+</svg>

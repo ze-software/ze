@@ -2,7 +2,7 @@
   "stem": "rfc5492",
   "title": "Capabilities Advertisement with BGP-4",
   "walked": true,
-  "requirements": 16,
+  "requirements": 17,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -21,14 +21,14 @@
     }
   },
   "should": {
-    "total": 7,
+    "total": 8,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 7,
+    "not-assessed": 8,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

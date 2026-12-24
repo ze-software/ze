@@ -9,9 +9,9 @@
     "total": 53,
     "kept": 53,
     "ze-proven": 42,
-    "os-verified": 0,
+    "os-verified": 1,
     "os-gap": 0,
-    "proof-pending": 1,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 3,
     "not-built": 7,
@@ -32,6 +32,7 @@
   },
   "proven-by-kind": {
     "interop": 2,
+    "os": 1,
     "unit": 40
   },
   "unmet": [

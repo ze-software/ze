@@ -30,7 +30,7 @@ If an unauthenticated peer can trigger it, or if it can escalate access, use the
 
 Each contribution commit requires a `Signed-off-by` line, which signifies agreement to Ze's [Contributor License Agreement](https://github.com/ze-software/ze/blob/main/CLA.md). The [commit preparation guide](https://github.com/ze-software/ze/blob/main/CONTRIBUTING.md#commits-and-license) explains how to add it through the repository's commit-script process.
 
-You keep your copyright. What you grant is a broad, non-exclusive license for the Maintainer to use your contribution, including the right to relicense it, alone or combined with the rest of the project, under different license terms.
+You keep your copyright. What you grant is a broad, non-exclusive license for the Maintainer to use your contribution, including the right to relicense it, alone or combined with the rest of the project, under different license terms. You also grant a license to any patents of yours that your contribution would otherwise infringe.
 
 **Why this exists**
 

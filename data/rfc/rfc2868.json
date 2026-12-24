@@ -2,7 +2,7 @@
   "stem": "rfc2868",
   "title": "RADIUS Attributes for Tunnel Protocol Support",
   "walked": true,
-  "requirements": 61,
+  "requirements": 62,
   "implementer": "ze",
   "implemented": false,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 43,
+    "total": 44,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 43,
+    "not-assessed": 44,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

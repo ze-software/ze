@@ -56,7 +56,7 @@ Of 5,468 requirements, 3,596 are MUST-level and 3,319 are checked. 237 still owe
 
 Fewer requirements lack tests this week because fixes caught up with the defects found while reading the RFCs. A recurring defect was a setting that Ze accepted, validated and displayed, but never applied. The path limit, mitigation cap and plugin `respawn` setting all had this problem.
 
-A green run proves everything on the list. It does not yet prove the list is complete, which is what reading each document end to end is for: https://ze-software.net/quality/rfc-compliance/
+A green run proves everything on the list. It does not yet prove the list is complete, which is what reading each document end to end is for: https://ze-software.net/release/master/quality/rfc-compliance/
 
 ## 🔭 Coming up
 

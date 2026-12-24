@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Guides - Ze</title>
+        <meta name="description" content="Task-oriented installation, configuration, operation, and troubleshooting guides." />
+        <meta property="og:title" content="Guides - Ze" />
+        <meta property="og:description" content="Task-oriented installation, configuration, operation, and troubleshooting guides." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Guides - Ze" />
+        <meta name="twitter:description" content="Task-oriented installation, configuration, operation, and troubleshooting guides." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../docs/">Docs</a>
+                    <a href="../features/">Features</a>
+                    <a href="../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guides</span>
+    <h1 id="guides">Guides</h1>
+    <p>Choose a task to set up, operate or troubleshoot Ze. Each overview links to the <a href="../features/">feature catalogue</a> and its supporting evidence.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#try-a-configuration-change">Try a configuration change</a></li>
+<li><a href="#start-and-install">Start and install</a></li>
+<li><a href="#configure-and-maintain-ze">Configure and maintain Ze</a></li>
+<li><a href="#route-traffic">Route traffic</a></li>
+<li><a href="#run-bgp">Run BGP</a></li>
+<li><a href="#connect-hosts-and-subscribers">Connect hosts and subscribers</a></li>
+<li><a href="#provide-dns-services">Provide DNS services</a></li>
+<li><a href="#protect-the-router-and-network">Protect the router and network</a></li>
+<li><a href="#manage-operator-access">Manage operator access</a></li>
+<li><a href="#manage-and-automate-ze">Manage and automate Ze</a></li>
+<li><a href="#use-ai-tools">Use AI tools</a></li>
+<li><a href="#monitor-the-router">Monitor the router</a></li>
+<li><a href="#diagnose-problems">Diagnose problems</a></li>
+</ol></details></nav><div class="doc-body">
+<p>New to Ze? Start with the <a href="quickstart/">quickstart</a>. To set up a coding assistant, <a href="ai-agent/">install the Ze skill</a> with <code>ze create agent skill</code>.</p>
+<h2 id="try-a-configuration-change">Try a configuration change</h2>
+<ol>
+<li>Pick one result to check, such as a peer reaching Established or one prefix appearing in a routing table. Record the current state and keep a copy of the working configuration.</li>
+<li>Adapt the example to your lab. Check the <a href="system-readiness/#offline-ze-doctor">startup requirements</a> and <a href="config-editor/#example-workflow">review the diff</a>. For a remote edit, use <a href="config-editor/#commit-confirmed">commit confirmed</a> so a lost connection leaves a way back.</li>
+<li>Repeat the same check. If the commit fails, <a href="production-diagnostics/#13-config-commit-failure">read the validation error</a>. If it succeeds and nothing changes, <a href="production-diagnostics/#13a-config-accepted-but-the-feature-does-nothing">check whether the feature is active</a>.</li>
+<li>Accept a confirmed change only after verifying the result. To end a trial, remove the test settings or <a href="config-editor/#rollback">restore the saved revision</a>, then compare with the original state.</li>
+</ol>
+<h2 id="start-and-install">Start and install</h2>
+<ul>
+<li><a href="ze-install/#appliance-iso-install">ISO and PXE installation</a> — Provision a bare-metal router from installation media or the network. <a href="../features/#feature-iso-pxe-install">ISO and PXE Install overview</a>.</li>
+<li><a href="ubuntu-build-install/#2-build-ze">Build options</a> — Choose which router subsystems to include when building Ze. <a href="../features/#feature-build-features">Choose Features at Build Time overview</a>.</li>
+<li><a href="docker/">Docker</a> — Run Ze in a container while keeping state outside the image. <a href="../features/#feature-docker">Docker Support overview</a>. <!-- doc-links: ignore (a page of the site, not a directory of the repository) --></li>
+<li><a href="appliance/">VM and gokrazy appliance</a> — Run Ze as the management interface on a dedicated appliance. <a href="../features/#feature-appliance">Ze Appliance overview</a>.</li>
+<li><a href="netlab/">Containerlab and netlab</a> — Build a repeatable Ze topology with netlab and containerlab. <a href="../features/#feature-netlab">Network Labs overview</a>.</li>
+<li><a href="self-update/">Self-update</a> — Update a deployed Ze binary and check the router after the change. <a href="../features/#feature-self-update">Self-Update overview</a>.</li>
+<li><a href="ze-install/">Install Ze</a> covers installation on an existing host.</li>
+<li><a href="ubuntu-build-install/">Build on Ubuntu</a> walks through compilation, installation and SSH setup.</li>
+<li><a href="containers/">Containers</a> and <a href="container-shell/">container shells</a> describe work in development for running workloads on a router.</li>
+</ul>
+<h2 id="configure-and-maintain-ze">Configure and maintain Ze</h2>
+<ul>
+<li><a href="cli/">CLI tour</a> — Connect to the router and manage it through Ze’s interactive shell. <a href="../features/#feature-ssh-cli">SSH CLI overview</a>.</li>
+<li><a href="cli/#choose-an-output-format">Command output</a> — Select fields, filter rows and choose a format for command results. <a href="../features/#feature-output-formatting">Output Formatting overview</a>.</li>
+<li><a href="configuration-model/">Configuration model</a> — Use one configuration model across the CLI, files and management APIs. <a href="../features/#feature-yang-configuration">YANG Configuration overview</a>.</li>
+<li><a href="config-deactivate/">Inactive configuration</a> — Keep settings in the file while excluding them from the active configuration. <a href="../features/#feature-inactive">Inactive Configuration overview</a>.</li>
+<li><a href="config-reload/">Configuration reload</a> — Apply configuration changes while the daemon is running. <a href="../features/#feature-reload">Configuration Reload overview</a>.</li>
+<li><a href="config-archive/">Configuration archives</a> — Keep a history of committed configurations outside the live store. <a href="../features/#feature-archive">Configuration Archives overview</a>.</li>
+<li><a href="operations/#offline-data-access">Backup and restore</a> — Recover a configuration or an entire store from a backup. <a href="../features/#feature-restore">Backup and Restore overview</a>.</li>
+<li><a href="operations/#draining-before-stop">Shutdown drain</a> — Prepare routing sessions for a planned daemon shutdown. <a href="../features/#feature-drain">Shutdown Drain overview</a>.</li>
+<li><a href="environment-variables/">Environment variables</a> — Change selected runtime defaults for a Ze process. <a href="../features/#feature-environment">Environment Variables overview</a>.</li>
+<li><a href="configuration-model/#sysctl-configuration">Kernel tunables</a> — Apply Linux kernel settings from the router configuration. <a href="../features/#feature-kernel-tunables">Kernel Tunables overview</a>.</li>
+<li><a href="config-editor/">Configuration editor</a> covers editing, committing and rolling back changes.</li>
+<li><a href="migrating-from-vyos/">Migrating from VyOS</a> walks through a home router configuration.</li>
+<li><a href="lifecycle/">Lifecycle and rollback</a> covers recovery in order of impact.</li>
+<li><a href="operations/">Operations</a> covers SSH, process signals and service management.</li>
+</ul>
+<p><a id="routing"></a></p>
+<h2 id="route-traffic">Route traffic</h2>
+<ul>
+<li><a href="route-policy/">Route policy</a> — Choose which learned routes enter the system routing table. <a href="../features/#feature-route-policy">Route Policy overview</a>.</li>
+<li><a href="static-routes/">Static routes</a> — Set explicit next hops for destinations on the router. <a href="../features/#feature-static-routes">Static Routes overview</a>.</li>
+<li><a href="redistribution/">Route redistribution</a> — Share selected connected and kernel routes with routing protocols. <a href="../features/#feature-redistribution">Route Redistribution overview</a>.</li>
+<li><a href="configuration-model/#fib-programming">Route installation</a> — Control which selected routes reach the forwarding table. <a href="../features/#feature-fib">Route Installation overview</a>.</li>
+<li><a href="cli/#system-rib-commands">Reverse path lookup</a> — Find the path the router would use to reach a source address. <a href="../features/#feature-rpf">Reverse Path Lookup overview</a>.</li>
+<li><a href="ospf/">OSPF</a> — Exchange link-state routes with IPv4 and IPv6 neighbours. <a href="../features/#feature-ospf">OSPFv2 / OSPFv3 overview</a>.</li>
+<li><a href="isis/">IS-IS</a> — Build a dual-stack routing domain with IS-IS adjacencies. <a href="../features/#feature-isis">IS-IS overview</a>.</li>
+<li><a href="vrrp/">VRRP</a> — Keep a default gateway available when a router or link fails. <a href="../features/#feature-vrrp">VRRP overview</a>.</li>
+<li><a href="bfd/">BFD</a> — Detect a broken forwarding path before routing timers expire. <a href="../features/#feature-bfd">BFD overview</a>.</li>
+<li><a href="mpls/">MPLS and LDP</a> — Forward labelled traffic and signal paths through an MPLS network. <a href="../features/#feature-mpls">MPLS / LDP / RSVP-TE overview</a>.</li>
+<li><a href="bgp-peering/#exchange-srv6-routes">SRv6</a> — Exchange SRv6 service information across a BGP session. <a href="../features/#feature-segment-routing">Segment Routing over IPv6 overview</a>.</li>
+<li><a href="policy-routing/">Policy routing</a> — Choose a next hop or routing table based on packet fields. <a href="../features/#feature-policy-routing">Policy Routing overview</a>.</li>
+<li><a href="network-instances/">Network instances (VRF)</a> gives interfaces a routing table of their own on Linux.</li>
+<li><a href="rsvp-te/">RSVP-TE</a> sets up explicit paths through an MPLS network.</li>
+</ul>
+<h2 id="run-bgp">Run BGP</h2>
+<ul>
+<li><a href="bgp-peering/">BGP peering</a> — Exchange routes with neighbours and inspect what each session learned. <a href="../features/#feature-bgp">Native BGP Engine overview</a>.</li>
+<li><a href="bgp-peering/#dynamic-peer-groups">Dynamic BGP peers</a> — Accept neighbours from configured ranges without listing each address. <a href="../features/#feature-dynamic-peers">Dynamic BGP Peers overview</a>.</li>
+<li><a href="bgp-policy/">BGP policy and communities</a> — Control what neighbours receive using BGP community policy. <a href="../features/#feature-bgp-policy">BGP Policy and Communities overview</a>.</li>
+<li><a href="add-path/">BGP ADD-PATH</a> — Exchange multiple paths for a prefix with a capable peer. <a href="../features/#feature-add-path">BGP ADD-PATH overview</a>.</li>
+<li><a href="rpki/">RPKI and ASPA</a> — Check route origins and provider paths against validation data. <a href="../features/#feature-rpki">RPKI and ASPA overview</a>.</li>
+<li><a href="irr-filtering/">IRR route filtering</a> — Build BGP import filters from the networks a peer registers. <a href="../features/#feature-irr-filtering">IRR Route Filtering overview</a>.</li>
+<li><a href="bmp/">BMP</a> — Stream BGP monitoring data to external collectors. <a href="../features/#feature-bmp">BGP Monitoring Protocol overview</a>.</li>
+<li><a href="mrt-analysis/#daemon-mrt-recording">MRT recording</a> — Save routing updates and snapshots for offline investigation. <a href="../features/#feature-mrt-recording">MRT Recording overview</a>.</li>
+<li><a href="configuration-model/#protocol-event-capture">BGP event capture</a> — Save inbound events from a BGP session for later replay. <a href="../features/#feature-events">BGP Event Capture overview</a>.</li>
+<li><a href="configuration-model/#exabgp-migration">ExaBGP migration</a> — Migrate an ExaBGP configuration and check which integrations still need work. <a href="../features/#feature-exabgp">ExaBGP Compatibility overview</a>.</li>
+<li><a href="bgp-policy/#verify-policy">Verify policy</a> covers accepted and advertised routes.</li>
+<li><a href="route-reflection/">Route reflection</a> and <a href="route-injection/">route injection</a> cover route distribution.</li>
+<li><a href="bgp-resilience/">BGP resilience</a>, <a href="graceful-restart/">graceful restart</a> and <a href="bgp-healthcheck/">health checks</a> cover failures and recovery.</li>
+<li><a href="bgp-role/">BGP roles</a> cover RFC 9234 role negotiation.</li>
+</ul>
+<p><a id="services-and-security"></a></p>
+<h2 id="connect-hosts-and-subscribers">Connect hosts and subscribers</h2>
+<ul>
+<li><a href="configuration-model/#interface-configuration">Interfaces</a> — Configure physical links, virtual interfaces and tunnels. <a href="../features/#feature-interfaces">Interface Management overview</a>.</li>
+<li><a href="configuration-model/#dhcp-server">DHCP server</a> — Allocate IPv4 addresses from named pools on a LAN. <a href="../features/#feature-dhcp">DHCP Server overview</a>.</li>
+<li><a href="pppoe/">PPPoE</a> — Provide broadband access to subscribers on an Ethernet segment. <a href="../features/#feature-pppoe">PPPoE Access overview</a>.</li>
+<li><a href="l2tp/">L2TPv2</a> — Terminate or concentrate PPP subscriber sessions over L2TPv2. <a href="../features/#feature-l2tp">L2TPv2 BNG overview</a>.</li>
+<li><a href="ipsec/">IPsec VPN</a> — Connect sites or remote clients with encrypted tunnels. <a href="../features/#feature-ipsec">IPsec VPN overview</a>.</li>
+<li><a href="vpp/">VPP data plane</a> — Try VPP forwarding on a lab router with a separate data plane. <a href="../features/#feature-vpp">VPP Data Plane overview</a>.</li>
+<li><a href="traffic-control/">Traffic control</a> — Apply shaping and queue settings to network traffic. <a href="../features/#feature-traffic-control">Traffic Control overview</a>.</li>
+<li><a href="dataplane-features/">Features by data plane</a> compares forwarding backends.</li>
+</ul>
+<h2 id="provide-dns-services">Provide DNS services</h2>
+<ul>
+<li><a href="configuration-model/#dns-name-servers">Router DNS</a> — Choose how the router itself resolves names for Ze services. <a href="../features/#feature-dns-resolver">Router DNS Resolver overview</a>.</li>
+<li><a href="dns-resolver/">LAN DNS resolver</a> — Provide a caching DNS service for devices behind the router. <a href="../features/#feature-lan-dns">LAN DNS Resolver overview</a>.</li>
+<li><a href="configuration-model/#serve-different-dns-answers-by-client-address">GeoDNS</a> — Select a DNS answer based on the client network. <a href="../features/#feature-geodns">GeoDNS overview</a>.</li>
+<li><a href="as112/">AS112 anycast DNS</a> — Answer queries for special-use reverse DNS zones at an anycast node. <a href="../features/#feature-as112">AS112 Anycast DNS overview</a>.</li>
+</ul>
+<h2 id="protect-the-router-and-network">Protect the router and network</h2>
+<ul>
+<li><a href="firewall/">Firewall</a> — Filter packets and translate addresses on the router. <a href="../features/#feature-firewall">Firewall overview</a>.</li>
+<li><a href="firewall/#control-plane-protection-copp">Control plane policing</a> — Limit new connections to the router’s BGP ports. <a href="../features/#feature-copp">Control Plane Policing overview</a>.</li>
+<li><a href="anomaly/">Anomaly detection</a> — Identify unusual traffic and decide how to respond to an incident. <a href="../features/#feature-anomaly-detection">DDoS and Anomaly Detection overview</a>.</li>
+<li><a href="source-access-lists/">Service access lists</a> — Restrict which clients can connect to router services. <a href="../features/#feature-source-access">Service Access Lists overview</a>.</li>
+<li><a href="configuration-model/#named-listeners">Named listeners</a> — Choose where management services accept connections. <a href="../features/#feature-listeners">Service Listeners overview</a>.</li>
+<li><a href="configuration-model/#pki-certificate-store">PKI certificates</a> — Keep certificates and trust chains in one place for Ze services. <a href="../features/#feature-pki-store">PKI Store overview</a>.</li>
+<li><a href="flowspec-protected-router/">FlowSpec on a protected router</a> applies received rules locally.</li>
+<li><a href="flowspec-route-reflector/">FlowSpec route reflection</a> distributes rules to other routers.</li>
+<li><a href="ddos-mitigation/">DDoS mitigation</a> covers responses to traffic spikes.</li>
+</ul>
+<h2 id="manage-operator-access">Manage operator access</h2>
+<ul>
+<li><a href="authentication/">Operator authentication</a> — Manage local accounts and control which services each user can access. <a href="../features/#feature-authentication">Operator Authentication overview</a>.</li>
+<li><a href="operator-access-rbac/">SSH and RBAC</a> — Limit access to router commands by operator role. <a href="../features/#feature-operator-access">Operator Access overview</a>.</li>
+<li><a href="radius/">RADIUS login</a> — Authenticate administrators against a RADIUS server. <a href="../features/#feature-radius">RADIUS Login overview</a>.</li>
+<li><a href="tacacs/">TACACS+</a> — Authenticate operators and record commands through TACACS+. <a href="../features/#feature-tacacs">TACACS+ AAA overview</a>.</li>
+<li><a href="audit/">Audit trail</a> — Trace a configuration change or failed login to a time and an actor. <a href="../features/#feature-audit-trail">Audit Trail overview</a>.</li>
+<li><a href="authorization/">Authorization</a> explains how Ze evaluates command permissions.</li>
+</ul>
+<p><a id="interfaces-and-automation"></a></p>
+<h2 id="manage-and-automate-ze">Manage and automate Ze</h2>
+<ul>
+<li><a href="web-interface/">Web interface</a> — Manage Ze in a browser using the same configuration model as the CLI. <a href="../features/#feature-web-workbench">Web Workbench overview</a>.</li>
+<li><a href="looking-glass/">Looking glass</a> — Let operators or visitors inspect the routes seen by a router. <a href="../features/#feature-looking-glass">Looking Glass overview</a>.</li>
+<li><a href="fleet-config/">Fleet configuration</a> — Distribute each router’s configuration from a central hub. <a href="../features/#feature-fleet-management">Fleet Management overview</a>.</li>
+<li><a href="api/">REST and gRPC</a> — Automate configuration and operational queries from an external client. <a href="../features/#feature-programmable">Management APIs overview</a>.</li>
+<li><a href="plugins/">Plugins</a> — Extend the router with plugins that provide commands, configuration and events. <a href="../features/#feature-plugins">Plugin System overview</a>.</li>
+<li><a href="plugins/#config-driven-loading">Modular deployment</a> — Start only the router subsystems required by the active configuration. <a href="../features/#feature-modular">Modular Deployment overview</a>.</li>
+<li><a href="gnmi/">gNMI</a> — Read, change and follow the router configuration with a gNMI client. <a href="../features/#feature-gnmi">gNMI overview</a>.</li>
+<li><a href="public-looking-glass/">Public looking glass</a> explains how to offer route queries to visitors.</li>
+</ul>
+<h2 id="use-ai-tools">Use AI tools</h2>
+<ul>
+<li><a href="ai-agent/">AI agent skills</a> — Give a coding assistant the command reference for the installed Ze binary. <a href="../features/#feature-ai-first">AI Agent Skills overview</a>.</li>
+<li><a href="ssh-ai-assistant/">SSH-forwarded AI assistant</a> — Use an AI assistant over SSH when the router has no internet access. <a href="../features/#feature-ssh-ai-assistant">SSH AI Assistant overview</a>.</li>
+<li><a href="mcp/overview/">MCP</a> — Connect an AI client to Ze to inspect routes and run commands. <a href="../features/#feature-mcp">MCP Integration overview</a>.</li>
+<li><a href="mcp/remote-access/">Remote MCP access</a> connects a client from another machine.</li>
+<li><a href="mcp/tasks/">Long-running tasks</a>, <a href="mcp/elicitation/">elicitation</a> and <a href="mcp/chaos/">chaos testing</a> extend an MCP workflow.</li>
+</ul>
+<p><a id="diagnose-observe-and-test"></a></p>
+<h2 id="monitor-the-router">Monitor the router</h2>
+<ul>
+<li><a href="monitoring/#prometheus-metrics">Prometheus telemetry</a> — Scrape router and operating system metrics into a monitoring service. <a href="../features/#feature-prometheus">Prometheus Telemetry overview</a>.</li>
+<li><a href="flow-export/">Flow export</a> — Send sampled packets or connection records to a collector. <a href="../features/#feature-flow-export">Flow Export overview</a>.</li>
+<li><a href="traffic-usage/">Traffic usage</a> — Measure how much traffic crosses selected interfaces. <a href="../features/#feature-traffic-usage">Traffic Usage overview</a>.</li>
+<li><a href="command-reference/#show-traffic-stat">Traffic monitor</a> — Inspect current traffic patterns from the command line. <a href="../features/#feature-traffic-monitor">Traffic Monitor overview</a>.</li>
+<li><a href="command-reference/#show-host">Host hardware</a> — Inspect hardware, storage and recent resource use from the CLI. <a href="../features/#feature-host-inventory">Host Inventory overview</a>.</li>
+<li><a href="system-readiness/#runtime-show-health">Health registry</a> — Check which components are healthy on a running router. <a href="../features/#feature-health-registry">Health Registry overview</a>.</li>
+<li><a href="operational-reports/">Operational reports</a> — Find warnings and errors across router components in one place. <a href="../features/#feature-reports">Operational Reports overview</a>.</li>
+<li><a href="monitoring/">Monitoring</a> covers dashboards and event streams.</li>
+<li><a href="logging/">Logging</a> covers log levels and destinations.</li>
+<li><a href="mrt-analysis/">MRT analysis</a> explains how to inspect saved route data.</li>
+</ul>
+<h2 id="diagnose-problems">Diagnose problems</h2>
+<p>Start with <a href="production-diagnostics/#quick-reference">the symptom</a>. If you need help,
+<a href="production-diagnostics/#get-help">prepare a short report</a> before collecting an archive.</p>
+<ul>
+<li><a href="system-readiness/">System readiness</a> — Find missing prerequisites before starting the router. <a href="../features/#feature-system-readiness">System Readiness overview</a>.</li>
+<li><a href="production-diagnostics/">Production diagnostics</a> — Start with a symptom and isolate the cause on a running router. <a href="../features/#feature-production-diagnostics">Production Diagnostics overview</a>.</li>
+<li><a href="production-diagnostics/#support-archive">Support archive</a> — Collect a diagnostic snapshot for a support request. <a href="../features/#feature-support-archive">Tech-Support Bundle overview</a>.</li>
+<li><a href="operations/#crash-capture">Crash capture</a> — Review the state saved when Ze panics. <a href="../features/#feature-crash-capture">Crash Capture overview</a>.</li>
+<li><a href="debugging-tools/">Debug tracing</a> — Trace a specific module while investigating a live problem. <a href="../features/#feature-debug">Debug Tracing overview</a>.</li>
+<li><a href="command-reference/#show-resolve-rir">AS number lookup</a> — Find which regional registry holds an autonomous system number. <a href="../features/#feature-rir">AS Number Lookup overview</a>.</li>
+<li><a href="command-reference/">Command reference</a> lists syntax, options and examples.</li>
+<li><a href="../faq/#help">Help and reporting</a> lists where to ask a question, report a bug or share a security concern privately.</li>
+<li><a href="benchmarking/">Benchmarking</a> and <a href="chaos-testing/">chaos testing</a> describe repeatable experiments.</li>
+</ul>
+<p>Use <a href="../../../search/">site search</a> to find a command, protocol or configuration setting.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Reader paths</h2>
+                    <a class="page-sidebar-link" href="../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to the guide map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="quickstart/">
+                        <span class="page-sidebar-link-label">Quickstart</span>
+                        <small>Start from a minimal working setup.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="ai-agent/">
+                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
+                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="ubuntu-build-install/">
+                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
+                        <small>Install Ze, create the store, and start SSH.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Debug by symptom when something is wrong.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="operator-access-rbac/">
+                        <span class="page-sidebar-link-label">SSH and RBAC</span>
+                        <small>Set up operator accounts and profiles.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../reference/command-equivalents/">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

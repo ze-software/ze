@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Traffic Control - Ze</title>
+        <meta name="description" content="Ze documentation: guide/traffic-control.md" />
+        <meta property="og:title" content="Traffic Control - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/traffic-control.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Traffic Control - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/traffic-control.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/traffic-control/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/traffic-control/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="traffic-control">Traffic Control</h1>
+    <p>Ze programs per-interface queueing disciplines, classes, and filters from a single
+<code>traffic { control { } }</code> YANG section. The same config is consumed by two backends;
+the operator chooses one via the <code>backend</code> leaf.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#backends">Backends</a></li>
+<li><a href="#kernel-backend-tbf-root-rate">Kernel Backend: TBF Root Rate</a></li>
+<li><a href="#kernel-backend-original-qdisc-snapshot">Kernel Backend: Original Qdisc Snapshot</a></li>
+<li><a href="#kernel-backend-a-commit-that-fails">Kernel Backend: A Commit That Fails</a>
+<ol>
+<li><a href="#an-interface-that-ze-leaves-out">An interface that Ze leaves out</a></li>
+<li><a href="#after-a-crash">After a crash</a></li>
+<li><a href="#a-qdisc-with-the-handle-10">A qdisc with the handle 1:0</a></li>
+</ol></li>
+<li><a href="#leaving-backend-kernel">Leaving backend kernel</a></li>
+<li><a href="#kernel-backend-filter-priorities">Kernel Backend: Filter Priorities</a></li>
+<li><a href="#live-qdisc-and-class-statistics">Live Qdisc and Class Statistics</a></li>
+<li><a href="#vpp-backend-compatibility-matrix">VPP Backend: Compatibility Matrix</a></li>
+<li><a href="#vpp-backend-operational-notes">VPP Backend: Operational Notes</a></li>
+<li><a href="#failure-modes">Failure Modes</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="backends">Backends</h2>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Platform</th>
+<th>Default</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kernel</code></td>
+<td>Linux</td>
+<td>yes</td>
+<td>vishvananda/netlink traffic-control calls (HTB, HFSC, FQ, TBF, netem, ...)</td>
+</tr>
+<tr>
+<td><code>vpp</code></td>
+<td>Linux with VPP</td>
+<td>no</td>
+<td>GoVPP binary API (policers, classify tables and their sessions)</td>
+</tr>
+</tbody>
+</table>
+<p>The VPP backend works but is not supported in the first release. Ze loads VPP's
+policer plugin for it, so the commit that selects <code>backend vpp</code> can restart a
+VPP that Ze started, and VPP forwards nothing until it is ready again
+(<a href="../vpp/#plugins-loaded-for-the-firewall-and-tunnels">VPP guide</a>).</p>
+<p>Selection (matching the default <code>interface backend kernel</code>):</p>
+<pre><code class="language-ze">traffic {
+    control {
+        backend kernel;
+        interface eth0 {
+            qdisc {
+                type htb;
+                class fast {
+                    rate 10mbit;
+                    ceil 20mbit;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>With VPP, pair <code>traffic control backend vpp</code> with <code>interface backend vpp</code>:</p>
+<pre><code class="language-ze">interface {
+    backend vpp;
+}
+traffic {
+    control {
+        backend vpp;
+        interface eth0 {
+            qdisc {
+                type htb;
+                class fast {
+                    rate 10mbit;
+                    ceil 20mbit;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p><code>traffic control backend</code> must match <code>interface backend</code> whenever a
+<code>traffic control</code> block is configured or <code>backend</code> is set explicitly. Under
+<code>interface backend vpp</code>, leaving <code>traffic control backend</code> at <code>kernel</code> is
+refused at <code>ze config validate</code>, commit, reload, and daemon start with
+<code>set traffic control backend vpp</code> as the fix. Under <code>interface backend kernel</code>,
+setting <code>traffic control backend vpp</code> is refused with
+<code>set traffic control backend kernel</code> or <code>set interface backend vpp</code> as the fix.
+<code>ze doctor</code> reports these mismatches under <code>doctor-dataplane-mismatch</code>. See
+<a href="../dataplane-features/">Features by Data Plane</a> for the full generated matrix.</p>
+<p><code>backend vpp</code> needs the VPP component, which only a build with the <code>ze_vpp</code>
+tag carries. Selecting it starts that component with the traffic plugin and
+orders traffic after it; <code>backend kernel</code> does not start it. In a build without
+<code>ze_vpp</code>, <code>ze config validate</code>, a commit and daemon boot all refuse the config
+before anything is applied:</p>
+<pre><code>config: "traffic control backend vpp" needs plugin vpp, and this build does not include it
+  traffic cannot act on this setting without it, so ze refuses the config rather than run a setting that does nothing
+  fix: rebuild ze with build tag ze_vpp added to its -tags list, or remove "traffic control backend vpp" from the config
+</code></pre>
+<p>Before this check the config passed validation and failed at apply, with
+<code>unknown backend "vpp"</code> and no build tag named.</p>
+<p>An interface entry with no <code>qdisc</code> block attaches no root discipline: Ze leaves that
+interface alone and limits the others. A commit that removes the block from an entry
+gives the interface its original qdisc back, as a commit that deletes the entry does.</p>
+<!-- test: internal/component/traffic/start_test.go TestTrafficEntryWithNoQdiscLimitsNothing -->
+<p>Once a
+<code>qdisc</code> block is present, its <code>type</code> is required, and a config that omits it is
+refused naming <code>traffic/control/interface[&lt;name&gt;]/qdisc/type</code>.</p>
+<p><code>default-class</code> names the class that takes the traffic no filter classifies. It
+must name a class of the same qdisc: the leaf is a YANG leafref to
+<code>../class/name</code>, so a config naming a class that is not configured is refused
+when it is validated or committed, with a message naming the missing class and
+the classes that exist. A <code>default-class</code> naming no class used to be accepted,
+and the kernel backend then ignored it in silence.</p>
+<h2 id="kernel-backend-tbf-root-rate">Kernel Backend: TBF Root Rate</h2>
+<p>TBF is classless on Linux. Its rate belongs to the root qdisc, not to an
+invented class:</p>
+<pre><code class="language-ze">traffic {
+    control {
+        backend kernel
+        interface eth0 {
+            qdisc {
+                type tbf
+                rate 10mbit
+            }
+        }
+    }
+}
+</code></pre>
+<p>For <code>backend kernel</code>, a TBF root requires <code>rate</code> and refuses <code>class</code> and
+<code>default-class</code>. There is no fallback rate. A root <code>rate</code> on another qdisc type
+is refused. HTB retains its class <code>rate</code> and <code>ceil</code>.</p>
+<p>Rates in the model and readback are bits per second. Linux traffic control takes bytes per
+second, so the backend divides by eight on installation and multiplies by eight
+on TBF readback. Both TBF and HTB, and the ingress policer, refuse zero and
+fractional-byte rates rather than truncate them. <code>show traffic control</code> reports the
+TBF root as <code>rate-bps</code>; human-readable QoS formatting shows its root <code>rate</code>.</p>
+<p>TBF's queue limit is one second of traffic in <strong>bytes</strong>, with a 2048-byte
+minimum. Its burst is 125ms of traffic, also with a 2048-byte minimum, converted
+to <strong>scheduler ticks</strong> for the kernel's <code>Buffer</code> field. A rate exceeding
+34,359,738,360 bit/s would overflow this one-second queue's 32-bit byte limit
+and is refused. A burst duration that cannot fit the scheduler's 32-bit tick
+representation is also refused. These checks run at config verification and
+again before dynamic subscriber apply changes the kernel.</p>
+<p>The VPP class-policer syntax below is unchanged. VPP refuses the root <code>rate</code>
+leaf at verification and apply; it never ignores it or combines it with a
+class rate.</p>
+<h2 id="kernel-backend-original-qdisc-snapshot">Kernel Backend: Original Qdisc Snapshot</h2>
+<p>Before Ze installs its own root qdisc on an interface, it records the one that is there. When you remove traffic control from the interface, Ze gives it back:</p>
+<ul>
+<li><strong>The kernel's own qdisc.</strong> An interface that nobody configured has one, such as <code>noqueue</code> on a virtual interface or <code>mq</code> on a multi-queue card. Ze deletes its own root, and the kernel makes its default again. This needs no step from you. If you changed the sysctl <code>net.core.default_qdisc</code> in between, the interface gets the new default.</li>
+<li><strong>A qdisc you installed</strong>, for example with <code>tc qdisc add</code> or <code>tc qdisc replace</code>. Ze installs it again with the same handle and parameters. Ze refuses one that it cannot make again: a kind it does not know in full, such as <code>mq</code> or <code>cake</code>, a classful one that has classes, which a <code>prio</code> always has, and one with another qdisc below it.</li>
+</ul>
+<p>Ze also refuses either one when it has filters, because the filters would be lost. The commit then fails and names the command that gives the interface a qdisc Ze can restore, for example <code>tc qdisc replace dev eth0 root handle 2: fq</code>. That command removes the classes and filters that are there.</p>
+<p>If you changed a parameter of the kernel's own qdisc in place, with <code>tc qdisc change</code>, Ze does not keep that change.</p>
+<p><strong>If you put another root qdisc in the place of Ze's</strong>, it stays until the next commit that changes traffic control and keeps the entry of that interface. That commit records your qdisc and installs Ze's again, or fails when Ze could not restore yours. When you remove traffic control from the interface, you get yours back. If you remove it before such a commit, Ze leaves your qdisc there and removes only its own upload limit.</p>
+<p>The upload limit of an L2TP or PPPoE session is an ingress filter with priority 200. Ze never deletes a filter that it did not install there. When another filter has that priority, whatever its kind or protocol, Ze refuses the limits of that interface before it changes anything there, and names the command that removes the filter, for example <code>tc filter del dev ppp0 ingress prio 200</code>.</p>
+<p>The commands in Ze's errors need the iproute2 package. Ze's appliance does not have it. There, Ze installs no other root qdisc than those of traffic control, but a container that shares the host network and has the <code>net-admin</code> capability can. A reboot removes every installed one.</p>
+<p><code>clsact</code> and <code>ingress</code> are not configurable on any backend. Neither is a root discipline: they attach at the ingress hook, they carry no classes, and that hook belongs to port mirroring and to flow sampling, which install <code>clsact</code> at <code>ffff:0</code> themselves. The <code>qdisc-type</code> enumeration offers neither, so a config naming one is refused when it is validated. Ze still names both when it reads an interface that already carries one.</p>
+<h2 id="kernel-backend-a-commit-that-fails">Kernel Backend: A Commit That Fails</h2>
+<p>Ze first looks at every interface that the config names. When one does not exist,
+or has a qdisc that Ze could not put back later, the commit fails before Ze changed
+any of them, and the error names each such interface.</p>
+<p>Ze then programs the interfaces one by one. When the kernel refuses one, Ze puts the
+config that ran before back on all of them: changed rates return, removed
+interfaces are shaped again, and added ones get their original qdisc back. Ze does
+this in the rollback of the commit, after the <code>interface</code> changes of the same
+commit are undone, so an entry whose <code>os-name</code> the commit changed shapes its
+earlier device again. A commit that another part of Ze refused is undone the same
+way. The answer of the commit says how the rollback ended.</p>
+<p>A commit that changes only the <code>os-name</code> of an interface does not move its
+shaping. The device it left stays shaped until the next commit that changes
+<code>traffic control</code>.</p>
+<h3 id="an-interface-that-ze-leaves-out">An interface that Ze leaves out</h3>
+<p>Two kinds of interface fail a commit that changes <code>traffic control</code> and keeps their
+entry: one that does not exist, and one with a qdisc that Ze could not put back
+later. They fail neither a start of Ze nor a rollback. Ze then limits the other
+interfaces, and <code>ze doctor</code> lists each one it left out:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>The interface</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-traffic-interface-missing</code></td>
+<td>does not exist</td>
+<td>delete its entry if it is gone for good, for example <code>delete traffic control interface eth1</code>, and commit</td>
+</tr>
+<tr>
+<td><code>doctor-traffic-interface-refused</code></td>
+<td>has a qdisc that Ze could not put back</td>
+<td>run the <code>tc qdisc</code> command of the finding</td>
+</tr>
+</tbody>
+</table>
+<p>When the interface is back, or the command has run, Ze limits it at the next commit
+that changes <code>traffic control</code>. If you have nothing else to change, delete the entry
+of that interface, commit, add the entry again and commit.</p>
+<blockquote>
+<p><strong>You do not need to restart the plugin for this.</strong> <code>ze request plugin restart traffic</code>
+removes the limits of every L2TP and PPPoE session. The sessions stay up, and Ze
+applies their limits again as soon as the plugin runs. Until then their traffic has no
+limit. <code>ze doctor</code> lists each session that Ze could not limit again under
+<code>doctor-l2tp-shaper-not-applied</code>. The two commits above leave the sessions and their
+limits alone.</p>
+</blockquote>
+<h3 id="after-a-crash">After a crash</h3>
+<p>The next start of Ze gives an interface its qdisc back when no entry names it any
+more. After a start with no <code>traffic control</code> block, the first commit that adds one
+does that, also when it fails and is rolled back. Until then the interface keeps its limits, unless you reboot or remove them:</p>
+<ul>
+<li><code>tc qdisc del dev eth0 root</code> removes the limits on what the interface sends.</li>
+<li><code>tc filter del dev eth0 ingress protocol all prio 200</code> removes the upload limit of a
+session, if there is one.</li>
+</ul>
+<p>An interface that was made again, and any interface after a reboot, gets back the
+qdisc it had when Ze shaped it again. An interface that was renamed gets back the
+qdisc it had before Ze.</p>
+<h3 id="a-qdisc-with-the-handle-10">A qdisc with the handle <code>1:0</code></h3>
+<p>Ze refuses to shape an interface whose root qdisc has the handle <code>1:0</code> when it has
+no record of the qdisc before it. Ze gives that handle to its own qdisc, so it
+could not tell the original one. <strong>This also refuses a root you made yourself with
+<code>handle 1:</code></strong>, such as <code>tc qdisc add dev eth0 root handle 1: tbf ...</code>. Give your own
+root another handle.</p>
+<p>To repair it, run the command of the error, <code>tc qdisc del dev eth0 root</code>. The kernel
+then uses its own qdisc there, which Ze accepts. Then commit again. If Ze refused the
+qdisc when it started, do what
+<a href="#an-interface-that-ze-leaves-out">An interface that Ze leaves out</a> says.</p>
+<h2 id="leaving-backend-kernel">Leaving <code>backend kernel</code></h2>
+<p>A commit that selects another backend gives every interface its original qdisc
+back. When the kernel refuses that for one, the commit goes on, and
+<code>ze show errors</code> lists <code>doctor-traffic-left-behind</code> with that interface. It can
+still limit traffic until you run each command of the finding. The finding names only
+what is left: <code>tc qdisc del dev eth0 root</code> for the limits on what the interface sends,
+and <code>tc filter del dev eth0 ingress protocol all prio 200</code> for an upload limit. Ze lists
+the same finding when the traffic plugin stops, or fails to start, and cannot give an
+interface back.</p>
+<h2 id="kernel-backend-filter-priorities">Kernel Backend: Filter Priorities</h2>
+<p>The kernel keeps exactly one <code>tcf_proto</code> per (parent, priority), and that instance carries a single link-layer protocol (<code>tcf_chain_tp_find</code>, <code>net/sched/cls_api.c</code>). A second filter at the same priority with a different protocol is rejected with <code>EINVAL</code>.</p>
+<p>Ze therefore allocates one priority per link-layer protocol: the IPv4 (<code>ETH_P_IP</code>) and IPv6 (<code>ETH_P_IPV6</code>) halves of a DSCP or protocol match get distinct priorities, as does a mark filter (<code>ETH_P_ALL</code>). With a shared priority the qdisc and class were created, the IPv4 filter was accepted, and the IPv6 filter at the same priority was refused.</p>
+<h2 id="live-qdisc-and-class-statistics">Live Qdisc and Class Statistics</h2>
+<p>Ze reads live queueing discipline and per-class runtime statistics (<code>bytes</code>, <code>packets</code>, <code>qlen</code>, <code>backlog</code>, <code>drops</code>, <code>overlimits</code>, and <code>requeues</code>) from the Linux kernel via netlink (<code>RTM_GETQDISC</code> and <code>RTM_GETTCLASS</code>):</p>
+<pre><code>ze show traffic control                      # Summary across all interfaces
+ze cli -c "show traffic control | limit name eth0 | json"   # Root stats and per-class stats for eth0
+ze traffic control show interface eth0       # Offline human-readable QoS + stats view
+</code></pre>
+<ul>
+<li><strong>Works without <code>traffic { control { } }</code> on Linux.</strong> The <code>kernel</code> backend registers a stateless read-only <code>QdiscReader</code> at startup. Even without <code>traffic { control { } }</code> or <code>interface { }</code>, <code>show traffic control</code> reports every Linux interface with its real kernel qdisc kind and live counters.</li>
+<li><strong>Configured class names on HTB/HFSC.</strong> When <code>traffic { control { } }</code> programs classes, readback labels each kernel class with its configured Ze class name. Unmanaged classes fall back to their kernel class handle (such as <code>1:1</code>). HTB class rates convert from bytes/s to bits/s (<code>rate-bps</code>, <code>ceil-bps</code>).</li>
+<li><strong>Prometheus <code>/metrics</code> export.</strong> When <code>telemetry { prometheus { enabled true; } }</code> is active, a 1-second push collector runs independently of <code>netdata.enabled</code> and <code>traffic { control { } }</code>. It exports 7 <code>ze_traffic_qdisc_*</code> <code>GaugeVec</code> series (<code>interface</code>, <code>qdisc</code>, <code>handle</code>) and 7 <code>ze_traffic_class_*</code> <code>GaugeVec</code> series (<code>interface</code>, <code>qdisc</code>, <code>class</code>, <code>handle</code>). Stale label tuples are removed when interfaces or classes disappear.</li>
+<li><strong>VPP omits queue stats.</strong> VPP has no Linux egress qdisc queue (<code>qlen</code>/<code>backlog</code>/<code>requeues</code>). Under <code>backend vpp</code>, <code>show traffic control</code> keeps configured qdisc types and class names, and omits <code>stats</code>. Prometheus emits no <code>ze_traffic_qdisc_*</code> or <code>ze_traffic_class_*</code> series rather than fake zeros.</li>
+</ul>
+<h2 id="vpp-backend-compatibility-matrix">VPP Backend: Compatibility Matrix</h2>
+<p>VPP works, but it is not supported in the first release, which supports only
+the <code>kernel</code> backend. This section and the next describe the VPP backend for
+those who try it.</p>
+<p>When you run <code>commit now</code> in the configuration editor, the traffic plugin
+checks the candidate before the daemon applies it. The VPP backend rejects
+unsupported qdiscs and filters and names the incompatible setting.</p>
+<table>
+<thead>
+<tr>
+<th>qdisc type</th>
+<th>vpp</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>htb</code> with exactly 1 class</td>
+<td>accepted</td>
+<td>One policer: CIR = Rate kbps, EIR = Ceil kbps (2R3C RFC 2698), bound to interface egress via <code>PolicerOutput</code>. The one class may be unfiltered: that is the interface-wide rate limit</td>
+</tr>
+<tr>
+<td><code>tbf</code> with exactly 1 class</td>
+<td>accepted</td>
+<td>One policer: CIR = Rate kbps with no excess rate or burst (1R2C), bound to interface egress via <code>PolicerOutput</code></td>
+</tr>
+<tr>
+<td><code>htb</code> / <code>tbf</code> with more than 1 class</td>
+<td>accepted when EVERY class carries a <code>protocol</code> or <code>dscp</code> steering filter</td>
+<td>Each class steers its own traffic to its own policer through the classify pipeline. Two classes may not carry the same filter type and value: their classify sessions would collide on one match key and VPP would keep the last, silently killing a class's policing</td>
+</tr>
+<tr>
+<td><code>htb</code> / <code>tbf</code> with more than 1 class, any class unfiltered</td>
+<td>rejected</td>
+<td>Two unfiltered classes both bind to the egress output arc and stack IN SERIES: the effective rate becomes <code>min(class_rates)</code> rather than per-class shaping</td>
+</tr>
+<tr>
+<td><code>htb</code> / <code>tbf</code> with 0 classes</td>
+<td>rejected</td>
+<td>No class policer rate to program; a root <code>rate</code> is kernel-only and is refused, not ignored</td>
+</tr>
+<tr>
+<td><code>prio</code></td>
+<td>rejected</td>
+<td>VPP has no priority scheduler, and a DSCP remark in its place would do something else than the config says</td>
+</tr>
+<tr>
+<td><code>hfsc</code></td>
+<td>rejected</td>
+<td>Service-curve semantics have no VPP equivalent</td>
+</tr>
+<tr>
+<td><code>fq</code> / <code>sfq</code> / <code>fq_codel</code></td>
+<td>rejected</td>
+<td>Fair-queue disciplines not available in VPP</td>
+</tr>
+<tr>
+<td><code>netem</code></td>
+<td>rejected</td>
+<td>Network emulation not available in VPP</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>protocol</code> and <code>dscp</code> filters are supported; <code>mark</code> is rejected.</strong> A class may
+carry <code>match protocol { value 6; }</code> or <code>match dscp { value 48; }</code>: the backend then builds per-family
+(IPv4 + IPv6) classify tables, adds a session steering the match to the
+class policer (<code>ClassifyAddDelSession.HitNextIndex</code> = policer index), and binds
+the tables to the interface's <code>policer-classify</code> feature so only matching traffic
+is policed. The match works on a VLAN sub-interface too, with one tag or two.</p>
+<p>What to expect of a class with a match:</p>
+<ul>
+<li><strong>It limits the packets that arrive on the interface.</strong> A class with no match
+limits those that leave it. With <code>backend kernel</code>, both limit what leaves.</li>
+<li><strong>A packet goes to one class.</strong> When it matches a <code>protocol</code> class and a <code>dscp</code>
+class, the <code>protocol</code> class takes it.</li>
+<li><strong><code>default-class</code> takes every IP packet that no match took.</strong> Without it, such a
+packet is not limited.</li>
+<li><strong>A firewall <code>limit-rate</code> term excludes it.</strong> Both need the one policer table an
+interface has for IPv4, so the commit that adds the second fails and names the
+interface.</li>
+<li><strong>A commit that changes the classes leaves a short gap.</strong> The interface is not
+limited between the removal of the old tables and the bind of the new ones.</li>
+</ul>
+<p>A DSCP filter polices DSCP-matched traffic. It is not a QoS remark: the
+record/map/mark pipeline cannot police, so it is not the mechanism here.</p>
+<table>
+<thead>
+<tr>
+<th>filter type</th>
+<th>vpp</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>protocol</code></td>
+<td>accepted</td>
+<td>Per-family classify tables bound to <code>policer-classify</code>; only matching traffic is policed. Values 0-255.</td>
+</tr>
+<tr>
+<td><code>dscp</code></td>
+<td>accepted</td>
+<td>Same pipeline, matching the DiffServ Code Point. Values 0-63.</td>
+</tr>
+<tr>
+<td><code>mark</code></td>
+<td>rejected</td>
+<td>VPP's classifier matches packet-header bytes, not Linux SKB metadata. <code>SET_METADATA</code> stores an opaque value for a downstream graph node, not a persistent packet mark.</td>
+</tr>
+</tbody>
+</table>
+<p>Rate limiting without filters is still useful for single-rate use:
+one HTB or TBF class with rate/ceil values becomes one VPP policer
+on interface egress that enforces the operator's rate. Multi-class steering is
+supported when EVERY class on the interface carries a <code>protocol</code> or <code>dscp</code>
+filter: the classes then share chained classify tables and each gets its own
+policer. A multi-class config with one unfiltered class is rejected.</p>
+<p>Policer name length: the backend composes a VPP policer name as
+<code>ze/&lt;iface&gt;/&lt;class&gt;</code>, and VPP lists at most 63 bytes of a name back. If that
+compound exceeds 63 bytes, the verifier rejects the commit with a message naming
+the full name and the limit so the operator can shorten the class or
+interface name. No silent truncation -- two distinct classes must never
+produce the same stored policer name.</p>
+<h2 id="vpp-backend-operational-notes">VPP Backend: Operational Notes</h2>
+<ul>
+<li><strong>VPP must be running when traffic-control config applies.</strong> If VPP is not
+reachable, <code>Apply</code> waits up to 5 seconds for the GoVPP connection and then
+returns <code>vpp not connected after 5s</code>. The commit fails and the operator is
+expected to start VPP and retry. There is no silent fallback.</li>
+<li><strong>Rates round up.</strong> Ze uses bps internally; VPP uses kbps. <code>1500 bps</code>
+becomes <code>2 kbps</code> at the VPP layer. Rates above approximately 4.3 Tbps
+overflow VPP's <code>uint32</code> kbps and are rejected explicitly.</li>
+<li><strong>Ze removes what the config no longer has.</strong> Each commit takes the policers
+and classify tables of deleted classes out of VPP. The first apply after Ze
+starts removes those an earlier Ze left there, and then creates the configured
+ones. The interfaces are not limited in between.
+When VPP refuses to remove a class, the commit fails and Ze puts the previous
+config back.</li>
+<li><strong>Leaving <code>backend vpp</code> removes its limits from VPP.</strong> This holds for a commit
+that deletes the <code>traffic control</code> block and for one that selects another
+backend. When VPP does not answer in 5 seconds, the commit goes on, and <code>ze show errors</code>
+lists <code>doctor-traffic-left-behind</code>: if that VPP still runs, it can still limit
+traffic until you restart it.</li>
+<li><strong>Interface must exist in VPP.</strong> Names come from the config and are looked
+up via <code>SwInterfaceDump</code> each apply. An unknown interface name fails the
+apply with <code>interface "&lt;name&gt;" not present in vpp</code>.</li>
+<li><strong>Each VPP binary-API round trip is bounded.</strong> govpp's own default reply
+timeout is 0, which govpp documents as disabling the timeout, and
+<code>Channel.ReceiveReply</code> has no context arm, so a wedged VPP held the apply
+indefinitely. This bound is per round trip.</li>
+<li><strong>A commit waits at most 8 seconds for VPP.</strong> So does the apply after a VPP restart,
+and so does a rollback. The rollback of a commit that changed the backend waits at
+most 13 seconds: 5 to empty the new backend, and 8 to give the earlier one its
+config. A commit on a VPP that stays silent fails with
+<code>the dataplane did not take the config within 8s</code>. The apply at the start of Ze has
+only the bound per round trip.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Bounds</th>
+<th>Environment variable</th>
+<th>Default</th>
+<th>Range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vpp</code></td>
+<td>One VPP binary-API round trip</td>
+<td><code>ze.traffic.vpp.reply-timeout</code></td>
+<td>10s</td>
+<td>1s to 60s</td>
+</tr>
+</tbody>
+</table>
+<p>An out-of-range or unparseable value clamps to the range rather than disabling
+the bound. The firewall backend publishes the same knob under
+<code>ze.firewall.vpp.reply-timeout</code> (<code>docs/guide/firewall.md</code>), with the same
+default and range.</p>
+<h2 id="failure-modes">Failure Modes</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Commit fails with <code>&lt;type&gt;: not supported by backend vpp</code></td>
+<td>Config uses a qdisc/filter rejected by the vpp backend</td>
+<td>Change the qdisc/filter to one from the accepted list, or switch to <code>backend kernel</code></td>
+</tr>
+<tr>
+<td>Commit fails with <code>vpp not connected after 5s</code></td>
+<td>VPP daemon not running or unreachable</td>
+<td>Start VPP, wait for its API socket to be ready, retry commit</td>
+</tr>
+<tr>
+<td>Commit fails with <code>interface "&lt;name&gt;" not present in vpp</code></td>
+<td>Interface declared in traffic-control config is unknown to VPP</td>
+<td>Create the interface in VPP first (via the <code>interface</code> component or manually), then retry</td>
+</tr>
+<tr>
+<td>Commit fails with <code>interface &lt;name&gt; already has a policer classify table that is not traffic control's</code></td>
+<td>A firewall <code>limit-rate</code> term, or another program, holds the table VPP keeps for the interface</td>
+<td>Delete the <code>match</code> of the classes of that interface or the <code>limit-rate</code> terms of the firewall. When another program holds the table, remove it there</td>
+</tr>
+<tr>
+<td>Commit fails with <code>remove the previous classes:</code> and an error from VPP</td>
+<td>VPP refused to unbind or delete a policer or classify table of a class the commit removes</td>
+<td>The previous config still runs, or the <code>Rollback</code> line of the answer says what Ze did to put it back. Correct what the VPP error names, then commit again</td>
+</tr>
+<tr>
+<td>Commit fails with a GoVPP reply-timeout error</td>
+<td>VPP accepted the connection and then stopped answering, so one binary-API round trip hit <code>ze.traffic.vpp.reply-timeout</code></td>
+<td>Check VPP's health. Before the bound existed the apply hung instead, so a timeout here is the guard working rather than a new fault</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/#interface-configuration">
+                        <span class="page-sidebar-link-label">Configure a link</span>
+                        <small>Set interface properties and addresses.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../traffic-usage/">
+                        <span class="page-sidebar-link-label">Account for traffic</span>
+                        <small>Track bytes on selected interfaces.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../command-reference/#show-traffic-stat">
+                        <span class="page-sidebar-link-label">Inspect traffic</span>
+                        <small>Read current traffic counters.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-traffic-control">
+                        <span class="page-sidebar-link-label">Traffic Control</span>
+                        <small>Apply shaping and queue settings to network traffic.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-traffic-control-lifecycle">
+                        <span class="page-sidebar-link-label">Traffic Control Lifecycle</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

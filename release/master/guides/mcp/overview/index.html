@@ -1,0 +1,1164 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Connect an MCP client to Ze - Ze</title>
+        <meta name="description" content="Ze documentation: guide/mcp/overview.md" />
+        <meta property="og:title" content="Connect an MCP client to Ze - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/mcp/overview.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Connect an MCP client to Ze - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/mcp/overview.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/mcp/overview/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/mcp/overview/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="connect-an-mcp-client-to-ze">Connect an MCP client to Ze</h1>
+    <p>Start a local Model Context Protocol (MCP) server and read the command
+reference from the running Ze daemon. The first request uses a read-only
+identity and needs no BGP peer.<a id="mcp-integration"></a></p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#before-you-start">Before you start</a></li>
+<li><a href="#starting-the-mcp-server">Starting the MCP Server</a></li>
+<li><a href="#read-the-command-reference">Read the command reference</a></li>
+<li><a href="#troubleshoot-the-connection">Troubleshoot the connection</a></li>
+<li><a href="#listener-settings">Listener settings</a></li>
+<li><a href="#authentication">Authentication</a>
+<ol>
+<li><a href="#what-a-caller-without-a-name-can-run">What a caller without a name can run</a></li>
+<li><a href="#secret-single-shared-secret">secret (single shared secret)</a></li>
+<li><a href="#secret-list-per-identity-secrets">secret-list (per-identity secrets)</a></li>
+<li><a href="#oauth-oauth-21-resource-server">oauth (OAuth 2.1 resource server)</a></li>
+<li><a href="#constant-time-comparison">Constant-time comparison</a></li>
+<li><a href="#configuration-reload">Configuration reload</a></li>
+<li><a href="#checking-oauth-over-http">Checking OAuth over HTTP</a></li>
+</ol></li>
+<li><a href="#protocol">Protocol</a>
+<ol>
+<li><a href="#request-headers">Request headers</a></li>
+<li><a href="#errors">Errors</a></li>
+<li><a href="#serverdiscover">server/discover</a></li>
+<li><a href="#resources-and-mcp-apps">Resources and MCP Apps</a></li>
+<li><a href="#result-caching">Result caching</a>
+<ol>
+<li><a href="#refresh-the-tool-list-after-a-reload">Refresh the tool list after a reload</a></li>
+</ol></li>
+</ol></li>
+<li><a href="#tools">Tools</a>
+<ol>
+<li><a href="#ze-execute">ze_execute</a></li>
+<li><a href="#ze-reference">ze_reference</a></li>
+<li><a href="#read-a-command-result">Read a command result</a></li>
+</ol></li>
+<li><a href="#announce-and-withdraw-a-lab-route">Announce and withdraw a lab route</a></li>
+<li><a href="#ai-help-reference">AI Help Reference</a></li>
+<li><a href="#agent-tooling">Agent Tooling</a></li>
+<li><a href="#testing">Testing</a>
+<ol>
+<li><a href="#client-options">Client options</a></li>
+<li><a href="#test-directives">Test directives</a></li>
+<li><a href="#protocol-probes">Protocol probes</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="before-you-start">Before you start</h2>
+<p>For an overview, see <a href="../../../features/mcp-integration/">How Ze exposes commands through MCP</a>.</p>
+<ul>
+<li>Use a lab host with <code>ze</code>, <code>openssl</code>, and <code>curl</code>. The Ze binary must include
+<code>ze_mcp</code>. Use an empty private directory, a free TCP port 9718 and an
+account that can start Ze and create its configuration store.</li>
+<li>Start with no MCP environment overrides. If a local user named
+<code>mcp-reader</code> exists, its <a href="../../authentication/#login-service-authorization">login services</a>
+must permit <code>mcp</code>.</li>
+<li>An AI client must support Streamable HTTP revision <code>2026-07-28</code>.
+Clients that require <code>initialize</code>, a persistent GET stream or a stdio
+server cannot connect. You can use <code>curl</code> to try the protocol directly.</li>
+</ul>
+<h2 id="starting-the-mcp-server">Starting the MCP Server</h2>
+<p>In the first terminal, generate a private token. Save it in the lab
+configuration and in a header file for <code>curl</code>. Keep both files private.
+The server listens on <code>127.0.0.1</code> and runs in the foreground.</p>
+<pre><code class="language-ze-mcp-shell">(
+  set -e
+  umask 077
+  token=$(openssl rand -hex 32)
+  printf 'Authorization: Bearer %s\n' "$token" &gt; mcp.header
+  cat &gt; mcp.conf &lt;&lt;EOF
+environment {
+    mcp {
+        enabled true
+        auth-mode secret-list
+        identity mcp-reader {
+            secret "$token"
+            scope [ mcp.read ]
+        }
+        server main {
+            ip 127.0.0.1
+            port 9718
+        }
+    }
+}
+EOF
+  ze start ./mcp.conf
+)
+</code></pre>
+<h2 id="read-the-command-reference">Read the command reference</h2>
+<p>Wait for <code>MCP server listening on http://127.0.0.1:9718/</code> in the first
+terminal. In a second terminal, open the same directory. Send one HTTP POST to
+<code>/mcp</code>. The header file supplies the credential. The <code>Mcp-Name</code> header
+and <code>params.name</code> both name the read-only tool <code>ze_reference</code>.</p>
+<pre><code class="language-bash">curl --silent --show-error --include http://127.0.0.1:9718/mcp \
+  --header @mcp.header \
+  -H 'Content-Type: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: ze_reference' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"ze_reference","arguments":{},"_meta":{
+        "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities":{}}}}'
+</code></pre>
+<p><strong>Expected result.</strong> Look for HTTP 200, <code>id: 1</code> and <code>result.resultType</code>
+set to <code>complete</code>. The first item, <code>result.content[0].text</code>, is a JSON
+string. Parse that string to read <code>commands</code>, <code>plugins</code> and <code>families</code>.
+If the response has an <code>error</code> or <code>result.isError</code> is true, the call failed.</p>
+<p>To use an AI client, select Streamable HTTP and set its URL to
+<code>http://127.0.0.1:9718/mcp</code>. Supply the bearer token from <code>mcp.header</code>
+through the client's credential settings. Ask the client to call
+<code>ze_reference</code> and list the address families. When you finish, stop the
+lab daemon with Ctrl+C in the first terminal and discard the lab credentials.</p>
+<h2 id="troubleshoot-the-connection">Troubleshoot the connection</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Connection refused</td>
+<td>Check the address and port. Read the startup log for a bind or TLS failure. Run <code>ze doctor</code> and look for <code>doctor-service-not-started</code>. Ze can keep running when MCP is down.</td>
+</tr>
+<tr>
+<td>HTTP 400 and <code>-32020</code></td>
+<td>Match the method, name and protocol version in the headers and body. If the client starts with <code>initialize</code>, use a client that supports the <a href="#protocol">current protocol</a>.</td>
+</tr>
+<tr>
+<td>HTTP 400 and <code>-32602</code></td>
+<td>Put both required fields under <code>params._meta</code>. Remove any unsolicited <code>requestState</code>.</td>
+</tr>
+<tr>
+<td>HTTP 401</td>
+<td>Check the bearer token and the named user's <code>mcp</code> login permission. For OAuth, check the issuer, audience and expiry. A missing required OAuth scope also returns 401 with <code>insufficient_scope</code>.</td>
+</tr>
+<tr>
+<td>HTTP 403 with <code>insufficient_scope</code></td>
+<td>Check the identity's <a href="#secret-list-per-identity-secrets">scopes</a> for <code>secret-list</code>. A write-only identity cannot call <code>ze_reference</code>.</td>
+</tr>
+<tr>
+<td>HTTP 429</td>
+<td>This client sent 10 refused secrets in a minute, or sent so many requests at once that some found no free place within 2 seconds, which happens with the right secret too. Wait for the seconds in <code>Retry-After</code>, then send the right secret. If the secret was right, send fewer requests at once. The log names the client under <code>doctor-login-limited</code>, at most once a minute. See <a href="../../authentication/#refused-login-rate-limiting">refused-login rate limiting</a>.</td>
+</tr>
+<tr>
+<td>HTTP 405</td>
+<td>Send a POST. Opening the endpoint in a browser sends a GET.</td>
+</tr>
+<tr>
+<td>HTTP 200 but the command failed</td>
+<td>Read the JSON-RPC <code>error</code> and the tool's text items. After a reload, refresh the <a href="#tools">tool list</a> before choosing a command.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="listener-settings">Listener settings</h2>
+<p>The lab uses an explicit file. For an existing installation, choose one
+way to start the listener. Keep the authentication settings in your
+configuration. A port flag alone supplies no credential, and Ze opens no MCP
+listener without one, on <code>127.0.0.1</code> either. Each setting below therefore needs
+<a href="#authentication">authentication</a> in the configuration, or a shared secret from
+<code>ZE_MCP_SECRET</code> or <code>--mcp-token</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze start --mcp 9718</code></td>
+<td>Start from the stored configuration after <code>ze init</code> and configuration. Bind <code>127.0.0.1:9718</code>.</td>
+</tr>
+<tr>
+<td><code>ze --mcp 9718 config.conf</code></td>
+<td>Start from a file with the same loopback address.</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>ZE_MCP_LISTEN=127.0.0.1:9718</code></span></span></td>
+<td>Set the listen address in the environment.</td>
+</tr>
+<tr>
+<td><code>ZE_MCP_ENABLED=true</code></td>
+<td>Request the default <code>127.0.0.1:8080</code>.</td>
+</tr>
+<tr>
+<td><code>enabled true</code> in <code>environment mcp</code></td>
+<td>Use the configured servers. The defaults are <code>127.0.0.1</code> for a missing IP and <code>8080</code> for a missing port. Omitting all server entries uses both defaults.</td>
+</tr>
+</tbody>
+</table>
+<p>Flags take precedence over environment variables, which take precedence
+over the file. A flag or environment variable can start the listener even
+if the file omits <code>enabled true</code>. Ze still reads the block's authentication
+and source access settings.</p>
+<p>For a remote client, use <a href="../remote-access/">a tunnel or native TLS</a>.
+To use a configured address outside loopback, set <code>bind-remote true</code>.
+Every non-loopback listener requires authentication and TLS, including
+a listener started from <code>ZE_MCP_LISTEN</code>. Set both <code>tls cert</code> and <code>tls key</code>.</p>
+<p>Use <code>allow-from</code> or <code>deny-from</code> to restrict client addresses before HTTP.
+The counter <code>ze_mcp_source_refused_total</code> records refusals. These
+<a href="../../source-access-lists/">service source access lists</a> leave the
+authentication and TLS requirements in place.</p>
+<h2 id="authentication">Authentication</h2>
+<p>Ze checks the credential on every POST. Choose <code>auth-mode</code> under
+<code>environment mcp</code>. For named identities that match local accounts, Ze
+also checks the account's <code>mcp</code> login permission.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Who can use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>secret</code></td>
+<td>Callers share a bearer secret and have no name. See <a href="#what-a-caller-without-a-name-can-run">What a caller without a name can run</a>.</td>
+</tr>
+<tr>
+<td><code>secret-list</code></td>
+<td>Each named identity has a distinct bearer secret and optional tool scopes.</td>
+</tr>
+<tr>
+<td><code>oauth</code></td>
+<td>The authorization server issues signed tokens. Ze checks them locally as an OAuth 2.1 resource server. Revocation at the issuer does not immediately revoke a token in Ze.</td>
+</tr>
+</tbody>
+</table>
+<p>No mode answers a caller that sends no credential, on loopback either. Earlier
+versions had <code>auth-mode none</code>. Ze now refuses a configuration that uses it as
+it refuses any unknown value: choose one of the modes above.</p>
+<h3 id="what-a-caller-without-a-name-can-run">What a caller without a name can run</h3>
+<p><code>secret</code> gives Ze no user name to authorize. What the caller can run
+then depends on whether the router uses
+<a href="../../authorization/#fail-closed-behaviour">authorization</a>:</p>
+<table>
+<thead>
+<tr>
+<th>Configuration</th>
+<th>What <code>secret</code> callers can run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No profile is defined under <code>system authorization</code>, and no user, <code>tacacs-profile</code> or RADIUS <code>default-profile</code> names one</td>
+<td>Every command except the explicit-grant ones, <strong>commands that change the router included</strong></td>
+</tr>
+<tr>
+<td>A profile is defined or named, built-in profiles included</td>
+<td>Nothing: Ze refuses every command</td>
+</tr>
+<tr>
+<td><code>system authentication tacacs authorization true</code></td>
+<td>Nothing: a command with no user name is refused</td>
+</tr>
+</tbody>
+</table>
+<p>A router that has only the account from <code>ze init</code>, or whose users have no
+<code>profile</code>, is in the first row. This mode has no read-only restriction. To
+limit callers, use <code>secret-list</code> with a <code>scope</code> for each identity.</p>
+<p><code>secret-list</code> and <code>oauth</code> callers have a name. Once authorization is in use, Ze
+judges them as the local user of that name. Create a <code>system authentication user</code> with the same name and a <code>profile</code>, or every command is refused. Scopes
+only narrow what the profile allows.</p>
+<h3 id="secret-single-shared-secret">secret (single shared secret)</h3>
+<p>For a single trusted caller, use the following block with a new secret.
+Clients send <code>Authorization: Bearer &lt;secret&gt;</code> on every POST.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true
+        auth-mode secret
+        secret replace-with-a-private-secret
+    }
+}
+</code></pre>
+<p>The <code>secret</code> leaf is sensitive and masked in <code>show config</code>. A secret
+without an explicit mode selects <code>secret</code>. With neither setting, and no
+secret from outside the file, Ze opens no MCP listener. The flag <code>--mcp-token</code>
+and <code>ZE_MCP_SECRET</code> (the shell spelling of <code>ze.mcp.secret</code>) override the file's
+shared secret. A token in a flag can appear in process arguments.</p>
+<p>A daemon started with <code>--mcp-token</code> counts that token when it judges a commit, so
+the configuration needs no secret of its own. A check that runs outside the
+daemon cannot see the flag. It refuses an enabled MCP block that has no
+credential, unless <code>ZE_MCP_SECRET</code> is set in the environment you run it in.
+<code>ze doctor</code> runs outside the daemon when no daemon answers it. <code>ze config validate</code> does so for every configuration, except one with an external plugin
+that a running daemon judges. An editor that works on a file outside the daemon
+refuses the commit for the same reason.</p>
+<h3 id="secret-list-per-identity-secrets">secret-list (per-identity secrets)</h3>
+<p>Use the <a href="#starting-the-mcp-server">lab configuration</a> as a template. Add
+one <code>identity</code> block for each caller and use a different secret for each.
+<strong>An empty or omitted scope list imposes no tool scope restriction.</strong>
+Give a reader <code>scope [ mcp.read ]</code> explicitly.</p>
+<table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Permits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mcp.read</code></td>
+<td>Read-only commands, <code>ze_reference</code> and the read-only diagnostics resource</td>
+</tr>
+<tr>
+<td><code>mcp.write</code></td>
+<td>Commands that change state and calls to provider tools. Add <code>mcp.read</code> separately to read results with another command.</td>
+</tr>
+<tr>
+<td><code>mcp.admin</code></td>
+<td>Both classes, including tools with no specific scope rule</td>
+</tr>
+</tbody>
+</table>
+<p>Ze checks the complete command before it runs or starts a task. The
+check includes the action, typed parameters, free-text arguments and
+pipe operations. An unknown command or a pipe that uses <code>save</code> needs
+<code>mcp.write</code>. A refusal returns HTTP 403 with <code>insufficient_scope</code>.
+OAuth <code>required-scopes</code> apply only in OAuth mode.</p>
+<h3 id="oauth-oauth-21-resource-server">oauth (OAuth 2.1 resource server)</h3>
+<p>Use the URL that clients call as the audience. Replace the issuer,
+audience and TLS paths below. Give the Ze account read access to the
+private key and remove all group and other permissions on it.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true
+        bind-remote true
+        auth-mode oauth
+        oauth {
+            authorization-server https://auth.example/
+            audience             https://mcp.example/mcp
+            required-scopes      [ mcp.admin ]
+        }
+        tls {
+            cert /etc/ze/mcp.pem
+            key  /etc/ze/mcp.key
+        }
+        server main {
+            ip 0.0.0.0
+            port 443
+        }
+    }
+}
+</code></pre>
+<p>Ze validates RS256, RS384, RS512, ES256 and ES384 signatures locally.
+It uses the key set (JWKS) named by the authorization server's RFC 8414
+metadata. HS* (HMAC) and <code>alg: none</code> are always rejected.
+<code>iss</code> and <code>aud</code> match the configured identifiers exactly, including case,
+ports, path escaping, query, and trailing slash. Ze does not normalize
+Unicode or URL spellings. The <code>exp</code> / <code>nbf</code> checks allow 60 s leeway, and
+the token must carry every required scope.</p>
+<p>Discovery uses HTTPS for both the authorization-server metadata and <code>jwks_uri</code>,
+including every redirect. Certificates are checked against the system trust
+store. The metadata response must be a <code>200 application/json</code> object with an
+<code>issuer</code> exactly equal to <code>authorization-server</code>. If discovery or key loading
+fails, the MCP listener does not start. A JWKS that includes encryption keys
+must label every key with <code>use</code>, and Ze uses only signing keys to verify tokens.</p>
+<p>The JWKS cache expires after 15 minutes. A request with a known key still
+triggers refresh after expiry, and a failed refresh cannot authorize a token
+with expired keys. Refresh attempts are limited to one per 30 seconds, and
+concurrent misses wait for the active refresh.</p>
+<p>Ze reads the plain JSON <code>issuer</code> and <code>jwks_uri</code> fields. It does not consume
+signed metadata, use token introspection, or act as an authorization server.
+The discovery suffix is fixed at <code>/.well-known/oauth-authorization-server</code>,
+inserted before the issuer's path. An OpenID Connect-only server that publishes
+only the older appended discovery path cannot be used with this configuration.</p>
+<p><code>ze config validate</code> and config reloads refuse inconsistent MCP configurations
+(<code>secret</code>, <code>secret-list</code>, or <code>oauth</code> without TLS on a remote bind, <code>oauth</code>
+without <code>authorization-server</code>, or <code>bind-remote</code> without authentication). At
+<code>ze start</code>, an unparseable <code>ze.mcp.listen</code> or an inconsistent <code>environment mcp</code>
+block leaves only MCP down while Ze and its other services keep running. With
+no credential to check, Ze opens no MCP address, loopback included. With a
+credential and no TLS, it leaves only the non-loopback addresses down, whatever
+supplied them
+(<a href="../../authentication/#remote-management-listener-guard">Remote management listener guard</a>).
+In each case, Ze logs an error with the fix and reports it in <code>ze doctor</code> under
+<code>doctor-service-not-started</code>. See <a href="https://github.com/ze-software/ze/blob/main/ai/rules/protocol.md" target="_blank" rel="noopener"><code>ai/rules/protocol.md</code></a>
+for the exact-or-reject contract.</p>
+<p>In <code>auth-mode oauth</code>, Ze publishes RFC 9728 metadata
+that lists the authorization server and supported scopes. Its path is the
+well-known suffix inserted between the host and the path of the resource
+identifier (<code>audience</code>). An audience of
+<code>https://mcp.example/mcp</code> publishes at
+<code>https://mcp.example/.well-known/oauth-protected-resource/mcp</code>, and
+<code>https://mcp.example/</code> at <code>https://mcp.example/.well-known/oauth-protected-resource</code>.
+Only the slash that ends the host is dropped, so <code>https://mcp.example/mcp/</code>
+keeps its trailing slash and publishes at
+<code>https://mcp.example/.well-known/oauth-protected-resource/mcp/</code>.
+The 401 challenge names that URL in <code>resource_metadata</code>, so clients discover
+the authorization server through it. A client checks the <code>resource</code> field against its own URL (RFC 9728 Section 3.3).</p>
+<p>The resource identifier must use HTTPS and contain no fragment. If it includes
+a query, the metadata URL retains that query. Escaped path segments remain
+distinct. For example, <code>/tenant%2Fadmin</code> does not become <code>/tenant/admin</code>. The published
+<code>resource</code> value keeps the configured spelling and never comes from the request
+Host header. Ze publishes plain JSON metadata and does not advertise resource
+response-signing keys or algorithms.</p>
+<h3 id="constant-time-comparison">Constant-time comparison</h3>
+<p>Ze compares fixed-length SHA-256 digests with <code>subtle.ConstantTimeCompare</code>
+in both secret modes. It reads the entire secret list even after a match.</p>
+<h3 id="configuration-reload">Configuration reload</h3>
+<p>MCP listen addresses can migrate on a configuration reload. Authentication,
+OAuth discovery settings and TLS material are fixed when the listener starts.
+A reload that changes them, even a secret rotation within the same auth mode,
+is rejected with a restart-required error before listener migration. If the
+configuration determined whether MCP started, changing <code>enabled</code> also
+requires a restart.</p>
+<p>A secret supplied by a flag or environment variable keeps its startup
+precedence over the config-file secret. Removing the entire MCP block leaves
+the existing listener and its credentials in place.</p>
+<h3 id="checking-oauth-over-http">Checking OAuth over HTTP</h3>
+<p>With the OAuth example above running and its certificate trusted, a conformant
+request without credentials must return HTTP 401 and a <code>WWW-Authenticate</code>
+challenge containing the configured metadata URL.</p>
+<pre><code class="language-bash">curl --silent --show-error --include https://mcp.example/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/list' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+        "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities":{}}}}'
+curl --silent --show-error --include \
+  https://mcp.example/.well-known/oauth-protected-resource/mcp
+</code></pre>
+<p>The metadata GET must return HTTP 200 with <code>application/json</code>, the exact
+configured audience in <code>resource</code>, and the configured issuer in
+<code>authorization_servers</code>. It requires no token. Adding a different query to
+the metadata URL must return HTTP 404.</p>
+<p>For an authenticated check, the authorization server must issue a signed token
+with the exact issuer and audience, an unexpired <code>exp</code>, a subject, and every
+configured required scope. Repeat the POST with
+<code>--header @/path/to/private-authorization-header</code>, where the mode-0600 file
+contains <code>Authorization: Bearer &lt;token&gt;</code>. Keeping the credential in that file
+avoids placing it in the shell history or process arguments. The response must
+be HTTP 200 with a <code>tools</code> result. A token expired beyond the 60-second clock
+leeway, a signature from an unknown key or a different audience must return
+HTTP 401 without echoing token bytes
+in the response or audit actor.</p>
+<p>Test key rotation only in a lab you control. Publish the replacement
+signing key before issuing tokens that name its <code>kid</code>. An unknown key can trigger a fetch once the 30-second
+minimum interval has elapsed. To check expiry failure, remove a previously
+accepted key and make the JWKS endpoint unavailable. Once the 15-minute cache
+lifetime ends, even a still-unexpired token using that key must receive HTTP
+401. Restoring a valid JWKS permits a later rate-limited refresh to recover.</p>
+<h2 id="protocol">Protocol</h2>
+<p>Ze speaks JSON-RPC 2.0 over Streamable HTTP revision <code>2026-07-28</code>.
+Every message is a separate POST to <code>/mcp</code>. There is no handshake,
+<code>Mcp-Session-Id</code>, GET stream or server-initiated request. A client can
+start with <code>server/discover</code>, then list tools and call one. It can also
+call a known tool directly.</p>
+<h3 id="request-headers">Request headers</h3>
+<table>
+<thead>
+<tr>
+<th>Header</th>
+<th>Required</th>
+<th>Must equal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MCP-Protocol-Version</code></td>
+<td>Always</td>
+<td><span class="ev-src"><span class="ev-ref"><code>params._meta["io.modelcontextprotocol/protocolVersion"]</code></span></span></td>
+</tr>
+<tr>
+<td><code>Mcp-Method</code></td>
+<td>Always</td>
+<td>the body's <code>method</code></td>
+</tr>
+<tr>
+<td><code>Mcp-Name</code></td>
+<td><code>tools/call</code>, <code>resources/read</code>, <code>prompts/get</code></td>
+<td><code>params.name</code> (<code>tools/call</code>, <code>prompts/get</code>) or <code>params.uri</code> (<code>resources/read</code>)</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th><code>params._meta</code> key</th>
+<th>Required</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>io.modelcontextprotocol/protocolVersion</code></span></span></td>
+<td>Yes</td>
+<td>The revision this request speaks</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>io.modelcontextprotocol/clientCapabilities</code></span></span></td>
+<td>Yes</td>
+<td>What the client supports. Send <code>{}</code> for none</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>io.modelcontextprotocol/clientInfo</code></span></span></td>
+<td>No</td>
+<td>Client name and version, for logs and display only</td>
+</tr>
+</tbody>
+</table>
+<p>To list the tools on the lab listener, supply the same header file.</p>
+<pre><code class="language-bash">curl --silent --show-error --include --header @mcp.header http://127.0.0.1:9718/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/list' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+        "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities":{}}}}'
+</code></pre>
+<p>Declare capabilities on each request. To support <a href="../tasks/">background tasks</a>,
+add <code>io.modelcontextprotocol/tasks</code> under <code>clientCapabilities.extensions</code>.
+A bare <code>tasks</code> field does not enable the extension. Without the extension
+Ze runs the tool synchronously and refuses task methods with <code>-32021</code>.
+With it, Ze can return a task handle when the tool requires background
+execution.</p>
+<p>Every successful response includes <code>_meta["io.modelcontextprotocol/serverInfo"]</code>
+in the result. A finished result has <code>resultType: "complete"</code>. A task
+handle has <code>resultType: "task"</code>. A form request has
+<code>resultType: "input_required"</code>.</p>
+<h3 id="errors">Errors</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>HTTP</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-32020</code></td>
+<td>400</td>
+<td>A required header is missing, or disagrees with the body</td>
+</tr>
+<tr>
+<td><code>-32021</code></td>
+<td>400</td>
+<td>The request needs a capability its <code>_meta</code> did not declare. <code>data.requiredCapabilities</code> names it</td>
+</tr>
+<tr>
+<td><code>-32022</code></td>
+<td>400</td>
+<td>The declared version is not one this server implements. <code>data.supported</code> lists what is</td>
+</tr>
+<tr>
+<td><code>-32602</code></td>
+<td>400</td>
+<td>A required <code>params._meta</code> field is missing or malformed, or <code>requestState</code> was supplied</td>
+</tr>
+<tr>
+<td><code>-32601</code></td>
+<td>404</td>
+<td>Unknown method. Read the JSON-RPC error to distinguish it from a missing endpoint</td>
+</tr>
+<tr>
+<td>n/a</td>
+<td>405</td>
+<td>GET or DELETE to <code>/mcp</code></td>
+</tr>
+</tbody>
+</table>
+<p>At dispatch, unknown methods return 404 and missing task capabilities
+return 400. Other JSON-RPC errors during dispatch, such as <code>-32602</code> for
+an unknown tool or bad <code>taskId</code>, use HTTP 200. An earlier client's
+<code>initialize</code> request without the required headers fails before dispatch
+with <code>-32020</code> and the supported revision.</p>
+<h3 id="serverdiscover">server/discover</h3>
+<p>A client can send <code>server/discover</code> to read <code>supportedVersions</code>,
+<code>capabilities</code> and <code>instructions</code>. The <code>capabilities.extensions</code> map
+advertises <code>io.modelcontextprotocol/ui</code> for MCP Apps and
+<code>io.modelcontextprotocol/tasks</code> for task handles. Both settings objects
+are empty.</p>
+<h3 id="resources-and-mcp-apps">Resources and MCP Apps</h3>
+<p>Use <code>resources/list</code> to find URIs and <code>resources/read</code> to read one.
+Set <code>Mcp-Name</code> to the value of <code>params.uri</code>. These methods need no
+client capability declaration beyond the required <code>clientCapabilities</code>
+object. When the daemon supplies command dispatch, <code>ze://diagnostics</code> returns
+the live JSON answer to <code>show system diagnostics</code> after the same scope check.
+An unknown <code>ze://</code> URI returns <code>resource not found</code>.</p>
+<p>For an embedded file, use the exact <code>ui://</code> URI from the list. Ze rejects
+unclean paths and paths deeper than eight segments with <code>invalid uri</code>.
+An absent file returns <code>resource not found</code>. To display a panel in a
+sandbox, declare the UI extension with support for HTML. For groups
+annotated with <code>ze:ui-resource</code>, <code>_meta.ui.resourceUri</code> then points to
+the panel. Other clients receive the tools without the panel metadata.</p>
+<h3 id="result-caching">Result caching</h3>
+<p>Keep each cached result private to the caller. Ze supplies these
+lifetimes automatically.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th><code>ttlMs</code></th>
+<th><code>cacheScope</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>resources/read</code> (<code>ze://</code> URIs)</td>
+<td><code>5000</code> (5 s)</td>
+<td><code>private</code></td>
+</tr>
+<tr>
+<td><code>tools/list</code></td>
+<td><code>60000</code> (60 s)</td>
+<td><code>private</code></td>
+</tr>
+<tr>
+<td><code>server/discover</code></td>
+<td><code>60000</code> (60 s)</td>
+<td><code>private</code></td>
+</tr>
+<tr>
+<td><code>resources/list</code></td>
+<td><code>3600000</code> (1 h)</td>
+<td><code>private</code></td>
+</tr>
+<tr>
+<td><code>resources/read</code> (<code>ui://</code> URIs)</td>
+<td><code>3600000</code> (1 h)</td>
+<td><code>private</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>tools/call</code> and the three <code>tasks/*</code> methods (<code>tasks/get</code>, <code>tasks/update</code>, <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
+<code>tasks/cancel</code>) carry no hints. Do not cache these results.
+A task's <code>ttlMs</code> tells the client how long the handle remains available.</p>
+<h4 id="refresh-the-tool-list-after-a-reload">Refresh the tool list after a reload</h4>
+<p>Ze has no push invalidation for the tool list, so <code>ttlMs</code> is the only signal a
+client gets. <strong>For up to 60 seconds after a config reload, a client can still
+offer a command that the reload removed.</strong><a id="known-limitation-a-reload-takes-up-to-60-seconds-to-reach-clients"></a></p>
+<p>If a call fails after a reload, request the tool list again. A fresh
+request reads the current registry.</p>
+<h2 id="tools">Tools</h2>
+<p>Call <code>tools/list</code> on the daemon to get the current names and input schemas. <!-- doc-links: ignore (MCP method name) -->
+Ze lists <code>ze_execute</code> and <code>ze_reference</code> first, then builds tools from
+registered commands. A command marked <code>ze:hidden</code> on its node or an
+ancestor stays out of the list. Interactive views and streaming commands
+can lack a one-shot MCP form.</p>
+<p>A tool can expose subcommands in an <code>action</code> enum and a peer selector
+where supported. Use the typed parameters in the returned schema.
+A property's <code>title</code> comes from the YANG leaf's <code>ze:help</code> and its
+<code>description</code> comes from the leaf's description. Missing text stays
+absent. Groups without typed parameters accept an <code>arguments</code> string.</p>
+<p>Every generated tool accepts an ordered <code>pipe</code> list. If the daemon lists
+<code>ze_show_rib</code> with this schema, pass these arguments to count received
+BGP routes. The equivalent command is <code>show rib bgp | received | count</code>.
+An unsupported operation returns the valid operations.</p>
+<pre><code class="language-json">{
+  "pipe": [
+    {"name": "limit", "args": ["protocol", "bgp"]},
+    {"name": "received"},
+    {"name": "count"}
+  ]
+}
+</code></pre>
+<p>If Ze cannot build one tool's schema, the list request returns <code>-32603</code>
+instead of a partial list. Report the full schema error at
+<a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">https://github.com/ze-software/ze/issues</a>. If the message says
+<code>command metadata unavailable</code>, run <code>ze doctor</code> to inspect plugin registration.
+See <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/mcp-client-verification.md" target="_blank" rel="noopener">MCP client verification</a>
+for the tool list size reported by specific clients.</p>
+<h3 id="ze-execute">ze_execute</h3>
+<p>Set <code>arguments.command</code> to a command the daemon supports. Use the
+<a href="#read-the-command-reference">read request</a> with <code>Mcp-Name: ze_execute</code>.
+Set <code>params.name</code> to <code>ze_execute</code> and <code>params.arguments</code> to an object
+such as <code>{"command":"show bgp peer"}</code>. Keep the <code>_meta</code> block in <code>params</code>.</p>
+<p>The daemon can serve local commands such as <code>show env list</code>,
+<code>show config validation &lt;file&gt;</code>, <code>request support archive</code> and
+<code>show doctor</code> (the daemon form of <code>ze doctor</code>). Configuration file
+arguments refer to the daemon's configuration directories. A client
+cannot use stdin for those files. See <a href="../../../architecture/api/commands/">daemon commands</a>.</p>
+<p>The input schema requires <code>command</code> unless the client declares form-mode
+<a href="../elicitation/">elicitation</a>. With form support, an omitted command
+returns <code>resultType: "input_required"</code>. The <code>inputRequests</code> map holds an
+<code>elicitation/create</code> request under <code>ze_execute_command</code>. Retry the original
+call with a new ID and <code>params.inputResponses</code>. Ze stores no prompt state.
+Omit <code>requestState</code>. A client that supports only URL mode receives the
+missing-argument error.</p>
+<h3 id="ze-reference">ze_reference</h3>
+<p>Call this tool without arguments. It returns the binary's command
+reference as JSON inside a text item. Parse it to inspect commands, RPC
+dispatch keys, plugins, families and configuration services. Empty lists
+are <code>[]</code>. Notification schemas describe available fields and do not create
+an event subscription.</p>
+<h3 id="read-a-command-result">Read a command result</h3>
+<p>For generated commands and <code>ze_execute</code>, read the text items in order.
+If a command succeeds with a warning, the first item holds the data.
+The second holds <code>Warning</code> and any diagnostic text. A warning alone
+does not set <code>isError</code>.</p>
+<p>If <code>isError</code> is true, keep any completed data in the first item. Read
+the remaining items for warnings and the failure. If there is no data,
+Ze returns only the error.</p>
+<h2 id="announce-and-withdraw-a-lab-route">Announce and withdraw a lab route</h2>
+<p><strong>Use an isolated BGP lab.</strong> These commands change the routes sent to a
+peer. The lab reader cannot run them. This example assumes a peer named
+<code>peer1</code>, an IPv4 unicast session, the
+BGP RIB, an unused lab prefix <code>198.51.100.0/24</code> and a reachable lab next
+hop <code>192.0.2.1</code>. Substitute your lab's values.</p>
+<p>Use a separate identity with permission to run the commands. This
+example grants both scopes so the client can verify its changes. Merge
+the MCP settings into your lab router's configuration, replace the secret
+and restart Ze. Connect the client to the lab listener with the new token.
+If the router uses authorization, also create a user named <code>route-lab</code> with a
+<code>profile</code> that allows these commands.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true
+        auth-mode secret-list
+        identity route-lab {
+            secret replace-with-a-new-lab-secret
+            scope [ mcp.read mcp.write ]
+        }
+        server main {
+            ip 127.0.0.1
+            port 9718
+        }
+    }
+}
+</code></pre>
+<p>Use the current tool list and <code>ze_reference</code> to confirm command support.
+Send each line as the <code>command</code> argument of a separate <code>ze_execute</code> call.
+First confirm that <code>peer1</code> is Established and the prefix is absent from
+its advertised routes.</p>
+<pre><code class="language-text">show bgp peer
+show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised
+</code></pre>
+<p>Announce to that peer only. Check the advertised routes again and look
+for the test prefix. Check the receiving peer separately to confirm receipt.</p>
+<pre><code class="language-text">send bgp peer1 update text origin igp next-hop 192.0.2.1 nlri add 198.51.100.0/24
+show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised
+</code></pre>
+<p>Withdraw the same prefix and confirm it disappears from the advertised
+routes. Check that the peer received the withdrawal.</p>
+<pre><code class="language-text">send bgp peer1 update text nlri del 198.51.100.0/24
+show rib bgp | limit peer peer1 | limit family ipv4/unicast | advertised
+</code></pre>
+<h2 id="ai-help-reference">AI Help Reference</h2>
+<p>Read the same reference locally with <code>ze help ai</code> or through the daemon
+with <code>show command reference</code>. The listings come from registrations and
+schemas. The recipes are authored examples. For live tool names, use
+the <a href="#tools">tool list</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze help ai</code></td>
+<td>Summary with counts and quick start</td>
+</tr>
+<tr>
+<td><code>ze help ai '|' json</code></td>
+<td>The full reference as JSON under <code>command-reference</code></td>
+</tr>
+<tr>
+<td><code>ze help ai cli</code></td>
+<td>CLI subcommands (ze bgp, ze config, ...)</td>
+</tr>
+<tr>
+<td><code>ze help ai api</code></td>
+<td>Daemon API commands with parameters (YANG RPCs)</td>
+</tr>
+<tr>
+<td><code>ze help ai mcp</code></td>
+<td>MCP tools with parameters and examples</td>
+</tr>
+<tr>
+<td><code>ze help ai dispatch</code></td>
+<td>Dispatch keys for daemon commands</td>
+</tr>
+<tr>
+<td><code>ze help ai all</code></td>
+<td>Full listings, examples and guidance</td>
+</tr>
+</tbody>
+</table>
+<p>The JSON reference includes commands, RPCs, notifications, dispatch keys,
+plugins, families, built-in families and services. The following fields
+describe the entries.</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RPC</td>
+<td><code>short-help</code> gives the summary. <code>description</code> is present when the module supplies an explanation.</td>
+</tr>
+<tr>
+<td>RPC flags</td>
+<td><code>modeled</code> marks a YANG declaration, <code>builtin</code> a built-in handler, and <code>read-only</code> a dispatch key available to a read-only operator.</td>
+</tr>
+<tr>
+<td>RPC <code>input</code> and <code>output</code>, notification <code>leaves</code></td>
+<td>Each leaf supplies its own <code>short-help</code> and <code>description</code> where declared.</td>
+</tr>
+<tr>
+<td>Plugin</td>
+<td><code>rfcs</code> lists the RFCs the plugin declares.</td>
+</tr>
+<tr>
+<td>Service</td>
+<td><code>leaves</code> gives the type, default and summary of each setting. <code>env-vars</code> lists environment variables.</td>
+</tr>
+</tbody>
+</table>
+<p>A section's <code>| json</code> output lists section names under <code>sections</code> and
+includes only the fields for that section. Ze refuses flags by name and
+shows the command's usage.</p>
+<h2 id="agent-tooling">Agent Tooling</h2>
+<p>At a local shell, use these commands to inspect a configuration or
+prepare an agent without a running daemon.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze show config validation router.conf '|' json</code></td>
+<td>Structured diagnostics with stable codes</td>
+</tr>
+<tr>
+<td><code>ze show diagnostic &lt;code&gt; '|' json</code></td>
+<td>Explain a diagnostic code</td>
+</tr>
+<tr>
+<td><code>ze config fix --plan &lt;file&gt;</code></td>
+<td>Plan-only repair candidates</td>
+</tr>
+<tr>
+<td><code>ze show skills</code>, <code>ze show skills '|' json</code></td>
+<td>List bundled agent skills</td>
+</tr>
+<tr>
+<td><code>ze show skill '|' limit name ze '|' recursive</code></td>
+<td>Read the expanded skill bundled with this binary</td>
+</tr>
+<tr>
+<td><code>ze show agent context</code></td>
+<td>The Ze version, whether the daemon answers, and the guide to read</td>
+</tr>
+<tr>
+<td><code>ze create agent skill</code>, <code>ze show agent skill</code>, <code>ze delete agent skill [agent &lt;name|all&gt;]</code></td>
+<td>Install, report and remove the <code>ze</code> stub skill in the caller's agent harnesses</td>
+</tr>
+</tbody>
+</table>
+<p>To set Claude Code or Codex up with the <code>ze</code> skill and its session-start hook,
+step by step, see <a href="../../ai-agent/">Use Ze with an AI agent</a>.</p>
+<p>An agent connected over MCP can run on a machine with no <code>ze</code> binary, so the
+three agent skill commands answer it differently through the daemon. They
+leave the daemon's host unchanged and list the files to place
+(create, show) or remove (delete) in the agent's own home. Each entry gives the
+default path relative to the home directory (<code>~/.claude/skills/ze/SKILL.md</code>,
+<code>~/.agents/skills/ze/SKILL.md</code>), the state <code>not-inspected</code> and, for create
+and show, the stub's content. That stub tells the agent to ask the Ze system
+for <code>show skill | limit name ze</code> over the existing connection. The answer
+omits the session-start hook, which needs a local <code>ze</code>.</p>
+<h2 id="testing">Testing</h2>
+<p>The functional test client <code>le test mcp</code> reads one directive per line.
+Each request is a separate POST. Pass the server's bearer token with
+<code>--token</code>. Use a disposable test secret because it appears in the process
+arguments.</p>
+<p>A test daemon can use the following loopback listener. <strong>On a router with
+no authorization profile, any caller with this secret can run commands that
+change the router.</strong> Use another secret on a host you share.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true
+        auth-mode secret
+        secret mcp-secret-token
+        server main {
+            ip 127.0.0.1
+            port 9718
+        }
+    }
+}
+</code></pre>
+<p>With that test daemon running, wait for the reference tool and read it.</p>
+<pre><code class="language-bash">printf '%s\n' 'wait-tool ze_reference' '@ze_reference {}' | le test mcp --port 9718 --token mcp-secret-token
+</code></pre>
+<h3 id="client-options">Client options</h3>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--port &lt;port&gt;</code></td>
+<td>MCP server port (required)</td>
+</tr>
+<tr>
+<td><code>--token &lt;token&gt;</code></td>
+<td>Bearer token, sent on every request</td>
+</tr>
+<tr>
+<td><code>--timeout &lt;duration&gt;</code></td>
+<td>Connection timeout (default 10s)</td>
+</tr>
+<tr>
+<td><code>--tasks</code></td>
+<td>Declare the <code>io.modelcontextprotocol/tasks</code> extension in every request's <code>_meta.clientCapabilities</code></td>
+</tr>
+<tr>
+<td><code>--elicit &lt;modes&gt;</code></td>
+<td>Declare <code>form</code>, <code>url</code>, <code>form,url</code> or <code>empty</code> (an empty object allows forms)</td>
+</tr>
+</tbody>
+</table>
+<p>Resources are a server capability. There is no <code>--resources</code> flag.</p>
+<h3 id="test-directives">Test directives</h3>
+<table>
+<thead>
+<tr>
+<th>Directive</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code># comment</code></td>
+<td>Ignored</td>
+</tr>
+<tr>
+<td><code>&lt;command&gt;</code></td>
+<td>Run through <code>ze_execute</code></td>
+</tr>
+<tr>
+<td><code>@tool_name {json}</code></td>
+<td>Call a specific MCP tool with JSON arguments</td>
+</tr>
+<tr>
+<td><code>wait &lt;duration&gt;</code></td>
+<td>Pause (for example, <code>wait 2s</code>)</td>
+</tr>
+<tr>
+<td><code>wait-established</code></td>
+<td>Poll until a BGP peer is Established</td>
+</tr>
+<tr>
+<td><code>wait-peers</code></td>
+<td>Poll until at least one peer exists</td>
+</tr>
+<tr>
+<td><code>wait-tool &lt;name&gt;</code></td>
+<td>Poll <code>tools/list</code> until the named tool appears</td>
+</tr>
+<tr>
+<td><code>task-call &lt;tool&gt; [&lt;json&gt;]</code></td>
+<td>Ordinary <code>tools/call</code> the server must answer with <code>resultType: "task"</code>. Prints the taskId. There is no client-side opt-in. The server decides from <code>ze:task-support</code></td>
+</tr>
+<tr>
+<td><code>call-sync &lt;tool&gt; [&lt;json&gt;]</code></td>
+<td>Ordinary <code>tools/call</code> the server must answer synchronously (<code>resultType: "complete"</code>, no taskId). Prints the result text</td>
+</tr>
+<tr>
+<td><code>task-get &lt;id&gt;</code></td>
+<td>Get task status</td>
+</tr>
+<tr>
+<td><code>task-result &lt;id&gt;</code></td>
+<td>Print the result a terminal task carries. Reads it off <code>tasks/get</code>, since <code>tasks/result</code> no longer exists</td>
+</tr>
+<tr>
+<td><code>task-update &lt;id&gt; [&lt;json&gt;]</code></td>
+<td>Call <code>tasks/update</code> with optional <code>inputResponses</code>. Requires an empty acknowledgment</td>
+</tr>
+<tr>
+<td><code>task-cancel &lt;id&gt;</code></td>
+<td>Cancel a task. Requires an empty acknowledgment</td>
+</tr>
+<tr>
+<td><code>task-wait &lt;id&gt; &lt;state&gt;</code></td>
+<td>Poll until task reaches state</td>
+</tr>
+<tr>
+<td><code>tools-size</code></td>
+<td>Report the tool count, total bytes, largest tool and schema limits</td>
+</tr>
+<tr>
+<td><code>tools-order-stable [&lt;calls&gt;]</code></td>
+<td>Compare the complete tool list across requests (default three)</td>
+</tr>
+</tbody>
+</table>
+<p><code>tools-size</code> prints one violation per tool and limit. Look for a schema
+over 13,312 bytes, depth over ten, an <code>enum</code> without a sibling <code>type</code>, or
+<code>oneOf</code>, <code>allOf</code> or <code>anyOf</code>. The directive can exit successfully with
+violations. The structural limits test rejects any violation line.</p>
+<p><code>$LAST</code> substitutes the most recent directive output (for example, the taskId
+from <code>task-call</code>). <code>task-update</code> and <code>task-cancel</code> deliberately do not update
+it. Both return an empty acknowledgment, so <code>$LAST</code> still names the
+taskId from <code>task-call</code>.</p>
+<h3 id="protocol-probes">Protocol probes</h3>
+<p>Each <code>probe-*</code> directive queues one change for the next <code>probe</code>. It sends
+the request, prints one result line and clears the queue. With no queued
+changes, <code>probe</code> sends a conformant request.</p>
+<table>
+<thead>
+<tr>
+<th>Directive</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>probe-header &lt;name&gt; &lt;value|-&gt;</code></td>
+<td>Set a request header verbatim, with no sentinel encoding. <code>-</code> omits it</td>
+</tr>
+<tr>
+<td><code>probe-meta &lt;key&gt; &lt;value|-&gt;</code></td>
+<td>Set a <code>params._meta</code> field. <code>-</code> omits it. The short keys <code>protocolVersion</code>, <code>clientInfo</code> and <code>clientCapabilities</code> expand to their <code>io.modelcontextprotocol/</code> names</td>
+</tr>
+<tr>
+<td><code>probe-method &lt;verb&gt;</code></td>
+<td>HTTP verb for the next probe (default POST), for asserting the 405 on GET and DELETE</td>
+</tr>
+<tr>
+<td><code>probe-body &lt;json|-&gt;</code></td>
+<td>Send this exact request body. <code>-</code> sends an empty body</td>
+</tr>
+<tr>
+<td><code>probe &lt;method&gt; [&lt;json params&gt;]</code></td>
+<td>Send one request and print <code>probe status=&lt;http&gt; code=&lt;jsonrpc|ok|none&gt; [data=&lt;json&gt;] [result=&lt;json&gt;] message=&lt;text&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>MCP-Protocol-Version</code> is derived from the <code>_meta</code> protocolVersion value.
+<code>probe-meta protocolVersion 2025-06-18</code> therefore sends a consistent pair, which
+tests version rejection (<code>-32022</code>). <code>probe-header MCP-Protocol-Version 2025-06-18</code> sends a header/body mismatch, which tests <code>-32020</code>.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../remote-access/">
+                        <span class="page-sidebar-link-label">Remote access</span>
+                        <small>Set up TLS or an SSH tunnel for a remote client.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="./#tools">
+                        <span class="page-sidebar-link-label">Discover commands</span>
+                        <small>List tools generated from the live command registry.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../tasks/">
+                        <span class="page-sidebar-link-label">Background tasks</span>
+                        <small>Track a long-running tool call and retrieve its result.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../elicitation/">
+                        <span class="page-sidebar-link-label">Request missing input</span>
+                        <small>Handle a form request and retry the tool call.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../features/mcp-integration/">
+                        <span class="page-sidebar-link-label">How MCP works in Ze</span>
+                        <small>Explore tool discovery, client compatibility and embedded panels.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../../features/#feature-mcp">
+                        <span class="page-sidebar-link-label">MCP Integration</span>
+                        <small>Connect an AI client to Ze to inspect routes and run commands.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../../reference/feature-status/#feature-mcp-integration">
+                        <span class="page-sidebar-link-label">MCP Integration</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

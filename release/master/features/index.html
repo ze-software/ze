@@ -1,0 +1,1544 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Features - Ze</title>
+        <meta name="description" content="85 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity." />
+        <meta property="og:title" content="Features - Ze" />
+        <meta property="og:description" content="85 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Features - Ze" />
+        <meta name="twitter:description" content="85 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/features/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/features/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../docs/">Docs</a>
+                    <a href="./">Features</a>
+                    <a href="../compare/">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labelledby="features-title">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Project</span>
+    <h1 id="features-title">What Ze can do today.</h1>
+    <p>85 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity.</p>
+</div>
+                <div class="section-note reveal">
+                    <p>Each card&#39;s color is its category: how the feature fits into the system. Solid borders mark feature-complete capabilities and dashed borders mark partial ones with named scope gaps. A card earns the Complete or Supported badge only when every capability it covers meets that standard. Select Configure and use for setup and platform requirements. Evidence links show tests and known limits for each capability. Select a category to filter or a badge for its <a href="../reference/feature-status/#terminology">definition</a>.</p>
+                </div>
+                <details class="feature-maturity-guide reveal">
+                    <summary>What Supported, Stub-backed, Complete and Partial mean</summary>
+                    <ul>
+                        <li><strong><a href="../reference/feature-status/#term-supported">Supported</a></strong> — full declared scope implemented and every release-bar criterion holds (recorded green real-path tests, recorded third-party interop for protocols, 100% attainable mandatory RFC proof, reviewed docs, and zero open release fix specs).</li>
+                        <li><strong><a href="../reference/feature-status/#term-complete">Complete</a> · <a href="../reference/feature-status/#term-stub-backed">Stub-backed</a></strong> — full declared scope is implemented and accepted for the first release, with external-dependency evidence from a stub harness where no live third-party dependency can be tested against.</li>
+                        <li><strong><a href="../reference/feature-status/#term-complete">Complete</a> · <a href="../reference/feature-status/#term-experimental">Experimental</a></strong> — full declared scope is implemented and runnable today, while still awaiting all six automated Supported gates.</li>
+                        <li><strong><a href="../reference/feature-status/#term-partial">Partial</a> · <a href="../reference/feature-status/#term-experimental">Experimental</a></strong> — working today with specific named scope gaps listed on the feature status page.</li>
+                    </ul>
+                    <p><a href="../reference/feature-status/#terminology">Read the full status definitions and evidence criteria →</a></p>
+                </details>
+            </section>
+<div class="feature-catalog"><aside class="feature-filters" aria-label="Feature filters">
+<div class="feature-filter-controls" hidden>
+<div><label for="feature-search">Find a feature</label><input id="feature-search" type="search" placeholder="Search capabilities…" />
+<label for="feature-maturity">Maturity</label><select id="feature-maturity"><option value="all">All statuses</option><option value="supported">Supported</option><option value="stub-backed">Complete · Stub-backed</option><option value="complete">Complete · Experimental</option><option value="partial">Partial · Experimental</option></select></div>
+<div><button type="button" data-reset-features>Reset filters</button></div>
+</div>
+                <div class="legend reveal" role="group" aria-label="Filter features by category">
+                    <button class="cat-operate" data-cat="operate" aria-pressed="false" aria-label="Filter features by Operate, 12 features">Operate <span class="legend-count" aria-hidden="true">12</span></button>
+                    <button class="cat-routing" data-cat="routing" aria-pressed="false" aria-label="Filter features by Routing, 16 features">Routing <span class="legend-count" aria-hidden="true">16</span></button>
+                    <button class="cat-services" data-cat="services" aria-pressed="false" aria-label="Filter features by Services, 11 features">Services <span class="legend-count" aria-hidden="true">11</span></button>
+                    <button class="cat-automate" data-cat="automate" aria-pressed="false" aria-label="Filter features by Automate, 9 features">Automate <span class="legend-count" aria-hidden="true">9</span></button>
+                    <button class="cat-observe" data-cat="observe" aria-pressed="false" aria-label="Filter features by Observe, 15 features">Observe <span class="legend-count" aria-hidden="true">15</span></button>
+                    <button class="cat-secure" data-cat="secure" aria-pressed="false" aria-label="Filter features by Secure, 14 features">Secure <span class="legend-count" aria-hidden="true">14</span></button>
+                    <button class="cat-platform" data-cat="platform" aria-pressed="false" aria-label="Filter features by Setup, 8 features">Setup <span class="legend-count" aria-hidden="true">8</span></button>
+                </div>
+</aside>
+<div class="feature-results">
+                <p id="feature-filter-status" class="feature-filter-status search-status" aria-live="polite"></p>
+            <section id="core" aria-labelledby="core-title" data-cards>
+                <div class="section-head reveal">
+                    <h2 id="core-title">Built for demanding operators.</h2>
+                    <p>First-release ready: complete in scope and either Supported (all six automated gates passed) or Stub-backed where no live third-party dependency can be tested against.</p>
+                </div>
+                <div class="cards feature-grid reveal">
+                    <article class="card feature-card cat-secure" data-cat="secure" data-maturity="stub-backed" id="feature-irr-filtering" tabindex="-1" aria-label="IRR Route Filtering" data-aliases="Internet Routing Registry AS-SET PeeringDB">
+                    <span class="cat">Secure</span>
+                    <h3>IRR Route Filtering</h3>
+                    <p class="feature-summary">Build BGP import filters from the networks a peer registers.</p>
+                    <div class="chips">
+                    <span class="chip">IRR</span>
+                    <span class="chip">as-set</span>
+                    </div>
+                    <ul>
+                    <li>Look up AS-SETs and their prefixes</li>
+                    <li>Apply filtering to peers or groups</li>
+                    <li>Make exceptions for individual sessions</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/irr-filtering/" aria-label="Configure and use — IRR Route Filtering">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-stub" href="../reference/feature-status/#term-stub-backed" title="What Stub-backed means">Stub-backed</a> <a class="feature-evidence" href="../reference/feature-status/#feature-irr-bgp-import-filtering" aria-label="Evidence for IRR Route Filtering">Evidence</a></div>
+                    </article>
+                </div>
+            </section>
+
+            <section id="complete" aria-labelledby="complete-title" data-cards>
+                <div class="section-head reveal">
+                    <h2 id="complete-title">Feature-complete, pre-release.</h2>
+                    <p>These features implement their full declared scope and run today, while still marked experimental before clearing all six automated Supported gates.</p>
+                </div>
+                <div class="section-note reveal">
+                    <p>No feature is claimed as <a href="../reference/feature-status/#term-supported">Supported</a> until its recorded real-path runs, RFC proof and release defect checks all pass. The <a href="../reference/feature-status/">feature status page</a> shows the exact evidence for every declaration.</p>
+                </div>
+                <div class="cards feature-grid reveal">
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-output-formatting" tabindex="-1" aria-label="Output Formatting" data-aliases="pipes JSON YAML NDJSON">
+                    <span class="cat">Operate</span>
+                    <h3>Output Formatting</h3>
+                    <p class="feature-summary">Select fields, filter rows and choose a format for command results.</p>
+                    <div class="chips">
+                    <span class="chip">Shell-like pipes</span>
+                    <span class="chip">Offline</span>
+                    </div>
+                    <ul>
+                    <li>Switch between tables and structured output</li>
+                    <li>Match, count or limit rows</li>
+                    <li>Process saved results offline with <code>ze pipe</code></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/cli/#choose-an-output-format" aria-label="Configure and use — Output Formatting">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (4)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-cli-default-output-format">CLI Default Output Format evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-pipe-output-limiting">Pipe Output Limiting evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-resolution-cli-and-pipes">Shared maturity and evidence for Resolution CLI and Pipes</a> <a class="feature-evidence" href="../reference/feature-status/#feature-plugin-declared-pipe-aliases">Plugin-Declared Pipe Aliases evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-web-workbench" tabindex="-1" aria-label="Web Workbench" data-aliases="web UI browser HTMX">
+                    <span class="cat">Operate</span>
+                    <h3>Web Workbench</h3>
+                    <p class="feature-summary">Manage Ze in a browser using the same configuration model as the CLI.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">HTMX</span>
+                    <span class="chip">SSE</span>
+                    </div>
+                    <ul>
+                    <li><strong>Configuration tree</strong> defined by YANG schemas</li>
+                    <li>Same <strong>command syntax</strong> in browser and CLI</li>
+                    <li><strong>Live updates</strong> via SSE</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/web-interface/" aria-label="Configure and use — Web Workbench">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-web-interface" aria-label="Evidence for Web Workbench">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-looking-glass" tabindex="-1" aria-label="Looking Glass" data-aliases="LG topology Birdwatcher">
+                    <span class="cat">Operate</span>
+                    <h3>Looking Glass</h3>
+                    <p class="feature-summary">Let operators or visitors inspect the routes seen by a router.</p>
+                    <div class="chips">
+                    <span class="chip">Routes</span>
+                    <span class="chip">Topology</span>
+                    <span class="chip concept-software">Birdwatcher</span>
+                    </div>
+                    <ul>
+                    <li>Peer and <strong>route viewer</strong></li>
+                    <li><strong>Topology</strong> graph</li>
+                    <li>SSE streaming for <strong>live state</strong></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/looking-glass/" aria-label="Configure and use — Looking Glass">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-looking-glass" aria-label="Evidence for Looking Glass">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-development-activity" tabindex="-1" aria-label="Development Activity" data-aliases="git history activity">
+                    <span class="cat">Observe</span>
+                    <h3>Development Activity</h3>
+                    <p class="feature-summary">Explore the project’s commit history and how the codebase has changed.</p>
+                    <div class="chips">
+                    <span class="chip">Heatmap</span>
+                    <span class="chip">Rebuilt each publish</span>
+                    </div>
+                    <ul>
+                    <li>Browse activity by day</li>
+                    <li>Compare additions across the past year</li>
+                    <li>See the composition of the Go code</li>
+                    </ul>
+                    <a class="feature-guide" href="../../../project/activity/" aria-label="View project activity — Development Activity">View project activity <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-development-activity" aria-label="Evidence for Development Activity">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-support-archive" tabindex="-1" aria-label="Tech-Support Bundle" data-aliases="support bundle request support archive">
+                    <span class="cat">Observe</span>
+                    <h3>Tech-Support Bundle</h3>
+                    <p class="feature-summary">Collect a diagnostic snapshot for a support request.</p>
+                    <div class="chips">
+                    <span class="chip">Offline</span>
+                    <span class="chip">JSON</span>
+                    </div>
+                    <ul>
+                    <li>Collect reports without invoking external tools</li>
+                    <li>Review each module’s JSON output</li>
+                    <li>Inspect the archive before sharing it</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/production-diagnostics/#support-archive" aria-label="Configure and use — Tech-Support Bundle">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-tech-support-bundle" aria-label="Evidence for Tech-Support Bundle">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-audit-trail" tabindex="-1" aria-label="Audit Trail" data-aliases="accounting audit log login failure">
+                    <span class="cat">Secure</span>
+                    <h3>Audit Trail</h3>
+                    <p class="feature-summary">Trace a configuration change or failed login to a time and an actor.</p>
+                    <div class="chips">
+                    <span class="chip">Commits</span>
+                    <span class="chip">Auth</span>
+                    </div>
+                    <ul>
+                    <li>Review commits, discards and reloads</li>
+                    <li>Investigate failed authentication</li>
+                    <li>Filter by action, actor or time</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/audit/" aria-label="Configure and use — Audit Trail">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-local-audit-trail" aria-label="Evidence for Audit Trail">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-pki-store" tabindex="-1" aria-label="PKI Store" data-aliases="certificates CA mutual TLS">
+                    <span class="cat">Secure</span>
+                    <h3>PKI Store</h3>
+                    <p class="feature-summary">Keep certificates and trust chains in one place for Ze services.</p>
+                    <div class="chips">
+                    <span class="chip">X.509</span>
+                    <span class="chip">TLS</span>
+                    </div>
+                    <ul>
+                    <li>Check chains and expiry dates</li>
+                    <li>Reuse certificates for IPsec and TLS</li>
+                    <li>Issue short-lived certificates for Ze components</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#pki-certificate-store" aria-label="Configure and use — PKI Store">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-pki-certificate-store" aria-label="Evidence for PKI Store">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-services" data-cat="services" data-maturity="complete" id="feature-interfaces" tabindex="-1" aria-label="Interface Management" data-aliases="VLAN bridge bond LACP WireGuard">
+                    <span class="cat">Services</span>
+                    <h3>Interface Management</h3>
+                    <p class="feature-summary">Configure physical links, virtual interfaces and tunnels.</p>
+                    <div class="chips">
+                    <span class="chip">Kernel</span>
+                    <span class="chip">DHCP</span>
+                    </div>
+                    <ul>
+                    <li>Combine Ethernet links with bonding or LACP</li>
+                    <li>Configure VLANs, bridges and tunnels</li>
+                    <li>Send IPv6 router advertisements</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#interface-configuration" aria-label="Configure and use — Interface Management">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-interfaces">Interfaces evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipv6-router-advertisements">IPv6 Router Advertisements evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-services" data-cat="services" data-maturity="complete" id="feature-policy-routing" tabindex="-1" aria-label="Policy Routing" data-aliases="PBR route marks MSS">
+                    <span class="cat">Services</span>
+                    <h3>Policy Routing</h3>
+                    <p class="feature-summary">Choose a next hop or routing table based on packet fields.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">nftables</span>
+                    <span class="chip">PBR</span>
+                    </div>
+                    <ul>
+                    <li>Match network and transport fields</li>
+                    <li>Set a routing table or next hop</li>
+                    <li>Clamp the TCP maximum segment size</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/policy-routing/" aria-label="Configure and use — Policy Routing">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-policy-routing" aria-label="Evidence for Policy Routing">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-anomaly-detection" tabindex="-1" aria-label="DDoS and Anomaly Detection" data-aliases="DDoS attack FlowSpec behavioural detection">
+                    <span class="cat">Secure</span>
+                    <h3>DDoS and Anomaly Detection</h3>
+                    <p class="feature-summary">Identify unusual traffic and decide how to respond to an incident.</p>
+                    <div class="chips">
+                    <span class="chip">DDoS</span>
+                    <span class="chip">Anomaly</span>
+                    <span class="chip">FlowSpec</span>
+                    </div>
+                    <ul>
+                    <li>Detect volumetric attacks and changes in behaviour</li>
+                    <li>Review incident history and duration</li>
+                    <li>Configure local or upstream mitigation</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/anomaly/" aria-label="Configure and use — DDoS and Anomaly Detection">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (4)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-volumetric-ddos-detection-and-mitigation">Volumetric DDoS Detection and Mitigation evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-behavioral-anomaly-detection">Behavioral Anomaly Detection evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-autonomous-anomaly-response">Autonomous Anomaly Response evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-traffic-feature-signals">Traffic Feature Signals evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-iso-pxe-install" tabindex="-1" aria-label="ISO and PXE Install" data-aliases="installer bare metal netboot">
+                    <span class="cat">Setup</span>
+                    <h3>ISO and PXE Install</h3>
+                    <p class="feature-summary">Provision a bare-metal router from installation media or the network.</p>
+                    <div class="chips">
+                    <span class="chip">PXE</span>
+                    <span class="chip">ISO</span>
+                    </div>
+                    <ul>
+                    <li>Prepare installation media</li>
+                    <li>Serve a PXE installation over the network</li>
+                    <li>Choose a local Linux service for an existing host</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ze-install/#appliance-iso-install" aria-label="Configure and use — ISO and PXE Install">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-installation">Shared maturity and evidence for Installation</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-kernel-tunables" tabindex="-1" aria-label="Kernel Tunables" data-aliases="sysctl hardened DSR">
+                    <span class="cat">Setup</span>
+                    <h3>Kernel Tunables</h3>
+                    <p class="feature-summary">Apply Linux kernel settings from the router configuration.</p>
+                    <div class="chips">
+                    <span class="chip">Sysctl</span>
+                    <span class="chip">Profiles</span>
+                    </div>
+                    <ul>
+                    <li>Select a named profile</li>
+                    <li>Override individual kernel settings</li>
+                    <li>Restore original values on stop</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#sysctl-configuration" aria-label="Configure and use — Kernel Tunables">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-kernel-tunable-management" aria-label="Evidence for Kernel Tunables">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-automate" data-cat="automate" data-maturity="complete" id="feature-fleet-management" tabindex="-1" aria-label="Fleet Management" data-aliases="hub managed nodes managed config">
+                    <span class="cat">Automate</span>
+                    <h3>Fleet Management</h3>
+                    <p class="feature-summary">Distribute each router’s configuration from a central hub.</p>
+                    <div class="chips">
+                    <span class="chip">Managed config</span>
+                    <span class="chip">TLS hub</span>
+                    </div>
+                    <ul>
+                    <li>Pin the hub certificate</li>
+                    <li>Cache the configuration during disconnections</li>
+                    <li>Fetch a new version when the hash changes</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/fleet-config/" aria-label="Configure and use — Fleet Management">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-fleet-management" aria-label="Evidence for Fleet Management">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-automate" data-cat="automate" data-maturity="complete" id="feature-ssh-ai-assistant" tabindex="-1" aria-label="SSH AI Assistant" data-aliases="AI Tool Interfaces SSH-forwarded AI assistant reverse SSH air gap LLM ze cli">
+                    <span class="cat">Automate</span>
+                    <h3>SSH AI Assistant</h3>
+                    <p class="feature-summary">Use an AI assistant over SSH when the router has no internet access.</p>
+                    <div class="chips">
+                    <span class="chip">SSH</span>
+                    <span class="chip">ze cli</span>
+                    </div>
+                    <ul>
+                    <li>Keep model credentials on <strong>your laptop</strong></li>
+                    <li>Run <code>request ai prompt</code> or <code>request ai chat</code></li>
+                    <li>Review <strong>staged edits</strong> before you commit</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ssh-ai-assistant/" aria-label="Configure and use — SSH AI Assistant">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ssh-ai-assistant" aria-label="Evidence for SSH AI Assistant">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-system-readiness" tabindex="-1" aria-label="System Readiness" data-aliases="ze doctor preflight diagnostic">
+                    <span class="cat">Operate</span>
+                    <h3>System Readiness</h3>
+                    <p class="feature-summary">Find missing prerequisites before starting the router.</p>
+                    <div class="chips">
+                    <span class="chip">ze doctor</span>
+                    <span class="chip">ze show diagnostic</span>
+                    </div>
+                    <ul>
+                    <li>Run offline checks with <code>ze doctor</code></li>
+                    <li>Inspect resource limits and kernel requirements</li>
+                    <li>Read remediation steps with <code>ze show diagnostic</code></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/system-readiness/" aria-label="Configure and use — System Readiness">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-system-readiness">System Readiness (`ze doctor`) evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-memory-lock">Memory Lock evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-static-routes" tabindex="-1" aria-label="Static Routes" data-aliases="ECMP failover BFD">
+                    <span class="cat">Routing</span>
+                    <h3>Static Routes</h3>
+                    <p class="feature-summary">Set explicit next hops for destinations on the router.</p>
+                    <div class="chips">
+                    <span class="chip">ECMP</span>
+                    <span class="chip">BFD</span>
+                    <span class="chip">PBR</span>
+                    </div>
+                    <ul>
+                    <li>Place routes in named tables</li>
+                    <li>Track a next hop with BFD</li>
+                    <li>Share traffic across equal-cost paths</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/static-routes/" aria-label="Configure and use — Static Routes">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-static-routes" aria-label="Evidence for Static Routes">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-mrt-recording" tabindex="-1" aria-label="MRT Recording" data-aliases="RIB dumps MRT replay RFC 6396">
+                    <span class="cat">Routing</span>
+                    <h3>MRT Recording</h3>
+                    <p class="feature-summary">Save routing updates and snapshots for offline investigation.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 6396</span>
+                    <span class="chip">Analysis</span>
+                    </div>
+                    <ul>
+                    <li>Record messages, updates or RIB snapshots</li>
+                    <li>Rotate files with time-based names</li>
+                    <li>Filter and replay recordings</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/mrt-analysis/#daemon-mrt-recording" aria-label="Configure and use — MRT Recording">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-mrt-dump" aria-label="Evidence for MRT Recording">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-services" data-cat="services" data-maturity="complete" id="feature-dns-resolver" tabindex="-1" aria-label="Router DNS Resolver" data-aliases="resolver upstream name-server RDNSS">
+                    <span class="cat">Services</span>
+                    <h3>Router DNS Resolver</h3>
+                    <p class="feature-summary">Choose how the router itself resolves names for Ze services.</p>
+                    <div class="chips">
+                    <span class="chip">Cache</span>
+                    <span class="chip">Pipes</span>
+                    </div>
+                    <ul>
+                    <li>Choose configured or learned name servers</li>
+                    <li>Reuse cached replies across components</li>
+                    <li>Resolve names in command output</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#dns-name-servers" aria-label="Configure and use — Router DNS Resolver">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-dns-resolver">DNS Resolver evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-resolution-cli-and-pipes">Shared maturity and evidence for Resolution CLI and Pipes</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-automate" data-cat="automate" data-maturity="complete" id="feature-gnmi" tabindex="-1" aria-label="gNMI" data-aliases="gNMI server gnmic streaming subscriptions">
+                    <span class="cat">Automate</span>
+                    <h3>gNMI</h3>
+                    <p class="feature-summary">Read, change and follow the router configuration with a gNMI client.</p>
+                    <div class="chips">
+                    <span class="chip">gNMI</span>
+                    <span class="chip">YANG</span>
+                    </div>
+                    <ul>
+                    <li>Discover the supported models and read configuration by path</li>
+                    <li>Apply a set of changes together, under the caller&#39;s access profile</li>
+                    <li>Subscribe to configuration changes as they are committed</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/gnmi/" aria-label="Configure and use — gNMI">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-gnmi" aria-label="Evidence for gNMI">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-automate" data-cat="automate" data-maturity="complete" id="feature-ai-first" tabindex="-1" aria-label="AI Agent Skills" data-aliases="agent skill Claude Code Codex OpenCode Pi AI-First Design">
+                    <span class="cat">Automate</span>
+                    <h3>AI Agent Skills</h3>
+                    <p class="feature-summary">Give a coding assistant the command reference for the installed Ze binary.</p>
+                    <div class="chips">
+                    <span class="chip">Self-describing</span>
+                    <span class="chip">Skills</span>
+                    </div>
+                    <ul>
+                    <li><a href="../features/introspection/">Discover commands</a> in the installed binary with <code>ze help ai</code></li>
+                    <li>Read structured <strong>diagnostics</strong> and repair plans</li>
+                    <li>Install the <strong>Ze skill</strong> for Claude Code, Codex, OpenCode or Pi with <code>ze create agent skill</code></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ai-agent/" aria-label="Configure and use — AI Agent Skills">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ai-first-design">AI-First Design evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-self-documenting-system">Self-Documenting System evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-automate" data-cat="automate" data-maturity="complete" id="feature-exabgp" tabindex="-1" aria-label="ExaBGP Compatibility" data-aliases="migration process API bridge">
+                    <span class="cat">Automate</span>
+                    <h3>ExaBGP Compatibility</h3>
+                    <p class="feature-summary">Migrate an ExaBGP configuration and check which integrations still need work.</p>
+                    <div class="chips">
+                    <span class="chip">Migration</span>
+                    <span class="chip">Bridge</span>
+                    </div>
+                    <ul>
+                    <li>Convert a configuration with the migration tool</li>
+                    <li>Inspect the generated Ze settings</li>
+                    <li>Check existing scripts against the compatibility bridge</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#exabgp-migration" aria-label="Configure and use — ExaBGP Compatibility">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-exabgp-compatibility" aria-label="Evidence for ExaBGP Compatibility">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-testing-evidence" tabindex="-1" aria-label="Evidence Over Claims" data-aliases="interop benchmarks fuzzing">
+                    <span class="cat">Observe</span>
+                    <h3>Evidence Over Claims</h3>
+                    <p class="feature-summary">Explore how Ze is tested against peers and under load.</p>
+                    <div class="chips">
+                    <span class="chip concept-evidence">Fuzz</span>
+                    <span class="chip concept-evidence">Interop</span>
+                    <span class="chip concept-software">Docker</span>
+                    </div>
+                    <ul>
+                    <li>Review unit, functional and fuzz testing</li>
+                    <li>Read the benchmark methodology</li>
+                    <li>Inspect interoperability work with FRR, BIRD, GoBGP and Teraplane</li>
+                    </ul>
+                    <a class="feature-guide" href="../features/interoperability-testing/" aria-label="Explore testing evidence — Evidence Over Claims">Explore testing evidence <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-interoperability-testing">Interoperability Testing evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-performance-benchmarking">Performance Benchmarking evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-prometheus" tabindex="-1" aria-label="Prometheus Telemetry" data-aliases="metrics Netdata Grafana">
+                    <span class="cat">Observe</span>
+                    <h3>Prometheus Telemetry</h3>
+                    <p class="feature-summary">Scrape router and operating system metrics into a monitoring service.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">Netdata</span>
+                    <span class="chip concept-software">Prometheus</span>
+                    </div>
+                    <ul>
+                    <li>Collect Linux counters from /proc and /sys</li>
+                    <li>Use Netdata-compatible metric names and labels</li>
+                    <li>Track peer state and changes in the routing table</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/monitoring/#prometheus-metrics" aria-label="Configure and use — Prometheus Telemetry">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-netdata-compatible-os-telemetry" aria-label="Evidence for Prometheus Telemetry">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-crash-capture" tabindex="-1" aria-label="Crash Capture" data-aliases="show crashes stack trace panic">
+                    <span class="cat">Observe</span>
+                    <h3>Crash Capture</h3>
+                    <p class="feature-summary">Review the state saved when Ze panics.</p>
+                    <div class="chips">
+                    <span class="chip">Panic</span>
+                    <span class="chip">Syslog</span>
+                    </div>
+                    <ul>
+                    <li>Record the panic stack trace</li>
+                    <li>Keep recent diagnostics with the crash</li>
+                    <li>Read saved reports with <code>show crashes</code></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/operations/#crash-capture" aria-label="Configure and use — Crash Capture">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-crash-capture" aria-label="Evidence for Crash Capture">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-production-diagnostics" tabindex="-1" aria-label="Production Diagnostics" data-aliases="ping traceroute packet capture troubleshooting">
+                    <span class="cat">Observe</span>
+                    <h3>Production Diagnostics</h3>
+                    <p class="feature-summary">Start with a symptom and isolate the cause on a running router.</p>
+                    <div class="chips">
+                    <span class="chip">CLI</span>
+                    <span class="chip">MCP</span>
+                    </div>
+                    <ul>
+                    <li>Inspect sockets and capture packets</li>
+                    <li>Probe a path with ping or traceroute</li>
+                    <li>Check tunnel MTU and fragmentation</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/production-diagnostics/" aria-label="Configure and use — Production Diagnostics">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (5)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-core-diagnostics">Core Diagnostics evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-packet-capture-and-decode">Packet Capture and Decode evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-runtime-diagnostics">Runtime Diagnostics evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-dont-fragment-probes">Don&#39;t Fragment probes evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-path-mtu-diagnostic-for-ipsec-tunnels">Path MTU diagnostic for IPsec tunnels evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-appliance" tabindex="-1" aria-label="Ze Appliance" data-aliases="gokrazy boot image hostname Minimal Appliance Mode">
+                    <span class="cat">Setup</span>
+                    <h3>Ze Appliance</h3>
+                    <p class="feature-summary">Run Ze as the management interface on a dedicated appliance.</p>
+                    <div class="chips">
+                    <span class="chip">Appliance</span>
+                    <span class="chip">Server</span>
+                    </div>
+                    <ul>
+                    <li>Build a bootable appliance with the kernel and Ze</li>
+                    <li>Set the appliance hostname</li>
+                    <li>Keep state across restarts without a general-purpose shell</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/appliance/" aria-label="Configure and use — Ze Appliance">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-installation">Shared maturity and evidence for Installation</a> <a class="feature-evidence" href="../reference/feature-status/#feature-appliance-hostname">Appliance Host Name evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-persistent-storage">Persistent storage evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-self-update" tabindex="-1" aria-label="Self-Update" data-aliases="upgrade systemd rollback Runs Itself">
+                    <span class="cat">Setup</span>
+                    <h3>Self-Update</h3>
+                    <p class="feature-summary">Update a deployed Ze binary and check the router after the change.</p>
+                    <div class="chips">
+                    <span class="chip">Update</span>
+                    <span class="chip concept-software">Systemd</span>
+                    </div>
+                    <ul>
+                    <li>Use the built-in update command</li>
+                    <li>Check prerequisites before restarting</li>
+                    <li>Confirm component health after the update</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/self-update/" aria-label="Configure and use — Self-Update">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-self-update" aria-label="Evidence for Self-Update">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-docker" tabindex="-1" aria-label="Docker Support" data-aliases="Docker Compose scratch container">
+                    <span class="cat">Setup</span>
+                    <h3>Docker Support</h3>
+                    <p class="feature-summary">Run Ze in a container while keeping state outside the image.</p>
+                    <div class="chips">
+                    <span class="chip mode">Daemon only</span>
+                    <span class="chip">Scratch</span>
+                    <span class="chip concept-software">Compose</span>
+                    </div>
+                    <ul>
+                    <li>Build an image around a static binary</li>
+                    <li>Persist the store across container recreation</li>
+                    <li>Use the supplied Compose configuration</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/docker/" aria-label="Configure and use — Docker Support">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-docker-support" aria-label="Evidence for Docker Support">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-build-features" tabindex="-1" aria-label="Choose Features at Build Time" data-aliases="build tags compile out feature gates BGP">
+                    <span class="cat">Setup</span>
+                    <h3>Choose Features at Build Time</h3>
+                    <p class="feature-summary">Choose which router subsystems to include when building Ze.</p>
+                    <div class="chips">
+                    <span class="chip">Default on</span>
+                    </div>
+                    <ul>
+                    <li>Exclude whole subsystems, including BGP</li>
+                    <li>Reduce the code in the binary</li>
+                    <li>Reject configuration for unavailable features</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ubuntu-build-install/#2-build-ze" aria-label="Configure and use — Choose Features at Build Time">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-installation">Shared maturity and evidence for Installation</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-source-access" tabindex="-1" aria-label="Service Access Lists" data-aliases="allow-from deny-from">
+                    <span class="cat">Secure</span>
+                    <h3>Service Access Lists</h3>
+                    <p class="feature-summary">Restrict which clients can connect to router services.</p>
+                    <div class="chips">
+                    <span class="chip">allow-from</span>
+                    <span class="chip">deny-from</span>
+                    </div>
+                    <ul>
+                    <li>Match source addresses and prefixes</li>
+                    <li>Reuse named address groups</li>
+                    <li>Apply rules to individual services</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/source-access-lists/" aria-label="Configure and use — Service Access Lists">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-service-source-access-lists" aria-label="Evidence for Service Access Lists">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-authentication" tabindex="-1" aria-label="Operator Authentication" data-aliases="SSH keys credentials">
+                    <span class="cat">Secure</span>
+                    <h3>Operator Authentication</h3>
+                    <p class="feature-summary">Manage local accounts and control which services each user can access.</p>
+                    <div class="chips">
+                    <span class="chip">SSH keys</span>
+                    <span class="chip">credentials</span>
+                    </div>
+                    <ul>
+                    <li>Set passwords or public keys</li>
+                    <li>Review warnings about weak passwords</li>
+                    <li>Apply credential changes on reload</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/authentication/" aria-label="Configure and use — Operator Authentication">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-login-service-authorization">Shared maturity and evidence for Login-Service Authorization</a> <a class="feature-evidence" href="../reference/feature-status/#feature-live-credential-revocation">Live Credential Revocation evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-password-weakness-warning">Password Weakness Warning evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card complete cat-secure" data-cat="secure" data-maturity="complete" id="feature-copp" tabindex="-1" aria-label="Control Plane Policing" data-aliases="CoPP nftables">
+                    <span class="cat">Secure</span>
+                    <h3>Control Plane Policing</h3>
+                    <p class="feature-summary">Limit new connections to the router’s BGP ports.</p>
+                    <div class="chips">
+                    <span class="chip">CoPP</span>
+                    <span class="chip concept-software">nftables</span>
+                    </div>
+                    <ul>
+                    <li>Match the configured BGP ports</li>
+                    <li>Identify trusted sources</li>
+                    <li>Preserve established connections</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/firewall/#control-plane-protection-copp" aria-label="Configure and use — Control Plane Policing">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-control-plane-policing" aria-label="Evidence for Control Plane Policing">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-add-path" tabindex="-1" aria-label="BGP ADD-PATH" data-aliases="ADD-PATH paths-limit">
+                    <span class="cat">Routing</span>
+                    <h3>BGP ADD-PATH</h3>
+                    <p class="feature-summary">Exchange multiple paths for a prefix with a capable peer.</p>
+                    <div class="chips">
+                    <span class="chip">ADD-PATH</span>
+                    <span class="chip">paths-limit</span>
+                    </div>
+                    <ul>
+                    <li>Negotiate ADD-PATH by address family</li>
+                    <li>Use locally assigned identifiers on export</li>
+                    <li>Respect the receiver’s negotiated path limit</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/add-path/" aria-label="Configure and use — BGP ADD-PATH">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-path-identifier-regeneration">Path Identifier regeneration (RFC 7911) evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-paths-limit">PATHS-LIMIT (draft-abraitis-idr-addpath-paths-limit-04) evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-route-policy" tabindex="-1" aria-label="Route Policy" data-aliases="RIB import">
+                    <span class="cat">Routing</span>
+                    <h3>Route Policy</h3>
+                    <p class="feature-summary">Choose which learned routes enter the system routing table.</p>
+                    <div class="chips">
+                    <span class="chip">RIB</span>
+                    <span class="chip">import</span>
+                    </div>
+                    <ul>
+                    <li>Apply rules at the source</li>
+                    <li>Use central import policy across protocols</li>
+                    <li>Inspect accepted routes</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/route-policy/" aria-label="Configure and use — Route Policy">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-route-policy" aria-label="Evidence for Route Policy">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-redistribution" tabindex="-1" aria-label="Route Redistribution" data-aliases="connected kernel">
+                    <span class="cat">Routing</span>
+                    <h3>Route Redistribution</h3>
+                    <p class="feature-summary">Share selected connected and kernel routes with routing protocols.</p>
+                    <div class="chips">
+                    <span class="chip">connected</span>
+                    <span class="chip">kernel</span>
+                    </div>
+                    <ul>
+                    <li>Import directly connected prefixes</li>
+                    <li>Select kernel routes for redistribution</li>
+                    <li>Control what peers receive</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/redistribution/" aria-label="Configure and use — Route Redistribution">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-connected-routes">Connected Routes evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-kernel-routes">Kernel Routes evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-services" data-cat="services" data-maturity="complete" id="feature-traffic-control" tabindex="-1" aria-label="Traffic Control" data-aliases="QoS shaping">
+                    <span class="cat">Services</span>
+                    <h3>Traffic Control</h3>
+                    <p class="feature-summary">Apply shaping and queue settings to network traffic.</p>
+                    <div class="chips">
+                    <span class="chip">QoS</span>
+                    <span class="chip">shaping</span>
+                    </div>
+                    <ul>
+                    <li>Define traffic controls in configuration</li>
+                    <li>Apply settings at startup</li>
+                    <li>Reconcile changes on reload</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/traffic-control/" aria-label="Configure and use — Traffic Control">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-traffic-control-lifecycle" aria-label="Evidence for Traffic Control">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-traffic-usage" tabindex="-1" aria-label="Traffic Usage" data-aliases="eBPF TCX">
+                    <span class="cat">Observe</span>
+                    <h3>Traffic Usage</h3>
+                    <p class="feature-summary">Measure how much traffic crosses selected interfaces.</p>
+                    <div class="chips">
+                    <span class="chip">eBPF</span>
+                    <span class="chip">TCX</span>
+                    </div>
+                    <ul>
+                    <li>Count bytes by port and protocol</li>
+                    <li>Opt in to per-address accounting</li>
+                    <li>Expose totals through Prometheus</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/traffic-usage/" aria-label="Configure and use — Traffic Usage">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-traffic-usage" aria-label="Evidence for Traffic Usage">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-traffic-monitor" tabindex="-1" aria-label="Traffic Monitor" data-aliases="traffic stat monitor">
+                    <span class="cat">Observe</span>
+                    <h3>Traffic Monitor</h3>
+                    <p class="feature-summary">Inspect current traffic patterns from the command line.</p>
+                    <div class="chips">
+                    <span class="chip">traffic stat</span>
+                    <span class="chip">monitor</span>
+                    </div>
+                    <ul>
+                    <li>Read aggregate statistics</li>
+                    <li>Watch changing counters</li>
+                    <li>See interface rates even when no collector supplies flow detail</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/command-reference/#show-traffic-stat" aria-label="Configure and use — Traffic Monitor">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-traffic-monitor" aria-label="Evidence for Traffic Monitor">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-netlab" tabindex="-1" aria-label="Network Labs" data-aliases="netlab containerlab">
+                    <span class="cat">Setup</span>
+                    <h3>Network Labs</h3>
+                    <p class="feature-summary">Build a repeatable Ze topology with netlab and containerlab.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">netlab</span>
+                    <span class="chip concept-software">containerlab</span>
+                    </div>
+                    <ul>
+                    <li>Prepare the Ze image</li>
+                    <li>Run the reference topology</li>
+                    <li>Check connectivity and remove the lab</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/netlab/" aria-label="Configure and use — Network Labs">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-netlab-device" aria-label="Evidence for Network Labs">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-archive" tabindex="-1" aria-label="Configuration Archives" data-aliases="history retention">
+                    <span class="cat">Operate</span>
+                    <h3>Configuration Archives</h3>
+                    <p class="feature-summary">Keep a history of committed configurations outside the live store.</p>
+                    <div class="chips">
+                    <span class="chip">history</span>
+                    <span class="chip">retention</span>
+                    </div>
+                    <ul>
+                    <li>Save a copy after a commit</li>
+                    <li>Choose local or remote storage</li>
+                    <li>Set a retention limit for local archives</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/config-archive/" aria-label="Configure and use — Configuration Archives">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-archive-pruning" aria-label="Evidence for Configuration Archives">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-restore" tabindex="-1" aria-label="Backup and Restore" data-aliases="ze data restore">
+                    <span class="cat">Operate</span>
+                    <h3>Backup and Restore</h3>
+                    <p class="feature-summary">Recover a configuration or an entire store from a backup.</p>
+                    <div class="chips">
+                    <span class="chip">ze data</span>
+                    <span class="chip">restore</span>
+                    </div>
+                    <ul>
+                    <li>Copy keys under the store lock</li>
+                    <li>Restore a configuration by name</li>
+                    <li>Replace the full store offline</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/operations/#offline-data-access" aria-label="Configure and use — Backup and Restore">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-backup-and-restore" aria-label="Evidence for Backup and Restore">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-inactive" tabindex="-1" aria-label="Inactive Configuration" data-aliases="deactivate activate">
+                    <span class="cat">Operate</span>
+                    <h3>Inactive Configuration</h3>
+                    <p class="feature-summary">Keep settings in the file while excluding them from the active configuration.</p>
+                    <div class="chips">
+                    <span class="chip">deactivate</span>
+                    <span class="chip">activate</span>
+                    </div>
+                    <ul>
+                    <li>Deactivate a setting or subtree</li>
+                    <li>Inspect the resulting configuration</li>
+                    <li>Reactivate saved settings</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/config-deactivate/" aria-label="Configure and use — Inactive Configuration">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-deactivate-activate" aria-label="Evidence for Inactive Configuration">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-platform" data-cat="platform" data-maturity="complete" id="feature-environment" tabindex="-1" aria-label="Environment Variables" data-aliases="environment overrides">
+                    <span class="cat">Setup</span>
+                    <h3>Environment Variables</h3>
+                    <p class="feature-summary">Change selected runtime defaults for a Ze process.</p>
+                    <div class="chips">
+                    <span class="chip">environment</span>
+                    <span class="chip">overrides</span>
+                    </div>
+                    <ul>
+                    <li>Identify the setting and default</li>
+                    <li>Adjust startup or CLI behaviour</li>
+                    <li>Review compatibility settings</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/environment-variables/" aria-label="Configure and use — Environment Variables">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-environment-variables" aria-label="Evidence for Environment Variables">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-debug" tabindex="-1" aria-label="Debug Tracing" data-aliases="debug trace">
+                    <span class="cat">Observe</span>
+                    <h3>Debug Tracing</h3>
+                    <p class="feature-summary">Trace a specific module while investigating a live problem.</p>
+                    <div class="chips">
+                    <span class="chip">debug</span>
+                    <span class="chip">trace</span>
+                    </div>
+                    <ul>
+                    <li>Select flags and direction</li>
+                    <li>Limit the trace to a scope</li>
+                    <li>Review and clear active settings</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/debugging-tools/" aria-label="Configure and use — Debug Tracing">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-granular-debug" aria-label="Evidence for Debug Tracing">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-observe" data-cat="observe" data-maturity="complete" id="feature-events" tabindex="-1" aria-label="BGP Event Capture" data-aliases="JSONL replay">
+                    <span class="cat">Observe</span>
+                    <h3>BGP Event Capture</h3>
+                    <p class="feature-summary">Save inbound events from a BGP session for later replay.</p>
+                    <div class="chips">
+                    <span class="chip">JSONL</span>
+                    <span class="chip">replay</span>
+                    </div>
+                    <ul>
+                    <li>Enable capture for one peer</li>
+                    <li>Record events as JSON lines</li>
+                    <li>Replay the capture in the test harness</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#protocol-event-capture" aria-label="Configure and use — BGP Event Capture">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-protocol-event-capture-and-replay" aria-label="Evidence for BGP Event Capture">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-operate" data-cat="operate" data-maturity="complete" id="feature-rir" tabindex="-1" aria-label="AS Number Lookup" data-aliases="ASN RIR whois">
+                    <span class="cat">Operate</span>
+                    <h3>AS Number Lookup</h3>
+                    <p class="feature-summary">Find which regional registry holds an autonomous system number.</p>
+                    <div class="chips">
+                    <span class="chip">ASN</span>
+                    <span class="chip">RIR</span>
+                    <span class="chip">whois</span>
+                    </div>
+                    <ul>
+                    <li>Look up an ASN from the CLI</li>
+                    <li>Read the registry’s whois host</li>
+                    <li>Run the same lookup with ze resolve rir</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/command-reference/#show-resolve-rir" aria-label="Configure and use — AS Number Lookup">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-asn-to-regional-internet-registry" aria-label="Evidence for AS Number Lookup">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card complete cat-routing" data-cat="routing" data-maturity="complete" id="feature-rpf" tabindex="-1" aria-label="Reverse Path Lookup" data-aliases="RPF Loc-RIB">
+                    <span class="cat">Routing</span>
+                    <h3>Reverse Path Lookup</h3>
+                    <p class="feature-summary">Find the path the router would use to reach a source address.</p>
+                    <div class="chips">
+                    <span class="chip">RPF</span>
+                    <span class="chip">Loc-RIB</span>
+                    </div>
+                    <ul>
+                    <li>Select the address family</li>
+                    <li>Look up a source by longest prefix match</li>
+                    <li>Inspect the selected path with show rib rpf</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/cli/#system-rib-commands" aria-label="Configure and use — Reverse Path Lookup">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-complete" href="../reference/feature-status/#term-complete" title="What Complete means">Complete</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rpf-lookup" aria-label="Evidence for Reverse Path Lookup">Evidence</a></div>
+                    </article>
+                </div>
+            </section>
+
+            <section id="partial" aria-labelledby="partial-title" data-cards>
+                <div class="section-head reveal">
+                    <h2 id="partial-title">Implemented with known gaps.</h2>
+                    <p>These features have working code and can be evaluated today, with specific named scope gaps or unfinished parts.</p>
+                </div>
+                <div class="section-note reveal">
+                    <p>Each entry on the <a href="../reference/feature-status/">feature status page</a> lists the exact scope gaps that remain. Configuration may change before a feature reaches <a href="../reference/feature-status/#term-supported">Supported</a>.</p>
+                </div>
+                <div class="cards feature-grid reveal">
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-ipsec" tabindex="-1" aria-label="IPsec VPN" data-aliases="VPN IKEv2 MOBIKE XFRM">
+                    <span class="cat">Secure</span>
+                    <h3>IPsec VPN</h3>
+                    <p class="feature-summary">Connect sites or remote clients with encrypted tunnels.</p>
+                    <div class="chips">
+                    <span class="chip">IKEv2</span>
+                    <span class="chip">X.509</span>
+                    <span class="chip">EAP</span>
+                    </div>
+                    <ul>
+                    <li>Configure IKEv2 proposals and rekeying</li>
+                    <li>Traverse NAT and use XFRM interfaces</li>
+                    <li>Authenticate remote clients with EAP</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ipsec/" aria-label="Configure and use — IPsec VPN">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (7)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-ikev2-engine">IKEv2 Engine evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipsec-nat-traversal">IPsec NAT Traversal evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-xfrm-interfaces">XFRM Interfaces evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipsec-eap-authentication">IPsec EAP Authentication evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipsec-cli-and-diagnostics">IPsec CLI and Diagnostics evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipsec-data-model">IPsec Data Model evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ipsec-mobike">IPsec MOBIKE evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-l2tp" tabindex="-1" aria-label="L2TPv2 BNG" data-aliases="LAC LNS subscriber PPP">
+                    <span class="cat">Services</span>
+                    <h3>L2TPv2 BNG</h3>
+                    <p class="feature-summary">Terminate or concentrate PPP subscriber sessions over L2TPv2.</p>
+                    <div class="chips">
+                    <span class="chip">PPP</span>
+                    <span class="chip">RADIUS</span>
+                    <span class="chip">CQM</span>
+                    </div>
+                    <ul>
+                    <li>Configure the LNS or LAC role</li>
+                    <li>Authenticate subscribers and account for sessions with RADIUS</li>
+                    <li>Monitor connection quality and apply shaping</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/l2tp/" aria-label="Configure and use — L2TPv2 BNG">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-l2tpv2-bng">L2TPv2 BNG evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-subscriber-session-model">Shared maturity and evidence for Subscriber Session Model</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-pppoe" tabindex="-1" aria-label="PPPoE Access" data-aliases="access concentrator BNG PPP">
+                    <span class="cat">Services</span>
+                    <h3>PPPoE Access</h3>
+                    <p class="feature-summary">Provide broadband access to subscribers on an Ethernet segment.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 2516</span>
+                    <span class="chip">PPP</span>
+                    </div>
+                    <ul>
+                    <li>Handle PPPoE discovery and PPP authentication</li>
+                    <li>Use the shared PPP driver with L2TP</li>
+                    <li>Use the Linux kernel for first-release support. VPP remains experimental</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/pppoe/" aria-label="Configure and use — PPPoE Access">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-pppoe-access">PPPoE Access evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-subscriber-session-model">Shared maturity and evidence for Subscriber Session Model</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-firewall" tabindex="-1" aria-label="Firewall" data-aliases="NAT SNAT DNAT nftables">
+                    <span class="cat">Secure</span>
+                    <h3>Firewall</h3>
+                    <p class="feature-summary">Filter packets and translate addresses on the router.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">nftables</span>
+                    <span class="chip">NAT</span>
+                    </div>
+                    <ul>
+                    <li>Match traffic and choose an action</li>
+                    <li>Translate sources or destinations and masquerade</li>
+                    <li>Use DNS-backed address groups and FlowSpec rules</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/firewall/" aria-label="Configure and use — Firewall">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (4)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-firewall">Firewall evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-flowspec-to-firewall-bridge">FlowSpec-to-Firewall Bridge evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-connection-tracking-management">Connection Tracking Management evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-policy-address-group">Policy Address Groups evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-vpp" tabindex="-1" aria-label="VPP Data Plane" data-aliases="DPDK GoVPP userspace">
+                    <span class="cat">Services</span>
+                    <h3>VPP Data Plane</h3>
+                    <p class="feature-summary">Try VPP forwarding on a lab router with a separate data plane.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">DPDK</span>
+                    <span class="chip concept-software">GoVPP</span>
+                    </div>
+                    <ul>
+                    <li>Program routes through GoVPP</li>
+                    <li>Observe per-interface Prometheus metrics</li>
+                    <li>VPP works but first-release support covers Linux kernel forwarding only</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/vpp/" aria-label="Configure and use — VPP Data Plane">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-route-installation">Shared maturity and evidence for Route Installation</a> <a class="feature-evidence" href="../reference/feature-status/#feature-vpp-firewall-backend">VPP Firewall Backend evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-vpp-traffic-control-backend">VPP Traffic Control Backend evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-mpls" tabindex="-1" aria-label="MPLS / LDP / RSVP-TE" data-aliases="LDP RSVP-TE traffic engineering">
+                    <span class="cat">Routing</span>
+                    <h3>MPLS / LDP / RSVP-TE</h3>
+                    <p class="feature-summary">Forward labelled traffic and signal paths through an MPLS network.</p>
+                    <div class="chips">
+                    <span class="chip">Labels</span>
+                    <span class="chip">Signaling</span>
+                    </div>
+                    <ul>
+                    <li>Push, swap and pop labels in the kernel</li>
+                    <li>Establish LDP sessions</li>
+                    <li>Reserve bandwidth along an explicit path with RSVP-TE</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/mpls/" aria-label="Configure and use — MPLS / LDP / RSVP-TE">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-mpls-ldp-rsvp-te" aria-label="Evidence for MPLS / LDP / RSVP-TE">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-ospf" tabindex="-1" aria-label="OSPFv2 / OSPFv3" data-aliases="OSPFv2 OSPFv3 SPF ABR">
+                    <span class="cat">Routing</span>
+                    <h3>OSPFv2 / OSPFv3</h3>
+                    <p class="feature-summary">Exchange link-state routes with IPv4 and IPv6 neighbours.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 2328</span>
+                    <span class="chip">RFC 5340</span>
+                    <span class="chip">ECMP</span>
+                    </div>
+                    <ul>
+                    <li>Select address families and areas</li>
+                    <li>Set interface costs from link speed</li>
+                    <li>Use BFD and graceful restart</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/ospf/" aria-label="Configure and use — OSPFv2 / OSPFv3">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ospf" aria-label="Evidence for OSPFv2 / OSPFv3">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-isis" tabindex="-1" aria-label="IS-IS" data-aliases="ISIS link state Level 1 Level 2">
+                    <span class="cat">Routing</span>
+                    <h3>IS-IS</h3>
+                    <p class="feature-summary">Build a dual-stack routing domain with IS-IS adjacencies.</p>
+                    <div class="chips">
+                    <span class="chip">ISO 10589</span>
+                    <span class="chip">Dual-stack</span>
+                    </div>
+                    <ul>
+                    <li>Run Level 1 and Level 2 adjacencies</li>
+                    <li>Authenticate with key chains</li>
+                    <li>Redistribute routes between IS-IS and BGP</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/isis/" aria-label="Configure and use — IS-IS">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-is-is" aria-label="Evidence for IS-IS">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-vrrp" tabindex="-1" aria-label="VRRP" data-aliases="first hop virtual IP failover">
+                    <span class="cat">Routing</span>
+                    <h3>VRRP</h3>
+                    <p class="feature-summary">Keep a default gateway available when a router or link fails.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 9568</span>
+                    <span class="chip">RFC 3768</span>
+                    <span class="chip">Virtual MAC</span>
+                    </div>
+                    <ul>
+                    <li>Share IPv4 and IPv6 gateway addresses</li>
+                    <li>Use a virtual MAC for each group</li>
+                    <li>Track interfaces that affect failover</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/vrrp/" aria-label="Configure and use — VRRP">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-vrrp" aria-label="Evidence for VRRP">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-observe" data-cat="observe" data-maturity="partial" id="feature-flow-export" tabindex="-1" aria-label="Flow Export" data-aliases="sFlow NetFlow IPFIX">
+                    <span class="cat">Observe</span>
+                    <h3>Flow Export</h3>
+                    <p class="feature-summary">Send sampled packets or connection records to a collector.</p>
+                    <div class="chips">
+                    <span class="chip">sFlow</span>
+                    <span class="chip">NetFlow</span>
+                    <span class="chip">IPFIX</span>
+                    </div>
+                    <ul>
+                    <li>Export sFlow v5, NetFlow v9 or IPFIX</li>
+                    <li>Choose packet sampling or connection tracking</li>
+                    <li>Include BGP next-hop information</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/flow-export/" aria-label="Configure and use — Flow Export">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-flow-export" aria-label="Evidence for Flow Export">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-as112" tabindex="-1" aria-label="AS112 Anycast DNS" data-aliases="DNS sink anycast RFC 7534">
+                    <span class="cat">Services</span>
+                    <h3>AS112 Anycast DNS</h3>
+                    <p class="feature-summary">Answer queries for special-use reverse DNS zones at an anycast node.</p>
+                    <div class="chips">
+                    <span class="chip">AS112</span>
+                    <span class="chip">Anycast</span>
+                    </div>
+                    <ul>
+                    <li>Serve the AS112 zones</li>
+                    <li>Add anycast addresses to the loopback interface</li>
+                    <li>Tie BGP announcements to DNS health checks</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/as112/" aria-label="Configure and use — AS112 Anycast DNS">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-as112-anycast-dns">AS112 Anycast DNS evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-authoritative-dns-answer-policy">Shared maturity and evidence for Authoritative DNS Answer Policy</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-segment-routing" tabindex="-1" aria-label="Segment Routing over IPv6" data-aliases="SRv6 Prefix-SID segment identifier">
+                    <span class="cat">Routing</span>
+                    <h3>Segment Routing over IPv6</h3>
+                    <p class="feature-summary">Exchange SRv6 service information across a BGP session.</p>
+                    <div class="chips">
+                    <span class="chip">SAFI 73</span>
+                    <span class="chip">SRv6</span>
+                    </div>
+                    <ul>
+                    <li>Choose which external peers can send Prefix-SIDs</li>
+                    <li>Set outbound propagation separately</li>
+                    <li>Advertise an SR Policy with an SRv6 binding SID</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bgp-peering/#exchange-srv6-routes" aria-label="Configure and use — Segment Routing over IPv6">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-bgp-protocol">Shared maturity and evidence for BGP Protocol</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-operate" data-cat="operate" data-maturity="partial" id="feature-ssh-cli" tabindex="-1" aria-label="SSH CLI" data-aliases="terminal ze cli SSH transcript">
+                    <span class="cat">Operate</span>
+                    <h3>SSH CLI</h3>
+                    <p class="feature-summary">Connect to the router and manage it through Ze’s interactive shell.</p>
+                    <div class="chips">
+                    <span class="chip">Built-in SSH</span>
+                    <span class="chip">RBAC</span>
+                    </div>
+                    <ul>
+                    <li>Use Ze accounts without a host shell</li>
+                    <li>Complete commands for the active backend</li>
+                    <li>Record a session transcript when needed</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/cli/" aria-label="Configure and use — SSH CLI">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (4)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-cli-commands">Shared maturity and evidence for CLI Commands</a> <a class="feature-evidence" href="../reference/feature-status/#feature-backend-aware-cli-completion">Backend-Aware CLI Completion evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-cli-session-transcript">CLI Session Transcript evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-interactive-launcher">Interactive Launcher evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-operate" data-cat="operate" data-maturity="partial" id="feature-yang-configuration" tabindex="-1" aria-label="YANG Configuration" data-aliases="schema validation dependencies">
+                    <span class="cat">Operate</span>
+                    <h3>YANG Configuration</h3>
+                    <p class="feature-summary">Use one configuration model across the CLI, files and management APIs.</p>
+                    <div class="chips">
+                    <span class="chip">YANG</span>
+                    <span class="chip concept-software">ExaBGP</span>
+                    </div>
+                    <ul>
+                    <li>Check configuration against the schema</li>
+                    <li>Detect settings unavailable on the selected backend</li>
+                    <li>Inspect dependencies with <code>ze config graph</code></li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/" aria-label="Configure and use — YANG Configuration">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-configuration">Configuration evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-commit-time-backend-capability-check">Commit-Time Backend Capability Check evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-config-dependency-graph">Config Dependency Graph evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-bgp" tabindex="-1" aria-label="Native BGP Engine" data-aliases="peering EBGP IBGP AIGP">
+                    <span class="cat">Routing</span>
+                    <h3>Native BGP Engine</h3>
+                    <p class="feature-summary">Exchange routes with neighbours and inspect what each session learned.</p>
+                    <div class="chips">
+                    <span class="chip">BGP</span>
+                    <span class="chip">IPv4/IPv6</span>
+                    <span class="chip">FlowSpec</span>
+                    </div>
+                    <ul>
+                    <li>Choose neighbours and address families</li>
+                    <li>Negotiate capabilities with each peer</li>
+                    <li>Limit prefixes by announcements or installed routes</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bgp-peering/" aria-label="Configure and use — Native BGP Engine">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-bgp-protocol">Shared maturity and evidence for BGP Protocol</a> <a class="feature-evidence" href="../reference/feature-status/#feature-aigp">AIGP (RFC 7311) evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-prefix-limit-counting-mode">Prefix-limit counting mode evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-bfd" tabindex="-1" aria-label="BFD" data-aliases="Bidirectional Forwarding Detection liveness failover fast failure detection OSPF static routes show bfd">
+                    <span class="cat">Routing</span>
+                    <h3>BFD</h3>
+                    <p class="feature-summary">Detect a broken forwarding path before routing timers expire.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 5880</span>
+                    <span class="chip">SHA1/MD5 auth</span>
+                    </div>
+                    <ul>
+                    <li>Monitor <strong>single-hop</strong> and <strong>multi-hop</strong> paths with jittered timers</li>
+                    <li>Use GTSM and echo on single-hop links</li>
+                    <li>When peers negotiate <strong>strict mode</strong>, wait for BFD before establishing BGP</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bfd/" aria-label="Configure and use — BFD">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-bfd-liveness-detection" aria-label="Evidence for BFD">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-automate" data-cat="automate" data-maturity="partial" id="feature-plugins" tabindex="-1" aria-label="Plugin System" data-aliases="plugin API extension RPC">
+                    <span class="cat">Automate</span>
+                    <h3>Plugin System</h3>
+                    <p class="feature-summary">Extend the router with plugins that provide commands, configuration and events.</p>
+                    <div class="chips">
+                    <span class="chip concept-software">ExaBGP</span>
+                    <span class="chip">RPKI</span>
+                    <span class="chip">Policy</span>
+                    </div>
+                    <ul>
+                    <li>Combine independent plugins</li>
+                    <li>Expose plugin settings in the CLI and browser</li>
+                    <li>Inspect startup outcomes and failure reasons</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/plugins/" aria-label="Configure and use — Plugin System">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-plugins">Plugins evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-plugin-setup-results">Plugin Setup Results evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-automate" data-cat="automate" data-maturity="partial" id="feature-programmable" tabindex="-1" aria-label="Management APIs" data-aliases="REST gRPC API Programmable">
+                    <span class="cat">Automate</span>
+                    <h3>Management APIs</h3>
+                    <p class="feature-summary">Automate configuration and operational queries from an external client.</p>
+                    <div class="chips">
+                    <span class="chip">REST</span>
+                    <span class="chip">gRPC</span>
+                    </div>
+                    <ul>
+                    <li>Send requests through REST or gRPC</li>
+                    <li>Stream events over SSE or gRPC</li>
+                    <li>Read structured command results</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/api/" aria-label="Configure and use — Management APIs">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rest-grpc-api">REST/gRPC API evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-api-commands">API Commands evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-automate" data-cat="automate" data-maturity="partial" id="feature-mcp" tabindex="-1" aria-label="MCP Integration" data-aliases="Model Context Protocol AI Tool Interfaces tools/list tools/call ze_execute elicitation MCP Apps">
+                    <span class="cat">Automate</span>
+                    <h3>MCP Integration</h3>
+                    <p class="feature-summary">Connect an AI client to Ze to inspect routes and run commands.</p>
+                    <div class="chips">
+                    <span class="chip">Streamable HTTP</span>
+                    <span class="chip">OAuth 2.1</span>
+                    </div>
+                    <ul>
+                    <li>Discover <strong>tools</strong> from live CLI and plugin commands</li>
+                    <li>Request missing input and track <strong>background tasks</strong></li>
+                    <li>Show embedded panels in <strong>MCP Apps</strong> clients</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/mcp/overview/" aria-label="Configure and use — MCP Integration">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-mcp-integration" aria-label="Evidence for MCP Integration">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-observe" data-cat="observe" data-maturity="partial" id="feature-health-registry" tabindex="-1" aria-label="Health Registry" data-aliases="show health HTTP component health">
+                    <span class="cat">Observe</span>
+                    <h3>Health Registry</h3>
+                    <p class="feature-summary">Check which components are healthy on a running router.</p>
+                    <div class="chips">
+                    <span class="chip">HTTP</span>
+                    <span class="chip">503</span>
+                    </div>
+                    <ul>
+                    <li>Query the HTTP health endpoint</li>
+                    <li>Inspect each registered check</li>
+                    <li>Investigate failures in routing and access services</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/system-readiness/#runtime-show-health" aria-label="Configure and use — Health Registry">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-health-registry" aria-label="Evidence for Health Registry">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-observe" data-cat="observe" data-maturity="partial" id="feature-host-inventory" tabindex="-1" aria-label="Host Inventory" data-aliases="show host SMART temperature">
+                    <span class="cat">Observe</span>
+                    <h3>Host Inventory</h3>
+                    <p class="feature-summary">Inspect hardware, storage and recent resource use from the CLI.</p>
+                    <div class="chips">
+                    <span class="chip">CPU</span>
+                    <span class="chip">NIC</span>
+                    <span class="chip">SMART</span>
+                    </div>
+                    <ul>
+                    <li>Identify processors, network cards and memory</li>
+                    <li>Inspect disk health and self-tests</li>
+                    <li>Follow resource trends over time</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/command-reference/#show-host" aria-label="Configure and use — Host Inventory">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-host-inventory">Host Inventory evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-storage-smart-management">Storage SMART Management evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-host-resource-trends">Host Resource Trends evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-operator-access" tabindex="-1" aria-label="Operator Access" data-aliases="RBAC SSH profiles permissions Secure by Default">
+                    <span class="cat">Secure</span>
+                    <h3>Operator Access</h3>
+                    <p class="feature-summary">Limit access to router commands by operator role.</p>
+                    <div class="chips">
+                    <span class="chip">SSH</span>
+                    <span class="chip">RBAC</span>
+                    </div>
+                    <ul>
+                    <li>Authenticate operators through Ze</li>
+                    <li>Assign profiles to users</li>
+                    <li>Restrict commands and review access records</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/operator-access-rbac/" aria-label="Configure and use — Operator Access">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-cli-commands">Shared maturity and evidence for CLI Commands</a> <a class="feature-evidence" href="../reference/feature-status/#feature-login-service-authorization">Shared maturity and evidence for Login-Service Authorization</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-tacacs" tabindex="-1" aria-label="TACACS+ AAA" data-aliases="AAA accounting login">
+                    <span class="cat">Secure</span>
+                    <h3>TACACS+ AAA</h3>
+                    <p class="feature-summary">Authenticate operators and record commands through TACACS+.</p>
+                    <div class="chips">
+                    <span class="chip">RFC 8907</span>
+                    <span class="chip">Accounting</span>
+                    </div>
+                    <ul>
+                    <li>Use TACACS+ for SSH logins</li>
+                    <li>Record command start and stop events</li>
+                    <li>Configure failover and local fallback</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/tacacs/" aria-label="Configure and use — TACACS+ AAA">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-tacacs-aaa" aria-label="Evidence for TACACS+ AAA">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-lan-dns" tabindex="-1" aria-label="LAN DNS Resolver" data-aliases="DNS forwarding">
+                    <span class="cat">Services</span>
+                    <h3>LAN DNS Resolver</h3>
+                    <p class="feature-summary">Provide a caching DNS service for devices behind the router.</p>
+                    <div class="chips">
+                    <span class="chip">DNS</span>
+                    <span class="chip">forwarding</span>
+                    </div>
+                    <ul>
+                    <li>Bind the resolver to specific addresses</li>
+                    <li>Restrict queries by client address</li>
+                    <li>Forward requests to upstream servers</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/dns-resolver/" aria-label="Configure and use — LAN DNS Resolver">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-lan-dns-resolver" aria-label="Evidence for LAN DNS Resolver">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-geodns" tabindex="-1" aria-label="GeoDNS" data-aliases="DNS EDNS">
+                    <span class="cat">Services</span>
+                    <h3>GeoDNS</h3>
+                    <p class="feature-summary">Select a DNS answer based on the client network.</p>
+                    <div class="chips">
+                    <span class="chip">DNS</span>
+                    <span class="chip">EDNS</span>
+                    </div>
+                    <ul>
+                    <li>Serve authoritative answers</li>
+                    <li>Match a source address or EDNS Client Subnet</li>
+                    <li>Set a fallback for unmatched clients</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#serve-different-dns-answers-by-client-address" aria-label="Configure and use — GeoDNS">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-geodns">GeoDNS evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-authoritative-dns-answer-policy">Shared maturity and evidence for Authoritative DNS Answer Policy</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-services" data-cat="services" data-maturity="partial" id="feature-dhcp" tabindex="-1" aria-label="DHCP Server" data-aliases="DHCPv4 leases">
+                    <span class="cat">Services</span>
+                    <h3>DHCP Server</h3>
+                    <p class="feature-summary">Allocate IPv4 addresses from named pools on a LAN.</p>
+                    <div class="chips">
+                    <span class="chip">DHCPv4</span>
+                    <span class="chip">leases</span>
+                    </div>
+                    <ul>
+                    <li>Define several ranges in one subnet</li>
+                    <li>Serve multiple subnets on one segment</li>
+                    <li>Group subnets in a shared network</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#dhcp-server" aria-label="Configure and use — DHCP Server">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-dhcp-server-named-ranges">DHCP Server Named Ranges evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-dhcp-server-shared-segment">DHCP Server Shared Segment evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-listeners" tabindex="-1" aria-label="Service Listeners" data-aliases="bind address">
+                    <span class="cat">Secure</span>
+                    <h3>Service Listeners</h3>
+                    <p class="feature-summary">Choose where management services accept connections.</p>
+                    <div class="chips">
+                    <span class="chip">bind</span>
+                    <span class="chip">address</span>
+                    </div>
+                    <ul>
+                    <li>Name listening endpoints</li>
+                    <li>Guard management services against access without a login</li>
+                    <li>Set source addresses for outgoing connections separately</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#named-listeners" aria-label="Configure and use — Service Listeners">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-named-service-listeners">Named Service Listeners evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-management-listener-exposure-guard">Management Listener Exposure Guard evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-outbound-source-address">Outbound source-address evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-radius" tabindex="-1" aria-label="RADIUS Login" data-aliases="AAA RADIUS">
+                    <span class="cat">Secure</span>
+                    <h3>RADIUS Login</h3>
+                    <p class="feature-summary">Authenticate administrators against a RADIUS server.</p>
+                    <div class="chips">
+                    <span class="chip">AAA</span>
+                    <span class="chip">RADIUS</span>
+                    </div>
+                    <ul>
+                    <li>Configure a server for operator login</li>
+                    <li>Use RADIUS for SSH, web, gNMI or looking glass logins</li>
+                    <li>Manage subscriber authentication separately</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/radius/" aria-label="Configure and use — RADIUS Login">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-radius-admin-aaa" aria-label="Evidence for RADIUS Login">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-secure" data-cat="secure" data-maturity="partial" id="feature-rpki" tabindex="-1" aria-label="RPKI and ASPA" data-aliases="RTR ROV ASPA route origin validation">
+                    <span class="cat">Secure</span>
+                    <h3>RPKI and ASPA</h3>
+                    <p class="feature-summary">Check route origins and provider paths against validation data.</p>
+                    <div class="chips">
+                    <span class="chip">RTR</span>
+                    <span class="chip">ROV</span>
+                    <span class="chip">ASPA</span>
+                    </div>
+                    <ul>
+                    <li>Connect to a validation cache</li>
+                    <li>Set origin validation actions per peer</li>
+                    <li>Choose how to handle invalid ASPA paths</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/rpki/" aria-label="Configure and use — RPKI and ASPA">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rpki-per-peer-action">RPKI Per-Peer Action evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rpki-aspa-policy-enforcement">RPKI ASPA Policy Enforcement evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-bgp-policy" tabindex="-1" aria-label="BGP Policy and Communities" data-aliases="NO_EXPORT BLACKHOLE BGP filters">
+                    <span class="cat">Routing</span>
+                    <h3>BGP Policy and Communities</h3>
+                    <p class="feature-summary">Control what neighbours receive using BGP community policy.</p>
+                    <div class="chips">
+                    <span class="chip">NO_EXPORT</span>
+                    <span class="chip">BLACKHOLE</span>
+                    </div>
+                    <ul>
+                    <li>Apply import and export rules that respect well-known community restrictions</li>
+                    <li>Select blackhole communities per peer</li>
+                    <li>Enable blackhole handling only where required</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bgp-policy/" aria-label="Configure and use — BGP Policy and Communities">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-bgp-protocol">Shared maturity and evidence for BGP Protocol</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rfc-1997-well-known-community-suppression">RFC 1997 well-known community suppression evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-rfc-7999-blackhole">RFC 7999 BLACKHOLE evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-dynamic-peers" tabindex="-1" aria-label="Dynamic BGP Peers" data-aliases="IXP route server">
+                    <span class="cat">Routing</span>
+                    <h3>Dynamic BGP Peers</h3>
+                    <p class="feature-summary">Accept neighbours from configured ranges without listing each address.</p>
+                    <div class="chips">
+                    <span class="chip">IXP</span>
+                    <span class="chip">route server</span>
+                    </div>
+                    <ul>
+                    <li>Set permitted address ranges</li>
+                    <li>Share settings across a group</li>
+                    <li>Accept dynamic route server clients</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bgp-peering/#dynamic-peer-groups" aria-label="Configure and use — Dynamic BGP Peers">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-dynamic-peer-groups">Dynamic peer groups evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-ixp-route-server-dynamic-peers">IXP Route Server Dynamic Peers evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-observe" data-cat="observe" data-maturity="partial" id="feature-bmp" tabindex="-1" aria-label="BGP Monitoring Protocol" data-aliases="BMP collector">
+                    <span class="cat">Observe</span>
+                    <h3>BGP Monitoring Protocol</h3>
+                    <p class="feature-summary">Stream BGP monitoring data to external collectors.</p>
+                    <div class="chips">
+                    <span class="chip">BMP</span>
+                    <span class="chip">collector</span>
+                    </div>
+                    <ul>
+                    <li>Configure collector sessions</li>
+                    <li>Keep an independent queue for each collector</li>
+                    <li>Account for bounded queues during congestion</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/bmp/" aria-label="Configure and use — BGP Monitoring Protocol">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-bmp-delivery" aria-label="Evidence for BGP Monitoring Protocol">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-routing" data-cat="routing" data-maturity="partial" id="feature-fib" tabindex="-1" aria-label="Route Installation" data-aliases="FIB RIB">
+                    <span class="cat">Routing</span>
+                    <h3>Route Installation</h3>
+                    <p class="feature-summary">Control which selected routes reach the forwarding table.</p>
+                    <div class="chips">
+                    <span class="chip">FIB</span>
+                    <span class="chip">RIB</span>
+                    </div>
+                    <ul>
+                    <li>Install selected routes in the kernel</li>
+                    <li>Withhold routes by protocol</li>
+                    <li>Use a dummy backend for a control-plane-only router</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/configuration-model/#fib-programming" aria-label="Configure and use — Route Installation">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <details class="feature-evidence-list"><summary>Evidence (3)</summary> <a class="feature-evidence" href="../reference/feature-status/#feature-route-installation">Shared maturity and evidence for Route Installation</a> <a class="feature-evidence" href="../reference/feature-status/#feature-per-protocol-fib-withholding">Per-protocol FIB withholding evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-fib-dummy">FIB Dummy Backend evidence</a></details></div>
+                    </article>
+                    <article class="card feature-card partial cat-operate" data-cat="operate" data-maturity="partial" id="feature-reload" tabindex="-1" aria-label="Configuration Reload" data-aliases="SIGHUP reload">
+                    <span class="cat">Operate</span>
+                    <h3>Configuration Reload</h3>
+                    <p class="feature-summary">Apply configuration changes while the daemon is running.</p>
+                    <div class="chips">
+                    <span class="chip">SIGHUP</span>
+                    <span class="chip">reload</span>
+                    </div>
+                    <ul>
+                    <li>Review changes that require a restart</li>
+                    <li>Move a management listener</li>
+                    <li>Investigate a failed reload</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/config-reload/" aria-label="Configure and use — Configuration Reload">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-configuration-reload">Configuration Reload evidence</a> <a class="feature-evidence" href="../reference/feature-status/#feature-graceful-listener-migration">Graceful Listener Migration evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-operate" data-cat="operate" data-maturity="partial" id="feature-drain" tabindex="-1" aria-label="Shutdown Drain" data-aliases="drain shutdown">
+                    <span class="cat">Operate</span>
+                    <h3>Shutdown Drain</h3>
+                    <p class="feature-summary">Prepare routing sessions for a planned daemon shutdown.</p>
+                    <div class="chips">
+                    <span class="chip">drain</span>
+                    <span class="chip">shutdown</span>
+                    </div>
+                    <ul>
+                    <li>Set a drain window</li>
+                    <li>Use protocol-specific shutdown behaviour</li>
+                    <li>Check routing state before maintenance</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/operations/#draining-before-stop" aria-label="Configure and use — Shutdown Drain">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-daemon-drain-before-stop" aria-label="Evidence for Shutdown Drain">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-automate" data-cat="automate" data-maturity="partial" id="feature-modular" tabindex="-1" aria-label="Modular Deployment" data-aliases="autoload plugins">
+                    <span class="cat">Automate</span>
+                    <h3>Modular Deployment</h3>
+                    <p class="feature-summary">Start only the router subsystems required by the active configuration.</p>
+                    <div class="chips">
+                    <span class="chip">autoload</span>
+                    <span class="chip">plugins</span>
+                    </div>
+                    <ul>
+                    <li>Select subsystems through configuration</li>
+                    <li>Load newly required plugins on reload</li>
+                    <li>Review startup failures</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/plugins/#config-driven-loading" aria-label="Configure and use — Modular Deployment">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-modular-deployment" aria-label="Evidence for Modular Deployment">Evidence</a></div>
+                    </article>
+                    <article class="card feature-card partial cat-observe" data-cat="observe" data-maturity="partial" id="feature-reports" tabindex="-1" aria-label="Operational Reports" data-aliases="show warnings show errors">
+                    <span class="cat">Observe</span>
+                    <h3>Operational Reports</h3>
+                    <p class="feature-summary">Find warnings and errors across router components in one place.</p>
+                    <div class="chips">
+                    <span class="chip">show warnings</span>
+                    <span class="chip">show errors</span>
+                    </div>
+                    <ul>
+                    <li>Read current warnings</li>
+                    <li>Inspect errors separately</li>
+                    <li>Filter reports by source</li>
+                    </ul>
+                    <a class="feature-guide" href="../guides/operational-reports/" aria-label="Configure and use — Operational Reports">Configure and use <span aria-hidden="true">→</span></a>
+                    <div class="status"><a class="fs-badge fs-badge-partial" href="../reference/feature-status/#term-partial" title="What Partial means">Partial</a> <a class="fs-badge fs-badge-experimental" href="../reference/feature-status/#term-experimental" title="What Experimental means">Experimental</a> <a class="feature-evidence" href="../reference/feature-status/#feature-operational-report-bus" aria-label="Evidence for Operational Reports">Evidence</a></div>
+                    </article>
+                </div>
+            </section>
+
+<div id="feature-empty" class="catalog-empty" hidden><h2>No matching features</h2><p>Try another term, category or maturity.</p><button type="button" data-reset-features>Reset filters</button></div>
+            <section id="roadmap" aria-labelledby="roadmap-title">
+                <h2 id="roadmap-title">Release roadmap</h2>
+                <p>The <a href="../../../project/roadmap/">release roadmap</a> lists remaining work for the first release, later improvements, and proposals from the project's recorded plans. A plan does not mean a feature is ready to use.</p>
+            </section>
+</div></div>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Research</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Use the catalog</h2>
+                    <a class="page-sidebar-link" href="../guides/">
+                        <span class="page-sidebar-link-label">Guides</span>
+                        <small>Configure a feature and check that it works.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../reference/feature-status/">
+                        <span class="page-sidebar-link-label">Feature status</span>
+                        <small>Check scope, known gaps and test evidence.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../docs/">
+                        <span class="page-sidebar-link-label">Documentation</span>
+                        <small>Learn how to use the features.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../reference/plugins/">
+                        <span class="page-sidebar-link-label">Plugin catalog</span>
+                        <small>Runtime plugins behind feature areas.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../compare/">
+                        <span class="page-sidebar-link-label">Comparisons</span>
+                        <small>Check how coverage compares externally.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../project/roadmap/">
+                        <span class="page-sidebar-link-label">Roadmap</span>
+                        <small>See what is still planned.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

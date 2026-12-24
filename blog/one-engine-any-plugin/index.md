@@ -20,7 +20,7 @@ The Ze daemon owns the timer and starts restoring the previous configuration whe
 
 ## What YANG checks before a commit
 
-Each plugin that supplies a YANG module contributes settings and constraints to Ze’s configuration schema. For example, the BGP listener uses a shared port type whose YANG range is 1 through 65535, so Ze can refuse a port of `0` before opening a socket. The editor and the configuration loader get that range from the same declaration. [Ze’s configuration model](../../guides/configuration-model/)
+Each plugin that supplies a YANG module contributes settings and constraints to Ze’s configuration schema. For example, the BGP listener uses a shared port type whose YANG range is 1 through 65535, so Ze can refuse a port of `0` before opening a socket. The editor and the configuration loader get that range from the same declaration. [Ze’s configuration model](../../release/master/guides/configuration-model/)
 
 Ze extends YANG so a schema can name checks registered in the daemon. A setting marked with `ze:validate` calls a validator by name. BGP uses it to refuse `0.0.0.0` as a router ID even though it has the form of an IPv4 address. [Ze’s validation extensions](https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#extensions-ze-extensionsyang)
 

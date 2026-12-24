@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -58,7 +58,7 @@
                         <div class="md-content">
                             <h2>🛰️ Routing</h2>
                             <ul>
-<li>On-demand best-path selection in the RIB (<code>rib show best</code>), covering LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP preference, ORIGINATOR_ID, and peer-address tiebreak per RFC 4271 §9.1.2</li>
+<li>On-demand best-path selection in the RIB (<code>show rib bgp | best</code>), covering LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP preference, ORIGINATOR_ID, and peer-address tiebreak per RFC 4271 §9.1.2</li>
 <li>A new persistence plugin tracks outbound routes per peer, retaining cache entries on send and releasing them on withdrawal, then replays the full outbound set with End-of-RIB markers on reconnect</li>
 <li>Graceful Restart Receiving Speaker support (RFC 4724 §4.2), with ADD-PATH state now threaded correctly through the format pipeline (RFC 7911)</li>
 <li>Fixed a watchdog bug where routes configured as withdrawn were being announced anyway on first session</li>
@@ -120,7 +120,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

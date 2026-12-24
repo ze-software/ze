@@ -1,0 +1,1461 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 4213 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 4213: Basic Transition Mechanisms for IPv6 Hosts and Routers. 23 mandatory requirements included in automatic checks, 5 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 4213 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 4213: Basic Transition Mechanisms for IPv6 Hosts and Routers. 23 mandatory requirements included in automatic checks, 5 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 4213 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 4213: Basic Transition Mechanisms for IPv6 Hosts and Routers. 23 mandatory requirements included in automatic checks, 5 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc4213/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc4213/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">IPv6 over IPv4 configured tunnels (6in4, sit)</span>
+    <h1 id="rfc-detail-title">RFC 4213 - Basic Transition Mechanisms for IPv6 Hosts and Routers</h1>
+    <p>Every requirement listed for RFC 4213, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>1</strong><b>of 23 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 23 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 23 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 23 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>2</strong><b>2 of 23 tests linked to requirements, 21 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>5</strong><b>of 23 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 23 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 23 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>17</strong><b>of 23 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 23 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 23 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>23</strong><b>of 47 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 23 mandatory requirements: they add up to 23. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>IPv6 over IPv4 configured tunnels (6in4, sit)</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>47</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>23</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>5</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>23</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>23</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>0</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>2</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc4213.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc4213.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc4213.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: Basic Transition Mechanisms for IPv6 Hosts and Routers (RFC 4213): dual-stack plus configured 6in4 tunnels (protocol 41). Ze fills the configured-tunnel roles, encapsulator and decapsulator, by programming the sit tunnel netdev via netlink (internal/plugins/iface/netlink/tunnel_linux.go::buildSittun, Proto = IPPROTO_IPV6) with no sit VPP backend, and the Linux sit module (linux:CONFIG_IPV6_SIT) performs the 6in4 datapath: encapsulation, decapsulation, outer-source verification, MTU and DF, link-local assignment and neighbor discovery. Those MUSTs are lower-layer rows naming the values ze installs that the kernel reads (Remote, Local, PMtuDisc, Ttl, the mtu leaf), each owing a test over that value. The two Section 2.2 resolver MUSTs are gaps in proof: ze carries its own stub resolver (internal/component/resolve/dns/resolver.go) beside the Go standard library one, and no test shows it handles A and AAAA records and filters none on a request for both. Two MUSTs are unmet gaps: the default tunnel MTU follows the underlay and exceeds 1480 on a jumbo underlay, and nothing floors an operator&#39;s reassembly-buffer sysctl. The configuration-knob MUST (3.2.1-2) is met by ze&#39;s own mtu leaf and is a gap in proof until a test exercises it. Same delegation pattern as enrolled RFC 2003 and RFC 2473</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> IPv6 over IPv4 configured tunnels (6in4, sit)</p>
+<p><strong>Test verification:</strong> 18 of 23 MUST proven</p>
+<p><strong>Evidence:</strong> unit 1, os 17</p>
+<p><strong>Unmet:</strong> RFC4213-2.2-1, RFC4213-2.2-2, RFC4213-3.2.1-1, RFC4213-3.2.1-2, RFC4213-3.6-5</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>1</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>22</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>23</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (1):</strong> <a href="#rfc4213-3.6-1"><code>RFC4213-3.6-1</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (22):</strong> <a href="#rfc4213-2.2-1"><code>RFC4213-2.2-1</code></a>, <a href="#rfc4213-2.2-2"><code>RFC4213-2.2-2</code></a>, <a href="#rfc4213-3.2-1"><code>RFC4213-3.2-1</code></a>, <a href="#rfc4213-3.2-2"><code>RFC4213-3.2-2</code></a>, <a href="#rfc4213-3.2.1-1"><code>RFC4213-3.2.1-1</code></a>, <a href="#rfc4213-3.2.1-2"><code>RFC4213-3.2.1-2</code></a>, <a href="#rfc4213-3.2.1-3"><code>RFC4213-3.2.1-3</code></a>, <a href="#rfc4213-3.2.1-4"><code>RFC4213-3.2.1-4</code></a>, <a href="#rfc4213-3.2-3"><code>RFC4213-3.2-3</code></a>, <a href="#rfc4213-3.6-2"><code>RFC4213-3.6-2</code></a>, <a href="#rfc4213-3.6-3"><code>RFC4213-3.6-3</code></a>, <a href="#rfc4213-3.6-4"><code>RFC4213-3.6-4</code></a>, <a href="#rfc4213-3.6-5"><code>RFC4213-3.6-5</code></a>, <a href="#rfc4213-3.6-6"><code>RFC4213-3.6-6</code></a>, <a href="#rfc4213-3.6-7"><code>RFC4213-3.6-7</code></a>, <a href="#rfc4213-3.7-1"><code>RFC4213-3.7-1</code></a>, <a href="#rfc4213-3.8-1"><code>RFC4213-3.8-1</code></a>, <a href="#rfc4213-3.8-2"><code>RFC4213-3.8-2</code></a>, <a href="#rfc4213-5-1"><code>RFC4213-5-1</code></a>, <a href="#rfc4213-5-2"><code>RFC4213-5-2</code></a>, <a href="#rfc4213-5-3"><code>RFC4213-5-3</code></a>, <a href="#rfc4213-5-4"><code>RFC4213-5-4</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc4213:must">Ze verified 1, OS verified 17, Not built 5</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc4213:overview">Ze MUST verified 1, OS verified 17, Not assessed 24, Not built 5</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc4213:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc4213:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc4213:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc4213:must.total">23</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc4213:must.kept">23</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc4213:must.ze-proven">1</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc4213:must.os-verified">17</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4213:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc4213:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4213:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc4213:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc4213:must.not-built">5</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc4213:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4213:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4213:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4213:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc4213:should.total">24</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc4213:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc4213:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc4213:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc4213:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4213:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4213:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4213:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4213:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4213:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc4213:should.not-assessed">24</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc4213:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-2.2-1">RFC4213-2.2-1</code></td><td colspan="3"><span class="rfc-subject">DNS resolver libraries on IPv6/IPv4 nodes MUST be capable of handling both AAAA and A records (§2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-2.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof. ze has a stub resolver of its own, internal/component/resolve/dns/resolver.go, whose (*Resolver).ResolveA and (*Resolver).ResolveAAAA query A and AAAA records for internal/component/resolve/cmd/resolve.go and internal/component/resolve/cli/cmd_dns.go, beside the Go standard library resolver (net.Resolver) that internal/core/probe/icmp.go::ResolveTarget calls with LookupNetIP. The missing proof is a test that ze&#39;s resolver handles both AAAA and A records</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-2.2-2">RFC4213-2.2-2</code></td><td colspan="3"><span class="rfc-subject">If there is not an application choice, or if the application has requested both, the resolver library MUST NOT filter out any records. (§2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-2.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof. ze has a stub resolver of its own, internal/component/resolve/dns/resolver.go, whose (*Resolver).ResolveA and (*Resolver).ResolveAAAA query A and AAAA records for internal/component/resolve/cmd/resolve.go and internal/component/resolve/cli/cmd_dns.go, beside the Go standard library resolver (net.Resolver) that internal/core/probe/icmp.go::ResolveTarget calls with LookupNetIP, passing the network ip for FamilyAny. The missing proof is a test that, on a request for both families, ze&#39;s resolver filters out none of the A and AAAA records it received</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2-1">RFC4213-3.2-1</code></td><td colspan="3"><span class="rfc-subject">the encapsulator MUST NOT treat the tunnel as an interface with an MTU of 64 kilobytes, but instead either use the fixed static MTU or OPTIONAL dynamic MTU determination based on the IPv4 path MTU to the tunnel endpoint. (§3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L73" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L40" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit tunnel (net/ipv6/sit.c, ipip6_tunnel_xmit), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel sizes it from the underlay (ipip6_tunnel_bind_dev sets the device MTU to the underlay MTU less the 20-byte IPv4 header, at least 1280) or, with DF set, from the IPv4 path MTU to the endpoint less 20, answering ICMPv6 Packet Too Big above it, so it never treats the tunnel as a 64 KB link. The PMtuDisc value buildSittun writes (1 unless no-pmtu-discovery) and a non-zero Ttl choose the dynamic path, and the operator&#39;s mtu leaf, written by internal/component/iface/config_apply.go::applyConfigPass through LinkSetMTU, sets the static value: these are the values ze installs that this behaviour reads, so a test over them is owed</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2-2">RFC4213-3.2-2</code></td><td colspan="3"><span class="rfc-subject">Naively, the encapsulator could view encapsulation as IPv6 using IPv4 as a link layer with a very large MTU (65535-20 bytes at most; 20 bytes &#34;extra&#34; are needed for the encapsulating IPv4 header). The encapsulator would only need to report ICMPv6 &#34;packet too big&#34; errors back to the source for packets that exceed this MTU. However, such a scheme would be inefficient or non-interoperable for three reasons and therefore MUST NOT be used (§3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L74" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L41" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit tunnel (net/ipv6/sit.c, ipip6_tunnel_xmit), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel uses the device MTU derived from the underlay or, with DF set, the IPv4 path MTU to the endpoint, never a 65535-20 byte link MTU. The PMtuDisc value and Ttl buildSittun writes choose between the two, and the operator&#39;s mtu leaf (internal/component/iface/config_apply.go::applyConfigPass, LinkSetMTU) sets the static value: these are the values ze installs that this behaviour reads, so a test over them is owed</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.1-1">RFC4213-3.2.1-1</code></td><td colspan="3"><span class="rfc-subject">By default, the MTU MUST be between 1280 and 1480 bytes (inclusive) (§3.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> with no mtu leaf ze makes no MTU call, and internal/plugins/iface/netlink/tunnel_linux.go::buildSittun leaves the default to the kernel, whose ipip6_tunnel_bind_dev (net/ipv6/sit.c) sets it to the underlay MTU less 20 bytes with a floor of 1280: 1480 on a 1500-byte underlay, but above 1480 on a jumbo underlay, so nothing holds the default inside 1280 to 1480</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.1-2">RFC4213-3.2.1-2</code></td><td colspan="3"><span class="rfc-subject">If the default is not 1280 bytes, the implementation MUST have a configuration knob that can be used to change the MTU value. (§3.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the missing proof is a test that the mtu leaf changes a sit tunnel&#39;s MTU; ze has the knob, since the tunnel list uses the interface-common mtu leaf (internal/component/iface/yang/ze-iface-conf.yang, 68 to 16000) and internal/component/iface/config_apply.go::applyConfigPass writes it with LinkSetMTU, but no test tagged to this row exercises it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.1-3">RFC4213-3.2.1-3</code></td><td colspan="3"><span class="rfc-subject">This memo also includes requirements (see Section 3.6) for the amount of IPv4 reassembly and IPv6 MRU that MUST be supported by all the decapsulators. (§3.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L61" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv4 reassembly and the sit receive path (net/ipv4/ip_fragment.c, net/ipv6/sit.c ipip6_rcv), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel reassembles protocol 41 datagrams before ipip6_rcv decapsulates them and applies no device MTU to received packets; buildSittun installs no value the reassembly or the receive size reads, so no value ze writes decides this</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.1-4">RFC4213-3.2.1-4</code></td><td colspan="3"><span class="rfc-subject">When using the static tunnel MTU, the Don&#39;t Fragment bit MUST NOT be set in the encapsulating IPv4 header. (§3.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L43" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L76" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit tunnel (net/ipv6/sit.c ipip6_tunnel_xmit, net/ipv4/ip_tunnel_core.c ip_tunnel_netlink_parms), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun writes PMtuDisc 0 under no-pmtu-discovery and 1 otherwise, and the kernel sets DF in the outer header exactly when PMtuDisc is 1 or a non-zero Ttl is set, so the static-MTU case (PMtuDisc 0, no ttl) sends DF clear. PMtuDisc and Ttl are the values ze installs that decide this bit, so a test over them is owed</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2-3">RFC4213-3.2-3</code></td><td colspan="3"><span class="rfc-subject">the encapsulator MUST NOT treat the tunnel as an interface with an MTU of 64 kilobytes (§3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L75" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L42" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit tunnel (net/ipv6/sit.c, ipip6_tunnel_xmit), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel sizes it from the underlay MTU less 20 (at least 1280) or, with DF set, from the IPv4 path MTU less 20, so it never treats the tunnel as a 64 KB link. The PMtuDisc value and Ttl buildSittun writes choose the dynamic path, and the operator&#39;s mtu leaf (internal/component/iface/config_apply.go::applyConfigPass, LinkSetMTU) sets the static value: these are the values ze installs that this behaviour reads, so a test over them is owed</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-1">RFC4213-3.6-1</code></td><td colspan="3"><span class="rfc-subject">The decapsulator MUST verify that the tunnel source address is correct before further processing packets, to mitigate the problems with address spoofing (see Section 4). This check also applies to packets that are delivered to transport protocols on the decapsulator. This is done by verifying that the source address is the IPv4 address of the encapsulator, as configured on the decapsulator. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L331" title="internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213SitDecapsulatesFromTheConfiguredRemote</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L364" title="internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213SitRefusesAnUnverifiedSource</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-2">RFC4213-3.6-2</code></td><td colspan="3"><span class="rfc-subject">Packets for which the IPv4 source address does not match MUST be discarded (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L190" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit receive path (net/ipv6/sit.c, ipip6_rcv and ipip6_tunnel_lookup), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun writes the mandatory remote endpoint into the netlink link Remote field, and ipip6_rcv delivers a packet only through a tunnel whose remote matches its outer IPv4 source, freeing the rest. Remote is the value ze installs that decides the discard, and internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go (TestRFC4213UnmatchedOuterSourceDiscarded) observes it. The discard holds only while the kernel&#39;s sit0 fallback device stays down: ipip6_tunnel_lookup (net/ipv6/sit.c) hands a packet no configured tunnel claims to the wildcard tunnel tunnels_wc[0], sit0, when it is up. Ze never brings sit0 up on its own: internal/component/iface/config_apply.go::applyConfigPass brings up only the interfaces the config names and dhcp-auto only the primary ethernet, though the shell command ze interface up &lt;name&gt; (internal/component/iface/cli/link.go::cmdUp), which sets the device up through the kernel backend, accepts sit0 and nothing refuses it.</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-3">RFC4213-3.6-3</code></td><td colspan="3"><span class="rfc-subject">The decapsulator MUST be capable of having, on the tunnel interfaces, an IPv6 MRU of at least the maximum of 1500 bytes and the largest (IPv6) interface MTU on the decapsulator. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L62" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit receive path and IPv6 input (net/ipv6/sit.c ipip6_rcv, net/ipv6/ip6_input.c), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel&#39;s receive path applies no device MTU to a decapsulated packet, accepting any IPv6 packet up to 65535 bytes; buildSittun installs no value the receive size reads, so no value ze writes decides this</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-4">RFC4213-3.6-4</code></td><td colspan="3"><span class="rfc-subject">The decapsulator MUST be capable of reassembling an IPv4 packet that is (after the reassembly) the maximum of 1500 bytes and the largest (IPv4) interface MTU on the decapsulator. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L63" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv4 reassembly (net/ipv4/ip_fragment.c), linux:CONFIG_INET; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the kernel reassembles IPv4 datagrams up to 65535 bytes before protocol 41 delivery; buildSittun installs no value the reassembly reads, so no value ze writes decides this</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-5">RFC4213-3.6-5</code></td><td colspan="3"><span class="rfc-subject">An implementation MAY have a configuration knob that can be used to set a larger value of the tunnel reassembly buffers than the above number, but it MUST NOT be set below the above number. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze has no tunnel reassembly-buffer knob of its own, but its generic sysctl component (internal/component/sysctl/sysctl.go::validateKey accepts any key) writes whatever net.ipv4.ipfrag_high_thresh value an operator configures, and neither ze nor Linux refuses a value below what reassembling the 1500-byte or largest-MTU datagram of Section 3.6 needs</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-6">RFC4213-3.6-6</code></td><td colspan="3"><span class="rfc-subject">When reconstructing the IPv6 packet, the length MUST be determined from the IPv6 payload length since the IPv4 packet might be padded (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L118" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatedLengthComesFromTheIPv6Header</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 input (net/ipv6/ip6_input.c, ip6_rcv_core), linux:CONFIG_IPV6; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and the decapsulated packet enters ip6_rcv_core, which trims it to the IPv6 payload length (pskb_trim_rcsum) whatever the IPv4 padding; buildSittun installs no value this reads, so no value ze writes decides this</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-7">RFC4213-3.6-7</code></td><td colspan="3"><span class="rfc-subject">After the decapsulation, the node MUST silently discard a packet with an invalid IPv6 source address. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L154" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213InvalidInnerSourceDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 input (net/ipv6/ip6_input.c, ip6_rcv_core), linux:CONFIG_IPV6; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and ip6_rcv_core silently drops a decapsulated packet whose source is multicast or the loopback address; buildSittun installs no value this reads. It does not drop IPv4-mapped or IPv4-compatible sources, which the SHOULD list of row RFC4213-3.6-9 adds</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.7-1">RFC4213-3.7-1</code></td><td colspan="3"><span class="rfc-subject">The configured tunnels are IPv6 interfaces (over the IPv4 &#34;link layer&#34;) and thus MUST have link-local addresses. (§3.7)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.7</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.7-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L83" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelHasALinkLocalAddress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 address configuration (net/ipv6/addrconf.c, addrconf_sit_config and add_v4_addrs), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the point-to-point sit link with the Local endpoint, and on link up the kernel assigns it the link-local address fe80::&lt;local IPv4&gt;/64, or with no Local one fe80:: address per IPv4 address of the node; ze sets no addr_gen_mode on a tunnel, the one setting that suppresses it. Local is the value ze installs that decides the interface identifier, so a test over the assigned address is owed</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.8-1">RFC4213-3.8-1</code></td><td colspan="3"><span class="rfc-subject">Configured tunnel implementations MUST at least accept and respond to the probe packets used by Neighbor Unreachability Detection (NUD) [RFC2461]. (§3.8)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.8</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.8-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L102" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelAnswersNeighborUnreachabilityProbe</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux Neighbor Discovery (net/ipv6/ndisc.c, ndisc_recv_ns), linux:CONFIG_IPV6; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the sit link, a NOARP device, and the kernel answers a Neighbor Solicitation for an address on it with a Neighbor Advertisement; buildSittun installs no value the ND code reads, so no value ze writes decides this</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.8-2">RFC4213-3.8-2</code></td><td colspan="3"><span class="rfc-subject">- the receiver MUST, while otherwise processing the Neighbor Discovery packet, silently ignore the content of any Source Link Layer Address options or Target Link Layer Address options received on the tunnel link. (§3.8)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.8</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.8-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L121" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213LinkLayerAddressOptionsIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux Neighbor Discovery and neighbour table (net/ipv6/ndisc.c, net/core/neighbour.c neigh_update), linux:CONFIG_IPV6; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the sit link, a NOARP device whose neighbours are NUD_NOARP, and neigh_update refuses a link-layer address change on a NUD_NOARP entry, so the content of a received Source or Target Link-Layer Address option is ignored; buildSittun installs no value this reads</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-5-1">RFC4213-5-1</code></td><td colspan="3"><span class="rfc-subject">IPv4 source address of the packet MUST be the same as configured for the tunnel end-point (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L191" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit receive path (net/ipv6/sit.c, ipip6_rcv and ipip6_tunnel_lookup), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun writes the mandatory remote endpoint into the netlink link Remote field, and ipip6_rcv accepts a packet only through a tunnel whose remote equals its outer IPv4 source. Remote is the value ze installs that decides the check, and internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go (TestRFC4213UnmatchedOuterSourceDiscarded) observes it. The discard holds only while the kernel&#39;s sit0 fallback device stays down: ipip6_tunnel_lookup (net/ipv6/sit.c) hands a packet no configured tunnel claims to the wildcard tunnel tunnels_wc[0], sit0, when it is up. Ze never brings sit0 up on its own: internal/component/iface/config_apply.go::applyConfigPass brings up only the interfaces the config names and dhcp-auto only the primary ethernet, though the shell command ze interface up &lt;name&gt; (internal/component/iface/cli/link.go::cmdUp), which sets the device up through the kernel backend, accepts sit0 and nothing refuses it.</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-5-2">RFC4213-5-2</code></td><td colspan="3"><span class="rfc-subject">- IPv6 packets with several, obviously invalid IPv6 source addresses received from the tunnel MUST be discarded (see Section 3.6 for details); and (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L155" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213InvalidInnerSourceDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 input (net/ipv6/ip6_input.c, ip6_rcv_core), linux:CONFIG_IPV6; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates the tunnel, and ip6_rcv_core drops a decapsulated packet whose IPv6 source is multicast or the loopback address; buildSittun installs no value this reads. IPv4-mapped and IPv4-compatible sources pass (row RFC4213-3.6-9)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-5-3">RFC4213-5-3</code></td><td colspan="3"><span class="rfc-subject">an implementation MUST treat interfaces to different links as separate (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-5-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L175" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelsAreSeparateLinks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux network devices and IPv6 scoping (net/ipv6/sit.c, net/ipv6/addrconf.c), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun creates one sit netdev per configured tunnel, and the kernel keeps each device&#39;s link-local addresses, neighbours and routes scoped to that device; no value ze writes merges two links</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-5-4">RFC4213-5-4</code></td><td colspan="3"><span class="rfc-subject">When dropping packets due to failing to match the allowed IPv4 source addresses for a tunnel the node should not &#34;acknowledge&#34; the existence of a tunnel, otherwise this could be used to probe the acceptable tunnel endpoint addresses. For that reason, the specification says that such packets MUST be discarded (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-5-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L192" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux sit receive path (net/ipv6/sit.c ipip6_rcv, net/ipv4/tunnel4.c), linux:CONFIG_IPV6_SIT; internal/plugins/iface/netlink/tunnel_linux.go::buildSittun writes the mandatory remote endpoint into the netlink link Remote field, and a packet whose outer source matches no tunnel&#39;s remote is freed, not delivered. Remote is the value ze installs that decides the discard, and internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go (TestRFC4213UnmatchedOuterSourceDiscarded) observes it. tunnel4 then sends ICMP Port Unreachable for it, which the SHOULD NOT of row RFC4213-5-5 counts against. The discard holds only while the kernel&#39;s sit0 fallback device stays down: ipip6_tunnel_lookup (net/ipv6/sit.c) hands a packet no configured tunnel claims to the wildcard tunnel tunnels_wc[0], sit0, when it is up. Ze never brings sit0 up on its own: internal/component/iface/config_apply.go::applyConfigPass brings up only the interfaces the config names and dhcp-auto only the primary ethernet, though the shell command ze interface up &lt;name&gt; (internal/component/iface/cli/link.go::cmdUp), which sets the device up through the kernel backend, accepts sit0 and nothing refuses it.</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.1-5">RFC4213-3.2.1-5</code></td><td colspan="3"><span class="rfc-subject">By default, the MTU MUST be between 1280 and 1480 bytes (inclusive), but it SHOULD be 1280 bytes. (§3.2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2-4">RFC4213-3.2-4</code></td><td colspan="3"><span class="rfc-subject">If both the mechanisms are implemented, the decision of which to use SHOULD be configurable on a per-tunnel endpoint basis. (§3.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.2-1">RFC4213-3.2.2-1</code></td><td colspan="3"><span class="rfc-subject">The dynamic MTU determination is OPTIONAL. However, if it is implemented, it SHOULD have the behavior described in this document. (§3.2.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.2-2">RFC4213-3.2.2-2</code></td><td colspan="3"><span class="rfc-subject">The encapsulator SHOULD employ the following algorithm to determine when to forward an IPv6 packet that is larger than the tunnel&#39;s path MTU using IPv4 fragmentation, and when to return an ICMPv6 &#34;packet too big&#34; message (§3.2.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.5-1">RFC4213-3.5-1</code></td><td colspan="3"><span class="rfc-subject">it SHOULD be possible to administratively specify the source address of a tunnel. (§3.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-8">RFC4213-3.6-8</code></td><td colspan="3"><span class="rfc-subject">Packets for which the IPv4 source address does not match MUST be discarded and an ICMP message SHOULD NOT be generated (§3.6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-9">RFC4213-3.6-9</code></td><td colspan="3"><span class="rfc-subject">The list of invalid source addresses SHOULD include at least: - all multicast addresses (FF00::/8) - the loopback address (::1) - all the IPv4-compatible IPv6 addresses [RFC3513] (::/96), excluding the unspecified address for Duplicate Address Detection (::/128) - all the IPv4-mapped IPv6 addresses (::ffff:0:0/96) (§3.6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.8-3">RFC4213-3.8-3</code></td><td colspan="3"><span class="rfc-subject">The implementations SHOULD also send NUD probe packets to detect when the configured tunnel fails (§3.8)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.8</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.8-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.8-4">RFC4213-3.8-4</code></td><td colspan="3"><span class="rfc-subject">the sender of Neighbor Discovery packets SHOULD NOT include Source Link Layer Address options or Target Link Layer Address options on the tunnel link. (§3.8)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>3.8</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.8-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-5-5">RFC4213-5-5</code></td><td colspan="3"><span class="rfc-subject">When dropping packets due to failing to match the allowed IPv4 source addresses for a tunnel the node should not &#34;acknowledge&#34; the existence of a tunnel, otherwise this could be used to probe the acceptable tunnel endpoint addresses. For that reason, the specification says that such packets MUST be discarded, and an ICMP error message SHOULD NOT be generated (§5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-5-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-2.2-3">RFC4213-2.2-3</code></td><td colspan="3"><span class="rfc-subject">The applications SHOULD be able to specify whether they want IPv4, IPv6, or both records (§2.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-2.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-10">RFC4213-3.6-10</code></td><td colspan="3"><span class="rfc-subject">the implementation MAY perform ingress filtering, i.e., check that the packet is arriving from the interface in the direction of the route toward the tunnel end-point, similar to a Strict Reverse Path Forwarding (RPF) check [RFC3704]. As this may cause problems on tunnels that are routed through multiple links, it is RECOMMENDED that this check, if done, is disabled by default. The packets caught by this check SHOULD be discarded (§3.6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-11">RFC4213-3.6-11</code></td><td colspan="3"><span class="rfc-subject">the implementation MAY perform ingress filtering, i.e., check that the packet is arriving from the interface in the direction of the route toward the tunnel end-point, similar to a Strict Reverse Path Forwarding (RPF) check [RFC3704]. As this may cause problems on tunnels that are routed through multiple links, it is RECOMMENDED that this check, if done, is disabled by default. The packets caught by this check SHOULD be discarded; an ICMP message SHOULD NOT be generated by default. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-12">RFC4213-3.6-12</code></td><td colspan="3"><span class="rfc-subject">the implementation MAY perform ingress filtering, i.e., check that the packet is arriving from the interface in the direction of the route toward the tunnel end-point, similar to a Strict Reverse Path Forwarding (RPF) check [RFC3704]. As this may cause problems on tunnels that are routed through multiple links, it is RECOMMENDED that this check, if done, is disabled by default. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-13">RFC4213-3.6-13</code></td><td colspan="3"><span class="rfc-subject">It is RECOMMENDED that the implementations provide a single knob to make it easier to for the administrators to enable strict ingress filtering toward edge networks. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-2-1">RFC4213-2-1</code></td><td colspan="3"><span class="rfc-subject">IPv6/IPv4 nodes MAY provide a configuration switch to disable either their IPv4 or IPv6 stack (§2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-2.2-4">RFC4213-2.2-4</code></td><td colspan="3"><span class="rfc-subject">when a query locates an AAAA record holding an IPv6 address, and an A record holding an IPv4 address, the resolver library MAY order the results returned to the application in order to influence the version of IP packets used to communicate with that specific node -- IPv6 first, or IPv4 first. (§2.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-2.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.3-1">RFC4213-3.3-1</code></td><td colspan="3"><span class="rfc-subject">Implementations MAY provide a mechanism to allow the administrator to configure the IPv4 TTL (§3.3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.4-1">RFC4213-3.4-1</code></td><td colspan="3"><span class="rfc-subject">If sufficient data bytes from the offending packet are available, the encapsulator MAY extract the encapsulated IPv6 packet and use it to generate an ICMPv6 message directed back to the originating IPv6 node (§3.4)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.4-2">RFC4213-3.4-2</code></td><td colspan="3"><span class="rfc-subject">if sufficient headers are available, then the originating node MAY send an ICMPv6 error of type &#34;unreachable&#34; with code &#34;address unreachable&#34; to the IPv6 source. (§3.4)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-14">RFC4213-3.6-14</code></td><td colspan="3"><span class="rfc-subject">the implementation MAY perform ingress filtering, i.e., check that the packet is arriving from the interface in the direction of the route toward the tunnel end-point, similar to a Strict Reverse Path Forwarding (RPF) check [RFC3704]. (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-14">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-15">RFC4213-3.6-15</code></td><td colspan="3"><span class="rfc-subject">An implementation MAY have a configuration knob that can be used to set a larger value of the tunnel reassembly buffers than the above number (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-15">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.6-16">RFC4213-3.6-16</code></td><td colspan="3"><span class="rfc-subject">however, if the implementation normally sends an ICMP message when receiving an unknown protocol packet, such an error message MAY be sent (e.g., ICMPv4 Protocol 41 Unreachable). (§3.6)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.6-16">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4213-3.2.2-3">RFC4213-3.2.2-3</code></td><td colspan="3"><span class="rfc-subject">The dynamic MTU determination is OPTIONAL. (§3.2.2)</span></td></tr>
+<tr><td></td>
+<td>OPTIONAL</td>
+<td>3.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4213-3.2.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc4213-2.2-1"><code>RFC4213-2.2-1</code></a> DNS resolver libraries on IPv6/IPv4 nodes MUST be capable of handling both AAAA and A records (§2.2)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof. ze has a stub resolver of its own, internal/component/resolve/dns/resolver.go, whose (*Resolver).ResolveA and (*Resolver).ResolveAAAA query A and AAAA records for internal/component/resolve/cmd/resolve.go and internal/component/resolve/cli/cmd_dns.go, beside the Go standard library resolver (net.Resolver) that internal/core/probe/icmp.go::ResolveTarget calls with LookupNetIP. The missing proof is a test that ze&#39;s resolver handles both AAAA and A records</td>
+</tr>
+<tr><td><a href="#rfc4213-2.2-2"><code>RFC4213-2.2-2</code></a> If there is not an application choice, or if the application has requested both, the resolver library MUST NOT filter out any records. (§2.2)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof. ze has a stub resolver of its own, internal/component/resolve/dns/resolver.go, whose (*Resolver).ResolveA and (*Resolver).ResolveAAAA query A and AAAA records for internal/component/resolve/cmd/resolve.go and internal/component/resolve/cli/cmd_dns.go, beside the Go standard library resolver (net.Resolver) that internal/core/probe/icmp.go::ResolveTarget calls with LookupNetIP, passing the network ip for FamilyAny. The missing proof is a test that, on a request for both families, ze&#39;s resolver filters out none of the A and AAAA records it received</td>
+</tr>
+<tr><td><a href="#rfc4213-3.2.1-1"><code>RFC4213-3.2.1-1</code></a> By default, the MTU MUST be between 1280 and 1480 bytes (inclusive) (§3.2.1)</td>
+<td>{gap}, no test</td>
+<td>with no mtu leaf ze makes no MTU call, and internal/plugins/iface/netlink/tunnel_linux.go::buildSittun leaves the default to the kernel, whose ipip6_tunnel_bind_dev (net/ipv6/sit.c) sets it to the underlay MTU less 20 bytes with a floor of 1280: 1480 on a 1500-byte underlay, but above 1480 on a jumbo underlay, so nothing holds the default inside 1280 to 1480</td>
+</tr>
+<tr><td><a href="#rfc4213-3.2.1-2"><code>RFC4213-3.2.1-2</code></a> If the default is not 1280 bytes, the implementation MUST have a configuration knob that can be used to change the MTU value. (§3.2.1)</td>
+<td>{gap}, no test</td>
+<td>the missing proof is a test that the mtu leaf changes a sit tunnel&#39;s MTU; ze has the knob, since the tunnel list uses the interface-common mtu leaf (internal/component/iface/yang/ze-iface-conf.yang, 68 to 16000) and internal/component/iface/config_apply.go::applyConfigPass writes it with LinkSetMTU, but no test tagged to this row exercises it</td>
+</tr>
+<tr><td><a href="#rfc4213-3.6-5"><code>RFC4213-3.6-5</code></a> An implementation MAY have a configuration knob that can be used to set a larger value of the tunnel reassembly buffers than the above number, but it MUST NOT be set below the above number. (§3.6)</td>
+<td>{gap}, no test</td>
+<td>ze has no tunnel reassembly-buffer knob of its own, but its generic sysctl component (internal/component/sysctl/sysctl.go::validateKey accepts any key) writes whatever net.ipv4.ipfrag_high_thresh value an operator configures, and neither ze nor Linux refuses a value below what reassembling the 1500-byte or largest-MTU datagram of Section 3.6 needs</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc4213-2.2-1"><code>RFC4213-2.2-1</code></a></h3>
+<p>DNS resolver libraries on IPv6/IPv4 nodes MUST be capable of handling both AAAA and A records (§2.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4213-2.2-1, so there is no linked test.</p>
+<h3><a href="#rfc4213-2.2-2"><code>RFC4213-2.2-2</code></a></h3>
+<p>If there is not an application choice, or if the application has requested both, the resolver library MUST NOT filter out any records. (§2.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4213-2.2-2, so there is no linked test.</p>
+<h3><a href="#rfc4213-3.2-1"><code>RFC4213-3.2-1</code></a></h3>
+<p>the encapsulator MUST NOT treat the tunnel as an interface with an MTU of 64 kilobytes, but instead either use the fixed static MTU or OPTIONAL dynamic MTU determination based on the IPv4 path MTU to the tunnel endpoint. (§3.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L73" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L40" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.2-2"><code>RFC4213-3.2-2</code></a></h3>
+<p>Naively, the encapsulator could view encapsulation as IPv6 using IPv4 as a link layer with a very large MTU (65535-20 bytes at most; 20 bytes &#34;extra&#34; are needed for the encapsulating IPv4 header). The encapsulator would only need to report ICMPv6 &#34;packet too big&#34; errors back to the source for packets that exceed this MTU. However, such a scheme would be inefficient or non-interoperable for three reasons and therefore MUST NOT be used (§3.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L74" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L41" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.2.1-1"><code>RFC4213-3.2.1-1</code></a></h3>
+<p>By default, the MTU MUST be between 1280 and 1480 bytes (inclusive) (§3.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4213-3.2.1-1, so there is no linked test.</p>
+<h3><a href="#rfc4213-3.2.1-2"><code>RFC4213-3.2.1-2</code></a></h3>
+<p>If the default is not 1280 bytes, the implementation MUST have a configuration knob that can be used to change the MTU value. (§3.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4213-3.2.1-2, so there is no linked test.</p>
+<h3><a href="#rfc4213-3.2.1-3"><code>RFC4213-3.2.1-3</code></a></h3>
+<p>This memo also includes requirements (see Section 3.6) for the amount of IPv4 reassembly and IPv6 MRU that MUST be supported by all the decapsulators. (§3.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L61" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.2.1-4"><code>RFC4213-3.2.1-4</code></a></h3>
+<p>When using the static tunnel MTU, the Don&#39;t Fragment bit MUST NOT be set in the encapsulating IPv4 header. (§3.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L76" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L43" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.2-3"><code>RFC4213-3.2-3</code></a></h3>
+<p>the encapsulator MUST NOT treat the tunnel as an interface with an MTU of 64 kilobytes (§3.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L75" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DynamicTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go#L42" title="internal/plugins/iface/netlink/rfc4213_tunnel_mtu_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213StaticTunnelMTU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-1"><code>RFC4213-3.6-1</code></a></h3>
+<p>The decapsulator MUST verify that the tunnel source address is correct before further processing packets, to mitigate the problems with address spoofing (see Section 4). This check also applies to packets that are delivered to transport protocols on the decapsulator. This is done by verifying that the source address is the IPv4 address of the encapsulator, as configured on the decapsulator. (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L364" title="internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213SitRefusesAnUnverifiedSource</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L331" title="internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213SitDecapsulatesFromTheConfiguredRemote</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-2"><code>RFC4213-3.6-2</code></a></h3>
+<p>Packets for which the IPv4 source address does not match MUST be discarded (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L190" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-3"><code>RFC4213-3.6-3</code></a></h3>
+<p>The decapsulator MUST be capable of having, on the tunnel interfaces, an IPv6 MRU of at least the maximum of 1500 bytes and the largest (IPv6) interface MTU on the decapsulator. (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L62" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-4"><code>RFC4213-3.6-4</code></a></h3>
+<p>The decapsulator MUST be capable of reassembling an IPv4 packet that is (after the reassembly) the maximum of 1500 bytes and the largest (IPv4) interface MTU on the decapsulator. (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L63" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatorReassemblyAndMRU</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-5"><code>RFC4213-3.6-5</code></a></h3>
+<p>An implementation MAY have a configuration knob that can be used to set a larger value of the tunnel reassembly buffers than the above number, but it MUST NOT be set below the above number. (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4213-3.6-5, so there is no linked test.</p>
+<h3><a href="#rfc4213-3.6-6"><code>RFC4213-3.6-6</code></a></h3>
+<p>When reconstructing the IPv6 packet, the length MUST be determined from the IPv6 payload length since the IPv4 packet might be padded (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L118" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213DecapsulatedLengthComesFromTheIPv6Header</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.6-7"><code>RFC4213-3.6-7</code></a></h3>
+<p>After the decapsulation, the node MUST silently discard a packet with an invalid IPv6 source address. (§3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L154" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213InvalidInnerSourceDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.7-1"><code>RFC4213-3.7-1</code></a></h3>
+<p>The configured tunnels are IPv6 interfaces (over the IPv4 &#34;link layer&#34;) and thus MUST have link-local addresses. (§3.7)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L83" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelHasALinkLocalAddress</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.8-1"><code>RFC4213-3.8-1</code></a></h3>
+<p>Configured tunnel implementations MUST at least accept and respond to the probe packets used by Neighbor Unreachability Detection (NUD) [RFC2461]. (§3.8)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L102" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelAnswersNeighborUnreachabilityProbe</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-3.8-2"><code>RFC4213-3.8-2</code></a></h3>
+<p>- the receiver MUST, while otherwise processing the Neighbor Discovery packet, silently ignore the content of any Source Link Layer Address options or Target Link Layer Address options received on the tunnel link. (§3.8)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L121" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213LinkLayerAddressOptionsIgnored</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-5-1"><code>RFC4213-5-1</code></a></h3>
+<p>IPv4 source address of the packet MUST be the same as configured for the tunnel end-point (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L191" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-5-2"><code>RFC4213-5-2</code></a></h3>
+<p>- IPv6 packets with several, obviously invalid IPv6 source addresses received from the tunnel MUST be discarded (see Section 3.6 for details); and (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L155" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213InvalidInnerSourceDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-5-3"><code>RFC4213-5-3</code></a></h3>
+<p>an implementation MUST treat interfaces to different links as separate (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go#L175" title="internal/plugins/iface/netlink/rfc4213_neighbor_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213TunnelsAreSeparateLinks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4213-5-4"><code>RFC4213-5-4</code></a></h3>
+<p>When dropping packets due to failing to match the allowed IPv4 source addresses for a tunnel the node should not &#34;acknowledge&#34; the existence of a tunnel, otherwise this could be used to probe the acceptable tunnel endpoint addresses. For that reason, the specification says that such packets MUST be discarded (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go#L192" title="internal/plugins/iface/netlink/rfc4213_decapsulation_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4213UnmatchedOuterSourceDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-21</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc4213.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>00b5a45164be1272</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc4213.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>22</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>2</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.2.1</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.2.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.5</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.6</code></td>
+<td>not stated</td>
+<td>7</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.7</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.8</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>8:1</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Section 8 is the changelog from RFC 2893. The sentence restates the source-address check obligation already mapped at site 3.6:1 (decapsulator MUST verify the tunnel source address) and at 5:2 (invalid IPv6 source addresses MUST be discarded).</td>
+<td>- Added stronger wording for source address checks: both IPv4 and IPv6 source addresses MUST be checked, and RPF-like ingress filtering is optional.</td>
+</tr>
+<tr><td><code>8:2</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Section 8 changelog entry restating the section 2.2 resolver obligation already mapped at site 2.2:2 (the resolver library MUST NOT filter out any records).</td>
+<td>- Removed/clarified DNS record filtering; an API is a SHOULD and if it does not exist, MUST NOT filter anything.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 4213, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

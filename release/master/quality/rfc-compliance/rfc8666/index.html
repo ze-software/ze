@@ -1,0 +1,1856 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 8666 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 8666: OSPFv3 Extensions for Segment Routing. 32 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 8666 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 8666: OSPFv3 Extensions for Segment Routing. 32 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 8666 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 8666: OSPFv3 Extensions for Segment Routing. 32 mandatory requirements included in automatic checks, 6 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc8666/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc8666/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">OSPFv3 Segment Routing</span>
+    <h1 id="rfc-detail-title">RFC 8666 - OSPFv3 Extensions for Segment Routing</h1>
+    <p>Every requirement listed for RFC 8666, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>23</strong><b>of 32 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 32 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 32 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 32 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>43</strong><b>43 of 63 tests linked to requirements, 20 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>6</strong><b>of 32 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>24</strong><b>of 32 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 32 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 32 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 32 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 32 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 32 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>32</strong><b>of 58 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 32 mandatory requirements: they add up to 32. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>OSPFv3 Segment Routing</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>58</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>32</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>6</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>63</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>63</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>24</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>43</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc8666.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc8666.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc8666.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: OSPFv3 Extensions for Segment Routing</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> OSPFv3 Segment Routing</p>
+<p><strong>Test verification:</strong> 26 of 32 MUST proven</p>
+<p><strong>Evidence:</strong> unit 26</p>
+<p><strong>Unmet:</strong> RFC8666-5-3, RFC8666-5-4, RFC8666-6-10, RFC8666-8.1-1, RFC8666-8.1-2, RFC8666-8.1-3</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>23</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>9</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>32</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (23):</strong> <a href="#rfc8666-5-2"><code>RFC8666-5-2</code></a>, <a href="#rfc8666-5-7"><code>RFC8666-5-7</code></a>, <a href="#rfc8666-6-1"><code>RFC8666-6-1</code></a>, <a href="#rfc8666-6-2"><code>RFC8666-6-2</code></a>, <a href="#rfc8666-6-3"><code>RFC8666-6-3</code></a>, <a href="#rfc8666-6-4"><code>RFC8666-6-4</code></a>, <a href="#rfc8666-6-5"><code>RFC8666-6-5</code></a>, <a href="#rfc8666-6-6"><code>RFC8666-6-6</code></a>, <a href="#rfc8666-6-7"><code>RFC8666-6-7</code></a>, <a href="#rfc8666-6-8"><code>RFC8666-6-8</code></a>, <a href="#rfc8666-6-18"><code>RFC8666-6-18</code></a>, <a href="#rfc8666-6-9"><code>RFC8666-6-9</code></a>, <a href="#rfc8666-6-11"><code>RFC8666-6-11</code></a>, <a href="#rfc8666-6-12"><code>RFC8666-6-12</code></a>, <a href="#rfc8666-6-13"><code>RFC8666-6-13</code></a>, <a href="#rfc8666-6-14"><code>RFC8666-6-14</code></a>, <a href="#rfc8666-7.1-1"><code>RFC8666-7.1-1</code></a>, <a href="#rfc8666-7.1-2"><code>RFC8666-7.1-2</code></a>, <a href="#rfc8666-7.2-1"><code>RFC8666-7.2-1</code></a>, <a href="#rfc8666-8.2-1"><code>RFC8666-8.2-1</code></a>, <a href="#rfc8666-8.4.1-1"><code>RFC8666-8.4.1-1</code></a>, <a href="#rfc8666-10-1"><code>RFC8666-10-1</code></a>, <a href="#rfc8666-11-1"><code>RFC8666-11-1</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (9):</strong> <a href="#rfc8666-5-1"><code>RFC8666-5-1</code></a>, <a href="#rfc8666-5-3"><code>RFC8666-5-3</code></a>, <a href="#rfc8666-5-4"><code>RFC8666-5-4</code></a>, <a href="#rfc8666-6-10"><code>RFC8666-6-10</code></a>, <a href="#rfc8666-7.1-3"><code>RFC8666-7.1-3</code></a>, <a href="#rfc8666-7.2-2"><code>RFC8666-7.2-2</code></a>, <a href="#rfc8666-8.1-1"><code>RFC8666-8.1-1</code></a>, <a href="#rfc8666-8.1-2"><code>RFC8666-8.1-2</code></a>, <a href="#rfc8666-8.1-3"><code>RFC8666-8.1-3</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc8666:must">Ze verified 26, Not built 6</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc8666:overview">Ze MUST verified 26, Not assessed 26, Not built 6</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc8666:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc8666:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc8666:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc8666:must.total">32</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc8666:must.kept">32</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc8666:must.ze-proven">26</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc8666:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc8666:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc8666:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc8666:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc8666:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc8666:must.not-built">6</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc8666:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc8666:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc8666:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc8666:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc8666:should.total">26</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc8666:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc8666:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc8666:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc8666:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc8666:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc8666:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc8666:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc8666:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc8666:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc8666:should.not-assessed">26</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc8666:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-1">RFC8666-5-1</code></td><td colspan="3"><span class="rfc-subject">The Range Size MUST NOT exceed the number of prefixes that could be satisfied by the Prefix Length without including: Addresses from the IPv4 multicast address range (224.0.0.0/3), if the AF is IPv4 unicast. Addresses other than the IPv6 unicast addresses, if the AF is IPv6 unicast. (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L450" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeSizeWithinPrefixLength</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the only producer of an IPv6 Extended Prefix Range TLV is the ABR inter-area propagation, which advertises one prefix per TLV with a hardcoded Range Size of 1 (v6EInterAreaPrefixBody, sr_interarea_v6.go:50), so the advertised size is always within what the Prefix Length can satisfy. A negative is not meaningful: ze has no code path that can compute an oversize Range Size to be rejected, and the RFC constrains the sender only</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-2">RFC8666-5-2</code></td><td colspan="3"><span class="rfc-subject">Flags: Reserved. MUST be zero when sent and are ignored when received. (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L15" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeFlagsZeroOnSend</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L25" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeFlagsIgnoredOnReceive</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-7">RFC8666-5-7</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L189" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestRFC8666V6ExtPrefixRangeReservedIgnoredOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L221" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestRFC8666V6ExtPrefixRangeAFOctetNotIgnored</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-3">RFC8666-5-3</code></td><td colspan="3"><span class="rfc-subject">If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> reception aggregates every Extended Prefix Range TLV found in the LSDB and judges the starting Prefix-SIDs per prefix, topology, algorithm and advertising router in each area (v6ReceivedPrefixSIDs, internal/plugins/ospf/sr_reception_v6.go; srPrefixSIDScope.resolve, internal/plugins/ospf/sr_malformed.go). Neither reader consults the Link State ID / Instance ID of the carrying LSA, so two LSAs of the same type from one originator carrying the same range give that router two Prefix-SIDs for the prefix, and both are ignored under RFC 8666 Section 6, rather than the smallest-Instance-ID one being used. Disclosed in docs/features/rfc-status.md RFC 8666 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-4">RFC8666-5-4</code></td><td colspan="3"><span class="rfc-subject">If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used, and subsequent instances of the OSPFv3 Extended Prefix Range TLVs MUST be ignored. (§5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> same producer as RFC8666-5-3. A subsequent instance from the same router, carrying the same SID or a different one, makes ze ignore every instance by marking the prefix Duplicate (srPrefixSIDScope.resolve, internal/plugins/ospf/sr_malformed.go) instead of keeping the smallest-Instance-ID one. Disclosed in docs/features/rfc-status.md RFC 8666 row</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-1">RFC8666-6-1</code></td><td colspan="3"><span class="rfc-subject">If set, then the penultimate hop MUST NOT pop the Prefix-SID before delivering packets to the node that advertised the Prefix- SID. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L101" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L137" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-2">RFC8666-6-2</code></td><td colspan="3"><span class="rfc-subject">If set, any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with the Explicit NULL label (0 for IPv4, 2 for IPv6) before forwarding the packet. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L161" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExplicitNullReplacesPrefixSID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L108" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-3">RFC8666-6-3</code></td><td colspan="3"><span class="rfc-subject">Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L52" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFlagBitsZeroOnSend</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L66" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFlagBitsIgnoredOnReceive</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-4">RFC8666-6-4</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L86" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFieldIgnoredOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L109" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDAlgorithmOctetNotIgnored</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-5">RFC8666-6-5</code></td><td colspan="3"><span class="rfc-subject">A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV [RFC8665] MUST ignore the Prefix-SID sub-TLV. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L228" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L245" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-6">RFC8666-6-6</code></td><td colspan="3"><span class="rfc-subject">All other combinations of V-Flag and L-Flag are invalid and any SID Advertisement received with an invalid setting for V- and L-Flags MUST be ignored. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L59" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3SIDWidthFromVL</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L32" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3PrefixSIDCodec</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-7">RFC8666-6-7</code></td><td colspan="3"><span class="rfc-subject">If an OSPFv3 router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L107" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterMultiplePrefixSIDsAllIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_duplicate_install_test.go#L51" title="internal/plugins/ospf/rfc8666_duplicate_install_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterRepeatedPrefixSIDInstallsNothing</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L99" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDsKeyedByAlgorithm</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L123" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterMultiplePrefixSIDsAllIgnored</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_duplicate_install_test.go#L42" title="internal/plugins/ospf/rfc8666_duplicate_install_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterRepeatedPrefixSIDInstallsNothing</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L109" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDsKeyedByAlgorithm</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-8">RFC8666-6-8</code></td><td colspan="3"><span class="rfc-subject">When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L409" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NextHopAdvertisedFlagsShapeOutgoingLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L356" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666OutgoingLabelUsesNextHopRouter</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L380" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666TransitHopIgnoresOriginatorPHPFlags</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-18">RFC8666-6-18</code></td><td colspan="3"><span class="rfc-subject">This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-18">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go#L24" title="internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8666NextHopFlagsAppliedOffBestPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go#L75" title="internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8666OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-9">RFC8666-6-9</code></td><td colspan="3"><span class="rfc-subject">The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to prefixes that are propagated between areas by an ABR based on intra-area or inter-area reachability, unless the advertised prefix is directly attached to such ABR. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L19" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3InterAreaPrefixSIDRule</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L21" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3InterAreaPrefixSIDRule</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-10">RFC8666-6-10</code></td><td colspan="3"><span class="rfc-subject">The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to redistributed prefixes, unless the redistributed prefix is directly attached to the advertising ASBR. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: ze meets it by allocating no Prefix-SID to a redistributed prefix: internal/plugins/ospf/sr_origination_v6.go::v6OriginateSR builds only the E-Router-LSA, the E-Intra-Area-Prefix-LSA for configured node prefixes and the ABR inter-area propagation, and no producer builds an External-Prefix TLV (extTLVExternalPrefix is read only on reception, internal/plugins/ospf/sr_reception_v6.go); no test asserts it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-11">RFC8666-6-11</code></td><td colspan="3"><span class="rfc-subject">If the NP-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST pop the Prefix-SID. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L134" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L106" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-12">RFC8666-6-12</code></td><td colspan="3"><span class="rfc-subject">If the NP-Flag is set and the E-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST keep the Prefix-SID on top of the stack. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L104" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L140" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-13">RFC8666-6-13</code></td><td colspan="3"><span class="rfc-subject">If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L163" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExplicitNullReplacesPrefixSID</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L110" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L211" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666WithoutMappingServerFlagNPAndEApply</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-14">RFC8666-6-14</code></td><td colspan="3"><span class="rfc-subject">When the M-Flag is set, the NP-Flag and the E-Flag MUST be ignored on reception. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-14">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L184" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666MappingServerFlagIgnoresNPAndE</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L209" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666WithoutMappingServerFlagNPAndEApply</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-1">RFC8666-7.1-1</code></td><td colspan="3"><span class="rfc-subject">Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L125" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFlagBitsZeroOnSend</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L138" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFlagBitsIgnoredOnReceive</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-2">RFC8666-7.1-2</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L158" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFieldIgnoredOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L181" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWeightOctetNotIgnored</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-3">RFC8666-7.1-3</code></td><td colspan="3"><span class="rfc-subject">When the P-Flag is set, the Adj-SID MUST be persistent (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L474" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze&#39;s Adj-SID allocation is deliberately non-persistent -- the SRLB label is taken when the neighbor reaches Full and returned to the allocator when it leaves (srAdjManager.neighborFull, sr_adjsid.go:50-74; neighborLost, sr_adjsid.go:92-104) -- and the advertised flags are correspondingly V/L only, never P (sr_adjsid.go:63). A negative is not meaningful: no code path can advertise P, so there is no P-set advertisement whose persistence could be violated</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.2-1">RFC8666-7.2-1</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§7.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L197" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666LANAdjSIDReservedFieldIgnoredOnReceive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L221" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666LANAdjSIDNeighborIDNotIgnored</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.2-2">RFC8666-7.2-2</code></td><td colspan="3"><span class="rfc-subject">When the P-Flag is set, the LAN Adjacency SID MUST be persistent (§7.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L478" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the LAN form shares the allocation path and the flags octet with the Adj-SID (srAdjManager.neighborFull sets IsLAN on the same sr.AdjSID, sr_adjsid.go:62-69, and v6AdjSubTLV picks the LAN sub-TLV from it, sr_origination_v6.go:177-182), so it is equally non-persistent and equally never sets P. A negative is not meaningful for the same reason as RFC8666-7.1-3</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.1-1">RFC8666-8.1-1</code></td><td colspan="3"><span class="rfc-subject">Multiple Mapping Servers can advertise Prefix-SIDs for the same prefix, in which case the same Prefix-SID MUST be advertised by all of them. (§8.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>8.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze is no SR Mapping Server: every Prefix-SID it originates is for a prefix it advertises reachability to (internal/plugins/ospf/sr_origination_v6.go::v6OriginateSR), so it makes no Mapping Server advertisement to keep consistent with others; owed with Mapping Server support</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.1-2">RFC8666-8.1-2</code></td><td colspan="3"><span class="rfc-subject">An SR Mapping Server MUST use the OSPFv3 Extended Prefix Range TLVs when advertising SIDs for prefixes (§8.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>8.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze is no SR Mapping Server, so it advertises no SID for a remote prefix in an Extended Prefix Range TLV; it emits that TLV only from the ABR inter-area propagation (internal/plugins/ospf/sr_interarea_v6.go::v6EInterAreaPrefixBody), which is Section 8.2 carriage; owed with Mapping Server support</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.1-3">RFC8666-8.1-3</code></td><td colspan="3"><span class="rfc-subject">The NU-bit [RFC5340] MUST be set in the PrefixOptions field of the LSA, which is used by the Mapping Server to advertise SID or SID Range, which prevents the advertisement from contributing to prefix reachability. (§8.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>8.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze is no SR Mapping Server, so no LSA it originates is a Mapping Server advertisement owing the NU-bit; OptPrefixNU (internal/plugins/ospf/v3/types/prefix.go) has no producer; owed with Mapping Server support</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.2-1">RFC8666-8.2-1</code></td><td colspan="3"><span class="rfc-subject">In order to support SR in a multiarea environment, OSPFv3 MUST propagate Prefix-SID information between areas. (§8.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>8.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L38" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3OriginateInterAreaPropagation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L41" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3OriginateInterAreaPropagation</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.4.1-1">RFC8666-8.4.1-1</code></td><td colspan="3"><span class="rfc-subject">If the adjacency transitions to a state lower than 2-Way, then the Adj-SID Advertisement MUST be withdrawn from the area. (§8.4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>8.4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.4.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L519" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWithdrawnWhenAdjacencyDrops</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_adjsid_fsm_test.go#L78" title="internal/plugins/ospf/rfc8666_adjsid_fsm_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWithdrawnWhenFSMFallsBelowTwoWay</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_origination_v6_test.go#L21" title="internal/plugins/ospf/rfc8666_sr_origination_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ERouterBodyCarriesAdjSID</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-10-1">RFC8666-10-1</code></td><td colspan="3"><span class="rfc-subject">For any new TLVs/sub-TLVs defined in this document, if the length is invalid, the LSA in which it is advertised is considered malformed and MUST be ignored. (§10)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-10-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L82" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDLengthInvalidIgnoredByReader</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L148" title="internal/plugins/ospf/sr_length_before_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthBeforeFlagsIgnoresLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L71" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L127" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666SIDLabelLengthInvalidIgnoresLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L98" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDLengthInvalidIgnoredByReader</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L163" title="internal/plugins/ospf/sr_length_before_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthBeforeFlagsIgnoresLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L81" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L137" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666SIDLabelLengthInvalidIgnoresLSA</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-11-1">RFC8666-11-1</code></td><td colspan="3"><span class="rfc-subject">Implementations MUST ensure that malformed TLVs and sub-TLVs defined in this document are detected and that they do not provide a vulnerability for attackers to crash the OSPFv3 router or routing process. (§11)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-11-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_reception_v6_test.go#L203" title="internal/plugins/ospf/rfc8666_sr_reception_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ReceptionMalformedNoPanic</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L127" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3SRTLVMalformed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L96" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ExtPrefixRangeTLVRoundTrip</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-5">RFC8666-5-5</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission (§5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-15">RFC8666-6-15</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission (§6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-15">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-16">RFC8666-6-16</code></td><td colspan="3"><span class="rfc-subject">As the Mapping Server does not specify the originator of a prefix advertisement, it is not possible to determine PHP behavior solely based on the Mapping Server Advertisement. However, PHP behavior SHOULD be done in the following cases: The Prefix is intra-area type and the downstream neighbor is the originator of the prefix. The Prefix is inter-area type and the downstream neighbor is an ABR, which is advertising prefix reachability and is setting the LA-bit in the Prefix Options as described in [RFC8362]. The Prefix is external type and the downstream neighbor is an ASBR, which is advertising prefix reachability and is setting the LA-bit in the Prefix Options as described in [RFC8362]. (§6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-16">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-4">RFC8666-7.1-4</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission (§7.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.2-3">RFC8666-7.2-3</code></td><td colspan="3"><span class="rfc-subject">Reserved: SHOULD be set to 0 on transmission (§7.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.3-1">RFC8666-8.3-1</code></td><td colspan="3"><span class="rfc-subject">When an ASBR, which supports SR, originates an E-AS-External-LSA, it SHOULD also include a Prefix-SID sub-TLV as described in Section 6. (§8.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>8.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.3-2">RFC8666-8.3-2</code></td><td colspan="3"><span class="rfc-subject">When a Not-So-Stubby Area (NSSA) [RFC3101] ABR translates an E-NSSA- LSA into an E-AS-External-LSA, it SHOULD also advertise the Prefix- SID for the prefix. (§8.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>8.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-10-2">RFC8666-10-2</code></td><td colspan="3"><span class="rfc-subject">Errors SHOULD be logged subject to rate limiting. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-10-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-11-2">RFC8666-11-2</code></td><td colspan="3"><span class="rfc-subject">Reception of a malformed TLV or sub-TLV SHOULD be counted and/or logged for further analysis (§11)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-11-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-11-3">RFC8666-11-3</code></td><td colspan="3"><span class="rfc-subject">Logging of malformed TLVs and sub-TLVs SHOULD be rate limited to prevent a Denial-of-Service (DoS) attack (distributed or otherwise) from overloading the OSPFv3 control plane. (§11)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-11-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-11-4">RFC8666-11-4</code></td><td colspan="3"><span class="rfc-subject">While OSPFv3 is under a single administrative domain, there can be deployments where potential attackers have access to one or more networks in the OSPFv3 routing domain. In these deployments, stronger authentication mechanisms, such as those specified in [RFC4552] or [RFC7166], SHOULD be used. (§11)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-11-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-5-6">RFC8666-5-6</code></td><td colspan="3"><span class="rfc-subject">Multiple OSPFv3 Extended Prefix Range TLVs MAY be advertised in each LSA mentioned above. (§5)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-5-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-6-17">RFC8666-6-17</code></td><td colspan="3"><span class="rfc-subject">It MAY appear more than once in the parent TLV (§6)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-6-17">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-5">RFC8666-7.1-5</code></td><td colspan="3"><span class="rfc-subject">An SR-capable router MAY allocate an Adj-SID for each of its adjacencies and set the B-Flag when the adjacency is eligible for protection by an FRR mechanism (IP or MPLS) as described in [RFC8402]. (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-6">RFC8666-7.1-6</code></td><td colspan="3"><span class="rfc-subject">When set, the G-Flag indicates that the Adj-SID refers to a group of adjacencies (and therefore MAY be assigned to other adjacencies as well). (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-7">RFC8666-7.1-7</code></td><td colspan="3"><span class="rfc-subject">An SR-capable router MAY allocate more than one Adj-SID to an adjacency (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-8">RFC8666-7.1-8</code></td><td colspan="3"><span class="rfc-subject">An SR-capable router MAY allocate the same Adj-SID to different adjacencies (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-9">RFC8666-7.1-9</code></td><td colspan="3"><span class="rfc-subject">The Adj-SID sub-TLV is an optional sub-TLV of the Router-Link TLV as defined in [RFC8362]. It MAY appear multiple times in the Router- Link TLV. (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.1-10">RFC8666-7.1-10</code></td><td colspan="3"><span class="rfc-subject">When the P-Flag is not set, the Adj-SID MAY be persistent (§7.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.1-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.2-4">RFC8666-7.2-4</code></td><td colspan="3"><span class="rfc-subject">The LAN Adjacency SID is an optional sub-TLV of the Router-Link TLV. It MAY appear multiple times in the Router-Link TLV. (§7.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-7.2-5">RFC8666-7.2-5</code></td><td colspan="3"><span class="rfc-subject">When the P-Flag is not set, the LAN Adjacency SID MAY be persistent (§7.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-7.2-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.1-4">RFC8666-8.1-4</code></td><td colspan="3"><span class="rfc-subject">An OSPFv3 router that supports Segment Routing MAY advertise Prefix- SIDs for any prefix to which it is advertising reachability (e.g., a loopback IP address as described in Section 6). (§8.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>8.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.4.1-2">RFC8666-8.4.1-2</code></td><td colspan="3"><span class="rfc-subject">An Adj-SID MAY be advertised for any adjacency on a point-to-point (P2P) link that is in neighbor state 2-Way or higher. (§8.4.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>8.4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.4.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.4.1-3">RFC8666-8.4.1-3</code></td><td colspan="3"><span class="rfc-subject">If the adjacency on a P2P link transitions from the FULL state, then the Adj-SID for that adjacency MAY be removed from the area. (§8.4.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>8.4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.4.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.4.2-1">RFC8666-8.4.2-1</code></td><td colspan="3"><span class="rfc-subject">When Segment Routing is used, each router on the broadcast, NBMA, or hybrid network MAY advertise the Adj-SID for its adjacency to the DR using the Adj-SID sub-TLV as described in Section 7.1. (§8.4.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>8.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.4.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8666-8.4.2-2">RFC8666-8.4.2-2</code></td><td colspan="3"><span class="rfc-subject">SR-capable routers MAY also advertise a LAN Adjacency SID for other neighbors (e.g., Backup Designated Router (BDR), DR-OTHER, etc.) on the broadcast, NBMA, or hybrid network using the LAN Adj-SID sub-TLV as described in Section 7.2. (§8.4.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>8.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8666-8.4.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc8666-5-3"><code>RFC8666-5-3</code></a> If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used (§5)</td>
+<td>{gap}, no test</td>
+<td>reception aggregates every Extended Prefix Range TLV found in the LSDB and judges the starting Prefix-SIDs per prefix, topology, algorithm and advertising router in each area (v6ReceivedPrefixSIDs, internal/plugins/ospf/sr_reception_v6.go; srPrefixSIDScope.resolve, internal/plugins/ospf/sr_malformed.go). Neither reader consults the Link State ID / Instance ID of the carrying LSA, so two LSAs of the same type from one originator carrying the same range give that router two Prefix-SIDs for the prefix, and both are ignored under RFC 8666 Section 6, rather than the smallest-Instance-ID one being used. Disclosed in docs/features/rfc-status.md RFC 8666 row</td>
+</tr>
+<tr><td><a href="#rfc8666-5-4"><code>RFC8666-5-4</code></a> If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used, and subsequent instances of the OSPFv3 Extended Prefix Range TLVs MUST be ignored. (§5)</td>
+<td>{gap}, no test</td>
+<td>same producer as RFC8666-5-3. A subsequent instance from the same router, carrying the same SID or a different one, makes ze ignore every instance by marking the prefix Duplicate (srPrefixSIDScope.resolve, internal/plugins/ospf/sr_malformed.go) instead of keeping the smallest-Instance-ID one. Disclosed in docs/features/rfc-status.md RFC 8666 row</td>
+</tr>
+<tr><td><a href="#rfc8666-6-10"><code>RFC8666-6-10</code></a> The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to redistributed prefixes, unless the redistributed prefix is directly attached to the advertising ASBR. (§6)</td>
+<td>{gap}, no test</td>
+<td>gap in proof: ze meets it by allocating no Prefix-SID to a redistributed prefix: internal/plugins/ospf/sr_origination_v6.go::v6OriginateSR builds only the E-Router-LSA, the E-Intra-Area-Prefix-LSA for configured node prefixes and the ABR inter-area propagation, and no producer builds an External-Prefix TLV (extTLVExternalPrefix is read only on reception, internal/plugins/ospf/sr_reception_v6.go); no test asserts it</td>
+</tr>
+<tr><td><a href="#rfc8666-8.1-1"><code>RFC8666-8.1-1</code></a> Multiple Mapping Servers can advertise Prefix-SIDs for the same prefix, in which case the same Prefix-SID MUST be advertised by all of them. (§8.1)</td>
+<td>{gap}, no test</td>
+<td>ze is no SR Mapping Server: every Prefix-SID it originates is for a prefix it advertises reachability to (internal/plugins/ospf/sr_origination_v6.go::v6OriginateSR), so it makes no Mapping Server advertisement to keep consistent with others; owed with Mapping Server support</td>
+</tr>
+<tr><td><a href="#rfc8666-8.1-2"><code>RFC8666-8.1-2</code></a> An SR Mapping Server MUST use the OSPFv3 Extended Prefix Range TLVs when advertising SIDs for prefixes (§8.1)</td>
+<td>{gap}, no test</td>
+<td>ze is no SR Mapping Server, so it advertises no SID for a remote prefix in an Extended Prefix Range TLV; it emits that TLV only from the ABR inter-area propagation (internal/plugins/ospf/sr_interarea_v6.go::v6EInterAreaPrefixBody), which is Section 8.2 carriage; owed with Mapping Server support</td>
+</tr>
+<tr><td><a href="#rfc8666-8.1-3"><code>RFC8666-8.1-3</code></a> The NU-bit [RFC5340] MUST be set in the PrefixOptions field of the LSA, which is used by the Mapping Server to advertise SID or SID Range, which prevents the advertisement from contributing to prefix reachability. (§8.1)</td>
+<td>{gap}, no test</td>
+<td>ze is no SR Mapping Server, so no LSA it originates is a Mapping Server advertisement owing the NU-bit; OptPrefixNU (internal/plugins/ospf/v3/types/prefix.go) has no producer; owed with Mapping Server support</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc8666-5-1"><code>RFC8666-5-1</code></a></h3>
+<p>The Range Size MUST NOT exceed the number of prefixes that could be satisfied by the Prefix Length without including: Addresses from the IPv4 multicast address range (224.0.0.0/3), if the AF is IPv4 unicast. Addresses other than the IPv6 unicast addresses, if the AF is IPv6 unicast. (§5)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. single-polarity positive: v6EInterAreaPrefixBody (the only range producer) decodes to Range Size 1 for a /128; 1 never exceeds what any Prefix Length satisfies</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L450" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeSizeWithinPrefixLength</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-5-2"><code>RFC8666-5-2</code></a></h3>
+<p>Flags: Reserved. MUST be zero when sent and are ignored when received. (§5)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive asserts the encoded Flags octet is zero; the other tag sets Flags=0xFF and asserts header, address and Prefix-SID decode unchanged</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L25" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeFlagsIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L15" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExtPrefixRangeFlagsZeroOnSend</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-5-7"><code>RFC8666-5-7</code></a></h3>
+<p>Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§5)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. 0xFFFFFF in Reserved decodes identically to zero (and encoder sends zero); negative bounds the ignore by showing the adjacent AF octet is honoured</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L221" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestRFC8666V6ExtPrefixRangeAFOctetNotIgnored</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L189" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestRFC8666V6ExtPrefixRangeReservedIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-5-3"><code>RFC8666-5-3</code></a></h3>
+<p>If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-5-3, so there is no linked test.</p>
+<h3><a href="#rfc8666-5-4"><code>RFC8666-5-4</code></a></h3>
+<p>If the OSPFv3 Extended Prefix Range TLVs advertising the exact same range appears in multiple LSAs of the same type, originated by the same OSPFv3 router, the LSA with the numerically smallest Instance ID MUST be used, and subsequent instances of the OSPFv3 Extended Prefix Range TLVs MUST be ignored. (§5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-5-4, so there is no linked test.</p>
+<h3><a href="#rfc8666-6-1"><code>RFC8666-6-1</code></a></h3>
+<p>If set, then the penultimate hop MUST NOT pop the Prefix-SID before delivering packets to the node that advertised the Prefix- SID. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels via srInstaller.attachPrimaryLabels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;If set, then the penultimate hop MUST NOT pop the Prefix-SID before delivering packets to the node that advertised the Prefix-SID.&#34;). Both tests round-trip through the real OSPFv3 E-Intra-Area-Prefix wire codec and run installV6WithPrimary (both attachPrimaryLabels and installRoutes with local SRGB 18000..18099): positive TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts primaryLabels==[16009], transit OpSwap 18009-&gt;16009, zero OpPop, and zero OpPush; negative TestRFC8666PHPPopsPrefixSID asserts NP clear yields primaryLabels==nil, transit OpPop 18009, zero OpSwap, and zero OpPush.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L137" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L101" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-2"><code>RFC8666-6-2</code></a></h3>
+<p>If set, any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with the Explicit NULL label (0 for IPv4, 2 for IPv6) before forwarding the packet. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;If set, any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with the Explicit NULL label (0 for IPv4, 2 for IPv6) before forwarding the packet.&#34;). Positive TestRFC8666ExplicitNullReplacesPrefixSID asserts sr.ExplicitNullV6==2, primaryLabels==[2], transit OpSwap 18009-&gt;2, and zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts E clear yields primaryLabels==[16009] (!= 2) and transit OpSwap 18009-&gt;16009. The IPv4 clause (label 0) does not arise because OSPFv3 SR reception handles IPv6 AF only.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L108" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L161" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExplicitNullReplacesPrefixSID</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-3"><code>RFC8666-6-3</code></a></h3>
+<p>Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. all defined flags set encode as 0x7C with bits 0/6/7 clear; reserved bits 0x83 set on receive decode identically</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L66" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFlagBitsIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L52" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFlagBitsZeroOnSend</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-4"><code>RFC8666-6-4</code></a></h3>
+<p>Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Reserved=0xFFFF decodes identically; negative bounds the ignore to Reserved by showing the Algorithm octet is honoured</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L109" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDAlgorithmOctetNotIgnored</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L86" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDReservedFieldIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-5"><code>RFC8666-6-5</code></a></h3>
+<p>A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV [RFC8665] MUST ignore the Prefix-SID sub-TLV. (§6)</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Rejudged 2026-12-06 against standards/rfc/full/rfc8666.txt Section 6 (&#34;A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV [RFC8665] MUST ignore the Prefix-SID sub-TLV.&#34;). Positive TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls (rfc8666_test.go:230-243) and strengthened negative TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored (rfc8666_test.go:247-257) now both drive installV6WithPrimary (real OSPFv3 wire codec into both srInstaller.attachPrimaryLabels and srInstaller.installRoutes with local SRGB 18000..18099), differing only in f.algos ({0,1} vs {1}), and assert both primaryLabels and transit entries. However, a second wired OSPFv3 Prefix-SID consumer -- ABR inter-area propagation v6InterAreaPropagationSet (sr_interarea_v6.go:89-103, called by v6OriginateInterAreaSR from v6OriginateSR at sr_origination_v6.go:96-98) -- reads e.v6ReceivedPrefixSIDs directly without checking e.srRemoteCapabilities() algos, so an OSPFv3 ABR propagates a remote intra-area Prefix-SID whose algorithm the remote node never advertised in its SR-Algorithm TLV while both tagged tests stay green.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L245" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L228" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-6"><code>RFC8666-6-6</code></a></h3>
+<p>All other combinations of V-Flag and L-Flag are invalid and any SID Advertisement received with an invalid setting for V- and L-Flags MUST be ignored. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. V=1/L=0 and V=0/L=1 are rejected by DecodePrefixSIDValueV6, whose error drops the TLV in v6PrefixSIDFromTLV; valid V/L pairs decode</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L32" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3PrefixSIDCodec</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L59" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3SIDWidthFromVL</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-7"><code>RFC8666-6-7</code></a></h3>
+<p>If an OSPFv3 router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (independent judge, c12). Section 6: &#39;If an OSPFv3 router advertises multiple Prefix-SIDs for the same prefix, topology, and algorithm, all of them MUST be ignored.&#39; The consequence gap (every unit asserted rs.Duplicate at the detector, none that nothing is installed) is closed: TestRFC8666OneRouterRepeatedPrefixSIDInstallsNothing feeds real LSAs through srRemotePrefixSIDsV6 into installRoutes: - one Prefix-SID from 5.5.5.5 installs a forwarding entry (scope limit, same fixture); + the same Prefix-SID repeated in two LSAs installs none. Author overlay removing &#39;|| rs.Duplicate&#39; from sr_install.go reds it (&#39;installed 1 forwarding entries, want none&#39;); judge read the diff and the log. Records +/- revert on installRoutes observed. Detector-level units (TestRFC8666OneRouterMultiplePrefixSIDsAllIgnored, TestRFC8666PrefixSIDsKeyedByAlgorithm) keep their tags.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_duplicate_install_test.go#L42" title="internal/plugins/ospf/rfc8666_duplicate_install_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterRepeatedPrefixSIDInstallsNothing</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L109" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDsKeyedByAlgorithm</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L123" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterMultiplePrefixSIDsAllIgnored</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_duplicate_install_test.go#L51" title="internal/plugins/ospf/rfc8666_duplicate_install_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterRepeatedPrefixSIDInstallsNothing</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L99" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666PrefixSIDsKeyedByAlgorithm</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L107" title="internal/plugins/ospf/sr_prefix_sid_per_router_test.go" target="_blank" rel="noopener"><code>TestRFC8666OneRouterMultiplePrefixSIDsAllIgnored</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-8"><code>RFC8666-6-8</code></a></h3>
+<p>When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix.&#34;). All three tagged tests drive installV6WithPrimary (both attachPrimaryLabels and installRoutes) and assert zero OpPush: positive TestRFC8666NextHopAdvertisedFlagsShapeOutgoingLabel verifies all four next-hop flag combinations (NP=0 -&gt; nil + OpPop 18009; NP=1 -&gt; [16009] + OpSwap 18009-&gt;16009; NP+E -&gt; [2] + OpSwap 18009-&gt;2; M+E with NP=0 -&gt; [16009] + OpSwap 18009-&gt;16009); supplementary positive TestRFC8666OutgoingLabelUsesNextHopRouter verifies transit next-hop SRGB label 20009 on both primaryLabels and transit OpSwap; negative TestRFC8666TransitHopIgnoresOriginatorPHPFlags verifies a non-advertising transit next hop gets primaryLabels==[20009], transit OpSwap 18009-&gt;20009, and zero OpPop despite originator NP=0.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L380" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666TransitHopIgnoresOriginatorPHPFlags</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L409" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NextHopAdvertisedFlagsShapeOutgoingLabel</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L356" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666OutgoingLabelUsesNextHopRouter</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-18"><code>RFC8666-6-18</code></a></h3>
+<p>This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix.&#34;). Through installOffBestPath with newTestInstallerV6 (both attachPrimaryLabels and installRoutes), positive TestRFC8666NextHopFlagsAppliedOffBestPath verifies an advertising off-best-path next hop gets primaryLabels==nil + transit OpPop 18009 for NP clear and primaryLabels==[2] + transit OpSwap 18009-&gt;2 for NP+E (with zero OpPush), and negative TestRFC8666OffPathAdvertiserFlagsNotAppliedToNextHop verifies a non-advertising next hop gets primaryLabels==[17009], transit OpSwap 18009-&gt;17009, zero OpPop, and zero OpPush.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go#L75" title="internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8666OffPathAdvertiserFlagsNotAppliedToNextHop</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go#L24" title="internal/plugins/ospf/rfc8666_nexthop_off_best_path_test.go" target="_blank" rel="noopener"><code>TestRFC8666NextHopFlagsAppliedOffBestPath</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-9"><code>RFC8666-6-9</code></a></h3>
+<p>The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to prefixes that are propagated between areas by an ABR based on intra-area or inter-area reachability, unless the advertised prefix is directly attached to such ABR. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. v6InterAreaPrefixSIDRule sets NP and clears E for a propagated prefix and keeps flags when directly attached; TestOSPFv3OriginateInterAreaPropagation asserts NP set/E clear on the real propagated LSA</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L21" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3InterAreaPrefixSIDRule</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L19" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3InterAreaPrefixSIDRule</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-10"><code>RFC8666-6-10</code></a></h3>
+<p>The NP-Flag (No-PHP) MUST be set and the E-Flag MUST be clear for Prefix-SIDs allocated to redistributed prefixes, unless the redistributed prefix is directly attached to the advertising ASBR. (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-6-10, so there is no linked test.</p>
+<h3><a href="#rfc8666-6-11"><code>RFC8666-6-11</code></a></h3>
+<p>If the NP-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST pop the Prefix-SID. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;If the NP-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST pop the Prefix-SID.&#34;). Through installV6WithPrimary, positive TestRFC8666PHPPopsPrefixSID asserts NP clear produces primaryLabels==nil, transit OpPop 18009, zero OpSwap, and zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts NP set produces primaryLabels==[16009], transit OpSwap 18009-&gt;16009, zero OpPop, and zero OpPush.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L106" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L134" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-12"><code>RFC8666-6-12</code></a></h3>
+<p>If the NP-Flag is set and the E-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST keep the Prefix-SID on top of the stack. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;If the NP-Flag is set and the E-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST keep the Prefix-SID on top of the stack.&#34;). Through installV6WithPrimary, positive TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts NP=1/E=0 produces primaryLabels==[16009], transit OpSwap 18009-&gt;16009, zero OpPop, and zero OpPush; negative TestRFC8666PHPPopsPrefixSID asserts NP=0/E=0 pops instead (primaryLabels==nil, OpPop 18009, zero OpSwap).</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L140" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666PHPPopsPrefixSID</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L104" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-13"><code>RFC8666-6-13</code></a></h3>
+<p>If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label.&#34;). Through installV6WithPrimary, positive TestRFC8666ExplicitNullReplacesPrefixSID asserts NP=1/E=1 imposes IPv6 Explicit NULL label 2 on both primaryLabels and transit OpSwap 18009-&gt;2 with zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack (NP=1/E=0) imposes 16009 (!= 2) on both; negative TestRFC8666WithoutMappingServerFlagNPAndEApply (NP=0/E=1) yields primaryLabels==nil, transit OpPop 18009, and zero OpPush, isolating both halves of the conjunction.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L110" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666NoPHPKeepsPrefixSIDOnStack</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L211" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666WithoutMappingServerFlagNPAndEApply</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L163" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666ExplicitNullReplacesPrefixSID</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-6-14"><code>RFC8666-6-14</code></a></h3>
+<p>When the M-Flag is set, the NP-Flag and the E-Flag MUST be ignored on reception. (§6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (&#34;When the M-Flag is set, the NP-Flag and the E-Flag MUST be ignored on reception.&#34;). Through installV6WithPrimary, positive TestRFC8666MappingServerFlagIgnoresNPAndE (M=1, NP=0, E=1) asserts primaryLabels==[16009] (!= 2), transit OpSwap 18009-&gt;16009, zero OpPop, and zero OpPush, proving both NP and E are ignored; negative TestRFC8666WithoutMappingServerFlagNPAndEApply (M=0, NP=0, E=1) asserts primaryLabels==nil, transit OpPop 18009, and zero OpPush, proving the ignore is conditional on M.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L209" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666WithoutMappingServerFlagNPAndEApply</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L184" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666MappingServerFlagIgnoresNPAndE</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-7.1-1"><code>RFC8666-7.1-1</code></a></h3>
+<p>Other bits: Reserved. These MUST be zero when sent and are ignored when received. (§7.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. all defined Adj-SID flags encode 0xF8 with bits 5-7 clear; 0x07 set on receive decodes identically</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L138" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFlagBitsIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L125" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFlagBitsZeroOnSend</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-7.1-2"><code>RFC8666-7.1-2</code></a></h3>
+<p>Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§7.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Reserved=0xFFFF decodes identically and encoder sends zero; negative bounds the ignore by showing Weight is honoured</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L181" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWeightOctetNotIgnored</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L158" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDReservedFieldIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-7.1-3"><code>RFC8666-7.1-3</code></a></h3>
+<p>When the P-Flag is set, the Adj-SID MUST be persistent (§7.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L474" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-7.2-1"><code>RFC8666-7.2-1</code></a></h3>
+<p>Reserved: SHOULD be set to 0 on transmission and MUST be ignored on reception. (§7.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. LAN Adj-SID Reserved=0xFFFF decodes identically and encoder sends zero; negative shows Neighbor ID is honoured</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L221" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666LANAdjSIDNeighborIDNotIgnored</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_test.go#L197" title="internal/plugins/ospf/sr/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666LANAdjSIDReservedFieldIgnoredOnReceive</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-7.2-2"><code>RFC8666-7.2-2</code></a></h3>
+<p>When the P-Flag is set, the LAN Adjacency SID MUST be persistent (§7.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L478" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDPersistentFlagClearForNonPersistentAllocation</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-8.1-1"><code>RFC8666-8.1-1</code></a></h3>
+<p>Multiple Mapping Servers can advertise Prefix-SIDs for the same prefix, in which case the same Prefix-SID MUST be advertised by all of them. (§8.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-8.1-1, so there is no linked test.</p>
+<h3><a href="#rfc8666-8.1-2"><code>RFC8666-8.1-2</code></a></h3>
+<p>An SR Mapping Server MUST use the OSPFv3 Extended Prefix Range TLVs when advertising SIDs for prefixes (§8.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-8.1-2, so there is no linked test.</p>
+<h3><a href="#rfc8666-8.1-3"><code>RFC8666-8.1-3</code></a></h3>
+<p>The NU-bit [RFC5340] MUST be set in the PrefixOptions field of the LSA, which is used by the Mapping Server to advertise SID or SID Range, which prevents the advertisement from contributing to prefix reachability. (§8.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC8666-8.1-3, so there is no linked test.</p>
+<h3><a href="#rfc8666-8.2-1"><code>RFC8666-8.2-1</code></a></h3>
+<p>In order to support SR in a multiarea environment, OSPFv3 MUST propagate Prefix-SID information between areas. (§8.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. intra-area Prefix-SID learned in area 1 is re-originated by v6OriginateInterAreaSR into the backbone E-Inter-Area-Prefix-LSA and not back into area 1</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L41" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3OriginateInterAreaPropagation</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go#L38" title="internal/plugins/ospf/rfc8666_sr_interarea_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3OriginateInterAreaPropagation</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-8.4.1-1"><code>RFC8666-8.4.1-1</code></a></h3>
+<p>If the adjacency transitions to a state lower than 2-Way, then the Adj-SID Advertisement MUST be withdrawn from the area. (§8.4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (continuation 6, judge): the weak finding (no FSM-driven withdrawal) is closed. TestRFC8666AdjSIDWithdrawnWhenFSMFallsBelowTwoWay drives an OSPFv3 neighbor to Full through the real table (Hello + DD), then a Hello not listing this router moves it to Init; the Adj-SID leaves the manager and the origination store, the E-Router-LSA body no longer carries it, and the mpls-fib pop entry is removed. Revert record on srAdjNeighborLost observed red. Negative: sr_origination_v6_test.go keeps the Adj-SID while the neighbor is up (pre-existing, unproven record). Setup nit: the test allocates the Adj-SID itself if Full did not, which weakens nothing about the withdrawal assertion.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_origination_v6_test.go#L21" title="internal/plugins/ospf/rfc8666_sr_origination_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ERouterBodyCarriesAdjSID</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_adjsid_fsm_test.go#L78" title="internal/plugins/ospf/rfc8666_adjsid_fsm_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWithdrawnWhenFSMFallsBelowTwoWay</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_test.go#L519" title="internal/plugins/ospf/rfc8666_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDWithdrawnWhenAdjacencyDrops</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-10-1"><code>RFC8666-10-1</code></a></h3>
+<p>For any new TLVs/sub-TLVs defined in this document, if the length is invalid, the LSA in which it is advertised is considered malformed and MUST be ignored. (§10)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30. RFC 8666 s10 read: &#39;if the length is invalid, the LSA in which it is advertised is considered malformed and MUST be ignored.&#39; The three gaps of the 2026-09-27 audit are closed. Adj-SID and LAN Adj-SID at a reader: TestRFC8666AdjSIDLengthInvalidIgnoredByReader installs real E-Router-LSAs and reads the BGP-LS export (sentinel LSA proves the snapshot is current): + well-formed Adj-SID/LAN Adj-SID exported with attr 1099/1100; - each one octet long or two short exports no link from the router (records on srV3ExtendedLengthInvalid). SID/Label (s3.1 &#39;Length: 3 or 4 octets&#39;): D-8 defect fixed in sr_malformed.go srV3SubTLVLengthInvalid (type 7 had no case); TestRFC8666SIDLabelLengthInvalidIgnoresLSA + length 3/4 keeps the Prefix-SID, - length 2/5 yields none (red before the fix; records on srV3SubTLVLengthInvalid). Prefix-SID and Extended Prefix Range stay on rfc8666_malformed_test and sr_length_before_flags_test with records.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L81" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L98" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDLengthInvalidIgnoredByReader</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L137" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666SIDLabelLengthInvalidIgnoresLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L163" title="internal/plugins/ospf/sr_length_before_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthBeforeFlagsIgnoresLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_malformed_test.go#L71" title="internal/plugins/ospf/rfc8666_malformed_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthInvalidSubTLVIgnoresExtendedLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L82" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666AdjSIDLengthInvalidIgnoredByReader</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_reader_ignore_test.go#L127" title="internal/plugins/ospf/rfc8666_reader_ignore_test.go" target="_blank" rel="noopener"><code>TestRFC8666SIDLabelLengthInvalidIgnoresLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L148" title="internal/plugins/ospf/sr_length_before_flags_test.go" target="_blank" rel="noopener"><code>TestRFC8666LengthBeforeFlagsIgnoresLSA</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc8666-11-1"><code>RFC8666-11-1</code></a></h3>
+<p>Implementations MUST ensure that malformed TLVs and sub-TLVs defined in this document are detected and that they do not provide a vulnerability for attackers to crash the OSPFv3 router or routing process. (§11)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. malformed values are rejected with an error (not only no panic) by every v3 SR decoder and by v6PrefixSIDFromPrefixTLV; well-formed range TLVs still decode</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L96" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ExtPrefixRangeTLVRoundTrip</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8666_sr_reception_v6_test.go#L203" title="internal/plugins/ospf/rfc8666_sr_reception_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3ReceptionMalformedNoPanic</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8666_codec_v6_test.go#L127" title="internal/plugins/ospf/sr/rfc8666_codec_v6_test.go" target="_blank" rel="noopener"><code>TestOSPFv3SRTLVMalformed</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-21</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc8666.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>4b07a65a8931185d</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc8666.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>31</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>0</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>15</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.1</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.2</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.4.1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.4.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>9</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>9.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>9.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<p>The review of RFC 8666 excluded no sentences: every sentence identified as an obligation is linked to a requirement.</p>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 8666, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

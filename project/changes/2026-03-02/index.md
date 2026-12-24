@@ -4,7 +4,7 @@ Ze gained best-path selection and outbound route tracking, alongside improvement
 
 ## 🛰️ Routing
 
-- On-demand best-path selection in the RIB (`rib show best`), covering LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP preference, ORIGINATOR_ID, and peer-address tiebreak per RFC 4271 §9.1.2
+- On-demand best-path selection in the RIB (`show rib bgp | best`), covering LOCAL_PREF, AS_PATH length, ORIGIN, MED, eBGP/iBGP preference, ORIGINATOR_ID, and peer-address tiebreak per RFC 4271 §9.1.2
 - A new persistence plugin tracks outbound routes per peer, retaining cache entries on send and releasing them on withdrawal, then replays the full outbound set with End-of-RIB markers on reconnect
 - Graceful Restart Receiving Speaker support (RFC 4724 §4.2), with ADD-PATH state now threaded correctly through the format pipeline (RFC 7911)
 - Fixed a watchdog bug where routes configured as withdrawn were being announced anyway on first session

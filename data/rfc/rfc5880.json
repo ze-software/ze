@@ -8,13 +8,13 @@
   "must": {
     "total": 111,
     "kept": 111,
-    "ze-proven": 99,
+    "ze-proven": 100,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 12,
+    "not-built": 11,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,13 +31,12 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 99
+    "unit": 100
   },
   "unmet": [
     "RFC5880-6.6-2",
     "RFC5880-6.6-3",
     "RFC5880-6.8.1-11",
-    "RFC5880-6.8.1-13",
     "RFC5880-6.8.15-1",
     "RFC5880-6.8.17-1",
     "RFC5880-6.8.6-14",

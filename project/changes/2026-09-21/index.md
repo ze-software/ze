@@ -53,7 +53,7 @@ All 174 RFCs on the list have now been read end to end, against 59 last week. Of
 
 The OSPF and VRRP fixes above both came from this reading, and the same reading turned the LDP checklist from 19 requirements into 86. It also removed requirements a summary had invented, which no RFC sentence supports.
 
-A green run proves everything on the list. The list now comes from reading each document in full, and the work items that joined the queue this week are what that reading found: https://ze-software.net/quality/rfc-compliance/
+A green run proves everything on the list. The list now comes from reading each document in full, and the work items that joined the queue this week are what that reading found: https://ze-software.net/release/master/quality/rfc-compliance/
 
 ## 🔭 Coming up
 

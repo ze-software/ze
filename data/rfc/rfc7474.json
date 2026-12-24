@@ -2,7 +2,7 @@
   "stem": "rfc7474",
   "title": "Security Extensions for OSPFv2 when Using Manual Key Management",
   "walked": true,
-  "requirements": 16,
+  "requirements": 17,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,8 +19,8 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 4,
-    "proven": 1,
+    "total": 5,
+    "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,

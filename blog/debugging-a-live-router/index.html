@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -54,7 +54,7 @@
 </div>
                 <div class="blog-article-meta"><time datetime="2026-11-27">2026-11-27</time><span>by Thomas Mangin</span><a class="blog-article-topic" href="../#topic-architecture-and-performance">Architecture and performance</a></div>
                 </div>
-<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage live debugging flow showing three human entry commands (show system triage, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data."><img class="blog-theme-image-light" src="../../assets/blog/debugging-a-live-router.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/debugging-a-live-router-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
+<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage live debugging flow showing three human entry commands (show system diagnostics, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data."><img class="blog-theme-image-light" src="../../assets/blog/debugging-a-live-router.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/debugging-a-live-router-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
             </section>
             <div class="blog-reading-layout">
                 <aside class="blog-reading-rail" aria-label="Article navigation">
@@ -63,7 +63,7 @@
                 <summary class="blog-article-toc-label">In this article</summary>
                 <ol>
                     <li><a href="#three-commands-for-you-full-depth-for-an-ai">Three commands for you, full depth for an AI</a></li>
-                    <li><a href="#starting-with-one-triage-screen">Starting with one triage screen</a></li>
+                    <li><a href="#start-with-a-diagnostic-snapshot">Start with a diagnostic snapshot</a></li>
                     <li><a href="#following-one-bad-configuration-reload">Following one bad configuration reload</a></li>
                     <li><a href="#checking-silent-drift-and-blocked-traffic">Checking silent drift and blocked traffic</a></li>
                     <li><a href="#when-everyone-wants-an-eta-and-you-are-staring-at-a-tac-ticket">When everyone wants an ETA and you are staring at a TAC ticket</a></li>
@@ -74,7 +74,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -84,15 +84,15 @@
 <p><em>This article was co-authored with an AI assistant. The architecture, design decisions and conclusions are mine. The assistant helped organise the material and draft the text.</em></p>
 <h2 id="three-commands-for-you-full-depth-for-an-ai">Three commands for you, full depth for an AI</h2>
 <p>Nobody wants to memorise fifteen debugging commands during an outage. On Ze, you only need to know three.</p>
-<pre><code class="language-sh">show system triage
+<pre><code class="language-sh">show system diagnostics
 show doctor
 request support archive
 </code></pre>
-<p><code>show system triage</code> prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a <code>fix</code> line naming the next command to run. <code>show doctor</code> checks configuration, runtime health and kernel drift, then prints clear next steps. <code>request support archive</code> is Ze's structured equivalent of <code>show tech-support</code>, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.</p>
+<p><code>show system diagnostics</code> prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a <code>fix</code> line naming the next command to run. <code>show doctor</code> checks configuration, runtime health and kernel drift, then prints clear next steps. <code>request support archive</code> is Ze's structured equivalent of <code>show tech-support</code>, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.</p>
 <p>Behind those three commands sit deeper tools for crash traces, bad wire packets, plugin goroutines, reload timelines, kernel drift and firewall decisions. You never have to memorise them. Tab completion and <code>fix</code> hints lead you there if you dig in by hand, and an AI assistant uses them automatically on your behalf.</p>
-<p>The <code>ze create agent skill</code> command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at <code>ze show skill ze</code> and <code>ze show skill ze-diagnostics</code>. When an assistant connects over the Model Context Protocol (MCP), Ze steers it straight to the same two places: read <code>ze://triage</code> (the live MCP resource for <code>show system triage</code>) and load <code>show skill ze-diagnostics</code>. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add <code>| json</code> or call it over MCP.</p>
-<h2 id="starting-with-one-triage-screen">Starting with one triage screen</h2>
-<p>Say a peer (<code>198.51.100.7</code>) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with <code>show system triage</code> (abridged JSON below).</p>
+<p>The <code>ze create agent skill</code> command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at <code>ze cli -c 'show skill | limit name ze'</code> and <code>ze cli -c 'show skill | limit name ze-diagnostics'</code>. When an assistant connects over the Model Context Protocol (MCP), Ze tells it to read <code>ze://diagnostics</code> and run <code>show skill | limit name ze-diagnostics</code>. The resource returns the same snapshot as <code>show system diagnostics</code>. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add <code>| json</code> or call it over MCP.</p>
+<h2 id="start-with-a-diagnostic-snapshot">Start with a diagnostic snapshot</h2>
+<p>Say a peer (<code>198.51.100.7</code>) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with <code>show system diagnostics</code> (abridged JSON below).</p>
 <pre><code class="language-json">{
   "version": { "release": "0.1.0", "commit": "e37266f20e" },
   "doctor": {
@@ -101,7 +101,7 @@ request support archive
       {
         "code": "doctor-internal-defect",
         "severity": "error",
-        "fix": "ze show crashes name crash-20261127-221403.112000000-recovered.log"
+        "fix": "ze show crashes | limit name crash-20261127-221403.112000000-recovered.log"
       }
     ]
   },
@@ -126,8 +126,8 @@ request support archive
 </code></pre>
 <p>The recent logs come from a dedicated warning-and-error ring that routine <code>info</code> messages cannot push out. If any part of the router cannot answer, that section returns <code>available: false</code> instead of an empty list. Neither a tired human nor an AI can mistake missing data for a healthy box.</p>
 <p>Two short commands then pull the crash stack and the exact BGP packet that triggered it, without waiting on <code>tcpdump</code>:</p>
-<pre><code class="language-sh">show crashes name crash-20261127-221403.112000000-recovered.log
-show system bad-packets | protocol bgp
+<pre><code class="language-sh">show crashes | limit name crash-20261127-221403.112000000-recovered.log
+show system bad-packets | limit protocol bgp
 </code></pre>
 <p>The second command prints the peer IP, message type, capture time, what Ze did with the packet, the reason and the raw hex bytes.</p>
 <pre><code class="language-json">{
@@ -152,18 +152,18 @@ show system bad-packets | protocol bgp
 <h2 id="following-one-bad-configuration-reload">Following one bad configuration reload</h2>
 <p>Every operator knows the familiar dread of committing a change on a remote router and watching the CLI freeze for three seconds. For a brief moment you wonder whether the reload is slow or you have just cut off your own SSH session and booked a drive to the datacentre. That moment is why network engineers love <code>commit confirmed</code> so much (<a href="../one-engine-any-plugin/">One configuration engine, many protocols</a>).</p>
 <p>Even when the prompt returns, a failed or slow reload on an ordinary router leaves clues scattered across syslog, audit logs and error messages. Lining up timestamps by eye while live routing chatter scrolls past wastes time.</p>
-<p>Ze tags every command and reload with a short ID, such as <code>op-42</code>, and writes that ID into its logs, events, errors, audit trail and reload history. <code>show system reload history</code> lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its <code>operation-id</code>. Say <code>firewall</code> rejected the reload under <code>op-42</code>. Adding <code>| operation op-42</code> filters every other view to that one reload.</p>
-<pre><code class="language-sh">show log recent | operation op-42
-show event recent | operation op-42
-show errors | operation op-42
-show audit | operation op-42
+<p>Ze tags every command and reload with a short ID, such as <code>op-42</code>, and writes that ID into its logs, events, errors, audit trail and reload history. <code>show system reload history</code> lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its <code>operation-id</code>. Say <code>firewall</code> rejected the reload under <code>op-42</code>. Adding <code>| limit operation op-42</code> filters every other view to that one reload.</p>
+<pre><code class="language-sh">show log recent | limit operation op-42
+show event recent | limit operation op-42
+show errors | limit operation op-42
+show audit | limit operation op-42
 </code></pre>
-<p>Over MCP, the assistant sends the same filter as structured data (<code>pipe: [{"name": "operation", "args": ["op-42"]}]</code>). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.</p>
+<p>Over MCP, the assistant sends the same filter as structured data (<code>pipe: [{"name": "limit", "args": ["operation", "op-42"]}]</code>). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.</p>
 <h2 id="checking-silent-drift-and-blocked-traffic">Checking silent drift and blocked traffic</h2>
 <p>The most frustrating incidents produce no panics and no error logs. A customer reports that HTTPS to a server is timing out, or routes stop matching policy. Two days earlier, someone flushed an nftables table or deleted a kernel route by hand. Linux offers <code>nft monitor trace</code> and <code>ip route get</code>, yet both need shell access, and live <code>nftrace</code> means adding trace rules on a busy router.</p>
 <p>Ze gives you two read-only checks over CLI and MCP.</p>
 <p>First, <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/production-diagnostics.md" target="_blank" rel="noopener"><code>show system drift</code></a> asks the firewall, kernel route (<code>fib-kernel</code>) and interface plugins to compare what Ze intends against what is programmed in the kernel, without changing a rule or route. <code>show doctor</code> runs the same check under <code>doctor-dataplane-drift</code>. If someone flushed one of Ze's <code>ze_</code>-prefixed nftables tables by hand, one command spots it.</p>
-<pre><code class="language-sh">show system drift | subsystem firewall
+<pre><code class="language-sh">show system drift | limit subsystem firewall
 </code></pre>
 <pre><code class="language-json">{
   "status": "drifted",
@@ -195,11 +195,11 @@ show audit | operation op-42
 <p>Every network engineer has lived through the worst version of an outage. Service is down and you genuinely do not understand why. Colleagues keep asking when customers will be back online, which is fair because customers are asking them too. At that point, opening a vendor TAC case often feels like the only option left.</p>
 <p>When you cannot spot the cause, the default move is to dump everything the router can print (<code>show tech</code> and several terminal captures). You upload the whole pile to TAC, and then reboot. The needle is buried somewhere in that haystack. When a support engineer picks up the ticket, the first reply often asks for outputs from a log buffer that rolled over twenty minutes earlier or vanished on reboot. Worse, an hour later you sometimes find out the outage came from a silly misconfiguration that nobody spotted.</p>
 <p>What you wanted in that moment was a senior colleague with experience sitting beside you. Someone to narrow the problem down by dichotomy, halving the search space step by step until you find the cause. First rule out config versus kernel, then the core daemon versus one plugin, then a missing table versus a shadowed rule.</p>
-<p>Ze's diagnostic commands and built-in <code>ze-diagnostics</code> skill let an AI assistant run that read-only elimination pass. It starts from <code>show system triage</code>, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, <code>show firewall trace</code>, <code>show rib bgp | best | reason</code>, <code>show policy test</code> or <code>show config validation</code> with <code>ze config fix --plan</code> points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.</p>
+<p>Ze's diagnostic commands and built-in <code>ze-diagnostics</code> skill let an AI assistant run that read-only elimination pass. It starts from <code>show system diagnostics</code>, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, <code>show firewall trace</code>, <code>show rib bgp | best | reason</code>, <code>show policy test</code> or <code>show config validation</code> with <code>ze config fix --plan</code> points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.</p>
 <p>Sometimes that elimination shows a real bug in Ze or a failure nobody recognises. In that case, the router keeps enough evidence so you can restore service first and help us fix the bug afterwards. Once service is stable, <code>request support archive</code> (<a href="https://github.com/ze-software/ze/blob/main/internal/core/supportreg/registry.go" target="_blank" rel="noopener"><code>internal/core/supportreg</code></a>) packages everything we need in one command with no arguments.</p>
 <pre><code class="language-sh">request support archive
 </code></pre>
-<p>It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under <code>support/archive/&lt;name&gt;</code> and returns an <code>archive-key</code> you can fetch with <code>show data cat &lt;key&gt;</code>.</p>
+<p>It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under <code>support/archive/&lt;name&gt;</code> and returns an <code>archive-key</code> you can fetch with <code>show data cat | limit key &lt;key&gt;</code>.</p>
 <h2 id="designing-for-real-operations">Designing for real operations</h2>
 <p><a href="../fault-isolation-and-live-diagnostics/">How Ze isolates faults and keeps diagnostics alive</a> explains how Ze keeps the router running during a fault and keeps these commands responsive when a lock or plugin hangs.</p>
 <p>Tools that feel natural at two in the morning are hard to get right from a lab alone, so we could really use your help. If you have a spare lab instance, try running <code>ze create agent skill</code>, breaking a table or route on purpose and asking your AI assistant what changed. If the output confuses you or misses something you look for during an outage, please come tell us on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a> or open an <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">issue</a>. Your day-to-day experience is what makes Ze better.</p>
@@ -217,7 +217,7 @@ show audit | operation op-42
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 November 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 27 November 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

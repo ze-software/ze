@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>MCP Tasks - Ze</title>
+        <meta name="description" content="Ze documentation: guide/mcp/tasks.md" />
+        <meta property="og:title" content="MCP Tasks - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/mcp/tasks.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="MCP Tasks - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/mcp/tasks.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/mcp/tasks/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/mcp/tasks/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="mcp-tasks">MCP Tasks</h1>
+    <p>Some Ze commands take a long time: streaming monitors, full RIB dumps, pings and
+traceroutes. Ze does not hold an HTTP request open for the whole run. Ze answers
+those calls with a <strong>task handle</strong>, and the client polls for the result.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#the-server-decides-not-the-client">The server decides, not the client</a></li>
+<li><a href="#declaring-the-extension">Declaring the extension</a>
+<ol>
+<li><a href="#if-you-do-not-declare-it">If you do not declare it</a></li>
+</ol></li>
+<li><a href="#creating-a-task">Creating a task</a></li>
+<li><a href="#polling">Polling</a></li>
+<li><a href="#task-state-machine">Task state machine</a></li>
+<li><a href="#updating-a-task">Updating a task</a></li>
+<li><a href="#cancellation">Cancellation</a></li>
+<li><a href="#identity-scoping">Identity scoping</a></li>
+<li><a href="#limits">Limits</a>
+<ol>
+<li><a href="#the-execution-deadline">The execution deadline</a></li>
+</ol></li>
+<li><a href="#what-changed-from-2025-11-25">What changed from 2025-11-25</a></li>
+<li><a href="#known-limitations">Known limitations</a></li>
+</ol></details></nav><div class="doc-body">
+<p>This is the <code>io.modelcontextprotocol/tasks</code> extension. Tasks were an
+experimental part of the core protocol in <code>2025-11-25</code>. In <code>2026-07-28</code> they are
+an optional extension, and both the negotiation and the method set changed.</p>
+<h2 id="the-server-decides-not-the-client">The server decides, not the client</h2>
+<p>This is the change most likely to surprise you if you used the earlier revision.</p>
+<p>There is no per-call opt-in. A client no longer passes <code>task: {}</code> on a
+<code>tools/call</code> to request background execution. Instead the <strong>server</strong> decides, <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
+per tool, from the <code>ze:task-support</code> annotation on the command's YANG. The
+client declares once per request that it understands task handles, and then
+handles whichever result shape arrives.</p>
+<table>
+<thead>
+<tr>
+<th>Annotation</th>
+<th>What the server does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>required</code></td>
+<td>Always returns a task handle (to a client that declared the extension)</td>
+</tr>
+<tr>
+<td><code>forbidden</code></td>
+<td>Never returns a task handle. The call runs synchronously</td>
+</tr>
+<tr>
+<td><code>optional</code> (default)</td>
+<td>The call runs synchronously</td>
+</tr>
+</tbody>
+</table>
+<p><code>forbidden</code> is a safety property, not a formality. It marks the commands that
+mutate state: <code>clear bgp rib in</code>, <code>clear bgp rib out</code>, <code>request bgp rib inject</code>
+and <code>request bgp rib withdraw peer</code>. And it is why the server-directed rule never
+moves a route injection into the background.</p>
+<p>When a tool groups several commands, a single <code>forbidden</code> action makes the whole
+group forbidden. The precedence fails closed. One long command that runs
+synchronously is the cost of a wrong verdict that way. An auto-tasked mutation
+is the cost of a wrong verdict the other way.</p>
+<h2 id="declaring-the-extension">Declaring the extension</h2>
+<p>Extension support is declared per request, in the <code>_meta</code> block every
+<code>2026-07-28</code> request carries, under the <code>extensions</code> key:</p>
+<pre><code class="language-json">{
+  "_meta": {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {
+      "extensions": {
+        "io.modelcontextprotocol/tasks": {}
+      }
+    }
+  }
+}
+</code></pre>
+<p>The bare <code>tasks</code> member that <code>2025-11-25</code> used is <strong>not</strong> accepted. <code>tasks</code> is
+not a member of <code>ClientCapabilities</code> in this revision. A server that honored the
+old spelling would push an unsolicited task handle at a client. That client only
+ever agreed to the older, client-directed model.</p>
+<p>The server advertises the same identifier in <code>server/discover</code>:</p>
+<pre><code class="language-json">{
+  "capabilities": {
+    "tools": {},
+    "resources": {},
+    "extensions": {
+      "io.modelcontextprotocol/ui": {},
+      "io.modelcontextprotocol/tasks": {}
+    }
+  }
+}
+</code></pre>
+<p>That advertisement is load-bearing. A client's set of legal <code>resultType</code> values
+is the core set plus the values that server-advertised extensions contribute.
+<code>resultType: "task"</code> is therefore interpretable only because this row is present.</p>
+<h3 id="if-you-do-not-declare-it">If you do not declare it</h3>
+<p>Your call still works. A client that has not adopted the extension gets the
+ordinary synchronous result, with <code>resultType: "complete"</code>. The command runs,
+and it holds the request open for its duration.</p>
+<p>The extension is an optimization over a synchronous call, never a precondition
+for the work. Refusing the call instead would make every <code>required</code> command
+unreachable to any client that has not adopted an optional extension.</p>
+<p>The <code>tasks/*</code> methods themselves are a different matter. Those methods <em>are</em> the
+extension. A call to one from a client that did not declare the extension is
+refused with <code>-32021</code> (<code>MissingRequiredClientCapability</code>) and HTTP 400. The
+refusal carries <code>data.requiredCapabilities</code>, which names the extension.</p>
+<h2 id="creating-a-task">Creating a task</h2>
+<p>Nothing special: an ordinary <code>tools/call</code>. <!-- doc-links: ignore (JSON-RPC method name, not a path) --></p>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "ze_request_subscribe",
+    "arguments": { "event": "update" },
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": {
+        "extensions": { "io.modelcontextprotocol/tasks": {} }
+      }
+    }
+  }
+}
+</code></pre>
+<p>Because <code>request subscribe</code> is annotated <code>required</code>, the server registers a task,
+starts a worker, and answers immediately with a <code>CreateTaskResult</code>:</p>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "resultType": "task",
+    "taskId": "aBc123...",
+    "status": "working",
+    "ttlMs": 300000,
+    "pollIntervalMs": 1000,
+    "_meta": {
+      "io.modelcontextprotocol/serverInfo": { "name": "ze-mcp", "version": "2.0.0" }
+    }
+  }
+}
+</code></pre>
+<p><code>ttlMs</code> is how long the terminal result is retained once the task finishes.
+<code>pollIntervalMs</code> is how often to poll, and Ze derives it rather than fixes it.
+Ze caps <code>pollIntervalMs</code> at half the TTL. A client that obeys the hint therefore
+polls at least twice inside the retention window, and it cannot sleep past its
+own result.</p>
+<p>The task is registered before the response is written, so a client that polls
+the instant it reads the handle always finds it.</p>
+<h2 id="polling">Polling</h2>
+<p><code>tasks/get</code> is the only way to observe a task. This revision has no
+server-to-client stream on this transport, so nothing is pushed.</p>
+<pre><code class="language-json">{ "jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": { "taskId": "aBc123..." } }
+</code></pre>
+<p>A working task reports its status and nothing else. A <strong>terminal</strong> task carries
+its outcome in the same response: <code>result</code> when it completed, <code>error</code> when it
+failed.</p>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "resultType": "complete",
+    "taskId": "aBc123...",
+    "status": "completed",
+    "result": { "content": [ { "type": "text", "text": "..." } ] }
+  }
+}
+</code></pre>
+<p>That is why there is no <code>tasks/result</code>: the payload rides on the poll. Ze stores
+the result before the state goes terminal. A client that sees <code>completed</code> and
+reads <code>result</code> from the same response can never observe a finished task with an
+empty payload.</p>
+<h2 id="task-state-machine">Task state machine</h2>
+<pre><code>working -&gt; completed   (dispatch succeeded)
+working -&gt; failed      (dispatch returned an error, or the execution deadline expired)
+working -&gt; cancelled   (client called tasks/cancel)
+</code></pre>
+<p>All three are terminal sinks, and a terminal task never transitions again.</p>
+<p>The extension defines a fifth state, <code>input_required</code>, for a task whose work
+needs more information mid-flight. Ze cannot enter it -- see
+<a href="#known-limitations">Known limitations</a>.</p>
+<h2 id="updating-a-task">Updating a task</h2>
+<p><code>tasks/update</code> is the client-to-server direction the extension adds, for
+answering a task's outstanding input requests.</p>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tasks/update",
+  "params": { "taskId": "aBc123...", "inputResponses": { } }
+}
+</code></pre>
+<p>Ze verifies you own the task and acknowledges with an empty result. Ze ignores
+any <code>inputResponses</code> keys. Ze raises no input requests, so there is nothing for
+those keys to satisfy. And the extension requires a server to tolerate unknown
+or already-satisfied keys, not reject them.</p>
+<p>The <code>taskId</code> is not tolerated the same way. It is the one thing the handler acts
+on, so the handler rejects an unknown or foreign id first, and reads nothing
+else.</p>
+<h2 id="cancellation">Cancellation</h2>
+<pre><code class="language-json">{ "jsonrpc": "2.0", "id": 4, "method": "tasks/cancel", "params": { "taskId": "aBc123..." } }
+</code></pre>
+<p>Cancellation is cooperative: the worker's context is canceled and the task
+transitions to <code>cancelled</code>. Canceling a task that already reached a terminal
+state is a no-op -- it keeps the state it reached, and its result is not
+destroyed.</p>
+<p>Ze acknowledges with an empty result, exactly as it does for <code>tasks/update</code>. It
+deliberately does not report the resulting state. Cancellation is cooperative,
+so a status read at acknowledgement time can be stale before you parse it.
+<code>tasks/get</code> is the call that answers "what state is it in now".</p>
+<h2 id="identity-scoping">Identity scoping</h2>
+<p>A task belongs to the authenticated principal that created it. <code>tasks/get</code>,
+<code>tasks/update</code> and <code>tasks/cancel</code> all reject a cross-principal lookup with a
+uniform "not found". That answer is identical to the answer an id that never
+existed gets. A caller therefore cannot use the reply to probe for another
+principal's task ids.</p>
+<p>Identity comes from the per-request authenticator, never from a request body
+field. Because it is re-derived per request rather than bound to a session, any
+later request authenticating as the same principal sees the same tasks.</p>
+<p>Under <code>auth-mode secret</code> every caller shares one secret and is the same
+principal, so one caller can see the tasks of another. Use <code>secret-list</code> or
+<code>oauth</code> if isolation matters.</p>
+<p>There is no way to enumerate tasks. <code>tasks/list</code> was removed in this revision,
+so a client tracks the ids it was given.</p>
+<h2 id="limits">Limits</h2>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Default</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Concurrent tasks per principal</td>
+<td>8</td>
+<td><code>TaskRegistryConfig.MaxConcurrent</code></td>
+</tr>
+<tr>
+<td>Retained terminal tasks per principal</td>
+<td>128</td>
+<td><code>TaskRegistryConfig.MaxTerminal</code></td>
+</tr>
+<tr>
+<td>Terminal result retention (TTL)</td>
+<td>5 minutes, clamped to 1s..1h</td>
+<td><code>TaskRegistryConfig.TTL</code></td>
+</tr>
+<tr>
+<td>Worker execution deadline</td>
+<td>10 minutes</td>
+<td><code>TaskRegistryConfig.ExecDeadline</code></td>
+</tr>
+</tbody>
+</table>
+<p>Exceeding the concurrency cap returns <code>-32602 task concurrency cap reached</code>.</p>
+<p>These are Go fields on <code>StreamableConfig.Tasks</code> that nothing in production
+populates. There is no YANG leaf and no environment variable for any of them.</p>
+<h3 id="the-execution-deadline">The execution deadline</h3>
+<p>Every worker runs under a server-side deadline. Past it, the registry forces the
+task terminal with a <code>failed</code> status and an error naming the deadline, releasing
+the concurrency slot it held.</p>
+<p>The deadline is a liveness bound, not a retention one, and it is why Ze lost
+nothing when the revision removed sessions. The TTL sweep only deletes tasks
+that already reached a terminal state, so it cannot see a worker that never
+returns. Under the earlier revision the session reaper was the only thing that
+forced such a worker terminal.</p>
+<p>The registry cannot rely on a canceled worker context either, because a wedged
+dispatch can miss the cancellation. The registry therefore transitions the entry
+whether or not the goroutine ever returns.</p>
+<h2 id="what-changed-from-2025-11-25">What changed from <code>2025-11-25</code></h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>2025-11-25</code></th>
+<th><code>2026-07-28</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Negotiation</td>
+<td><code>capabilities.tasks = {}</code> at <code>initialize</code>, held as session state</td>
+<td><code>extensions["io.modelcontextprotocol/tasks"]</code> on every request</td>
+</tr>
+<tr>
+<td>Who decides</td>
+<td>The client, per call, via <code>params.task</code></td>
+<td>The server, per tool, from <code>ze:task-support</code></td>
+</tr>
+<tr>
+<td>Creation result</td>
+<td><code>{"taskId":..., "status":...}</code></td>
+<td><code>resultType: "task"</code> with <code>ttlMs</code> and <code>pollIntervalMs</code></td>
+</tr>
+<tr>
+<td>Fetch result</td>
+<td><code>tasks/result</code> (blocking)</td>
+<td>Removed. Poll <code>tasks/get</code>. Terminal states carry <code>result</code> or <code>error</code></td>
+</tr>
+<tr>
+<td>Enumerate</td>
+<td><code>tasks/list</code></td>
+<td>Removed</td>
+</tr>
+<tr>
+<td>Mid-flight input</td>
+<td>--</td>
+<td><code>tasks/update</code> (Ze implements it, see below)</td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>Session and identity</td>
+<td>Principal only</td>
+</tr>
+<tr>
+<td>Status push</td>
+<td><code>notifications/tasks/status</code> on the GET stream</td>
+<td>Removed with the stream. Polling is the default</td>
+</tr>
+</tbody>
+</table>
+<p><code>tasks/list</code> and <code>tasks/result</code> are now unknown methods: HTTP 404 with <code>-32601</code>.</p>
+<h2 id="known-limitations">Known limitations</h2>
+<p><strong><code>notifications/tasks</code> is not implemented.</strong> The extension can deliver status
+notifications over a <code>subscriptions/listen</code> stream, which Ze does not implement.
+Polling is the specification's default and is what Ze does.</p>
+<p><strong>The <code>input_required</code> state is not implemented.</strong> The extension defines it as a
+state a server <strong>MAY</strong> enter, and Ze cannot enter it. The <code>ze:task-support</code>
+annotation decides task eligibility. Every annotated command dispatches through
+a path that never elicits. And the task worker is deliberately handed a zero
+capability set, so an elicitation degrades to a missing-argument error, not an
+interim result. The state would be dead code.</p>
+<p><code>tasks/update</code> is implemented in full regardless. For a server that raises no
+input requests, the extension's own tolerance rule is the complete
+implementation. That rule is: verify ownership, acknowledge empty, and ignore
+unknown keys.</p>
+<p>The trigger that brings the state back: a command annotated <code>ze:task-support required</code> gains an elicitation, or a handcrafted tool that elicits becomes
+task-eligible. At that point <code>input_required</code>, an <code>inputRequests</code> payload on
+<code>tasks/get</code>, and real <code>inputResponses</code> matching in <code>tasks/update</code> all become
+reachable and must be implemented together.</p>
+<p><strong>Task limits have no operator surface.</strong> See the table above.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../../features/#feature-mcp">
+                        <span class="page-sidebar-link-label">MCP Integration</span>
+                        <small>Connect an AI client to Ze to inspect routes and run commands.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guide</h2>
+                    <a class="page-sidebar-link" href="../overview/">
+                        <span class="page-sidebar-link-label">MCP Integration guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

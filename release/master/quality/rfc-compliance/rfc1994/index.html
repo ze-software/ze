@@ -1,0 +1,1284 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 1994 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 1994: PPP Challenge Handshake Authentication Protocol (CHAP). 16 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 1994 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 1994: PPP Challenge Handshake Authentication Protocol (CHAP). 16 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 1994 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 1994: PPP Challenge Handshake Authentication Protocol (CHAP). 16 mandatory requirements included in automatic checks, 2 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc1994/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc1994/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">PPP CHAP (MD5)</span>
+    <h1 id="rfc-detail-title">RFC 1994 - PPP Challenge Handshake Authentication Protocol (CHAP)</h1>
+    <p>Every requirement listed for RFC 1994, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>5</strong><b>of 16 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>9</strong><b>of 16 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 16 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 16 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>40</strong><b>40 of 41 tests linked to requirements, 1 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>2</strong><b>of 16 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 16 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 16 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>16</strong><b>of 28 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 16 mandatory requirements: they add up to 16. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>PPP CHAP (MD5)</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>28</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>16</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>2</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>41</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>41</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>15</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>40</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc1994.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc1994.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc1994.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: PPP CHAP-MD5 (RFC 1994): authenticator (LNS) + peer (PPPoE client); 5 MET (auth-protocol advertise, Success/Failure per comparison, match-&gt;Success, mismatch-&gt;Failure, peer Response) + 9 single-polarity positive (Challenge Code 1, changing Identifier/Value, echoed Identifier, repeated-Response tolerance, other-phase discard, Message-independence, interop) + 3 gap (no Challenge retransmit, no repeated-Response replay, no 1-octet secret minimum)</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> PPP CHAP (MD5)</p>
+<p><strong>Test verification:</strong> 14 of 16 MUST proven</p>
+<p><strong>Evidence:</strong> unit 14</p>
+<p><strong>Unmet:</strong> RFC1994-2.3-1, RFC1994-4.1-9</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>5</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>11</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>16</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (5):</strong> <a href="#rfc1994-1-1"><code>RFC1994-1-1</code></a>, <a href="#rfc1994-4.1-3"><code>RFC1994-4.1-3</code></a>, <a href="#rfc1994-4.2-1"><code>RFC1994-4.2-1</code></a>, <a href="#rfc1994-4.2-2"><code>RFC1994-4.2-2</code></a>, <a href="#rfc1994-4.1-4"><code>RFC1994-4.1-4</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (11):</strong> <a href="#rfc1994-4.1-1"><code>RFC1994-4.1-1</code></a>, <a href="#rfc1994-4.1-2"><code>RFC1994-4.1-2</code></a>, <a href="#rfc1994-4.1-5"><code>RFC1994-4.1-5</code></a>, <a href="#rfc1994-4.1-6"><code>RFC1994-4.1-6</code></a>, <a href="#rfc1994-4.1-7"><code>RFC1994-4.1-7</code></a>, <a href="#rfc1994-4.2-3"><code>RFC1994-4.2-3</code></a>, <a href="#rfc1994-4.1-8"><code>RFC1994-4.1-8</code></a>, <a href="#rfc1994-4.1-9"><code>RFC1994-4.1-9</code></a>, <a href="#rfc1994-4.1-10"><code>RFC1994-4.1-10</code></a>, <a href="#rfc1994-2.3-1"><code>RFC1994-2.3-1</code></a>, <a href="#rfc1994-4.2-4"><code>RFC1994-4.2-4</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc1994:must">Ze verified 14, Not built 2</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc1994:overview">Ze MUST verified 14, SHOULD verified 2, Not assessed 10, Not built 2</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc1994:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc1994:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc1994:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc1994:must.total">16</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc1994:must.kept">16</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc1994:must.ze-proven">14</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc1994:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc1994:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc1994:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc1994:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc1994:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc1994:must.not-built">2</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc1994:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc1994:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc1994:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc1994:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc1994:should.total">12</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc1994:should.proven">2</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc1994:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc1994:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc1994:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc1994:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc1994:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc1994:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc1994:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc1994:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc1994:should.not-assessed">10</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc1994:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-1-1">RFC1994-1-1</code></td><td colspan="3"><span class="rfc-subject">If authentication of the link is desired, an implementation MUST specify the Authentication-Protocol Configuration Option during Link Establishment phase. (Section 1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L694" title="internal/component/l2tp/ppp/auth_dispatch_test.go" target="_blank" rel="noopener"><code>TestLocalCONFREQAdvertisesAuthMethod</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L155" title="internal/component/l2tp/ppp/auth_dispatch_test.go" target="_blank" rel="noopener"><code>TestAuthProtoRejectClearsMethod</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-1">RFC1994-4.1-1</code></td><td colspan="3"><span class="rfc-subject">The authenticator MUST transmit a CHAP packet with the Code field set to 1 (Challenge). (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L385" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> runCHAPAuthPhase always frames and writes a CHAP Challenge with Code=1 as its first wire act, through waitCHAPLike&#39;s first call of sendCHAPChallenge, with no must-not-challenge branch (internal/component/l2tp/ppp/chap.go:242-244, :144-146)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-2">RFC1994-4.1-2</code></td><td colspan="3"><span class="rfc-subject">Additional Challenge packets MUST be sent until a valid Response packet is received, or an optional retry counter expires. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_retransmit_test.go#L98" title="internal/component/l2tp/ppp/rfc1994_chap_retransmit_test.go" target="_blank" rel="noopener"><code>TestCHAPChallengeRetransmittedUntilResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> waitCHAPLike sends a new Challenge every restart interval until a matching Response or the chapChallengeMax retry counter, so there is no must-not-retransmit branch to negate (internal/component/l2tp/ppp/auth.go:554-572)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-3">RFC1994-4.1-3</code></td><td colspan="3"><span class="rfc-subject">Based on this comparison, the authenticator MUST send a Success or Failure packet (described below). (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L386" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L168" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L521" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L185" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.2-1">RFC1994-4.2-1</code></td><td colspan="3"><span class="rfc-subject">If the Value received in a Response is equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 3 (Success). (Section 4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L387" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L46" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Accept</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L166" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L522" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L81" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Reject</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L184" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.2-2">RFC1994-4.2-2</code></td><td colspan="3"><span class="rfc-subject">If the Value received in a Response is not equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 4 (Failure) (§4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L523" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L83" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Reject</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L183" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L49" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Accept</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L167" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-4">RFC1994-4.1-4</code></td><td colspan="3"><span class="rfc-subject">Whenever a Challenge packet is received, the peer MUST transmit a CHAP packet with the Code field set to 2 (Response). (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L22" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L196" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994IPCPWindowChallengeAnswered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L60" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994NetworkPhaseChallengeAnswered</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L66" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994PeerTransmitsResponseForEveryChallenge</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L60" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponseMalformed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L238" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994IPCPWindowNoResponseWithoutChallenge</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L103" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994NetworkPhaseNoResponseWithoutChallenge</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L95" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994PeerSendsNoResponseWithoutChallenge</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-5">RFC1994-4.1-5</code></td><td colspan="3"><span class="rfc-subject">The Identifier field MUST be changed each time a Challenge is sent. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L842" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPIdentifierMonotonic</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L887" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPIdentifierWraps</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> sendCHAPChallenge increments the per-session chapIdentifier for every Challenge it sends, retransmissions included, so no send path reuses an Identifier to form a negative (internal/component/l2tp/ppp/chap.go:240-243)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-6">RFC1994-4.1-6</code></td><td colspan="3"><span class="rfc-subject">The Response Identifier MUST be copied from the Identifier field of the Challenge which caused the Response. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L24" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the peer copies the received Challenge&#39;s Identifier byte into the Response header, asserted directly with no rejecting counterpart (internal/component/l2tp/pppoeclient/session.go:400)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-7">RFC1994-4.1-7</code></td><td colspan="3"><span class="rfc-subject">The Challenge Value MUST be changed each time a Challenge is sent. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L959" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPChallengeRandom</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> sendCHAPChallenge draws a fresh 16-octet value from crypto/rand for every Challenge, retransmissions included (internal/component/l2tp/ppp/chap.go:219-225, :235)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.2-3">RFC1994-4.2-3</code></td><td colspan="3"><span class="rfc-subject">The Identifier field MUST be copied from the Identifier field of the Response which caused this reply. (Section 4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L524" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L388" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> waitCHAPResponse only returns a Response whose Identifier equals the outstanding Challenge Identifier, and runCHAPAuthPhase writes Success/Failure with that same Identifier (internal/component/l2tp/ppp/chap.go:296-298, auth.go:318-323)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-8">RFC1994-4.1-8</code></td><td colspan="3"><span class="rfc-subject">Implementation Notes: Because the Success might be lost, the authenticator MUST allow repeated Response packets during the Network-Layer Protocol phase after completing the Authentication phase. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go#L452" title="internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go" target="_blank" rel="noopener"><code>TestCHAPRepeatedResponseAfterSuccessKeepsSessionUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> a CHAP Response arriving in the main loop after auth completes hits the frame-dispatch default and is dropped without terminating the session, so repeated Responses are tolerated (internal/component/l2tp/ppp/session_run.go:681-683)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-9">RFC1994-4.1-9</code></td><td colspan="3"><span class="rfc-subject">To prevent discovery of alternative Names and Secrets, any Response packets received having the current Challenge Identifier MUST return the same reply Code previously returned for that specific Challenge (§4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze caches no per-Challenge reply Code and does not re-send the prior Success/Failure for a repeated Response; it silently drops it (internal/component/l2tp/ppp/session_run.go:681-683; no reply-Code cache in runCHAPAuthPhase)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-10">RFC1994-4.1-10</code></td><td colspan="3"><span class="rfc-subject">Any Response packets received during any other phase MUST be silently discarded. (Section 4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go#L247" title="internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseOutsideAuthPhaseSilentlyDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> outside an active auth-wait a CHAP Response is silently dropped by the frame-dispatch default, and during a wait a Response whose Identifier does not match is silently discarded and the wait continues (internal/component/l2tp/ppp/session_run.go:681-683, auth.go:318-322)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2.3-1">RFC1994-2.3-1</code></td><td colspan="3"><span class="rfc-subject">The CHAP algorithm requires that the length of the secret MUST be at least 1 octet. (Section 2.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the CHAP shared secret (authlocal user password) has no minimum-length constraint, so an empty password is accepted and fed to the MD5 hash without rejection (internal/component/l2tp/plugins/authlocal/auth.go:94-99; empty password stored in register.go)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.2-4">RFC1994-4.2-4</code></td><td colspan="3"><span class="rfc-subject">It is intended to be human readable, and MUST NOT affect operation of the protocol. (Section 4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go#L39" title="internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go" target="_blank" rel="noopener"><code>TestCHAPSuccessMessageDoesNotAffectOutcome</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L118" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994FailureMessageDoesNotAffectOutcome</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{single-polarity}:</strong> the peer branches only on the Success/Failure Code (3 succeed, 4 fail) and never reads or acts on the Message field (internal/component/l2tp/pppoeclient/session.go::runClientAuth, the case 3, 4 branch)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2-1">RFC1994-2-1</code></td><td colspan="3"><span class="rfc-subject">If the values match, the authentication is acknowledged; otherwise the connection SHOULD be terminated. (§2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L98" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPFailureTerminatesTheLink</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L135" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPSuccessKeepsTheLink</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.2-5">RFC1994-4.2-5</code></td><td colspan="3"><span class="rfc-subject">If the Value received in a Response is not equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 4 (Failure), and SHOULD take action to terminate the link. (§4.2, the SHOULD clause: the authenticator takes action to terminate the link after a Failure; the MUST clause is RFC1994-4.2-2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.2-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L93" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPFailureTerminatesTheLink</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L132" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPSuccessKeepsTheLink</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-11">RFC1994-4.1-11</code></td><td colspan="3"><span class="rfc-subject">The peer SHOULD expect Challenge packets during the Authentication phase and the Network-Layer Protocol phase. (§4.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2.3-2">RFC1994-2.3-2</code></td><td colspan="3"><span class="rfc-subject">The secret SHOULD be at least as large and unguessable as a well-chosen password. (§2.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2.3-3">RFC1994-2.3-3</code></td><td colspan="3"><span class="rfc-subject">Each challenge value SHOULD be unique, since repetition of a challenge value in conjunction with the same secret would permit an attacker to reply with a previously intercepted response. Since it is expected that the same secret MAY be used to authenticate with servers in disparate geographic regions, the challenge SHOULD exhibit global and temporal uniqueness. (§2.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2.3-4">RFC1994-2.3-4</code></td><td colspan="3"><span class="rfc-subject">Each challenge value SHOULD also be unpredictable, least an attacker trick a peer into responding to a predicted future challenge, and then use the response to masquerade as that peer to an authenticator. (§2.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2.3-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-1.2-1">RFC1994-1.2-1</code></td><td colspan="3"><span class="rfc-subject">The implementation SHOULD provide the capability of logging the error, including the contents of the silently discarded packet, and SHOULD record the event in a statistics counter. (§1.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-1.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-x-1">RFC1994-x-1</code></td><td colspan="3"><span class="rfc-subject">The secret SHOULD NOT be the same in both directions. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-x-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-2-2">RFC1994-2-2</code></td><td colspan="3"><span class="rfc-subject">This is done upon initial link establishment, and MAY be repeated anytime after the link has been established. (§2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-12">RFC1994-4.1-12</code></td><td colspan="3"><span class="rfc-subject">A Challenge packet MAY also be transmitted at any time during the Network-Layer Protocol phase to ensure that the connection has not been altered. (§4.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-13">RFC1994-4.1-13</code></td><td colspan="3"><span class="rfc-subject">For example, it MAY contain ASCII character strings or globally unique identifiers in ASN.1 syntax. (§4.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1994-4.1-14">RFC1994-4.1-14</code></td><td colspan="3"><span class="rfc-subject">reply Code previously returned for that specific Challenge (the message portion MAY be different) (§4.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1994-4.1-14">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc1994-4.1-9"><code>RFC1994-4.1-9</code></a> To prevent discovery of alternative Names and Secrets, any Response packets received having the current Challenge Identifier MUST return the same reply Code previously returned for that specific Challenge (§4.1)</td>
+<td>{gap}, no test</td>
+<td>ze caches no per-Challenge reply Code and does not re-send the prior Success/Failure for a repeated Response; it silently drops it (internal/component/l2tp/ppp/session_run.go:681-683; no reply-Code cache in runCHAPAuthPhase)</td>
+</tr>
+<tr><td><a href="#rfc1994-2.3-1"><code>RFC1994-2.3-1</code></a> The CHAP algorithm requires that the length of the secret MUST be at least 1 octet. (Section 2.3)</td>
+<td>{gap}, no test</td>
+<td>the CHAP shared secret (authlocal user password) has no minimum-length constraint, so an empty password is accepted and fed to the MD5 hash without rejection (internal/component/l2tp/plugins/authlocal/auth.go:94-99; empty password stored in register.go)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc1994-1-1"><code>RFC1994-1-1</code></a></h3>
+<p>If authentication of the link is desired, an implementation MUST specify the Authentication-Protocol Configuration Option during Link Establishment phase. (Section 1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section1, authentication desired requires the LCP Authentication-Protocol option during Link Establishment. Complete TestLocalCONFREQAdvertisesAuthMethod explicitly runs CHAP-MD5 and requires LCP Configure-Request option0xC223 with algorithm05; its PAP/MS-CHAPv2 cases separately demonstrate the shared conditional producer. Complete TestAuthProtoRejectClearsMethod and helper first observe valid offered authentication then send a canonical matching Configure-Reject; optional no-auth fallback must omit the option on the next real request. Read authMethodToLCPOptions/sendConfigureRequest/accepted-Reject adjustment: stored desire actually selects wire configuration. The negative is optional authentication being no longer desired, not acceptance of a missing required option or an invalid frame. Genuine current Driver/ownership fixtures preserve this wire path; native reobservation remains owed. Rejudged independently after full old/current tagged-unit and B private lint-proposal reads. The address-taking caller edits and immediate helper-local copies preserve every old input, wire assertion, state transition, timeout and cleanup join; the changed helpers still construct genuine Driver/request/Attempt capabilities. All tagged units were included, including inline tags. Producer behavior for this requirement is unchanged by the scoped lint packet. This pending source verdict claims neither a fresh compiler/runtime result nor a native discrimination observation; MAIN owns final source stamping and recorded cuts.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L155" title="internal/component/l2tp/ppp/auth_dispatch_test.go" target="_blank" rel="noopener"><code>TestAuthProtoRejectClearsMethod</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L694" title="internal/component/l2tp/ppp/auth_dispatch_test.go" target="_blank" rel="noopener"><code>TestLocalCONFREQAdvertisesAuthMethod</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-1"><code>RFC1994-4.1-1</code></a></h3>
+<p>The authenticator MUST transmit a CHAP packet with the Code field set to 1 (Challenge). (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.1: authenticator transmits CHAP Challenge Code1. Complete TestCHAPResponseEmitsEvent runs actual runCHAPAuthPhase over a pipe and requires first protocol0xC223, Challenge Code, legal Value-Size and fresh wire Identifier/Value before sending the matching Response. Read runCHAPAuthPhase/sendCHAPChallenge/writeCHAPChallenge: first authenticator act calls the writer with CHAPCodeChallenge, declared1. Single-positive scope is justified for an authenticator invocation with no must-not-challenge input branch; other authentication methods are distinct protocols. Suppressing/changing the first Challenge fails the direct wire assertion, not a fake request receipt. The new direct HAND_WRITTEN Code cut is authored separately and requires another judge plus actual observation; this note does not judge that cut or claim a missing record was obtained.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L385" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-2"><code>RFC1994-4.1-2</code></a></h3>
+<p>Additional Challenge packets MUST be sent until a valid Response packet is received, or an optional retry counter expires. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_retransmit_test.go#L98" title="internal/component/l2tp/ppp/rfc1994_chap_retransmit_test.go" target="_blank" rel="noopener"><code>TestCHAPChallengeRetransmittedUntilResponse</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-3"><code>RFC1994-4.1-3</code></a></h3>
+<p>Based on this comparison, the authenticator MUST send a Success or Failure packet (described below). (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.1: comparison of received Response Value with expected Value determines Success or Failure. Complete direct accepted/rejected runCHAPAuthPhase tests require corresponding Success/Failure wire Code after answering genuine requests. Those stand-in provider decisions alone are not the entire value-comparison proof: complete tagged local-verifier integration pair computes MD5(Identifier||secret||wire Challenge), sends equal versus different-secret values, routes the genuine Driver request through registered authlocal.handle/verifyCHAPMD5, and requires ProtoCHAP Success versus Failure. Read helper/pumpLocalAuth, actual constant-time verifier and CHAP reply branch: the peer value reaches the comparison and its result reaches the exact current request, not a synthetic auth slot. These distinct valid digest inputs isolate comparison rather than malformed framing; local-verifier unit pair also pins acceptance/rejection. Source semantic judgment only; historical/new records must be observed separately.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L521" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L185" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L386" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L168" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.2-1"><code>RFC1994-4.2-1</code></a></h3>
+<p>If the Value received in a Response is equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 3 (Success). (Section 4.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.2: Response Value equal to expected requires CHAP Success Code3. Complete registered-local-verifier integration pair computes a real expected MD5 from the actual Challenge and uses same versus wrong secret; equal value requires Success and explicitly rejects Failure, unequal value requires Failure and explicitly rejects Success, all under ProtoCHAP. Tagged authlocal unit pair checks actual verifier Accept polarity; complete direct runCHAPAuthPhase tests pin provider decision to Success/Failure wire branches. Read verifyCHAPMD5/handler dispatch, actual request forwarding and writeCHAPSuccess: response comparison and emitted Code are causally joined, with CHAPCodeSuccess declared3. Input buffers remain structurally valid, so verifier mismatch is not a neighbouring parser error. New immutable request forwarding does not invent authority or lose the wire check. Current native records/stamping are separate owed work.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L81" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Reject</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L522" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L184" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L46" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Accept</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L387" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L166" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.2-2"><code>RFC1994-4.2-2</code></a></h3>
+<p>If the Value received in a Response is not equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 4 (Failure) (§4.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.2: unequal Response Value requires CHAP Failure Code4. Complete real local-verifier integration rejects a digest computed with the wrong secret, requiring Failure and not Success; its equal-secret contrast requires Success and forbids Failure. Complete authlocal unit pair verifies the actual comparison result. Complete direct rejection test answers the genuinely emitted auth request false and requires Failure, original message, copied Identifier and false handler return; accepted direct path requires Success. Read constant-time verifier through registered handler/current Driver response and runCHAPAuthPhase/writeCHAPFailure, whose Code constant is4. Thus comparison, protocol framing and wire branch are independently observable; a blanket reject cannot satisfy the equal-value control. This row does not claim the separate SHOULD termination obligation or a fresh observed producer record.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L49" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Accept</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L167" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L83" title="internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go" target="_blank" rel="noopener"><code>TestLocalAuthCHAPMD5Reject</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L523" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L183" title="internal/component/l2tp/ppp/rfc1994_local_verifier_test.go" target="_blank" rel="noopener"><code>TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-4"><code>RFC1994-4.1-4</code></a></h3>
+<p>Whenever a Challenge packet is received, the peer MUST transmit a CHAP packet with the Code field set to 2 (Response). (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged after c2c098981c changed TestRFC1994IPCPWindowChallengeAnswered and TestRFC1994IPCPWindowNoResponseWithoutChallenge: each replaces a bare &lt;-done after close(stop) with a check that negotiateIPCP returned errStopDuringIPCP, the sentinel runIPCP now returns on stopCh (independent test judge approval in that commit). Re-read RFC 1994 Section 4.1 (&#39;Whenever a Challenge packet is received, the peer MUST transmit a CHAP packet with the Code field set to 2 (Response).&#39;). Every earlier assertion stays: positive, a Challenge (Identifier 0x55) received while IPCP negotiates draws exactly one CHAP packet, Code 2, Identifier 0x55, Value-Size 16, the MD5 of Identifier, secret and Challenge value, and Name &#39;user&#39;, with negotiation still running before stop; negative, a Code 2 and a Code 5 CHAP packet draw no CHAP packet (len == 0). The new check adds that negotiation ended only through the stop, so neither test can pass on a negotiateIPCP that returned early for another reason. The network-phase pair (keepaliveLoop), the Authentication-phase pair (TestRFC1994PeerTransmitsResponseForEveryChallenge: two Challenges 0x42/0x43 draw two Code 2 packets with their Identifiers; TestRFC1994PeerSendsNoResponseWithoutChallenge: Code 2 and Code 5 draw none) and the buildCHAPResponse pair are byte-identical.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L238" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994IPCPWindowNoResponseWithoutChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L103" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994NetworkPhaseNoResponseWithoutChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L95" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994PeerSendsNoResponseWithoutChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L60" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponseMalformed</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L196" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994IPCPWindowChallengeAnswered</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L60" title="internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go" target="_blank" rel="noopener"><code>TestRFC1994NetworkPhaseChallengeAnswered</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L66" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994PeerTransmitsResponseForEveryChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L22" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponse</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-5"><code>RFC1994-4.1-5</code></a></h3>
+<p>The Identifier field MUST be changed each time a Challenge is sent. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a Challenge sent with the previous Challenge&#39;s Identifier. TestCHAPIdentifierMonotonic seeds the counter with the Identifier the first Challenge carried and asserts the next Challenge&#39;s differs (and is +1); TestCHAPIdentifierWraps asserts 0xFF moves to 0x00. A runCHAPAuthPhase that did not advance the counter turns both red. Single-polarity marker.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L842" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPIdentifierMonotonic</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L887" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPIdentifierWraps</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-6"><code>RFC1994-4.1-6</code></a></h3>
+<p>The Response Identifier MUST be copied from the Identifier field of the Challenge which caused the Response. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a Response whose Identifier is not the Challenge&#39;s. TestBuildCHAPResponse passes a Challenge with Identifier 0x42 and asserts resp[1] == 0x42, red on any other value; buildCHAPResponse is what session.go calls with the received Challenge. Single-polarity marker.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L24" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestBuildCHAPResponse</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-7"><code>RFC1994-4.1-7</code></a></h3>
+<p>The Challenge Value MUST be changed each time a Challenge is sent. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a Challenge Value reused across Challenges. TestCHAPChallengeRandom runs runCHAPAuthPhase twice and asserts the two wire Values differ, red on a constant Value. Single-polarity marker.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L959" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPChallengeRandom</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.2-3"><code>RFC1994-4.2-3</code></a></h3>
+<p>The Identifier field MUST be copied from the Identifier field of the Response which caused this reply. (Section 4.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.2: the Success or Failure Identifier must be copied from the triggering Response. Read the complete actual TestCHAPResponseEmitsEvent: it obtains actual Challenge identifier, sends matching Response and after a genuine accepted auth request requires Success with that identifier. Read complete TestCHAPRejectWritesFailure: its unchanged body sends a distinct valid matching Response, answers the genuine emitted request false and requires Failure with payload[1]==challengeID. MAIN independently approved and applied the exact tag: a rejected Response produces Failure with the Response Identifier. Both outcome branches are now explicitly linked, unlike the earlier sole Success cover; no assertion/body was changed or invented. Read runCHAPAuthPhase, waitCHAPLike matching-ID filtering, writeCHAPSuccess and writeCHAPFailure: each writer receives the actual accepted Response identifier. Single-positive annotation is justified because both valid reply outcomes must echo that identifier, and a mismatched peer Response is discarded before creating a reply rather than becoming a conforming negative input. This semantic audit does NOT judge this author&#39;s HAND_WRITTEN cuts/tag proposal and does NOT claim the new actual record exists: independent break review and MAIN clean GREEN/named-unit RED for BOTH Success/Failure direct covers remain required before stamping.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L524" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPRejectWritesFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L388" title="internal/component/l2tp/ppp/rfc1994_chap_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseEmitsEvent</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-8"><code>RFC1994-4.1-8</code></a></h3>
+<p>Implementation Notes: Because the Success might be lost, the authenticator MUST allow repeated Response packets during the Network-Layer Protocol phase after completing the Authentication phase. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent CURRENT-Core source rejudgment against RFC1994 Section4.1 sentence allowing repeated Response during Network-Layer phase after auth completion. Complete TestCHAPRepeatedResponseAfterSuccessKeepsSessionUp runs real Driver LCP/CHAP to Success and network lifetime, repeats the same Identifier and0x33 digest, forbids any lifecycle event during that input and then requires an LCP Echo-Reply proving session remains live/Opened. Read readCHAPChallengeAndRespond, handleFrame/supportsProtocol/rejectUnsupportedProtocol: this configured CHAP input reaches final tolerance dispatch, not disabled-NCP or malformed-frame guards. The single-positive tolerance annotation matches this isolated repeated input. Resending the prior reply Code is separate RFC1994-4.1-9, an existing explicit gap; this note does not silently treat dropped responses as proof of that other obligation. No source mutation or actual new record observed by this judge. Rejudged independently after full old/current tagged-unit and B private lint-proposal reads. The address-taking caller edits and immediate helper-local copies preserve every old input, wire assertion, state transition, timeout and cleanup join; the changed helpers still construct genuine Driver/request/Attempt capabilities. All tagged units were included, including inline tags. Producer behavior for this requirement is unchanged by the scoped lint packet. This pending source verdict claims neither a fresh compiler/runtime result nor a native discrimination observation; MAIN owns final source stamping and recorded cuts.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go#L452" title="internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go" target="_blank" rel="noopener"><code>TestCHAPRepeatedResponseAfterSuccessKeepsSessionUp</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.1-9"><code>RFC1994-4.1-9</code></a></h3>
+<p>To prevent discovery of alternative Names and Secrets, any Response packets received having the current Challenge Identifier MUST return the same reply Code previously returned for that specific Challenge (§4.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC1994-4.1-9, so there is no linked test.</p>
+<h3><a href="#rfc1994-4.1-10"><code>RFC1994-4.1-10</code></a></h3>
+<p>Any Response packets received during any other phase MUST be silently discarded. (Section 4.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Single-polarity accepted. TestCHAPResponseOutsideAuthPhaseSilentlyDiscarded hands handleFrame a well-formed CHAP Response in Req-Sent, Ack-Sent (Link Establishment) and Closing (Termination): red on any frame written, any auth or session event, an end, or a state change. The auth-phase unit TestCHAPIdentifierMismatchSilentDiscard no longer claims this row. The annotation still cites the auth-wait mismatch path (auth.go) as a second example; that clause is not this row&#39;s.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go#L247" title="internal/component/l2tp/ppp/rfc1994_chap_reauth_test.go" target="_blank" rel="noopener"><code>TestCHAPResponseOutsideAuthPhaseSilentlyDiscarded</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-2.3-1"><code>RFC1994-2.3-1</code></a></h3>
+<p>The CHAP algorithm requires that the length of the secret MUST be at least 1 octet. (Section 2.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC1994-2.3-1, so there is no linked test.</p>
+<h3><a href="#rfc1994-4.2-4"><code>RFC1994-4.2-4</code></a></h3>
+<p>It is intended to be human readable, and MUST NOT affect operation of the protocol. (Section 4.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudge 2026-11-08: TestRFC1994FailureMessageDoesNotAffectOutcome (runCHAPClient now takes t) and TestCHAPSuccessMessageDoesNotAffectOutcome (testFrameReader, new(uint8)) changed only in plumbing. Message held fixed (&#39;&#39;, &#39;authentication succeeded&#39;, non-ASCII) and Code varied: Failure returns the &#39;CHAP auth failed&#39; error, Success returns nil, so a Message-driven outcome is red. Single-polarity positive per the row marker; runClientAuth still branches only on Code.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go#L39" title="internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go" target="_blank" rel="noopener"><code>TestCHAPSuccessMessageDoesNotAffectOutcome</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L118" title="internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go" target="_blank" rel="noopener"><code>TestRFC1994FailureMessageDoesNotAffectOutcome</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-2-1"><code>RFC1994-2-1</code></a></h3>
+<p>If the values match, the authentication is acknowledged; otherwise the connection SHOULD be terminated. (§2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30 (access cont 11, independent). Same units and producer as RFC1994-4.2-5: values do not match (verifier rejects) -&gt; Failure then EventSessionDown to the transport and the auth phase ends false (connection terminated); values match -&gt; Success (acknowledged), true, no EventSessionDown. Both assertions would fail on the non-compliant behaviour (no teardown on reject; teardown on accept). Records: + fail, - runCHAPAuthPhase, observed red. The hash comparison is exercised under RFC1994-4.2-2.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L135" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPSuccessKeepsTheLink</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L98" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPFailureTerminatesTheLink</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc1994-4.2-5"><code>RFC1994-4.2-5</code></a></h3>
+<p>If the Value received in a Response is not equal to the expected value, then the implementation MUST transmit a CHAP packet with the Code field set to 4 (Failure), and SHOULD take action to terminate the link. (§4.2, the SHOULD clause: the authenticator takes action to terminate the link after a Failure; the MUST clause is RFC1994-4.2-2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30 (access cont 11, independent). Producer read: chap.go runCHAPAuthPhase on a reject writes the Failure, then s.fail sends EventSessionDown (Cause NAS-Error) to the transport and returns false, so no NCP phase: the SHOULD action is taken. + TestRFC1994CHAPFailureTerminatesTheLink: reply Code 4, false, EventSessionDown 55/66 &#39;auth rejected&#39; NAS-Error (Fatal if absent). - TestRFC1994CHAPSuccessKeepsTheLink: Code 3, true, no lifecycle event, so the teardown is owed to the Failure alone. The Value comparison is injected through authRespCh; the comparison itself is RFC1994-4.2-2&#39;s (real local verifier). Records: + break of session_run.go::fail, - break of runCHAPAuthPhase, both observed red (whole-body panic breaks, coarse but real). Row quotes the whole 4.2 sentence at SHOULD, MUST clause stays on 4.2-2; listed in 4.2 unsourced-ids because site 4.2:2 maps to 4.2-2.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L132" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPSuccessKeepsTheLink</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L93" title="internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go" target="_blank" rel="noopener"><code>TestRFC1994CHAPFailureTerminatesTheLink</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-29</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc1994.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>f76fecfc276d54fb</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc1994.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>16</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>3</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1.1</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.3</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4.1</code></td>
+<td>not stated</td>
+<td>10</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4.2</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>1.1:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 1.1 Specification of Requirements is the RFC 2119 keyword glossary; the sentence defines what MUST means and states no CHAP behaviour.</td>
+<td>MUST This word, or the adjective &#34;required&#34;, means that the definition is an absolute requirement of the specification.</td>
+</tr>
+<tr><td><code>1.1:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 1.1 Specification of Requirements is the RFC 2119 keyword glossary; the sentence defines what MUST NOT means and states no CHAP behaviour.</td>
+<td>MUST NOT This phrase means that the definition is an absolute prohibition of the specification.</td>
+</tr>
+<tr><td><code>1.1:3</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 1.1 Specification of Requirements is the RFC 2119 keyword glossary; the sentence is part of the definition of MAY and states no CHAP behaviour.</td>
+<td>An implementation which does not include this option MUST be prepared to interoperate with another implementation which does include the option.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 1994, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

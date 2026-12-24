@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RSVP-TE - Ze</title>
+        <meta name="description" content="Ze documentation: guide/rsvp-te.md" />
+        <meta property="og:title" content="RSVP-TE - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/rsvp-te.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RSVP-TE - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/rsvp-te.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/rsvp-te/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/rsvp-te/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="rsvp-te">RSVP-TE</h1>
+    <p>RSVP-TE (RFC 3209, on top of RFC 2205 RSVP) signals explicitly-routed MPLS LSP
+tunnels with bandwidth reservation. It runs directly over IP as protocol 46 and
+requires <code>CAP_NET_RAW</code>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#reservation-policy">Reservation policy</a></li>
+<li><a href="#what-a-commit-changes">What a commit changes</a></li>
+</ol></li>
+<li><a href="#how-signaling-works">How signaling works</a></li>
+<li><a href="#fast-reroute-rfc-4090">Fast Reroute (RFC 4090)</a></li>
+<li><a href="#inspecting-lsps">Inspecting LSPs</a></li>
+<li><a href="#metrics">Metrics</a></li>
+<li><a href="#native-linux-carrier">Native Linux carrier</a></li>
+<li><a href="#independent-peer-linux-carrier">Independent-peer Linux carrier</a>
+<ol>
+<li><a href="#building-the-peer-artifacts">Building the peer artifacts</a></li>
+<li><a href="#ze-ingress-limitation-of-this-peer">Ze-ingress limitation of this peer</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<blockquote>
+<p><strong>Status: experimental.</strong> The engine emits push/swap/pop entries on the
+<code>mpls-fib</code> event bus. Under <code>interface { backend kernel; }</code> <code>fib-kernel</code>
+installs IP routes with labels for push and AF_MPLS routes for swap/pop; under
+<code>backend vpp</code> <code>fib-vpp</code> installs them in VPP, which has no form for a
+facility-backup push. The native Linux carrier exercises these paths
+with three Ze daemons. Independent-peer coverage is freeRouter only, in the
+Docker suite <code>./le test integration interop-rsvpte</code>, where a Ze transit
+expands a loose hop, forwards a strict hop and refuses an outside strict hop
+with PathErr 24/2, and freeRouter parses and relays the PATH, PathErr,
+ResvErr and ResvTear Ze originates to another Ze node. The Linux carrier
+below (freeRouter ingress, Ze egress) is a manual check with no recorded
+pass. freeRouter names its configured hops loose and prepends one strict hop
+for its own next hop, but it routes each hop without reading the strict bit,
+so it does not enforce strict hops itself. The strict-hop scenarios prove it
+accepts and relays what Ze sends, not that it agrees on strict-hop
+validation. Two scenarios turn on a knob of a test-only freeRouter patch
+(<code>test/interop-rsvpte/freertr/ze-interop-resv.patch</code>). These checks do not
+establish complete RFC conformance. Use for evaluation, not production
+forwarding.</p>
+</blockquote>
+<h2 id="configuration">Configuration</h2>
+<pre><code class="language-ze">rsvp-te {
+    router-id          10.0.0.1
+    refresh-period     30
+    refresh-multiplier 3
+
+    interface eth0 {
+        max-bandwidth            10e9
+        max-reservable-bandwidth 8e9
+        address                  10.0.0.4/30
+    }
+
+    tunnel to-egress {
+        destination 10.0.0.9
+        tunnel-id   1
+        bandwidth   1e9
+        explicit-route 1 {
+            address 10.0.0.5/32
+        }
+        explicit-route 2 {
+            address 10.0.0.9/32
+        }
+        fast-reroute {
+            backup          facility
+            node-protection false
+        }
+    }
+
+    bypass around-eth0 {
+        merge-point 10.0.0.5
+        explicit-route 1 {
+            address 10.1.0.5/32
+        }
+    }
+}
+</code></pre>
+<p>RSVP-TE runs in the default instance only. Ze refuses an <code>interface</code> that a named
+<a href="../network-instances/">network instance</a> lists, and a <code>router-id</code> that is an address only
+such an interface has.</p>
+<ul>
+<li><code>router-id</code> identifies this LSR and sets the SESSION extended-tunnel-id.
+RESV replies use an IPv4 address assigned to the outgoing interface.</li>
+<li><code>refresh-period</code> -- how often ze re-sends PATH and RESV, 1 to 65535 seconds,
+default 30. Ze advertises this value in TIME_VALUES, and a neighbor derives the
+lifetime of the state ze created from it (RFC 2205 Section 3.7).</li>
+<li><code>refresh-multiplier</code> -- how many missed refreshes expire state, 1 to 255,
+default 3. State expires when its last refresh is older than the period
+multiplied by this number, which is 90 seconds at the defaults. Expiry releases
+the reserved bandwidth, the MPLS forwarding entry and the label, then sends an
+<code>lsp-down</code> event. A reservation that no RESV refreshed expires the same way,
+while its PATH state stays: a transit then sends a ResvTear upstream.</li>
+<li><code>interface</code> -- per-link <code>max-bandwidth</code> / <code>max-reservable-bandwidth</code> used by
+admission control. <code>address</code> (the local link prefix, e.g. <code>10.0.0.4/30</code>) lets
+admission map an LSP to this interface when more than one is configured: the
+neighbor's address is matched against each interface's prefix. With a single
+interface <code>address</code> is optional. An interface without it is not
+admission-enforced in a multi-interface config (a startup warning lists how
+many).</li>
+<li><code>tunnel</code> -- an ingress (head-end) LSP. Each <code>explicit-route &lt;index&gt;</code> names a
+hop <code>address</code> (IPv4 prefix) from this node toward the <code>destination</code> (the egress
+tunnel endpoint); <code>type strict|loose</code> defaults to strict.</li>
+<li><code>fast-reroute</code> (on a tunnel) -- request RFC 4090 local protection. <code>backup</code>
+is <code>facility</code> (one bypass protects many LSPs, the default) or <code>one-to-one</code>.
+With <code>one-to-one</code>, Ze signals the request but never builds the detour, so the
+setting gives no protection by itself: use <code>facility</code> with a configured
+<code>bypass</code>. <code>node-protection true</code> asks for a backup around the next node, so the backup
+avoids the next link and the next router; <code>bandwidth-protection</code> and <code>hop-limit</code> (default 16) tune the
+backup. Presence of the container is what enables protection.</li>
+<li><code>bypass</code> -- a facility-backup bypass LSP from this node (a Point of Local
+Repair) to a <code>merge-point</code> along an <code>explicit-route</code> that avoids the protected
+resource. Configure the bypass path explicitly. <code>node-protection true</code> marks
+a bypass that merges at a next-next hop (for node protection).</li>
+</ul>
+<h3 id="reservation-policy">Reservation policy</h3>
+<p><code>reservation-policy</code> controls local RSVP reservation admission by sender and
+endpoint IPv4 address. Rules are evaluated in ascending numeric <code>index</code> order,
+and the first matching rule decides <code>permit</code> or <code>deny</code>. When no rule matches,
+<code>default-action</code> applies (<code>permit</code> by default).</p>
+<pre><code class="language-ze">policy {
+    address-group pe {
+        cidr [ 10.0.0.0/30 2001:db8::/64 ];
+    }
+    address-group egress-hosts {
+        cidr [ 10.0.0.9 ];
+    }
+}
+rsvp-te {
+    reservation-policy {
+        default-action permit;
+        rule 10 {
+            sender-prefix @pe;
+            endpoint-prefix @egress-hosts;
+            action deny;
+        }
+    }
+}
+</code></pre>
+<p>Both <code>sender-prefix</code> and <code>endpoint-prefix</code> use <code>policy:address-member</code> and
+accept canonical IPv4 CIDR prefixes, bare IPv4 host addresses (normalized to
+<code>/32</code>), <code>@&lt;name&gt;</code> references to static CIDR <code>policy address-group</code> definitions,
+and literal <code>none</code>. Literal prefixes with host bits set are refused with the
+network address as the fix. Live <code>dns</code>, <code>url</code>, <code>country</code>, and <code>dynamic</code> groups
+are refused at commit.</p>
+<p>RSVP-TE signals IPv4 sessions only, so each side obeys these rules:</p>
+<ul>
+<li><strong>Mixed-family groups contribute their IPv4 members.</strong> An IPv6 member inside
+a mixed group such as <code>@pe</code> above is ignored on the IPv4 match.</li>
+<li><strong>IPv6-only values are refused.</strong> A nonempty IPv6-only literal or group is
+refused because it has no IPv4 member. Ze checks <code>Contribution.HasIPv4</code> before
+checking <code>EmptyComplements</code>, so <code>cidr [ ::/0 ]; invert yes;</code> is refused as an
+IPv6-only value rather than treated as nobody.</li>
+<li><strong>Omitted versus <code>none</code>.</strong> Omitting <code>sender-prefix</code> or <code>endpoint-prefix</code>
+matches any address on that side. Writing literal <code>none</code>, a group holding
+<code>cidr [ none ]</code>, or an IPv4 empty complement (<code>cidr [ 0.0.0.0/0 ]; invert yes;</code>)
+matches nobody on that side, even on a <code>deny</code> rule, so evaluation falls
+through to the next rule.</li>
+<li><strong>Sole empty placeholder refused.</strong> Because each leaf holds one value, a sole
+reference to an empty placeholder group (<code>address-group standby { }</code>) is
+refused.</li>
+</ul>
+<p><code>rsvp-te</code> reads <code>policy</code> through <code>ConfigReads</code> and registers the <code>"rsvp-te"</code>
+scoped startup block. Editing a referenced <code>policy address-group</code> alone updates
+the live reservation policy on reload. At daemon start, a bad group reference
+or invalid reservation policy leaves only <code>rsvp-te</code> off with
+<code>doctor-service-not-started</code> while unrelated services start. Commit, reload,
+and <code>ze config validate</code> refuse the same configuration strictly.</p>
+<h3 id="what-a-commit-changes">What a commit changes</h3>
+<p>A <code>commit</code> applies the rsvp-te block to the running daemon. <code>refresh-period</code> and
+<code>refresh-multiplier</code> take effect on the next refresh tick, so the new cadence and
+the new expiry deadline start within one old period. An interface you remove stops
+being serviced at the commit: it leaves <code>show rsvp-te interface</code> and its
+reservation records are dropped. The LSPs that reserved bandwidth on that link
+stay up, because a withdrawn bandwidth declaration is not a teardown request
+(RFC 2205 Section 2.4). An interface removed and added back accounts from zero
+until those LSPs drain.</p>
+<p>An added tunnel or bypass signals, and removing one tears down its LSPs.
+A tunnel removal includes every make-before-break generation, even a replacement
+whose reservation is still pending. Other tunnels and retained bypasses stay up.
+Changing a tunnel's explicit route reroutes its current generation
+make-before-break. A second route change supersedes a pending replacement while
+the established LSP continues forwarding until the latest replacement is up.</p>
+<p><code>router-id</code> is the one leaf a commit does not change. The engine keeps the
+running value and logs a warning, because the LSP keys and the message encoders
+are built from it. Restart ze to change it.</p>
+<h2 id="how-signaling-works">How signaling works</h2>
+<ol>
+<li><strong>Ingress</strong> sends a PATH along the ERO toward the egress.</li>
+<li><strong>Transit</strong> nodes consume their own ERO hop, relay the PATH downstream, and on
+the returning RESV allocate a local label, program a swap, and relay the RESV
+upstream.</li>
+<li><strong>Egress</strong> allocates a label and returns a RESV.</li>
+<li><strong>Ingress</strong> records the downstream label and the LSP comes up.</li>
+<li>Soft-state is maintained by periodic PATH refresh; <code>PathTear</code> removes it.</li>
+</ol>
+<p>A PATH, <code>PathTear</code> or <code>ResvConf</code> addressed to another node whose IP TTL is zero or
+one goes no further: Ze drops it and logs <code>rsvp-te: IP TTL exhausted in transit, dropping</code> with the source, the destination and the TTL. The path is then longer than
+the sender's TTL allows, or it loops.</p>
+<p>Ze also drops a message when it cannot read this router's own addresses, and logs
+<code>rsvp-te: local address lookup failed, message dropped</code> with the cause.</p>
+<p>Run <code>ze show doctor</code> to see both kinds of loss for one hour after the last dropped
+message, with the count, the last source and destination, and the command to run next.
+<code>ze show errors</code> keeps an event for each kind, at most one in ten minutes.
+<code>ze show diagnostic &lt;code&gt;</code> explains each code:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-rsvpte-ttl-exhausted</code></td>
+<td>Run <code>ze show traceroute</code> to the destination. If a router appears twice, correct the routes that loop. Otherwise raise the TTL on the sender or shorten the path</td>
+</tr>
+<tr>
+<td><code>doctor-rsvpte-address-lookup-failed</code></td>
+<td>Run <code>ze show interface</code>. If it fails too, run <code>ze request restart</code></td>
+</tr>
+</tbody>
+</table>
+<p>Admission control reserves the requested bandwidth per interface. If a RESV
+exceeds the available bandwidth, Ze sends a <code>ResvErr</code> (admission-control failure).</p>
+<p>Make-before-break reroute signals a replacement LSP (new LSP-ID, SHARED-EXPLICIT
+style) and tears the old one down only once the new one is up.</p>
+<h2 id="fast-reroute-rfc-4090">Fast Reroute (RFC 4090)</h2>
+<p>Fast Reroute pre-signals a backup so an LSP survives a link or node failure with
+local repair instead of waiting for the head-end to re-signal from scratch. ze
+implements <strong>facility backup</strong> (one bypass LSP protects every LSP crossing a
+resource):</p>
+<ol>
+<li>A tunnel with <code>fast-reroute</code> sends a PATH carrying a <code>FAST_REROUTE</code> object and
+a <code>SESSION_ATTRIBUTE</code> with "local protection desired" set.</li>
+<li>A transit node that can protect the next resource (a <strong>Point of Local Repair</strong>)
+selects a configured <code>bypass</code> whose <code>merge-point</code> is the next hop (link
+protection) or the next-next hop (node protection), arms it, and records
+"local protection available" in its RESV <code>RECORD_ROUTE</code>.</li>
+<li>On a link failure the PLR redirects the protected LSP onto the bypass by
+pushing the bypass label over the protected label (a 2-label stack) and
+forwarding via the bypass next hop -- within the link-down event handling, no
+re-signaling round trip. It records "local protection in use".</li>
+<li>Where an upstream hop exists, the PLR sends a <code>PathErr</code> "Notify" (code 25, value 3 "Tunnel locally
+repaired") toward the head-end and <strong>keeps the LSP up</strong> (it does not tear it
+down). For node protection it pushes the next-next hop's recorded label (label
+recording is requested automatically).</li>
+<li>The head-end re-optimizes onto a fresh path (make-before-break) and tears the
+locally-repaired LSP once the replacement is up.</li>
+</ol>
+<p>Without a usable bypass, Ze withdraws the affected LSP. Transit and egress nodes
+send <code>PathErr</code> to a known upstream hop; the ingress publishes a local path-error
+event. Ze never builds a one-to-one (detour) backup.</p>
+<h2 id="inspecting-lsps">Inspecting LSPs</h2>
+<p>The RSVP-TE component exposes four introspection commands that report LSP,
+interface, and tunnel state as JSON, available both under the top-level <code>show</code>
+grammar and as direct plugin commands:</p>
+<ul>
+<li><code>show rsvp-te lsp</code> -- all LSPs: state, role,
+bandwidth, in/out labels.</li>
+<li><code>show rsvp-te interface</code> -- per-interface
+reserved / available / max bandwidth.</li>
+<li><code>show rsvp-te tunnel</code> -- configured tunnels and
+their state.</li>
+<li><code>show rsvp-te fast-reroute</code> -- RFC 4090 protection state: each configured
+bypass LSP and each protected LSP with its armed bypass and whether protection
+is available / in use.</li>
+</ul>
+<p>The <code>show</code> forms proxy to the plugin commands through the dispatcher.</p>
+<h2 id="metrics">Metrics</h2>
+<p><code>ze_rsvpte_lsps_active</code>, <code>ze_rsvpte_lsps_total</code>, <code>ze_rsvpte_path_sent_total</code>,
+<code>ze_rsvpte_path_recv_total</code>, <code>ze_rsvpte_resv_sent_total</code>,
+<code>ze_rsvpte_resv_recv_total</code>, <code>ze_rsvpte_patherr_recv_total</code>,
+<code>ze_rsvpte_admission_denied_total</code>, <code>ze_rsvpte_local_repairs_total</code>,
+<code>ze_rsvpte_protected_lsps</code>, <code>ze_rsvpte_bypass_lsps</code>.</p>
+<h2 id="native-linux-carrier">Native Linux carrier</h2>
+<p><code>TestRSVPNativeProducer</code> runs three Ze daemons in private network namespaces.
+It checks installed forwarding state when an LSP reports Up, then sends UDP
+through the negotiated push, swap and pop paths. The same UDP tuple and payload
+must reach the receiver and both captured links, with the expected labels.</p>
+<p>The carrier also checks rejected forwarding installation, strict and loose
+paths, two bypass contexts, link-down repair, RESV_CONFIRM and make-before-break.
+A temporary policy rule holds the replacement's unmarked merge-point lookup
+while the labelled repair path is observed. Bypass refreshes remain unblocked.
+Removing the rule lets the daemons complete the replacement. Withdrawal must
+remove its transit and egress labels before soft-state expiry. Removing one
+bypass must preserve the other.</p>
+<p>Use the integration test binary built below with a matching Linux daemon that
+includes RSVP-TE, OSPF, SSH, the interface component and <code>fib-kernel</code>:</p>
+<pre><code class="language-sh">/root/rsvpte-interop.test \
+  -test.run '^TestRSVPNativeProducer$' -test.v -test.timeout 4m \
+  -rsvp-producer-daemon /root/ze
+</code></pre>
+<p>The Linux host or guest needs iproute2, network namespaces and an MPLS-capable
+kernel. The test re-executes in private user, mount and network namespaces;
+<code>userns.Enter</code> supplies namespace-local privileges and forwards the explicit
+<code>-rsvp-producer-daemon</code> flag. Both executables must remain accessible there.
+The test retains the <code>integration</code> build tag because the matching Ze daemon is
+an explicit external prerequisite. No independent RSVP implementation
+participates in this carrier; the next section covers that separate boundary.</p>
+<h2 id="independent-peer-linux-carrier">Independent-peer Linux carrier</h2>
+<p><code>TestRSVPFreeRouterInterop</code> runs a supplied Ze daemon against freeRouter in one
+private Linux network namespace. The upstream TAP helper connects Linux Ethernet
+to freeRouter's Java forwarding stack over namespace-local UDP. Both programs
+run in the existing Linux guest; a second router VM is unnecessary.</p>
+<p>The carrier covers freeRouter as ingress and Ze as egress for an IPv4
+point-to-point LSP. It requires a captured PATH and matching RESV, then uses
+freeRouter's tunnel as the return path for ICMP echo replies. Every reply must
+carry the negotiated label and match the request's identifier, sequence and
+payload. With Linux MPLS input disabled, labelled replies must still reach the
+capture but none may reach <code>ping</code>. With input enabled, all three replies must be
+delivered. Removing the peer tunnel must produce a matching PathTear, remove
+Ze's pop route before soft-state expiry, clear the peer's RSVP state and stop
+delivery. Echo requests use ordinary IP in the opposite direction.</p>
+<p>This carrier is an executable acceptance check, not a recorded pass. It does
+not establish transit, Ze-originated interoperability, fast reroute,
+make-before-break, admission/preemption or complete RFC conformance.</p>
+<h3 id="building-the-peer-artifacts">Building the peer artifacts</h3>
+<p>The source pin is the freeRouter commit that <code>ZE_SOURCE_COMMIT</code> names in
+<code>test/interop-rsvpte/Dockerfile.freertr</code>. freeRouter publishes no stable
+release, so the pin follows upstream master and is moved at least monthly with
+<code>./le lab pin update dockerfile test/interop-rsvpte/Dockerfile.freertr</code>: the image
+build refuses a pin more than one month old (see
+<code>docs/architecture/testing/interop.md</code>, "Source-built peers").
+<code>test/interop-rsvpte/Dockerfile.freertr</code> compiles the upstream Java sources for
+Java 21 and builds <code>misc/iface/tapInt.c</code> and <code>misc/iface/rawInt.c</code> with static
+musl linkage. Its <code>export</code> stage is the directory this carrier copies into a
+guest. Its default stage is the peer image of the Docker transit suite,
+<code>./le test integration interop-rsvpte</code>, which needs no root and is described in
+<code>docs/architecture/testing/interop.md</code>, "The freeRouter RSVP-TE suite". The exported
+directory includes the source archive and upstream CC BY-SA 4.0 notice; these
+must remain with redistributed artifacts.</p>
+<p>From the repository root:</p>
+<pre><code class="language-sh">scratch=$(./le session scratch ensure)
+CGO_ENABLED=0 ./le --name rsvp-peer job run label rsvp-peer-build command \
+  docker build -f test/interop-rsvpte/Dockerfile.freertr --target export \
+  --output "type=local,dest=$scratch/rsvp-freertr" test/interop-rsvpte
+
+CGO_ENABLED=0 ./le --name rsvp-peer job run label rsvp-carrier-build command \
+  env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -tags integration \
+  -o "$scratch/rsvpte-interop.test" ./internal/plugins/rsvpte
+</code></pre>
+<p>Copy <code>$scratch/rsvpte-interop.test</code>, <code>$scratch/rsvp-freertr/peer/</code>, and the
+current Linux Ze daemon into the guest. Ze must include RSVP-TE, <code>fib-kernel</code>, the interface
+component and their dependencies. The guest requires root with network
+namespace, network administration and raw-packet privileges, <code>/dev/net/tun</code>,
+iproute2, <code>ping</code>, <code>sysctl</code>, and a Java 21 or newer runtime. Its kernel must
+provide TAP and MPLS routing. For the Alpine 3.21 guest:</p>
+<pre><code class="language-sh">apk add --no-cache openjdk21-jre-headless iproute2 iputils-ping
+modprobe tun
+modprobe mpls_router
+modprobe mpls_iptunnel
+
+/root/rsvpte-interop.test \
+  -test.run '^TestRSVPFreeRouterInterop$' -test.v -test.timeout 4m \
+  -rsvp-freertr-peer-dir /root/rsvp-freertr-peer \
+  -rsvp-freertr-ze /root/ze \
+  -rsvp-freertr-java /usr/bin/java
+</code></pre>
+<p>A built-in kernel feature does not require <code>modprobe</code>. The test checks the
+supplied revision and artifact checksums, creates unique namespace and temporary
+directory names, and bounds and reaps its child processes. Without artifact
+flags ordinary integration-test discovery skips it. Once any carrier flag is
+supplied, absent files, unsupported kernel features and missing privileges fail
+the test.</p>
+<h3 id="ze-ingress-limitation-of-this-peer">Ze-ingress limitation of this peer</h3>
+<p>freeRouter's
+<a href="https://github.com/mc36/freeRtr/blob/96368b02da1030148d44fc1821e844deeba0a2f0/src/org/freertr/pack/packRsvp.java" target="_blank" rel="noopener"><code>packRsvp.parseDatPatReq</code></a>,
+read at commit 96368b0 (2026-10-22), requires SESSION_ATTRIBUTE on PATH. Ze's ordinary local tunnel emits that object
+only when protection is configured. The peer also requires ADSPEC on PathTear,
+which Ze's tear builder omits. Those parser requirements prevent this peer from
+serving as an ordinary Ze-ingress setup-and-teardown oracle. The carrier does
+not enable protection or alter either implementation to bypass them.</p>
+<p>The selected direction uses freeRouter's own <code>clntMplsTeP2p</code> and
+<code>ipFwdTab.refreshTrfngDel</code> to originate PATH and PathTear. Ze's existing egress
+path handles these messages and programs the kernel label through <code>fib-kernel</code>.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-mpls">
+                        <span class="page-sidebar-link-label">MPLS / LDP / RSVP-TE</span>
+                        <small>Forward labelled traffic and signal paths through an MPLS network.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guide</h2>
+                    <a class="page-sidebar-link" href="../mpls/">
+                        <span class="page-sidebar-link-label">MPLS / LDP / RSVP-TE guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

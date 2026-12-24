@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>LAN DNS Resolver - Ze</title>
+        <meta name="description" content="Ze documentation: guide/dns-resolver.md" />
+        <meta property="og:title" content="LAN DNS Resolver - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/dns-resolver.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="LAN DNS Resolver - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/dns-resolver.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/dns-resolver/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/dns-resolver/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="lan-dns-resolver">LAN DNS Resolver</h1>
+    <p>Ze's <code>dnsresolver</code> plugin is a caching DNS resolver for the hosts behind Ze.
+It answers recursive queries from the LAN and subscriber prefixes you name, on
+the addresses you name, and it resolves a name by forwarding the query to the
+upstream resolvers you name. Hosts learn its address from DHCPv4 option 6, the
+router advertisement RDNSS option or IPCP.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#what-it-does-not-do">What it does not do</a></li>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#configuration-reference">Configuration reference</a></li>
+<li><a href="#how-a-query-is-answered">How a query is answered</a></li>
+<li><a href="#show-and-clear">Show and clear</a></li>
+<li><a href="#doctor">Doctor</a></li>
+<li><a href="#metrics">Metrics</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="what-it-does-not-do">What it does not do</h2>
+<table>
+<thead>
+<tr>
+<th>Not done</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full recursion from the root</td>
+<td><code>mode forward</code> is the only mode: without a <code>forward server</code> the resolver has nowhere to resolve</td>
+</tr>
+<tr>
+<td>DNSSEC validation</td>
+<td>the resolver asks upstream with DO clear, clears AD on every reply it builds, and adds no DNSSEC records the client did not ask for. A query signed with TSIG, or a TKEY query, is forwarded and answered unchanged</td>
+</tr>
+<tr>
+<td>DNS over TLS or HTTPS</td>
+<td>the listeners serve plain UDP and TCP only</td>
+</tr>
+</tbody>
+</table>
+<p>This resolver is not the resolver Ze uses for its own lookups
+(<code>system { name-server }</code>, <a href="../../features/dns-resolver/">DNS Resolver</a>). The
+two share no configuration and no cache.</p>
+<h2 id="quick-start">Quick start</h2>
+<pre><code class="language-ze">service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 192.168.1.1
+		}
+		listener loopback {
+			ip 127.0.0.1
+		}
+		allow-from [ 192.168.1.0/24 127.0.0.0/8 ]
+		forward {
+			server 192.0.2.53 {
+				source-address auto
+			}
+			server 198.51.100.53 {
+				port 53
+				source-address 192.168.1.1
+			}
+		}
+	}
+}
+</code></pre>
+<p>To share a client range across services and block one compromised host inside
+it, reference a <code>policy address-group</code> in <code>allow-from</code> and list the excluded
+host in <code>deny-from</code>:</p>
+<pre><code class="language-ze">policy {
+	address-group lan {
+		cidr [ 192.168.1.0/24 2001:db8:1::/64 ]
+	}
+}
+service {
+	dns-resolver {
+		enabled true
+		listener lan { ip 192.168.1.1 }
+		allow-from [ @lan ]
+		deny-from [ 192.168.1.66 ]
+		forward {
+			server 192.0.2.53 {
+				source-address listener
+			}
+		}
+	}
+}
+</code></pre>
+<p><code>ze config validate</code> accepts this config. Each listener binds UDP and TCP on
+port 53 of its address. The address does not have to be up yet: on Linux the
+resolver listens on it before the host holds it, and answers once it does, so
+a listener on an L2TP pool gateway works before the first subscriber connects.
+A host in 192.168.1.0/24 that asks 192.168.1.1 gets an
+answer from the cache, or from 192.0.2.53, or from 198.51.100.53 when the first
+server does not answer.</p>
+<h2 id="configuration-reference">Configuration reference</h2>
+<p>All leaves are under <code>service { dns-resolver { ... } }</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td>boolean</td>
+<td>false</td>
+<td>Binds the listeners and answers queries. true needs at least one <code>listener</code>, an <code>allow-from</code> list containing at least one address before <code>deny-from</code> applies, and either a <code>forward server</code> or a <code>forward dns-source</code> that can take learned servers (the default can).</td>
+</tr>
+<tr>
+<td><code>listener &lt;name&gt; ip</code></td>
+<td>IP address</td>
+<td>(none)</td>
+<td>A LAN or loopback address to answer on. A wildcard (0.0.0.0, ::, or its IPv4-mapped form ::ffff:0:0) is refused, because the resolver would also answer on the WAN side.</td>
+</tr>
+<tr>
+<td><code>listener &lt;name&gt; port</code></td>
+<td>port</td>
+<td>53</td>
+<td>The port to answer on, UDP and TCP. 0 is refused. 853 is refused, because the resolver answers cleartext DNS and RFC 7858 Section 3.1 reserves 853 for DNS over TLS.</td>
+</tr>
+<tr>
+<td><code>allow-from</code></td>
+<td>address list</td>
+<td>(none)</td>
+<td>Clients that can query the resolver. See <a href="../source-access-lists/">Service source access lists</a>.</td>
+</tr>
+<tr>
+<td><code>deny-from</code></td>
+<td>address list</td>
+<td>(none)</td>
+<td>Clients to refuse. The longest match across both lists wins. A tie denies access.</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td>enumeration</td>
+<td><code>forward</code></td>
+<td><code>forward</code> is the only value.</td>
+</tr>
+<tr>
+<td><code>forward server &lt;ip&gt;</code></td>
+<td>IP address</td>
+<td>(none)</td>
+<td>One upstream resolver, at most 8. They are tried in the order you write them.</td>
+</tr>
+<tr>
+<td><code>forward server &lt;ip&gt; port</code></td>
+<td>port</td>
+<td>53</td>
+<td>The upstream's port. 0 is refused. 853 is refused, because Ze forwards cleartext DNS and RFC 7858 Section 3.1 forbids sending it to the DNS over TLS port.</td>
+</tr>
+<tr>
+<td><code>forward server &lt;ip&gt; source-address</code></td>
+<td>IP address, <code>auto</code>, or <code>listener</code></td>
+<td>(none; required unless <code>source-listener</code> is set)</td>
+<td>Outbound source address for queries to this upstream: an explicit IPv4 or IPv6 address of the same family, <code>auto</code> to let the OS choose, or <code>listener</code> to reuse this resolver's single non-wildcard <code>listener</code> binding address of the target family. Unspecified addresses (<code>0.0.0.0</code>, <code>::</code>, <code>::0</code>, <code>::ffff:0:0</code>) are refused.</td>
+</tr>
+<tr>
+<td><code>forward server &lt;ip&gt; source-listener</code></td>
+<td>listener name</td>
+<td>(none; mutually exclusive with <code>source-address</code>)</td>
+<td>Name of a declared <code>service dns-resolver listener</code> entry whose non-wildcard binding address of the target family is reused as the outbound source address. Use this when more than one non-wildcard listener matches <code>source-address listener</code>.</td>
+</tr>
+<tr>
+<td><code>forward dns-source source</code></td>
+<td>leaf-list: <code>configured</code>, <code>received</code></td>
+<td><code>configured</code>, <code>received</code></td>
+<td>Where the upstreams come from, in fall-through order. <code>configured</code> is <code>forward server</code>; <code>received</code> is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA, asked on port 53. <code>self</code> and <code>radius</code> are refused: the resolver cannot be its own upstream, and it is not a subscriber.</td>
+</tr>
+<tr>
+<td><code>forward dns-source mode</code></td>
+<td><code>first-usable</code> or <code>merge</code></td>
+<td><code>first-usable</code> (default list only)</td>
+<td>Needed once <code>source</code> names two classes.</td>
+</tr>
+<tr>
+<td><code>forward dns-source received-interface</code></td>
+<td>leaf-list of interfaces</td>
+<td>(all)</td>
+<td>Takes <code>received</code> only from these interfaces, in this order.</td>
+</tr>
+<tr>
+<td><code>cache size</code></td>
+<td>uint32, 0-10000000</td>
+<td>100000</td>
+<td>The most entries the answer cache holds, and the most the negative cache holds. 0 disables caching.</td>
+</tr>
+<tr>
+<td><code>cache max-ttl</code></td>
+<td>seconds</td>
+<td>86400</td>
+<td>The longest time a positive answer stays cached.</td>
+</tr>
+<tr>
+<td><code>cache max-negative-ttl</code></td>
+<td>seconds</td>
+<td>3600</td>
+<td>The longest time an NXDOMAIN or no-data answer stays cached.</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>seconds, 1-60</td>
+<td>10</td>
+<td>The longest one resolution may take, every upstream included. After it the client gets SERVFAIL.</td>
+</tr>
+<tr>
+<td><code>limit outstanding</code></td>
+<td>1-65535</td>
+<td>2048</td>
+<td>The most resolutions in progress at once. A query that needs one more is dropped with no reply.</td>
+</tr>
+<tr>
+<td><code>limit per-client-rate</code></td>
+<td>queries per second</td>
+<td>0</td>
+<td>The most queries per second one source address is answered. Over it queries are dropped, one in ten still answered. 0 sets no limit.</td>
+</tr>
+</tbody>
+</table>
+<p>A commit or <code>ze config validate</code> refuses a config that the resolver cannot run
+safely, and names the fix:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a wildcard listener address</td>
+<td>the resolver would answer on every address of the host, the WAN side included</td>
+</tr>
+<tr>
+<td><code>enabled true</code> with no listener</td>
+<td>it would answer on no address</td>
+</tr>
+<tr>
+<td><code>enabled true</code> with no <code>allow-from</code> or with an allow list that matches nobody</td>
+<td>it would refuse every client; answering every source would make Ze an open resolver</td>
+</tr>
+<tr>
+<td><code>enabled true</code> with no <code>forward server</code> and a <code>forward dns-source</code> that names no <code>received</code></td>
+<td>it would have nowhere to resolve</td>
+</tr>
+<tr>
+<td><code>forward server</code> with neither <code>source-address</code> nor <code>source-listener</code>, both set, unspecified (<code>0.0.0.0</code>, <code>::</code>), family mismatch, ambiguous/zero <code>listener</code> match, or dangling <code>source-listener</code></td>
+<td>Ze refuses to choose an outbound source address silently or bind a wildcard listener address</td>
+</tr>
+<tr>
+<td><code>forward dns-source</code> naming two sources with no <code>mode</code></td>
+<td>Ze cannot tell whether the second is a backup or an addition</td>
+</tr>
+<tr>
+<td><code>forward dns-source source self</code> or <code>radius</code></td>
+<td>the resolver would forward to itself, or to a subscriber's servers</td>
+</tr>
+<tr>
+<td><code>timeout 0</code>, <code>limit outstanding 0</code></td>
+<td>every query would get SERVFAIL, or be dropped</td>
+</tr>
+</tbody>
+</table>
+<p>With no <code>forward dns-source</code> written, the resolver uses its <code>forward server</code>
+entries when any are set, and the resolvers Ze learned on the WAN when none
+are: this pass-through default is new, since a resolver with no <code>forward server</code> used to have no upstream. Write <code>forward dns-source source configured</code> to keep it that way.</p>
+<p>A disabled resolver may be staged incomplete. A listener port that another
+service already uses is refused by the config's cross-service listener check.</p>
+<h2 id="how-a-query-is-answered">How a query is answered</h2>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>from a source the access lists refuse</td>
+<td>REFUSED, unless a check named below the table decides it first</td>
+</tr>
+<tr>
+<td>from a source over <code>limit per-client-rate</code></td>
+<td>no reply</td>
+</tr>
+<tr>
+<td>with more or less than one question</td>
+<td>FORMERR, whatever RD is</td>
+</tr>
+<tr>
+<td>with RD clear</td>
+<td>REFUSED, also for a cached name</td>
+</tr>
+<tr>
+<td>with more than one OPT RR</td>
+<td>FORMERR</td>
+</tr>
+<tr>
+<td>an EDNS version other than 0</td>
+<td>BADVERS</td>
+</tr>
+<tr>
+<td>an opcode other than QUERY</td>
+<td>Not Implemented</td>
+</tr>
+<tr>
+<td>cached</td>
+<td>the cached records, TTLs aged</td>
+</tr>
+<tr>
+<td>not cached</td>
+<td>forwarded upstream; the answer is cached and returned</td>
+</tr>
+<tr>
+<td>no upstream answers in time, or the work budget runs out</td>
+<td>SERVFAIL, not cached</td>
+</tr>
+</tbody>
+</table>
+<p>Three checks run before the source check and the client rate limit: more than one
+OPT RR, an EDNS version other than 0, and an opcode other than QUERY. A query
+that fails one of them gets FORMERR, BADVERS or Not Implemented from any
+source. That reply is never larger than the query, and the query is never
+forwarded.</p>
+<p>A query with more than 16 questions, more than one answer record, more than
+one authority record, or more than two additional records is refused by the
+DNS library before the resolver sees it. That FORMERR is not built by the
+resolver: it has no question and no OPT, its RA bit is the query's own (clear
+for an ordinary query), and the resolver's metrics do not count it.</p>
+<p>Every reply the resolver builds has RA set and AA and AD clear, and copies the
+query's CD bit. An upstream that does not answer in its share of the timeout,
+that fails, or that answers with an RCODE other than NOERROR or NXDOMAIN is passed over for the
+next one. An upstream that did not answer is asked again once every other
+upstream has been tried, at most every 2 seconds, until the timeout ends, so a
+single lost query to a single upstream is still answered. A truncated upstream
+reply is asked again over TCP. A reply that does
+not match the query (identifier, name, class and type) is ignored. The details
+are in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/dns/lan-resolver.md" target="_blank" rel="noopener">the LAN resolver design</a>.</p>
+<p>A reload that changes only the source lists, their address groups, <code>forward</code>, <code>cache</code>, <code>timeout</code> or
+<code>limit</code> keeps the listeners bound and keeps the cache. The next query uses the
+new values.</p>
+<h2 id="show-and-clear">Show and clear</h2>
+<pre><code>ze show dns resolver                   # Config in force, cache sizes and hit rate, counters
+ze clear dns resolver cache all        # Empty the answer and the negative cache
+</code></pre>
+<p><code>show dns resolver</code> reports <code>enabled</code>, <code>mode</code>, <code>listeners</code> (each with its
+<code>state</code>: <code>udp</code> and <code>tcp</code>, each <code>up</code>, <code>down</code>, or <code>unknown</code> until the listener
+has been bound once), the member counts of <code>allow-from</code> and <code>deny-from</code>, <code>upstreams</code>, <code>timeout-seconds</code>, the limits, <code>outstanding</code>, the
+cache bounds and entry counts, <code>cache-hits</code>, <code>cache-misses</code>,
+<code>cache-hit-rate</code>, <code>queries</code>, <code>coalesced</code>, <code>refused-acl</code>, <code>refused-rd-clear</code>,
+<code>rate-limited</code>, <code>dropped</code>, and <code>upstream-queries</code> by result. With the plugin
+not running it reports <code>running false</code>.</p>
+<p>Each group counts as one list member. The <code>refused-acl</code> total includes
+<code>refused-denied</code> for a winning deny prefix and <code>refused-not-allowed</code> for a
+source without an allow match.</p>
+<p><code>clear dns resolver cache all</code> reports how many entries it removed from each
+cache and keeps the counters. <code>clear dns resolver cache</code> alone does nothing:
+it exits 1 and lists <code>all</code>, the word you must type.</p>
+<h2 id="doctor">Doctor</h2>
+<p><code>ze doctor</code> runs two checks for an enabled resolver:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Means</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-dns-resolver-port-unavailable</code></td>
+<td>the system refuses to let ze bind a listener: a port below 1024 needs <code>CAP_NET_BIND_SERVICE</code> or root</td>
+<td>run ze with that capability, or set the listener port to 1024 or above</td>
+</tr>
+<tr>
+<td><code>doctor-dns-resolver-upstream-unreachable</code></td>
+<td>no usable <code>forward server</code> answered a probe query; each server tried is named with its error</td>
+<td>check the <code>forward server</code> addresses and the route and firewall to each upstream</td>
+</tr>
+<tr>
+<td><code>doctor-service-not-started</code></td>
+<td>a <code>forward server</code> entry lacks a usable <code>source-address</code> or <code>source-listener</code>, so no probe was sent and the entry is kept uncontacted</td>
+<td><code>set service dns-resolver forward server &lt;ip&gt; source-address auto</code></td>
+</tr>
+</tbody>
+</table>
+<p>A port that another program holds is reported by the general listener check,
+<code>doctor-listen-unavailable</code>. A listen address that is not on the host yet is
+not a finding: the resolver binds it anyway, so a listener on a PPP pool
+gateway is ready before the first subscriber connects. Both checks probe such
+an address the way the resolver binds it, so a port another program holds, or
+a port below 1024 without the capability, is still reported for it.</p>
+<h2 id="metrics">Metrics</h2>
+<p>The <code>ze_dns_resolver_*</code> series count queries by transport and RCODE,
+refusals by reason, rate-limited and dropped queries, cache hits and entries,
+resolutions in progress and upstream exchanges by result.
+<code>ze_dns_resolver_listener_up</code> is 1 while a listener socket is bound, by protocol
+and address with port. The list is in
+<a href="../../developers/plugins/metrics/#full-inventory">Plugin Metrics</a>.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/#dns-name-servers">
+                        <span class="page-sidebar-link-label">Choose DNS servers</span>
+                        <small>Control which resolvers Ze queries.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../source-access-lists/">
+                        <span class="page-sidebar-link-label">Restrict clients</span>
+                        <small>Allow or deny connections by source address.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../command-reference/#show-dns-cache-list-record">
+                        <span class="page-sidebar-link-label">Inspect the DNS cache</span>
+                        <small>Look up a cached name and its expiry.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-lan-dns">
+                        <span class="page-sidebar-link-label">LAN DNS Resolver</span>
+                        <small>Provide a caching DNS service for devices behind the router.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-lan-dns-resolver">
+                        <span class="page-sidebar-link-label">LAN DNS Resolver</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

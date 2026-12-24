@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Deactivating configuration - Ze</title>
+        <meta name="description" content="Ze documentation: guide/config-deactivate.md" />
+        <meta property="og:title" content="Deactivating configuration - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/config-deactivate.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Deactivating configuration - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/config-deactivate.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/config-deactivate/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/config-deactivate/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="deactivating-configuration">Deactivating configuration</h1>
+    <p>Use <code>deactivate</code> to mark a configuration node inactive without removing
+it. Ze keeps the node and its values when you save and reload the file,
+but treats it as absent when applying the configuration.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#what-can-be-deactivated">What can be deactivated</a></li>
+<li><a href="#cli">CLI</a></li>
+<li><a href="#tui">TUI</a></li>
+<li><a href="#round-trip">Round-trip</a>
+<ol>
+<li><a href="#set-single-line-format">Set / single-line format</a></li>
+</ol></li>
+<li><a href="#apply-time-behavior">Apply-time behavior</a></li>
+<li><a href="#co-existence-with-per-feature-disable">Co-existence with per-feature disable</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="what-can-be-deactivated">What can be deactivated</h2>
+<p>Deactivation requires no extra schema annotation.</p>
+<table>
+<thead>
+<tr>
+<th>Node kind</th>
+<th>Example syntax in file</th>
+<th>Effect at apply</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Leaf</td>
+<td><code>inactive: router-id 10.0.0.1;</code></td>
+<td>leaf invisible to consumers; default applies</td>
+</tr>
+<tr>
+<td>Container</td>
+<td><code>inactive: filter { ... }</code></td>
+<td>whole subtree absent</td>
+</tr>
+<tr>
+<td>List entry</td>
+<td><code>inactive: peer peer1 { ... }</code></td>
+<td>entry absent, other entries unaffected</td>
+</tr>
+<tr>
+<td>Leaf-list value</td>
+<td><code>filters [ inactive:no-self-as reject-bogons ];</code> inside <code>filter { import { ... } }</code></td>
+<td>only that one value skipped</td>
+</tr>
+</tbody>
+</table>
+<p>An active import or export policy still requires <code>final accept;</code> or
+<code>final deny;</code> when all its filter members are inactive. Deactivate the
+direction container to remove that policy.</p>
+<p>You can deactivate one list entry if its schema defines a child container
+or list, or if its first key uses the shared address type. An address key
+works even when every child is a leaf. For example, <code>192.0.2.7</code> and
+<code>192.0.2.7/32</code> select the same entry for both <code>deactivate</code> and <code>activate</code>.</p>
+<p>For positional entries such as <code>nlri</code> and <code>capability nexthop</code>, deactivate
+the parent container instead. <code>ze config deactivate</code>, the SSH editor and
+the web terminal apply the same rule.</p>
+<h2 id="cli">CLI</h2>
+<p>One-shot verbs (mirror the existing <code>ze config set</code>):</p>
+<pre><code class="language-sh">ze config deactivate &lt;file&gt; &lt;path...&gt;
+ze config activate   &lt;file&gt; &lt;path...&gt;
+</code></pre>
+<p>Examples:</p>
+<pre><code class="language-sh">ze config deactivate router.conf bgp router-id
+ze config deactivate router.conf bgp peer peer1
+ze config deactivate router.conf bgp filter import filters no-self-as
+ze config activate   router.conf bgp router-id
+</code></pre>
+<p>Flags:</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--dry-run</code></td>
+<td>Show what would change without writing</td>
+</tr>
+<tr>
+<td><code>--reload</code></td>
+<td>Notify the running daemon to reload after save (off by default)</td>
+</tr>
+<tr>
+<td><code>--user</code> / <code>-u</code></td>
+<td>SSH login username (overrides zefs super-admin)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="tui">TUI</h2>
+<p>Inside <code>ze config edit</code>, the same verbs work as model commands:</p>
+<pre><code>deactivate bgp router-id
+activate   bgp router-id
+</code></pre>
+<p>Tab completion drives the path. The status line reports the result.</p>
+<h2 id="round-trip">Round-trip</h2>
+<p>Parse-serialize-parse preserves the inactive flag exactly. The on-disk
+form is the <code>inactive: </code> prefix on the structural statement, or the
+<code>inactive:</code> prefix on a leaf-list value. A file containing
+<code>inactive: router-id 1.2.3.4;</code> re-saved by the editor produces the same
+prefix.</p>
+<h3 id="set-single-line-format">Set / single-line format</h3>
+<p>When a config is dumped or migrated to the set format (one statement
+per line: <code>set &lt;path&gt; &lt;value&gt;</code>), inactivity is declared with a separate
+<code>inactive</code> line:</p>
+<pre><code class="language-ze">set bgp router-id 10.0.0.1
+inactive bgp router-id
+
+set bgp peer peer1 connection remote ip 10.0.0.2
+inactive bgp peer peer1
+</code></pre>
+<p>Single-keyword design: there is no <code>activate</code> counterpart in the file
+syntax. The presence of <code>inactive &lt;path&gt;</code> means the node is inactive;
+its absence means active. Re-activating is just removing the line, so
+the editor's <code>ze config activate &lt;file&gt; &lt;path&gt;</code> clears the marker and
+re-serializes the file without the <code>inactive</code> line.</p>
+<p>The legacy round-trip form <code>set &lt;path&gt; inactive true</code> (which leaked the
+engine's auto-injected leaf into the user-facing file) is no longer
+emitted. The setparser still parses it for backward compatibility.</p>
+<h2 id="apply-time-behavior">Apply-time behavior</h2>
+<p><code>PruneInactive</code> runs at every documented apply site (the daemon
+loader, the editor preview, and the BGP peer materialization). After
+prune:</p>
+<ul>
+<li>A deactivated leaf returns "not present" from <code>tree.Get</code> -- the
+consumer falls back to the schema default if any.</li>
+<li>A deactivated container or list entry has its entire subtree removed.</li>
+<li>A deactivated leaf-list value is dropped from the slice; the rest of
+the leaf-list is unaffected.</li>
+</ul>
+<h2 id="co-existence-with-per-feature-disable">Co-existence with per-feature disable</h2>
+<p>Some features carry their own administrative switch, which the
+protocol respects. A BGP peer has the <code>shutdown</code> container:
+<code>set bgp peer &lt;name&gt; shutdown</code> and a commit hold the peer
+administratively down. The protocol knows the peer exists: it stays in
+<code>show bgp peer</code>, its <code>administrative-down</code> field reads <code>true</code>, and an
+Established session is closed with a Cease NOTIFICATION, subcode 2
+(Administrative Shutdown).</p>
+<p><code>deactivate</code> is the orthogonal generic mechanism: at apply time the
+node is <em>absent</em>, not <em>present-but-disabled</em>. A deactivated BGP peer is
+removed like a deleted one: its neighbour receives a Cease
+NOTIFICATION, subcode 3 (Peer De-configured), its routes are
+withdrawn, and it leaves <code>show bgp peer</code>. Activating it and committing
+brings it back as a new session.</p>
+<p>Pick the right tool:</p>
+<ul>
+<li>"I want the peer to stay in <code>show bgp peer</code>, held administratively
+down" -- use <code>set bgp peer &lt;name&gt; shutdown</code>.</li>
+<li>"I want this block of config parked for a week, and the runtime
+should not know about it" -- use <code>deactivate</code>.</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../config-editor/">
+                        <span class="page-sidebar-link-label">Edit configuration</span>
+                        <small>Inspect a diff and commit the candidate.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-reload/">
+                        <span class="page-sidebar-link-label">Reload configuration</span>
+                        <small>Check which changes require a restart.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-editor/#rollback">
+                        <span class="page-sidebar-link-label">Roll back a change</span>
+                        <small>Return to a previous configuration.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-inactive">
+                        <span class="page-sidebar-link-label">Inactive Configuration</span>
+                        <small>Keep settings in the file while excluding them from the active configuration.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-deactivate-activate">
+                        <span class="page-sidebar-link-label">Deactivate / Activate</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Benchmarking - Ze</title>
+        <meta name="description" content="Ze documentation: guide/benchmarking.md" />
+        <meta property="og:title" content="Benchmarking - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/benchmarking.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Benchmarking - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/benchmarking.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/benchmarking/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/benchmarking/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="benchmarking">Benchmarking</h1>
+    <p>Ze includes <code>le perf</code>, a tool for measuring BGP route propagation latency
+through a device under test (DUT). It works with any BGP implementation,
+including Ze.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#quick-start">Quick Start</a></li>
+<li><a href="#running-benchmarks">Running Benchmarks</a>
+<ol>
+<li><a href="#encoding-modes">Encoding Modes</a></li>
+<li><a href="#multi-iteration">Multi-Iteration</a></li>
+<li><a href="#timing">Timing</a></li>
+</ol></li>
+<li><a href="#cross-implementation-comparison">Cross-Implementation Comparison</a>
+<ol>
+<li><a href="#automated-docker-runner">Automated Docker Runner</a></li>
+<li><a href="#route-path-variant-fib-dummy">Route-path variant (fib dummy)</a></li>
+<li><a href="#passes">Passes</a></li>
+<li><a href="#manual-reports">Manual Reports</a></li>
+</ol></li>
+<li><a href="#filter-throughput">Filter throughput</a></li>
+<li><a href="#hot-path-go-performance-samples">Hot-path Go performance samples</a></li>
+<li><a href="#tracking-performance-over-time">Tracking Performance Over Time</a>
+<ol>
+<li><a href="#ndjson-history">NDJSON History</a></li>
+<li><a href="#trend-reports">Trend Reports</a></li>
+<li><a href="#regression-detection">Regression Detection</a></li>
+</ol></li>
+<li><a href="#understanding-results">Understanding Results</a>
+<ol>
+<li><a href="#json-output-fields">JSON Output Fields</a></li>
+<li><a href="#interpreting-results">Interpreting Results</a></li>
+<li><a href="#before-you-report-a-number">Before you report a number</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<p><code>le perf send</code> runs one benchmark against a DUT, <code>le perf compare</code> compares
+result files, and <code>le perf track</code> follows the history. Every word after the verb reaches the program
+unchanged, and the program's exit code is le's.</p>
+<h2 id="architecture">Architecture</h2>
+<pre><code>                  +-----------+
+  le perf send    |           |         le perf send
+  (sender)  ----&gt; |    DUT    | ----&gt;  (receiver)
+  AS 65001        |  AS 65000 |         AS 65002
+                  +-----------+
+</code></pre>
+<p>The sender establishes a BGP session with the DUT, injects routes, and the
+receiver measures when those routes arrive. Both sessions are managed by
+<code>le perf send</code> in a single process. Timing starts when the sender writes the first
+UPDATE and stops when the receiver has collected all expected prefixes.</p>
+<h2 id="quick-start">Quick Start</h2>
+<p>Run a benchmark against Ze on localhost:</p>
+<pre><code class="language-bash"># Start ze with a config that accepts peers from 127.0.0.1 and 127.0.0.2
+ze start test-config.conf &amp;
+
+# Run the benchmark
+./le perf send --dut-addr 127.0.0.1 --dut-asn 65000 --dut-name ze --routes 1000
+</code></pre>
+<p>With JSON output saved to a file:</p>
+<pre><code class="language-bash">./le perf send --dut-addr 127.0.0.1 --dut-asn 65000 --dut-name ze \
+  --routes 1000 --output result-ze.json
+</code></pre>
+<h2 id="running-benchmarks">Running Benchmarks</h2>
+<p>For a complete flag reference, see <a href="../command-reference/#le-perf-send">le perf send</a>.</p>
+<h3 id="encoding-modes">Encoding Modes</h3>
+<p>Three encoding modes measure different code paths through the DUT:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Flag</th>
+<th>What It Tests</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPv4 inline NLRI</td>
+<td><code>--family ipv4/unicast</code> (default)</td>
+<td>Standard IPv4 unicast path with NLRI at the end of the UPDATE</td>
+</tr>
+<tr>
+<td>IPv4 force-MP</td>
+<td><code>--family ipv4/unicast --force-mp</code></td>
+<td>IPv4 encoded via MP_REACH_NLRI attribute (exercises multiprotocol path)</td>
+</tr>
+<tr>
+<td>IPv6 MP</td>
+<td><code>--family ipv6/unicast</code></td>
+<td>IPv6 unicast via MP_REACH_NLRI (standard for non-IPv4 families)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="multi-iteration">Multi-Iteration</h3>
+<p>By default, <code>le perf send</code> executes 1 warmup run, then 5 measured iterations.
+The warmup run is discarded, and outliers beyond 2 standard deviations from the median
+convergence time are removed (minimum 3 iterations kept). Final results report
+median and standard deviation across the kept iterations.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--repeat</code></td>
+<td><code>5</code></td>
+<td>Measured iterations. Warmup iterations run in addition</td>
+</tr>
+<tr>
+<td><code>--warmup-runs</code></td>
+<td><code>1</code></td>
+<td>Warmup iterations discarded from results</td>
+</tr>
+<tr>
+<td><code>--iter-delay</code></td>
+<td><code>3s</code></td>
+<td>Pause between iterations for clean separation</td>
+</tr>
+</tbody>
+</table>
+<p>More iterations improve statistical confidence. For reliable results, use at
+least <code>--repeat 10</code>:</p>
+<pre><code class="language-bash">./le perf send --dut-addr 172.31.0.2 --dut-asn 65000 --repeat 10 --warmup-runs 2
+</code></pre>
+<h3 id="timing">Timing</h3>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--warmup</code></td>
+<td><code>2s</code></td>
+<td>Delay after session establishment before injecting routes</td>
+</tr>
+<tr>
+<td><code>--connect-timeout</code></td>
+<td><code>10s</code></td>
+<td>TCP connection timeout</td>
+</tr>
+<tr>
+<td><code>--duration</code></td>
+<td><code>60s</code></td>
+<td>Maximum wait time for convergence per iteration</td>
+</tr>
+<tr>
+<td><code>--iter-delay</code></td>
+<td><code>3s</code></td>
+<td>Delay between iterations</td>
+</tr>
+<tr>
+<td><code>--reconnect-wait</code></td>
+<td><code>0</code></td>
+<td>How long to keep dialing a DUT that refuses the next iteration's session</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>--iter-delay</code> flag controls whether iterations run back-to-back or with
+a pause. Longer delays give the DUT time to settle between measurements.</p>
+<p>Every iteration ends its sessions with a Cease and opens new ones. A DUT may
+hold a peer in Idle after a reset, as RFC 4271 Section 8.1.1 allows: OpenBGPD
+holds it 30 s after the second reset and doubles the hold after each later
+one, closing every connection the peer opens meanwhile. With
+<code>--reconnect-wait</code>, <code>le perf send</code> dials such a DUT again every second until
+it accepts the session or the wait runs out; timing starts only once the
+session is up, so the wait is not measured. With the default <code>0</code>, the run
+fails at the first connection the DUT closes before its OPEN, and the error
+names the flag. <code>./le perf run</code> passes <code>--reconnect-wait 10m</code>.</p>
+<h2 id="cross-implementation-comparison">Cross-Implementation Comparison</h2>
+<h3 id="automated-docker-runner">Automated Docker Runner</h3>
+<p>The included test runner benchmarks all eight supported implementations in Docker:</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Image</th>
+<th>Config</th>
+<th>Forwarding mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze</td>
+<td>ze-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/ze.conf</code></span></span></td>
+<td>bgp-rs plugin, import and export <code>final accept</code> (RFC 8212 refuses an EBGP direction with no policy)</td>
+</tr>
+<tr>
+<td>FRR</td>
+<td>quay.io/frrouting/frr:10.7.1, pinned by digest (<code>interoplab.FRRImage</code>)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/frr.conf</code></span></span></td>
+<td>route-map PERMIT</td>
+</tr>
+<tr>
+<td>BIRD</td>
+<td>bird-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/bird.conf</code></span></span></td>
+<td>import/export all</td>
+</tr>
+<tr>
+<td>GoBGP</td>
+<td>gobgp-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/gobgp.toml</code></span></span></td>
+<td>default accept policy</td>
+</tr>
+<tr>
+<td>rustbgpd</td>
+<td>rustbgpd-interop (built from source)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/rustbgpd.toml</code></span></span></td>
+<td>route_server_client</td>
+</tr>
+<tr>
+<td>rustybgp</td>
+<td>rustybgp-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/rustybgp.toml</code></span></span></td>
+<td>default accept policy</td>
+</tr>
+<tr>
+<td>FreeRtr</td>
+<td>freertr-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/freertr-sw.txt</code></span></span></td>
+<td>eBGP + redistribute connected</td>
+</tr>
+<tr>
+<td>OpenBGPD</td>
+<td>openbgpd-interop (built)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>test/perf/configs/openbgpd.conf</code></span></span></td>
+<td>allow from/to any</td>
+</tr>
+</tbody>
+</table>
+<p>The Ze DUT runs on the Docker daemon's kernel, so a run that tests it first
+builds <code>bin/interop/ze-linux</code>, the ze the image carries, for the daemon's
+architecture, then checks that kernel with it and refuses one that lacks any
+feature Ze enrolls, naming each. The check and its
+routes are in <code>docs/architecture/testing/interop.md</code>, "The Docker host kernel
+check".</p>
+<pre><code class="language-bash"># Build every DUT image, measure every DUT, and record the run.
+./le perf run
+
+# Measure one DUT, or several.
+./le perf run dut ze
+./le perf run dut "ze bird rustbgpd"
+
+# Run one step: build the images only, or measure with the images that exist.
+./le perf run step build
+DUT_ROUTES=10000 DUT_REPEAT=5 ./le perf run step test dut ze
+
+# Append the results of the last measurement to the committed NDJSON history.
+./le perf record history
+
+# The release evidence gate: measure ze, append the result, fail on a regression.
+# The first recorded run has nothing to be compared with, and the answer says so.
+./le perf record evidence
+</code></pre>
+<p>A run with no <code>step</code> keyword builds the images and measures. <code>step build</code>
+records nothing, because it measured nothing. Any other <code>step</code> value exits 2
+and names the value. A run that measured and passed records the commit, so the
+perf nudge (<code>./le perf suggest</code>) stops asking for one. A run that failed, for
+any cause below, records nothing.</p>
+<p>An image that fails to build or pull fails the run, and the run prints an error
+naming the DUT and the cause. In a <code>step build</code> run the image is the whole
+answer, so the run names every DUT that has no image, prints the rebuild
+command, exits 1, and never reports the images as built. In a run that also
+measures, the test step still measures every DUT whose image was made, but it
+never measures a DUT whose build failed, even from an image an earlier run
+left. The summary line reads <code>FAIL</code>, counts that DUT as failed, gives its
+cause, and the run exits 1.</p>
+<p>A DUT is skipped only when the run built no image (<code>NO_BUILD=1</code>, or
+<code>step test</code>) and none exists. The summary names the skipped DUTs and the
+<code>./le perf run step build dut "..."</code> command that builds them. Under
+<code>NO_BUILD=1</code> that command is <code>env -u NO_BUILD ./le perf run step build dut "..."</code>, because the plain form would build nothing. Skips beside a measured DUT
+still pass, but a run that measured no DUT prints <code>FAIL  no DUT was measured</code>
+and exits 1, because a run of skips has no result.</p>
+<p>A DUT whose measurement lost a route is failed, because its timings describe
+the routes that arrived, or nothing, and a DUT that forwarded nothing reads
+as the fastest. After each <code>le perf send</code> pass the runner reads the result
+file and judges it with the same check that sets <code>le perf send</code>'s own exit
+code: every route sent must reach the receiver, and a result that sent none
+measured nothing. The ze DUT's propagation pass (<code>ze-propagation.json</code>) is
+judged the same way. For a pass that lost routes the run prints the DUT's last
+log lines under its name, while the DUT still runs. The summary line reads
+<code>FAIL</code>, counts the DUT as failed, and names the pass and the count, as in
+<code>ze: the measurement lost routes: 0 of 100000 routes reached the receiver</code>.
+It then prints the <code>./le perf run dut "..."</code> command to run once the DUT is
+fixed, and the run exits 1. A result file that does not read or parse fails
+the pass the same way. A pass that lost routes is left out of the comparison
+table, the HTML report and the doc snapshot, so no row of 0ms values reads as
+a fast result, and a DUT left with no rendered pass is named on the run's
+<code>no result for</code> line. A complete pass of the same DUT is still rendered, and
+when both passes of ze are complete the comparison shows both, one row each
+(see "Passes" below).</p>
+<p><code>NO_BUILD=1</code> with <code>step build</code> is refused: the run would build nothing, so it
+names <code>NO_BUILD</code> as the reason, prints the <code>env -u NO_BUILD ./le perf run step build</code> command that unsets it, and exits 1 without claiming any image was built.</p>
+<p>The runner builds no host benchmark program. It cross-builds <code>le</code> for linux
+with <code>CGO_ENABLED=0</code> into <code>tmp/perf-run/linux-&lt;arch&gt;/le</code>, and prints how long
+that build took. It mounts the file at <code>/usr/local/bin/le</code> in the sender
+container, which runs <code>le perf send</code>. The <code>le</code> that started the run renders
+the report as <code>le perf compare</code>. The terminal-demo recorder container runs a
+linux <code>le</code> built by the same recipe (<code>docs/contributing/gh-pages.md</code>).</p>
+<p>Every container, network and image tag the run creates carries the lab's
+owner labels. Ctrl-C (SIGINT) or SIGTERM stops the run, and the run still
+removes the DUT, the sender and the network before it exits 1. A removal that
+fails is printed on stderr with the resource's name, and the run exits 1; a
+run that died before its removals (SIGKILL, a crash) leaves resources that
+<code>./le test integration clean</code>, or the next lab start, removes. The DUT
+images themselves are kept, so the next <code>step test</code> finds them.</p>
+<p>Results are written to <code>test/perf/results/</code> as JSON files. An HTML comparison report is generated automatically.</p>
+<h3 id="route-path-variant-fib-dummy">Route-path variant (<code>fib dummy</code>)</h3>
+<p>The stock Ze DUT (<code>test/perf/configs/ze.conf</code>) benchmarks route-server forwarding
+(<code>bgp-rs</code> + <code>bgp-adj-rib-in</code>), which does not feed the system RIB or a FIB
+writer. To measure the full route path (<code>bgp-rib</code> -&gt; system RIB -&gt; <code>best-change</code>
+-&gt; <code>fib-dummy</code>) without the cost of programming the kernel, run with the
+route-path overlay:</p>
+<pre><code class="language-bash">PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
+</code></pre>
+<p>The overlay (<code>test/perf/configs-route-path/ze.conf</code>) configures <code>bgp-rib</code> and <code>fib { dummy { } }</code> (which pulls in <code>rib</code> and suppresses <code>fib-kernel</code> auto-load).
+Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
+A covering static route for <code>172.31.0.10/32</code> resolves the sender's BGP next hop.
+The loopback SSH CLI account lets the runner query <code>fib-dummy</code>.</p>
+<p>When the mounted <code>ze.conf</code> configures <code>fib { dummy { } }</code>, <code>Runner.measureDUT</code> reads <code>show fib dummy | counters | json</code> before and after each pass.
+After each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the runner polls until <code>routes-held</code> returns to its pre-pass value.
+It checks that <code>installs</code> and <code>removals</code> each rose by <code>routes * (1 + repeat)</code> (one warmup plus <code>DUT_REPEAT</code> measured iterations).
+Any shortfall, timeout, or failed counter read marks the pass incomplete and excludes it from comparison reports.
+Runs whose <code>ze.conf</code> does not configure <code>fib dummy</code> run no counter query.</p>
+<p>Every result records its configuration directory in <code>config-dir</code> (empty reads as <code>test/perf/configs</code>).
+<code>./le perf record history</code> and <code>./le perf record evidence</code> refuse any overlay result, so <code>test/perf/history/</code> stays comparable.
+Record throughput figures only from a known host (the owner's Mac).
+Running on an unknown VM proves only that the variant reaches the writer.</p>
+<h3 id="passes">Passes</h3>
+<p>Every result records the pass it measured in its <code>pass</code> field:</p>
+<table>
+<thead>
+<tr>
+<th><code>pass</code></th>
+<th><code>le perf send</code></th>
+<th>What it measures</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>live-forwarding</code></td>
+<td>without <code>-sender-first</code></td>
+<td>The receiver connects first, so the DUT forwards each UPDATE as it arrives</td>
+</tr>
+<tr>
+<td><code>rib-propagation</code></td>
+<td>with <code>-sender-first</code></td>
+<td>The sender connects first, so the DUT holds every route before the receiver connects and is sent the table</td>
+</tr>
+</tbody>
+</table>
+<p>The perf runner measures every DUT in the <code>live-forwarding</code> pass (<code>&lt;dut&gt;.json</code>,
+named <code>the measurement</code> in its summary), and ze also in the <code>rib-propagation</code>
+pass (<code>ze-propagation.json</code>, <code>the propagation pass</code>). The pass, its file name
+and its summary phrase are declared once, in <code>perf.Pass</code>.</p>
+<p><code>le perf compare</code> keeps the newest result for each DUT, family, force-mp and
+pass, so both passes of one DUT render, each in its own row. The markdown
+table, the HTML table and the doc snapshot carry a Pass column, and each HTML
+chart bar is labelled with the DUT and the pass, as in <code>ze (rib-propagation)</code>.
+A result written before the field existed has no <code>pass</code>: its Pass cell reads
+<code>not recorded</code>, it is never shown as either pass, and it does not displace a
+result that records one. A <code>pass</code> value that is not one of the two above is
+refused: <code>le perf compare</code> prints the file name, the value and the accepted
+values, and exits 1. The doc snapshot's DUT setup section lists a DUT once,
+however many passes it has.</p>
+<p>Each Ze pass records <code>dut-version</code> as <code>sha256:&lt;digest&gt;</code> of
+<code>/usr/local/bin/ze</code> in the running DUT container. The runner reads that binary
+before starting the pass and refuses a missing or malformed identity. This
+identifies the measured image artifact even when an existing image is reused;
+it is not a claim that the binary equals the checkout's current HEAD. Other
+DUTs keep their existing version behavior. The first genuine entry recorded by
+<code>le perf record evidence</code> establishes a baseline. That command records it,
+exits 0 and says that no comparison was possible. <code>le perf track --check</code> exits
+1 on a history with one run, because it cannot detect a regression yet.</p>
+<h3 id="manual-reports">Manual Reports</h3>
+<p>After running benchmarks, generate reports from the result files:</p>
+<pre><code class="language-bash"># Markdown report (default)
+./le perf compare result-ze.json result-gobgp.json result-rustbgpd.json
+
+# HTML report
+./le perf compare --html result-ze.json result-gobgp.json &gt; comparison.html
+</code></pre>
+<p>Comparison and trend reports validate every decoded row before selecting the
+latest sample, applying <code>--last</code>, or writing output. Any nonzero <code>routes-lost</code>
+refuses the whole report, naming the input and measurement; an older lossy row
+cannot be hidden by a newer clean row. Missing or null <code>convergence-ms</code> is not a
+measurement and is refused; an explicitly measured <code>0</code> is valid. Raw JSON and
+NDJSON remain diagnostic evidence and retain loss rather than refusing it.</p>
+<p>All comparison formats (Markdown, HTML tables and charts, and <code>--doc</code>) and both
+trend formats use this rule. Compare has no JSON comparison format. Invalid
+input writes no report bytes. A stdout write error fails the command, but bytes
+already written cannot be rolled back; shell redirection can truncate its target
+before the command starts. The automated runner publishes its HTML report and
+doc snapshot by replacing each destination only after successful generation;
+failure retains that file's old bytes, not a transaction across all artifacts.</p>
+<p>For the full flag reference, see <a href="../command-reference/#le-perf-compare">le perf compare</a>.</p>
+<h2 id="filter-throughput">Filter throughput</h2>
+<p><code>./le perf filter</code> is the throughput harness of the route filter paths. It
+covers three sets of Go benchmarks, and needs no Docker and no DUT:</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Benchmarks</th>
+<th>Package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>In-process: the typed DirectBridge filter slot</td>
+<td><code>BenchmarkFilterFastPath</code></td>
+<td><code>pkg/plugin/sdk</code></td>
+</tr>
+<tr>
+<td>External: one <code>filter-update</code> batch of 1, 16 and 64 routes</td>
+<td><code>BenchmarkFilterForkedBatch</code></td>
+<td><code>pkg/plugin/sdk</code></td>
+</tr>
+<tr>
+<td>External slow path: a filter that modifies the route, from the received UPDATE to the rebuilt one, in batches of 1, 16 and 64 routes</td>
+<td><code>BenchmarkFilterSlowPathModify</code></td>
+<td><code>internal/component/bgp/reactor</code> (tag <code>ze_bgp</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><code>BenchmarkFilterSlowPathModify</code> drives each route through the real import
+chain. The engine projects the declared fields, and <code>PluginConn.CallRPC</code> with
+<code>MuxConn</code> framing carries the batch over <code>net.Pipe</code> to a real SDK plugin,
+whose <code>OnFilter</code> evaluator sets local-preference 200. The engine then decodes
+the verdicts, applies the set and rebuilds the UPDATE body. The plugin
+server's process lookup and the batcher's queue are left out, so every
+exchange carries exactly the batch size. Next to the per-exchange figures it
+reports <code>ns/route</code>, <code>B/route</code> and <code>allocs/route</code>.</p>
+<pre><code class="language-bash"># Check the harness builds: compile each package, list the benchmarks,
+# measure nothing, and print the go command of each set.
+./le perf filter
+
+# Measure: every set, ten runs each, with allocations. macOS only.
+./le perf filter measure
+</code></pre>
+<p><code>measure</code> refuses to run anywhere but macOS, because performance is measured
+on the owner's Mac alone, whose hardware is known. The bare form is the check
+an agent runs: it fails when a package no longer builds its benchmarks or a
+benchmark the harness names was renamed.</p>
+<h2 id="hot-path-go-performance-samples">Hot-path Go performance samples</h2>
+<p><code>./le perf samples</code> runs the curated Go benchmark loops registered in
+<code>perf.PerfSamples</code> across Ze's core and protocol hot paths (BGP reactor, wire
+updates, plugin RPC answer streaming, attribute formatting, NLRI splitting,
+<code>textbuf</code> parsing, BFD, and VRRP) with no Docker and no DUT:</p>
+<pre><code class="language-bash"># Verify every registered sample package builds and holds its benchmark names.
+./le perf samples
+
+# Enforce deterministic allocs/op and B/op ceilings on any host.
+./le perf samples check
+
+# Measure ns/op, B/op and allocs/op on macOS and append to test/perf/history/samples.ndjson.
+./le perf samples record
+
+# Compare the latest recorded sample run against the previous baseline.
+./le perf samples report
+</code></pre>
+<p><code>record</code> refuses to run anywhere but macOS because timing figures require known
+hardware, while <code>check</code> runs on any host and shares the exact same <code>allocs/op</code>
+and <code>B/op</code> ceilings enforced by <code>./le verify deps alloc</code> in CI.</p>
+<h2 id="tracking-performance-over-time">Tracking Performance Over Time</h2>
+<h3 id="ndjson-history">NDJSON History</h3>
+<p>Each <code>le perf send --json</code> invocation produces a single JSON object. Append
+results to an NDJSON (newline-delimited JSON) file to build a history:</p>
+<pre><code class="language-bash">./le perf send --dut-addr 127.0.0.1 --dut-asn 65000 --json &gt;&gt; history.ndjson
+</code></pre>
+<h3 id="trend-reports">Trend Reports</h3>
+<p>Generate a trend report from a history file:</p>
+<pre><code class="language-bash">./le perf track history.ndjson
+./le perf track --html history.ndjson &gt; trend.html
+</code></pre>
+<h3 id="regression-detection">Regression Detection</h3>
+<p>Use <code>--check</code> in CI to detect performance regressions. The tool compares the
+most recent entry against the previous one using stddev-aware thresholds:</p>
+<pre><code class="language-bash">./le perf track --check history.ndjson
+</code></pre>
+<p>Exit code 0 means two runs were compared and no regression was found. Exit
+code 1 means a regression was detected, or that there were fewer than two runs
+to compare. In the second case the message says that the check cannot detect a
+regression yet. <code>--last 1</code> leaves one run, so it is refused the same way.</p>
+<p>Regressions are flagged when a metric exceeds its threshold percentage AND the
+delta exceeds the combined standard deviation of the two measurements. This
+prevents false positives from noisy measurements.</p>
+<p>Default thresholds:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Default Threshold</th>
+<th>Direction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Convergence time</td>
+<td>20%</td>
+<td>Higher is worse</td>
+</tr>
+<tr>
+<td>Throughput (avg)</td>
+<td>20%</td>
+<td>Lower is worse</td>
+</tr>
+<tr>
+<td>P99 latency</td>
+<td>30%</td>
+<td>Higher is worse</td>
+</tr>
+<tr>
+<td>Routes lost</td>
+<td>Any loss</td>
+<td>Always flagged</td>
+</tr>
+</tbody>
+</table>
+<p>Custom thresholds:</p>
+<pre><code class="language-bash">./le perf track --check --threshold-convergence 15 --threshold-throughput 10 --threshold-p99 25 history.ndjson
+</code></pre>
+<p>Limit the comparison window to the last N entries with <code>--last</code>:</p>
+<pre><code class="language-bash">./le perf track --check --last 5 history.ndjson
+</code></pre>
+<p><code>--last</code> limits the displayed or regression-comparison window, not input
+validation. A lossy or missing-convergence row anywhere in the history refuses
+the command, including <code>--check</code>, even when it lies outside that window.</p>
+<p>For the full flag reference, see <a href="../command-reference/#le-perf-track">le perf track</a>.</p>
+<h2 id="understanding-results">Understanding Results</h2>
+<h3 id="json-output-fields">JSON Output Fields</h3>
+<p>The JSON result object contains these key fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Unit</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>convergence-ms</code></td>
+<td>ms</td>
+<td>Time from first UPDATE sent to last route received (median); explicit zero is measured, missing/null is absent</td>
+</tr>
+<tr>
+<td><code>convergence-stddev-ms</code></td>
+<td>ms</td>
+<td>Standard deviation of convergence across iterations</td>
+</tr>
+<tr>
+<td><code>first-route-ms</code></td>
+<td>ms</td>
+<td>Time to first route arrival</td>
+</tr>
+<tr>
+<td><code>throughput-avg</code></td>
+<td>routes/s</td>
+<td>Average route propagation rate</td>
+</tr>
+<tr>
+<td><code>throughput-avg-stddev</code></td>
+<td>routes/s</td>
+<td>Standard deviation of throughput</td>
+</tr>
+<tr>
+<td><code>throughput-peak</code></td>
+<td>routes/s</td>
+<td>Peak routes/s in any 1-second window</td>
+</tr>
+<tr>
+<td><code>latency-p50-ms</code></td>
+<td>ms</td>
+<td>50th percentile per-route latency</td>
+</tr>
+<tr>
+<td><code>latency-p90-ms</code></td>
+<td>ms</td>
+<td>90th percentile per-route latency</td>
+</tr>
+<tr>
+<td><code>latency-p99-ms</code></td>
+<td>ms</td>
+<td>99th percentile per-route latency</td>
+</tr>
+<tr>
+<td><code>latency-p99-stddev-ms</code></td>
+<td>ms</td>
+<td>Standard deviation of P99 across iterations</td>
+</tr>
+<tr>
+<td><code>latency-max-ms</code></td>
+<td>ms</td>
+<td>Maximum per-route latency</td>
+</tr>
+<tr>
+<td><code>routes-sent</code></td>
+<td>count</td>
+<td>Routes injected by sender</td>
+</tr>
+<tr>
+<td><code>routes-received</code></td>
+<td>count</td>
+<td>Routes received by receiver</td>
+</tr>
+<tr>
+<td><code>routes-lost</code></td>
+<td>count</td>
+<td>Difference between sent and received</td>
+</tr>
+<tr>
+<td><code>pass</code></td>
+<td>name</td>
+<td><code>live-forwarding</code> or <code>rib-propagation</code> (see "Passes"); absent in a result written before the field existed</td>
+</tr>
+<tr>
+<td><code>config-dir</code></td>
+<td>path</td>
+<td>DUT configuration directory (<code>test/perf/configs</code> when absent or default; overlay path when run under <code>PERF_CONFIGS_DIR</code>)</td>
+</tr>
+<tr>
+<td><code>repeat</code></td>
+<td>count</td>
+<td>Measured iterations run, warmup excluded</td>
+</tr>
+<tr>
+<td><code>repeat-kept</code></td>
+<td>count</td>
+<td>Iterations kept after outlier removal</td>
+</tr>
+</tbody>
+</table>
+<p>Raw result readers and writers preserve convergence presence: absent/null input
+remains absent on serialization, while an explicitly measured zero remains <code>0</code>,
+including when Go results are serialized as values, pointers, slice entries or
+map values. Direct Go measurement producers call <code>Result.RecordConvergence</code>,
+which records zero explicitly; existing nonzero raw values carry their own
+presence. An uninitialized <code>Result</code> has no convergence measurement.</p>
+<h3 id="interpreting-results">Interpreting Results</h3>
+<p><strong>Convergence time</strong> is the primary metric. It measures how long the DUT takes
+to forward all injected routes from sender to receiver. Lower is better.</p>
+<p><strong>Standard deviation</strong> indicates measurement stability. A high stddev relative
+to the median suggests noisy measurements. Increase <code>--repeat</code> and
+<code>--iter-delay</code> for more stable results.</p>
+<p><strong>Throughput</strong> shows sustained forwarding rate. The average is computed over the
+full convergence window. The peak shows the maximum 1-second burst rate.</p>
+<p><strong>Latency percentiles</strong> show per-route propagation time distribution. P50 is
+the typical latency, P99 captures tail latency, and max shows the worst case.</p>
+<p><strong>Routes lost</strong> should always be zero. Any loss indicates the DUT dropped
+routes: <code>le perf send</code> then exits 1 (in <code>--json</code> mode it exits 0 once the
+result file is written, and the file carries the loss), <code>./le perf run</code>
+fails the DUT, and the regression checker always flags it.</p>
+<h3 id="before-you-report-a-number">Before you report a number</h3>
+<p><code>le perf send</code> already discards the warmup run, drops outliers and reports a
+median with its standard deviation. That makes one run repeatable. It does
+not say what the number measured, and a result that looks like a win can be a
+measurement of something else. Answer these before you report a number, act on
+it, or pick between two builds or two implementations.</p>
+<ol>
+<li><strong>Write the claim first</strong>, in the words you would ship: "ze converges 100k
+IPv4 routes 25% faster with change X". The questions below test that
+sentence.</li>
+<li><strong>Why not twice as good?</strong> Name what bounds the result: one core, a lock,
+the socket, the sender, or the receiver. Read it from per-process CPU
+(<code>top</code>, <code>pidstat</code>) or a CPU profile taken during a run you do not report.
+Start ze with <code>--pprof 127.0.0.1:6060</code> to profile it. If the sender or the
+receiver saturates first, you measured <code>le perf</code>, not the DUT.</li>
+<li><strong>Was every side tuned?</strong> Compare release builds with the same flags, the
+same family and encoding mode, and the same route count. When one side runs
+on its defaults, you compared configurations, not implementations.</li>
+<li><strong>Did the work happen?</strong> Check that <code>routes-lost</code> is zero and that
+<code>routes-received</code> matches <code>routes-sent</code>. A run that dropped or rejected routes
+is often the fastest run. <code>./le perf run</code> fails such a DUT for you; a
+result you produced with <code>le perf send --json</code> you check yourself.</li>
+<li><strong>Is the gap bigger than the noise?</strong> To compare two builds, alternate them:
+A, B, A, B, at least five times each, appending every <code>--json</code> result. Then
+warm caches and machine drift favour neither side. A gap smaller than the
+spread between runs of the same build is no measurable difference.</li>
+<li><strong>Does it matter end to end?</strong> A change to a step that takes 10% of
+convergence can make convergence at most about 11% faster. A result past
+that limit measured a cache, a no-op or a bug.</li>
+</ol>
+<p>Report the verdict first (faster, slower, no measurable difference, or
+inconclusive). Then give the number with its unit, the run count, the spread
+and the bound you found. Without a run count, a spread and a bound, call the
+result inconclusive and say which answer is missing.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Reader paths</h2>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to the guide map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../quickstart/">
+                        <span class="page-sidebar-link-label">Quickstart</span>
+                        <small>Start from a minimal working setup.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ai-agent/">
+                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
+                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ubuntu-build-install/">
+                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
+                        <small>Install Ze, create the store, and start SSH.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Debug by symptom when something is wrong.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">SSH and RBAC</span>
+                        <small>Set up operator accounts and profiles.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/command-equivalents/">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

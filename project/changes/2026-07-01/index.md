@@ -16,8 +16,8 @@ A new security domain, separate from volumetric DDoS, that watches how traffic b
 
 - A report-only detector builds a per-source baseline (fan-out, out/in ratio, destination-port entropy, new-peer and rare-port activity, coarse beaconing), scores deviation and cohort rarity, and correlates weak signals into a single incident with a confirm/clear lifecycle. Visible under `show anomaly`.
 - Freeze-learn keeps a sustained attack from quietly training the baseline to accept it, and a never-seen source cannot trip a first-sight false positive.
-- The response service reports proposed firewall actions by default. When enabled, it limits each source independently, removes its rules after a timeout and caps how many sources it can affect at once. An emergency control removes all its rules, and an allowlist protects exempt sources. Its state is visible under `show anomaly-shape`.
-- DDoS and anomaly detection now use shared traffic measurements, also available through `show traffic-feature`.
+- The response service reports proposed firewall actions by default. When enabled, it limits each source independently, removes its rules after a timeout and caps how many sources it can affect at once. An emergency control removes all its rules, and an allowlist protects exempt sources. Its state is visible under `show anomaly shape`.
+- DDoS and anomaly detection now use shared traffic measurements, also available through `show traffic feature`.
 
 ## 🛰️ Routing
 

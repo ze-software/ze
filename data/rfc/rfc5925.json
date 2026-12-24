@@ -3,7 +3,7 @@
   "title": "The TCP Authentication Option",
   "walked": false,
   "requirements": 0,
-  "implementer": "ze",
+  "implementer": "mixed",
   "implemented": false,
   "must": null,
   "should": null,

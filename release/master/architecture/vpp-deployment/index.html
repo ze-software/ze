@@ -1,0 +1,1811 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>VPP Deployment Reference - Ze</title>
+        <meta name="description" content="Ze documentation: research/vpp-deployment-reference.md" />
+        <meta property="og:title" content="VPP Deployment Reference - Ze" />
+        <meta property="og:description" content="Ze documentation: research/vpp-deployment-reference.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="VPP Deployment Reference - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/vpp-deployment-reference.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/architecture/vpp-deployment/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/architecture/vpp-deployment/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Research</span>
+    <h1 id="vpp-deployment-reference">VPP Deployment Reference</h1>
+    <p>VPP works with Ze but is not supported in the first release. This page is
+background research: it describes how other operators deploy VPP and what Ze
+generates. The <a href="../../guides/vpp/">VPP guide</a> says how to use it.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#production-architecture-ipng-as8298">Production Architecture (IPng AS8298)</a></li>
+<li><a href="#startupconf-reference">startup.conf Reference</a>
+<ol>
+<li><a href="#production-values-supermicro-sys-5018d-fn8t-xeon-d1518-4c">Production Values (Supermicro SYS-5018D-FN8T, Xeon D1518 4C)</a></li>
+<li><a href="#generated-grammar-and-upstream-consumers">Generated grammar and upstream consumers</a></li>
+<li><a href="#startupconf-syntax">startup.conf Syntax</a></li>
+</ol></li>
+<li><a href="#runtime-statistics">Runtime statistics</a></li>
+<li><a href="#system-prerequisites">System Prerequisites</a>
+<ol>
+<li><a href="#hugepage-sizing">Hugepage Sizing</a></li>
+</ol></li>
+<li><a href="#nic-support-and-driver-binding">NIC Support and Driver Binding</a>
+<ol>
+<li><a href="#driver-matrix">Driver Matrix</a></li>
+<li><a href="#dpdk-bind-sequence-vfio-pci">DPDK Bind Sequence (vfio-pci)</a></li>
+<li><a href="#mellanox-rdma-exception">Mellanox RDMA Exception</a></li>
+<li><a href="#nic-specific-quirks">NIC-Specific Quirks</a></li>
+</ol></li>
+<li><a href="#lcp-linux-control-plane-plugin">LCP (Linux Control Plane) Plugin</a>
+<ol>
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#lcpng-vs-upstream-lcp">lcpng vs Upstream LCP</a></li>
+<li><a href="#tap-interface-naming">TAP Interface Naming</a></li>
+<li><a href="#network-namespace">Network Namespace</a></li>
+</ol></li>
+<li><a href="#vpp-interface-role-registry-and-validation">VPP Interface Role Registry and Validation</a>
+<ol>
+<li><a href="#incompatible-role-matrix">Incompatible Role Matrix</a></li>
+<li><a href="#transition-deletion-rules">Transition Deletion Rules</a></li>
+</ol></li>
+<li><a href="#govpp-connection">GoVPP Connection</a>
+<ol>
+<li><a href="#socket-transport">Socket Transport</a></li>
+<li><a href="#api-clients">API Clients</a></li>
+<li><a href="#stats-client-separate-from-binary-api">Stats Client (separate from binary API)</a></li>
+</ol></li>
+<li><a href="#performance-reference">Performance Reference</a>
+<ol>
+<li><a href="#efficiency-under-load">Efficiency Under Load</a></li>
+</ol></li>
+<li><a href="#hardware-reference">Hardware Reference</a></li>
+<li><a href="#what-vpp-does-not-provide">What VPP Does NOT Provide</a></li>
+<li><a href="#facts">Facts</a></li>
+<li><a href="#design-decisions">Design decisions</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Source: 83 blog articles from ipng.ch (Pim van Pelt / IPng Networks, AS8298 / AS50869),
+VyOS VPP integration, and GoVPP documentation.</p>
+<p>Consolidated notes: <code>docs/research/vpp-deployment-notes.md</code>
+Feasibility analysis: <code>docs/research/ze-vpp-analysis.md</code></p>
+<h2 id="production-architecture-ipng-as8298">Production Architecture (IPng AS8298)</h2>
+<p>IPng Networks runs VPP as the production forwarding plane on all 12 backbone routers across
+Europe and US. VPP replaces Linux kernel routing, achieving 8-35x forwarding performance.</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Technology</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Forwarding</td>
+<td>VPP (custom .deb packages from source)</td>
+</tr>
+<tr>
+<td>Control plane</td>
+<td>Bird2 (custom-built)</td>
+</tr>
+<tr>
+<td>Config tool</td>
+<td>vppcfg (Python, YAML-based declarative config)</td>
+</tr>
+<tr>
+<td>OS</td>
+<td>Debian 12 Bookworm</td>
+</tr>
+<tr>
+<td>Monitoring</td>
+<td>SNMP AgentX (Python) + Prometheus exporter (C)</td>
+</tr>
+<tr>
+<td>Network namespace</td>
+<td><code>dataplane</code> (SSH, SNMP, Bird, all run inside it)</td>
+</tr>
+<tr>
+<td>LCP plugin</td>
+<td>Custom <code>lcpng</code> fork with MPLS, sFlow, sub-interface improvements</td>
+</tr>
+</tbody>
+</table>
+<h2 id="startupconf-reference">startup.conf Reference</h2>
+<h3 id="production-values-supermicro-sys-5018d-fn8t-xeon-d1518-4c">Production Values (Supermicro SYS-5018D-FN8T, Xeon D1518 4C)</h3>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Key</th>
+<th>Value</th>
+<th>Rationale</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>unix</td>
+<td>nodaemon</td>
+<td>(flag)</td>
+<td>VPP runs in foreground under process supervisor</td>
+</tr>
+<tr>
+<td>unix</td>
+<td>cli-listen</td>
+<td>/run/vpp/cli.sock</td>
+<td>vppctl debugging socket</td>
+</tr>
+<tr>
+<td>unix</td>
+<td>log</td>
+<td>/var/log/vpp/vpp.log</td>
+<td>Process log</td>
+</tr>
+<tr>
+<td>unix</td>
+<td>full-coredump</td>
+<td>(flag)</td>
+<td>Crash debugging</td>
+</tr>
+<tr>
+<td>cpu</td>
+<td>main-core</td>
+<td>0</td>
+<td>Core 0 for VPP main thread (HT sibling core 4 for Linux)</td>
+</tr>
+<tr>
+<td>cpu</td>
+<td>corelist-workers</td>
+<td>1-3</td>
+<td>Cores 1-3 for VPP workers. <code>isolcpus=1,2,3,5,6,7</code> keeps Linux off.</td>
+</tr>
+<tr>
+<td>buffers</td>
+<td>buffers-per-numa</td>
+<td>128000</td>
+<td>128K buffers. Formula: expected_packets_in_flight * 2. Proven for full DFZ at 10G.</td>
+</tr>
+<tr>
+<td>buffers</td>
+<td>default data-size</td>
+<td>2048</td>
+<td>Packet data bytes, excluding buffer metadata and alignment. Ze fixes this at 2048.</td>
+</tr>
+<tr>
+<td>buffers</td>
+<td>page-size</td>
+<td>default-hugepage</td>
+<td>Omitted/explicit <code>2M</code> uses kernel default hugepages. Explicit <code>1G</code> uses <code>1G</code>; explicit <code>default</code> uses native base pages.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vpp/vnet/main.c" target="_blank" rel="noopener">memory</a></td>
+<td>main-heap-size</td>
+<td>1536M (1.5G)</td>
+<td>Enough for ~958K IPv4 + ~198K IPv6 full DFZ FIB.</td>
+</tr>
+<tr>
+<td>statseg</td>
+<td>size</td>
+<td>1G</td>
+<td>Stats segment shared memory for per-interface/node counters.</td>
+</tr>
+<tr>
+<td>statseg</td>
+<td>page-size</td>
+<td>default-hugepage</td>
+<td>Uses the same explicit page mode as buffers, including native base pages.</td>
+</tr>
+<tr>
+<td>dpdk</td>
+<td>dev <pci> { name, num-rx-queues, num-tx-queues }</td>
+<td>Per-NIC</td>
+<td>See NIC table below.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin default { disable }</td>
+<td>(block)</td>
+<td>Disable all, enable specific.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin dpdk_plugin.so { enable }</td>
+<td>(line)</td>
+<td>Enabled by default. Explicit <code>vpp.plugins.dpdk false</code> omits it and is refused with configured DPDK interfaces.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin af_packet_plugin.so { enable }</td>
+<td>(line)</td>
+<td>Emitted only for explicit <code>vpp.plugins.af-packet true</code>; default false.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin tap_plugin.so { enable }</td>
+<td>(line)</td>
+<td>TAP device plugin required by LCP in VPP v26.06 with <code>plugin default { disable }</code>.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin linux_cp_plugin.so { enable }</td>
+<td>(line)</td>
+<td>LCP. Enable when control-plane connectivity needed.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin linux_nl_plugin.so { enable }</td>
+<td>(line)</td>
+<td>Netlink socket listener. Enable with LCP.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin acl_plugin.so, nat_plugin.so, vxlan_plugin.so, gre_plugin.so { enable }</td>
+<td>(line each)</td>
+<td>Each is emitted only when the config uses its feature: a firewall on VPP, a NAT chain, a vxlan tunnel, a gre or gretap tunnel. None has a section of its own here.</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>plugin policer_plugin.so { enable }</td>
+<td>(line)</td>
+<td>Emitted once when a firewall <code>limit-rate</code>, <code>traffic control backend vpp</code> or PPPoE access on VPP needs it, however many do. VPP v26.06 moved policers out of its core.</td>
+</tr>
+<tr>
+<td>linux-cp</td>
+<td>lcp-sync</td>
+<td>(flag)</td>
+<td>VPP state changes propagate to Linux TAP mirrors.</td>
+</tr>
+<tr>
+<td>linux-cp</td>
+<td>lcp-auto-subint</td>
+<td>(flag)</td>
+<td>Auto-create sub-TAPs for dot1q/QinQ sub-interfaces.</td>
+</tr>
+<tr>
+<td>linux-cp</td>
+<td>default netns</td>
+<td>dataplane</td>
+<td>LCP TAPs created in <code>dataplane</code> netns. Routing daemons run there.</td>
+</tr>
+<tr>
+<td>linux-nl</td>
+<td>nl-rx-buffer-size</td>
+<td>67108864</td>
+<td>64MB requested netlink receive buffer. Kernel limits still apply.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="generated-grammar-and-upstream-consumers">Generated grammar and upstream consumers</h3>
+<p>Ze targets the <a href="https://github.com/FDio/vpp/blob/v26.06/src/vpp/conf/startup.conf" target="_blank" rel="noopener">VPP v26.06 startup format</a>.
+The consumer functions, rather than a third-party template, define the accepted
+directives. These links are release-pinned; they cover every section emitted by
+<code>GenerateStartupConf</code>, including optional settings.</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Generated directives</th>
+<th>Upstream v26.06 consumer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unix</code></td>
+<td><code>nodaemon</code>, <code>cli-listen</code>, <code>log</code>, <code>full-coredump</code>, optional <code>poll-sleep-usec</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/unix/main.c" target="_blank" rel="noopener"><code>unix_config</code></a></td>
+</tr>
+<tr>
+<td><code>api-segment</code></td>
+<td><code>prefix vpp</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vpp/api/api.c" target="_blank" rel="noopener"><code>api_segment_config</code></a></td>
+</tr>
+<tr>
+<td><code>socksvr</code></td>
+<td><code>socket-name</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlibmemory/socket_api.c" target="_blank" rel="noopener"><code>socksvr_config</code></a></td>
+</tr>
+<tr>
+<td><code>cpu</code></td>
+<td>Optional <code>main-core</code>, <code>corelist-workers</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/threads.c" target="_blank" rel="noopener"><code>cpu_config</code></a></td>
+</tr>
+<tr>
+<td><code>buffers</code></td>
+<td><code>buffers-per-numa</code>, <code>default data-size 2048</code>, <code>page-size</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/buffer.c" target="_blank" rel="noopener"><code>vlib_buffers_configure</code></a></td>
+</tr>
+<tr>
+<td><code>dpdk</code></td>
+<td><code>dev &lt;pci&gt;</code> with optional block containing <code>name</code>, <code>num-rx-queues</code>, <code>num-tx-queues</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/plugins/dpdk/device/init.c" target="_blank" rel="noopener"><code>dpdk_config</code>, <code>dpdk_device_config</code></a></td>
+</tr>
+<tr>
+<td><code>plugins</code></td>
+<td><code>plugin default { disable }</code>; <code>plugin &lt;name&gt; { enable }</code> for DPDK, uRPF, the plugins the <code>vpp</code> block switches on (Linux CP/NL, WireGuard, LACP, AF_PACKET) and those the registered startup features select</td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/unix/plugin.c" target="_blank" rel="noopener"><code>vlib_plugin_config</code>, <code>config_one_plugin</code></a></td>
+</tr>
+<tr>
+<td><code>linux-cp</code></td>
+<td>Optional <code>lcp-sync</code>, <code>lcp-auto-subint</code>, <code>default netns</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_interface.c" target="_blank" rel="noopener"><code>lcp_itf_pair_config</code></a></td>
+</tr>
+<tr>
+<td><code>linux-nl</code></td>
+<td><code>nl-rx-buffer-size 67108864</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_nl.c" target="_blank" rel="noopener"><code>lcp_itf_pair_config</code></a></td>
+</tr>
+<tr>
+<td><code>memory</code></td>
+<td><code>main-heap-size</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vpp/vnet/main.c" target="_blank" rel="noopener"><code>main</code> early configuration pass</a></td>
+</tr>
+<tr>
+<td><code>statseg</code></td>
+<td><code>size</code>, <code>page-size</code>, optional <code>socket-name</code></td>
+<td><a href="https://github.com/FDio/vpp/blob/v26.06/src/vlib/stats/init.c" target="_blank" rel="noopener"><code>statseg_config</code></a></td>
+</tr>
+</tbody>
+</table>
+<p>Both page-size directives use
+<a href="https://github.com/FDio/vpp/blob/v26.06/src/vppinfra/std-formats.c" target="_blank" rel="noopener"><code>unformat_log2_page_size</code></a>:
+Ze's <code>2M</code> setting emits <code>default-hugepage</code>, <code>1G</code> emits <code>1G</code>, and explicit
+<code>default</code> emits native base pages. The default remains <code>2M</code>; no failed allocation
+changes the requested mode.
+<code>default-hugepage-size</code> is a separate key in the <code>memory</code> section, not a
+page-size value. Ze does not emit that key or set the main heap's page size.
+VPP's main heap therefore retains the upstream OS-page default.</p>
+<p>The buffer directive has a space in <code>default data-size</code>; <code>default-data-size</code>
+is rejected. The Linux netlink socket directive requires the <code>nl-</code> prefix;
+<code>rx-buffer-size</code> is rejected. Unit contracts pin the corrected sections, but
+source matching does not establish native startup. A native run must still
+prove the installed plugin set, memory allocation, CPU affinity, device access,
+namespace access and API connection on the deployment host.</p>
+<h3 id="startupconf-syntax">startup.conf Syntax</h3>
+<p>Forwarding features register their additional startup requirements with
+<code>RegisterStartupFeature</code>. Each declaration supplies its plugin, section flags
+and the config roots its predicate reads. The registration extends the VPP
+plugin's <code>ConfigReads</code>; the SDK delivery list derives from the same declarations.
+<code>ParseConfigSections</code> selects immutable requirements from the delivered candidate,
+and <code>GenerateStartupConf</code> renders only the selected requirements. The VPP
+component does not enumerate the forwarding features that consume it.</p>
+<p>The section is optional. A plugin that reads no startup.conf section, such as
+the ACL, NAT, VXLAN, GRE and policer ones, is only loaded, and flags without a
+section are refused at registration. Several features can select one plugin:
+startup.conf names it once, and at most one of them may bring its section.</p>
+<p><code>TestBackendPluginAPIsAreDeclared</code> reads the product source and fails when a
+package uses a plugin's binary API that no registered feature declares. It
+takes plugin or core from the header of the generated binding, which names the
+VPP release GoVPP was generated from (v25.10). An API that moved into a plugin
+after that release still reads as core there, and the checkout holds no VPP
+source to compare with. The test therefore lists such moves by hand, in
+<code>movedToPlugin</code>. The policer is the only one in v26.06 among the APIs Ze
+binds. The list is tied to the VPP commit that Ze builds, so a new VPP fails
+the test until somebody compares the locations again.</p>
+<!-- test: internal/le/build/vpp/declared_test.go TestBackendPluginAPIsAreDeclared -->
+<p>A feature can also declare <code>StartupRuntime</code> with its generated binary API
+messages and its own diagnostic code. Registration copies each message's name,
+CRC and type. The compatibility check reads the message table supplied by the
+VPP instance on the configured API socket. It therefore tests the loaded
+plugin's API, including patched layouts, rather than a library on disk.</p>
+<p>Each runtime declaration registers a doctor check with the same requirements.
+An answered API mismatch is an error. A connection that cannot be queried is
+a warning, because it does not prove a plugin is absent. The check opens and
+closes its own API client and never starts or stops the VPP process.</p>
+<p>When <code>vpp.startup-cli-file</code> is configured for managed VPP, the manager first
+compares the retained API Unix peer with the supervised child's atomic process descriptor, then
+executes that exact file once through a synchronous CLI request on the same
+connector generation. The native reply,
+stream close, caller context and generation must all succeed before statistics
+and readiness. Generated startup.conf omits asynchronous unix exec for this
+setting. Native failure kills and reaps the original child before runOnce
+returns. The independent retained pidfd observer alone proves physical death;
+notification may precede reap. External supervision owns its own bootstrap.</p>
+<p><code>SyncLCPPairs</code> sends one fixed command, <code>lcp lcp-sync on</code>, by the same request
+and with the same checks. VPP then copies the addresses that its interfaces
+have already to their Linux devices, which a new device does not get by itself.
+The caller must not send it when <code>vpp lcp sync</code> is false, because the command
+turns the copy on.</p>
+<p>The manager checks selected runtime requirements after publishing statistics
+and before announcing readiness. A refusal closes the statistics owner and
+the candidate API connection. The plugin's startup callback waits for this
+answer, so a dependent plugin cannot start against an unchecked connection.
+Each ready lifetime emits one disconnected event when it ends, including a
+configuration replacement. A candidate that fails before readiness emits no
+disconnected event.</p>
+<p>Configuration applies use the SDK's existing transaction. The lifecycle
+cancels and joins the previous manager before starting a replacement, then
+waits for the replacement's readiness. If the candidate fails after confirmed
+cleanup, it reinstalls the previous settings before answering the failed apply.
+Unresolved native cleanup retains the joined original manager and its exact
+binder receipt instead. The failed apply leaves the transaction broken and
+starts neither a candidate nor restoration. Each later configuration operation
+or stop makes at most one retry against that same receipt before admitting a
+replacement. Confirmed driver restoration clears that custody; an unresolved
+child-cleanup result remains a separate barrier. If restoration also fails,
+the transaction retains the original settings for a later retry.
+Selected startup settings contain immutable requirements; registry predicates
+are used during selection and do not make equal settings compare unequal.</p>
+<p>A candidate that differs only in which features need the plugins already
+loaded starts the same VPP, so it restarts nothing. The lifecycle checks the
+candidate's messages on the live VPP and then adopts its requirements, which a
+later crash restart checks as well. Missing messages refuse the commit, and the
+running VPP keeps its settings. When the live VPP cannot be asked, the
+lifecycle takes the ordinary replacement.</p>
+<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings -->
+<p>VPP's startup.conf uses a custom format (not INI, not YAML):</p>
+<pre><code>section-name {
+  key value
+  key value value
+  flag-without-value
+  nested-section {
+    key value
+  }
+}
+</code></pre>
+<p>String values are unquoted. Multi-word keys such as <code>default data-size</code> and
+<code>default netns</code> use spaces. The emitted boolean directives are bare flags
+(present = true); this is not a rule for every VPP option.
+Dev entries use PCI address as the key with a nested block for per-device options.</p>
+<h2 id="runtime-statistics">Runtime statistics</h2>
+<p>The VPP manager connects the statistics segment after the binary API handshake
+and the configured managed bootstrap's successful completion,
+even when no metrics exporter is configured. It reads interface statistics
+before publishing the connection and emitting <code>connected</code> or <code>reconnected</code>.
+Subscriber accounting therefore has the same counter source with or without
+telemetry. A failed connection or read remains explicitly unavailable; it is
+never interpreted as zero traffic or idle time. The runtime doctor and health
+row retain <code>doctor-vpp-stats</code>, with the underlying failure in <code>show warnings</code>.
+An unavailable statistics segment does not restart an otherwise usable VPP API.</p>
+<p>A session retains its binary API connector and connection generation.
+<code>InterfaceCountersForGeneration</code> accepts only the statistics connection published
+for that pair and checks the generation again after reading. A replaced VPP
+process cannot answer an older session's counter request. Statistics reads are
+serialized because GoVPP updates cached statistics directories. When telemetry
+is configured, its one poller uses that same owner. Shutdown cancels and joins
+the poller, withdraws the statistics publication and disconnects it before
+closing the binary API connection. A success clears only the same live owner's
+statistics category, and a confirmed new statistics connection clears its own
+connection failure.</p>
+<p>Per-session counters come from one shared snapshot, not one dump per session.
+<code>InterfaceCountersForGeneration</code> answers one interface index from the
+statistics owner's latest dump, indexed by interface, and takes a new dump
+only when that one started before the caller's freshness bound. Reading every
+subscriber within one interval therefore costs one dump and one lookup per
+session. A fresh read (the bound set to the call time) still shares the one
+dump that starts after it, with every other fresh read waiting behind it. The
+snapshot belongs to the statistics owner of one API generation, and every
+answer re-checks that generation, so a replaced VPP process never answers from
+it. A request with no bound is refused, a failed dump discards the snapshot so
+the failure reaches the next caller, and a missing or duplicated interface row
+is an error.</p>
+<h2 id="system-prerequisites">System Prerequisites</h2>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Value</th>
+<th>How to set</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hugepages</td>
+<td>3072 x 2MB (6GB)</td>
+<td><code>echo 3072 &gt; /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages</code></td>
+</tr>
+<tr>
+<td>IOMMU</td>
+<td>Enabled</td>
+<td>BIOS: enable VT-d/AMD-Vi. Kernel: <code>intel_iommu=on iommu=pt</code></td>
+</tr>
+<tr>
+<td>CPU isolation</td>
+<td>Worker cores</td>
+<td><code>isolcpus=&lt;worker-cores&gt;</code> kernel param (prevents Linux scheduler interference)</td>
+</tr>
+<tr>
+<td>Netlink socket buffer</td>
+<td>64MB</td>
+<td><code>sysctl net.core.rmem_default=67108864</code></td>
+</tr>
+<tr>
+<td>Min hardware</td>
+<td>4 cores, 8GB RAM</td>
+<td>1 main + N workers + hugepage memory</td>
+</tr>
+</tbody>
+</table>
+<h3 id="hugepage-sizing">Hugepage Sizing</h3>
+<table>
+<thead>
+<tr>
+<th>Use case</th>
+<th>Hugepage count (2MB)</th>
+<th>Total memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lab/small</td>
+<td>1024</td>
+<td>2GB</td>
+</tr>
+<tr>
+<td>Production 10G</td>
+<td>3072</td>
+<td>6GB</td>
+</tr>
+<tr>
+<td>Full DFZ + large buffers</td>
+<td>4096</td>
+<td>8GB</td>
+</tr>
+</tbody>
+</table>
+<p>Formula: <code>main_heap + buffers * data_size + statseg + overhead</code>. Round up generously.</p>
+<h2 id="nic-support-and-driver-binding">NIC Support and Driver Binding</h2>
+<h3 id="driver-matrix">Driver Matrix</h3>
+<table>
+<thead>
+<tr>
+<th>NIC</th>
+<th>Chip</th>
+<th>Speed</th>
+<th>Driver</th>
+<th>Binding method</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Intel X710/XL710</td>
+<td>i40e</td>
+<td>10G/40G</td>
+<td>vfio-pci</td>
+<td>Standard DPDK bind</td>
+</tr>
+<tr>
+<td>Intel E810</td>
+<td>ice</td>
+<td>25G/100G</td>
+<td>vfio-pci</td>
+<td>Standard DPDK bind</td>
+</tr>
+<tr>
+<td>Intel X520/X540</td>
+<td>ixgbe</td>
+<td>10G</td>
+<td>vfio-pci</td>
+<td>Standard DPDK bind</td>
+</tr>
+<tr>
+<td>Intel i350</td>
+<td>igb</td>
+<td>1G</td>
+<td>vfio-pci</td>
+<td>Standard DPDK bind</td>
+</tr>
+<tr>
+<td>Intel i210</td>
+<td>igb</td>
+<td>1G</td>
+<td>vfio-pci</td>
+<td>Standard DPDK bind</td>
+</tr>
+<tr>
+<td>Mellanox ConnectX-5+</td>
+<td>mlx5</td>
+<td>25G/100G</td>
+<td>RDMA (bifurcated)</td>
+<td>NO vfio. <code>create interface rdma</code>.</td>
+</tr>
+<tr>
+<td>VirtIO</td>
+<td>virtio</td>
+<td>Variable</td>
+<td>VPP native</td>
+<td>No DPDK bind needed.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="dpdk-bind-sequence-vfio-pci">DPDK Bind Sequence (vfio-pci)</h3>
+<p>Ze loads <code>vfio</code>, <code>vfio_pci</code> and <code>vfio_iommu_type1</code>, then handles only the
+configured PCI addresses:</p>
+<ol>
+<li>Read the current <code>driver</code> symlink. An already-vfio device remains borrowed;
+Ze does not acquire custody of its existing attachment or override.</li>
+<li>Read the exact original override from <code>driver_override_raw</code> when available,
+otherwise an unambiguous legacy <code>driver_override</code>, and retain both original
+values in the binder's process-local receipt. An empty original driver is
+meaningful state.</li>
+<li>Unbind the original driver when present, select <code>vfio-pci</code> in that device's
+<code>driver_override</code>, then write that exact PCI address to
+<code>/sys/bus/pci/drivers/vfio-pci/bind</code>. Verify the resulting driver.</li>
+<li>On teardown, detach only the owned VFIO attachment. If an original driver
+existed, temporarily select it in <code>driver_override</code> and bind the exact
+address to it. Restore the original override after the driver is restored.
+An originally driverless device remains driverless.</li>
+</ol>
+<p>Every retry reads the same device's actual driver and override. A completed
+detach, driver bind or override write is not repeated. The receipt is removed
+only after complete restoration; failed native calls remain wrapped causes.
+A failed later input preserves both its primary error and any failed rollback.
+No on-disk recovery journal or native hardware restoration proof is implied by
+the portable operation-table tests.</p>
+<p>Only absence of <code>driver_override_raw</code> allows legacy fallback. A failed raw read
+keeps its original cause, while a legacy <code>(null)</code> is refused before device
+mutation because it does not identify the original override. The reader removes
+only one final newline; spaces, tabs and carriage returns remain policy bytes.
+Restoration writes a nonempty value without an added newline and clears an
+unset override with exactly one newline. An ambiguous legacy host needs a
+kernel that provides the raw getter before Ze can bind the NIC.</p>
+<p>The configured-device doctor check uses the binder's same read-only original
+state capture. It skips missing devices and borrowed VFIO attachments, reports
+capture failure with its original path and cause, and changes no device state.
+Portable file and operation-table controls do not establish raw-getter kernel
+support or physical NIC restoration.</p>
+<p>The earlier vendor/device-wide <code>new_id</code> path could attach an unconfigured
+matching driverless NIC: Linux v7.3 <code>do_pci_add_dynid</code> calls <code>driver_attach</code>,
+which walks every bus device and attempts matching probes. Removing that ID
+does not detach those devices. Ze therefore uses per-device override and exact
+bind, with no <code>new_id</code>, <code>remove_id</code> or bus rescan. The pinned consumers are
+<a href="https://github.com/torvalds/linux/blob/v7.3/drivers/pci/pci-driver.c" target="_blank" rel="noopener">PCI dynamic IDs and override matching</a>,
+<a href="https://github.com/torvalds/linux/blob/v7.3/drivers/base/dd.c" target="_blank" rel="noopener">driver attachment</a>,
+<a href="https://github.com/torvalds/linux/blob/v7.3/drivers/base/bus.c" target="_blank" rel="noopener">exact-address bind and override attribute</a>,
+and the <a href="https://github.com/torvalds/linux/blob/v7.3/Documentation/ABI/testing/sysfs-bus-pci" target="_blank" rel="noopener">PCI sysfs ABI</a>.</p>
+<p>The manager classifies an expected kill from the original command's actual
+reaped <code>ProcessState</code>, never from an error string or cancellation alone. A
+separate failed native cleanup remains a typed cause and stops child restart.
+Deferred DPDK restoration errors are joined into the terminal manager result.
+The independent retained-pidfd observer still supplies physical process-exit
+proof; neither cancellation nor that proof alone confirms NIC restoration.</p>
+<h3 id="mellanox-rdma-exception">Mellanox RDMA Exception</h3>
+<p>mlx5 NICs use bifurcated driver mode. The kernel <code>mlx5_core</code> driver stays loaded. VPP creates
+the interface via <code>create interface rdma host-if &lt;pci-addr&gt;</code> instead of a DPDK dev entry.</p>
+<p>This means:</p>
+<ul>
+<li>No vfio binding step</li>
+<li>No driver save/restore</li>
+<li>DPDK section in startup.conf does NOT include mlx5 devices</li>
+<li>Interface creation uses GoVPP <code>RdmaCreate</code> API instead of DPDK auto-discovery</li>
+<li>Performance is equivalent to DPDK for mlx5</li>
+</ul>
+<p>This describes VPP's general Mellanox handling. Ze's own VPP integration does not yet
+implement RDMA/mlx5 interface creation (there is no <code>RdmaCreate</code> call in the codebase);
+this section is background for a future deployment path.</p>
+<h3 id="nic-specific-quirks">NIC-Specific Quirks</h3>
+<table>
+<thead>
+<tr>
+<th>NIC</th>
+<th>Issue</th>
+<th>Workaround</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Intel X710 (early VPP 21.06)</td>
+<td>DPDK driver failures with vfio-pci and igb_uio</td>
+<td>Upgrade VPP. Fixed in later releases.</td>
+</tr>
+<tr>
+<td>Intel i40e (some firmware)</td>
+<td>RSS problems with flow-director enabled</td>
+<td>Disable flow-director in DPDK dev config.</td>
+</tr>
+<tr>
+<td>Any NIC with jumbo frames</td>
+<td>Default buffer size (2048) too small for one buffer</td>
+<td>External startup.conf can set <code>default data-size 9216</code>; Ze's generated configuration fixes it at 2048.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="lcp-linux-control-plane-plugin">LCP (Linux Control Plane) Plugin</h2>
+<h3 id="architecture">Architecture</h3>
+<p>LCP creates a device in Linux for each VPP interface it is asked to pair, and for no other.
+Ze asks for a pair for each enabled Ethernet port, VLAN, tunnel, WireGuard interface, dummy
+and bond of its configuration. A bond member and a mirror destination get none. The device is
+a TAP, a TUN for a GRE, IPIP or WireGuard interface, and a VLAN device on the TAP of the
+parent for a VLAN. Routing daemons (ze's BGP) run in Linux and see these devices. VPP's
+netlink route plugin syncs kernel route changes to VPP's FIB.</p>
+<pre><code>VPP interface (TenGigabitEthernet3/0/0) &lt;---&gt; Linux TAP wan0 (in Ze's netns)
+                                                  |
+                                              ze BGP reactor (TCP bind on TAP)
+</code></pre>
+<h3 id="lcpng-vs-upstream-lcp">lcpng vs Upstream LCP</h3>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Upstream LCP (VPP 25.02+)</th>
+<th>lcpng (IPng fork)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Basic TAP mirroring</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>lcp-sync (VPP to Linux)</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>lcp-auto-subint</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>MPLS interface enable</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>MPLS route sync</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>sFlow hooks</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Sub-interface fixes</td>
+<td>Partial</td>
+<td>Full</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Recommendation for ze:</strong> Start with upstream LCP. Evaluate lcpng when vpp-3 (MPLS) needs
+LCP MPLS support.</p>
+<h3 id="tap-interface-naming">TAP Interface Naming</h3>
+<p>LCP takes the name of the Linux device from the request for the pair, and refuses one over
+15 characters. It never shortens a name. Ze sends the name of the interface in its
+configuration, so the port <code>TenGigabitEthernet3/0/0</code>, configured as <code>wan0</code>, has the TAP
+<code>wan0</code>. The device of a VLAN is the name of its parent, a dot and the VLAN id. A port, a
+VLAN or a tunnel with a name VPP refuses gets no Linux device, and <code>ze doctor</code> reports it
+under <code>doctor-vpp-lcp-pair</code>.</p>
+<h3 id="network-namespace">Network Namespace</h3>
+<p>IPng creates its LCP TAPs in a <code>dataplane</code> netns, which isolates the forwarding plane
+from the management plane. Ze's <code>vpp.lcp.netns</code> is empty by default: Ze names no
+netns, and VPP creates the TAPs in its own, which is Ze's when Ze starts VPP. Ze does
+not enter a network namespace by itself: BGP, SSH and the web UI bind in the namespace
+the ze process runs in. With a name in <code>vpp.lcp.netns</code>, start Ze in that namespace
+when they must listen on LCP TAPs.</p>
+<p>Ze's interface backend exposes actual pair readback through
+<code>iface.LCPPairReader.GetLCPPair</code>. The caller MUST first resolve the device through
+that backend's link read. Exact VPP link readback records the native name and
+index without replacing the configured logical name used by interface events.
+Pair lookup reads this existing native identity directly, then uses an owned
+context-bound stream; it never starts the shared channel's lazy interface dump.
+An unresolved name is a failed lookup, not proof that a pair is absent. The
+targeted <code>lcp_itf_pair_get_v2</code> exchange must contain one details message and its
+explicit final reply, with matching identity. When <code>vpp.lcp.netns</code> holds a name, the
+pair must be in that namespace. When it is empty, the answer carries the namespace VPP
+reports. In both cases the reported name must pass the check of a configured one,
+because a caller builds a path from it.</p>
+<h2 id="vpp-interface-role-registry-and-validation">VPP Interface Role Registry and Validation</h2>
+<p>Ze validates cross-feature VPP interface roles and referenced-interface
+deletions before apply without <code>internal/component/vpp</code> enumerating its
+consumers. Mirroring <code>RegisterStartupFeature</code>, each <code>ze_vpp</code>-gated feature
+package registers a pure, concurrent-safe candidate-tree reader through
+<code>vpp.RegisterInterfaceRoleProvider</code>.</p>
+<p>The VPP verifier registers with <code>config.RegisterCandidateVerifier</code> (always-on
+<code>internal/component/config</code>, zero import of <code>vpp</code>). <code>VerifyPluginConfigMapTransition</code>
+and <code>Server.reloadConfig</code> invoke <code>config.RunCandidateVerifiers</code> over
+<code>(previous, candidate)</code>, covering <code>ze config validate</code>, editor/web/API commits,
+and daemon reloads uniformly. <code>LoadConfigForStart</code> does not run candidate
+verifiers, so <code>ze start</code> stays unblocked by pre-existing conflicts; instead,
+the parsed-config <code>ze doctor</code> check <code>vpp-interface-in-use</code> reports them under
+<code>doctor-vpp-interface-in-use</code>.
+The verifier reads the primary data-plane selector first and accepts every
+candidate that does not select VPP, including one in a build whose plugins
+declare no selector.</p>
+<h3 id="incompatible-role-matrix">Incompatible Role Matrix</h3>
+<p>Each provider emits <code>(Interface, Role, Source)</code> entries using
+<code>InterfaceRoleKind</code>. <code>incompatibleRoles</code> evaluates pairs symmetrically:</p>
+<table>
+<thead>
+<tr>
+<th>Role pair</th>
+<th>Verdict</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RoleMember</code> vs <code>RoleFeature</code>, <code>RoleMirrorDestination</code>, <code>RoleLCPPaired</code></td>
+<td>Conflict</td>
+<td>Bridge or bond members are exclusive L2 ports</td>
+</tr>
+<tr>
+<td><code>RoleMember</code> vs <code>RoleMember</code></td>
+<td>Conflict when <code>Source</code> differs</td>
+<td>Rejects membership in two bonds or in both a bond and a bridge</td>
+</tr>
+<tr>
+<td><code>RoleMirrorDestination</code> vs <code>RoleFeature</code>, <code>RoleMember</code>, <code>RoleLCPPaired</code></td>
+<td>Conflict</td>
+<td>SPAN mirror destinations are exclusive capture sinks</td>
+</tr>
+<tr>
+<td><code>RoleLCPPaired</code> vs <code>RoleFeature</code></td>
+<td>Compatible</td>
+<td>PPPoE requires LCP and LCP-paired interfaces may carry QoS</td>
+</tr>
+</tbody>
+</table>
+<p><code>firewall/vpp</code>'s provider emits no usages. The backend binds filter ACLs to every
+interface, and <code>firewallvpp.Verify</code> refuses a match on one interface. A NAT44
+chain emits none either, because the backend marks every interface for it. That
+marking <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/firewall/fw-6-firewall-vpp.md#nat-does-not-translate-yet" target="_blank" rel="noopener">translates nothing</a>.
+<code>plan/post-release/features/spec-vpp-nat44-pool-ownership.md</code> replaces it with one
+interface, which the provider then reports.
+<code>iface/vpp</code> keeps <code>refuseIfBondMember</code> in <code>bond.go</code> as runtime defense-in-depth.</p>
+<h3 id="transition-deletion-rules">Transition Deletion Rules</h3>
+<p>When <code>previous != nil</code>, <code>collectDeclaredTargets</code> walks the compiled <code>interface</code>
+schema lists dynamically (never a hardcoded kind list) to collect active
+physical, dummy, <code>veth</code> (and its <code>peer</code>), the ports of a <code>cross-connect</code>, bond, wireguard, bridge, and tunnel
+(<code>gre</code>, <code>gretap</code>, <code>ipip</code>, <code>vxlan</code>) interfaces plus every active
+<code>&lt;parent&gt;.&lt;vlan-id&gt;</code> VLAN sub-interface with its parent attribution.
+<code>detectReferencedDeletions</code> refuses removing any target still referenced in the
+candidate tree:</p>
+<ul>
+<li>Self-owned <code>RoleLCPPaired</code> entries are excluded so deleting an unreferenced
+LCP-paired <code>dummy</code> or <code>bond</code> remains allowed.</li>
+<li>Removing a referenced <code>&lt;parent&gt;.&lt;vlan-id&gt;</code> unit while its parent stays names
+the exact sub-interface and referencing feature.</li>
+<li>Deleting a parent interface whose <code>&lt;parent&gt;.&lt;vlan-id&gt;</code> unit is still
+referenced names both the deleted parent and the referenced sub-interface.</li>
+<li>Static single-file configs (<code>previous == nil</code>) naming an unmanaged device
+outside <code>interface {}</code> (such as <code>traffic control</code> on an undeclared <code>eth0</code>)
+remain accepted.</li>
+</ul>
+<h2 id="govpp-connection">GoVPP Connection</h2>
+<p>Resource owners capture <code>Connector.ConnectionGeneration</code> when they acquire
+VPP state and use <code>NewStreamForGeneration</code> for later operations. The epoch
+changes on successful connection publication and every close. Checking it and
+selecting the connection share the connector mutex, so a retained session or
+LCP-map lease cannot send its cleanup to a replacement connection through the
+same connector object. Each returned stream remains the caller's resource
+and must be closed.</p>
+<p><code>Connector.NewChannel</code> puts a time limit on every channel before it hands it
+out: 10 seconds, or <code>ze.vpp.reply-timeout</code> between 1 and 60 seconds. GoVPP itself
+waits forever, and it hands closed channels out again with the limit of their
+last user. A request that VPP does not answer in time fails with
+<code>core.ErrReplyTimeout</code>. The FIB, firewall and traffic writers then put the limit
+of their own variable on their channel.</p>
+<p>The interface backend gives each request a channel of its own and counts each
+request that VPP leaves unanswered. Its error matches <code>iface.ErrBackendTimeout</code>
+beside <code>core.ErrReplyTimeout</code>. A read of an LCP pair uses a stream, which has a
+limit of 5 seconds and counts in the same way. A request that the lost connection
+kept from being sent, or from being answered, matches
+<code>iface.ErrBackendNotConnected</code> instead and is not counted.</p>
+<!-- test: internal/plugins/iface/vpp/channels_test.go TestChannelSetMarksMissingAnswer -->
+<p><code>OpenCommitView</code> answers a view of that backend for one step of a commit. The view
+works on one connection. After the first missing answer or lost connection it
+sends nothing more, and it answers every later request with that first error. The
+undo of the step reopens the view, which then sends each request, but only to the
+VPP process the step worked on. <code>show interface</code> and the monitor do not use the
+view, so an answer they miss does not reach the commit.</p>
+<!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestCommitViewAfterLostConnection -->
+<h3 id="socket-transport">Socket Transport</h3>
+<p>GoVPP connects via Unix socket at <code>/run/vpp/api.sock</code>. Pure Go, no CGo.</p>
+<p>Ze uses synchronous <code>core.Connect</code>, with at most ten attempts separated by one
+second when the manager starts a connection. Each successful connection owns
+one health worker. A failed bounded control-ping probe invalidates the published
+generation before notifying the manager. Closing the connector cancels and joins
+that worker. GoVPP's <code>AsyncConnect</code> is deliberately avoided: its internal redial
+could otherwise replace the underlying socket while Ze still held an older
+generation. Existing streams must remain tied to their original Unix connection.</p>
+<p>A stream context does not interrupt GoVPP's native Unix socket write. Bounded
+shutdown also requires the retained
+<a href="https://github.com/ze-software/ze/blob/main/internal/le/vendorpatch/patches/govpp-socket-bounded-close.patch" target="_blank" rel="noopener"><code>govpp-socket-bounded-close.patch</code></a>.
+Its separate deadline mutex prevents an ordinary writer from extending or
+clearing the shutdown deadline, while the client-delete handshake remains
+allowed. A failed partial write closes that connection before another request
+can use it. Apply the diff to the vendored module through <code>./le setup install</code>
+before claiming this native shutdown bound. The public-adapter tests in
+<code>govpp_socket_transport_test.go</code> exercise a real Unix peer that withholds reads,
+concurrent sends during disconnect, and the healthy client-delete request.</p>
+<p>On API loss, the manager kills and waits for the exact VPP child it supervised
+before returning or restarting. Managed startup obtains an owned process
+descriptor atomically with child creation (<code>SysProcAttr.PidFD</code>) and compares its
+pidfs identity with the actual API socket peer before the startup CLI barrier,
+statistics and readiness. Other process attributes remain intact. A claimed
+PID has no authority, including across PID namespaces.</p>
+<p>Statistics capture the actual Unix socket that transfers the mapped segment,
+disable automatic socket replacement, and retain that peer. API and statistics
+must name the same live pidfs device and 64-bit inode before any initial read,
+before atomic provider installation under the original connector lock, and
+before and after subsequent reads. A different statistics process refuses
+readiness. Unsupported or unknown physical identity refuses with a diagnostic;
+neither a pathname, integer PID nor boot timestamp repairs it.</p>
+<p>The manager disconnects statistics before closing its original API transport.
+A late old child wait cannot close a newer generation. A completed wait alone
+never publishes <code>ProcessExit</code>: the retained physical witness is the sole
+notifier and requires kernel-confirmed whole-process exit. Notification may
+precede the original child's reap; the manager still joins that child before
+runOnce returns. Retained <code>ProcessLease</code> owners validate the sealed exact
+physical proof before releasing obligations. <code>Covers</code> checks the logical epoch
+only and cannot replace that validation.</p>
+<p>One bounded worker covers each retained API lifetime, including after its
+manager disconnects. Owners retain a lease before their first native mutation
+and keep it through unresolved cleanup. Ordinary <code>Close</code> releases its mutex
+before joining final descriptor cleanup; a notification uses nonjoining
+<code>Retire</code>. A proof also covers other retained epochs of the same physical
+process, but cannot retire a live foreign peer. Observation failure remains
+unknown. At most 1,024 physical API lifetimes and 131,072 references per lifetime
+are retained; no reconnect history accumulates. <code>ze doctor</code> probes the actual
+socketpair/pidfs capability, and <code>doctor-vpp-process</code> retains observation and
+descriptor-close failures. The server must create its own listeners: inheriting
+another process's listener does not change its original kernel peer owner.</p>
+<p><code>Connector.PeerNetworkNamespace</code> asks through the same handle whether the VPP
+process runs in Ze's own network namespace. The answer is "same", "other", or
+"unknown" with the reason. It compares the device and the inode of the two
+namespaces. A kernel older than Linux 6.11 has no request for it on a pidfd.
+Ze then reads the PID that the handle has in <code>/proc/self/fdinfo</code>, and
+<code>/proc/&lt;pid&gt;/ns/net</code>. In both cases the handle must show after the read that
+the process still runs. Every other failure is "unknown", and never "same". For
+Ze's own namespace it reads that of the calling thread
+(<code>/proc/thread-self/ns/net</code>), because the main thread can stay in a namespace
+that a worker entered on it.</p>
+<!-- test: internal/component/vpp/process_peer_integration_linux_test.go -- TestPeerNetworkNamespace -->
+<p>External mode also observes API loss and retries its connection through the
+manager's backoff loop. Its supervisor is external: Ze neither kills that
+process nor treats an API failure as proof of process death. Owners must retain
+unresolved native state until its own ownership or absence is confirmed.
+The owner decisions of 2026-11-23 ("Design decisions" below) replace this
+behavior: Ze refuses to run VPP unmanaged. A failed alive test declares the
+loss; when the reconnect-and-verify limit that follows expires with no
+same-process VPP answering with its configured data, Ze kills the VPP through
+the retained pidfd, waits for the exit proof, and restarts and reconfigures
+it. That is not built yet; its
+implementation is owed by <code>plan/post-release/features/spec-vpp-failure-lifecycle.md</code>.</p>
+<h3 id="api-clients">API Clients</h3>
+<p>GoVPP provides typed RPC service clients generated from VPP's <code>.api.json</code> files:</p>
+<table>
+<thead>
+<tr>
+<th>Client</th>
+<th>Purpose</th>
+<th>Key APIs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ip.RPCService</td>
+<td>IPv4/IPv6 routes</td>
+<td>IPRouteAddDel, IPRouteDump</td>
+</tr>
+<tr>
+<td>mpls.RPCService</td>
+<td>MPLS labels</td>
+<td>MplsRouteAddDel, MplsInterfaceEnableDisable</td>
+</tr>
+<tr>
+<td>interfaces.RPCService</td>
+<td>Interface mgmt</td>
+<td>SwInterfaceSetFlags, SwInterfaceAddDelAddress, SwInterfaceDump</td>
+</tr>
+<tr>
+<td>vxlan.RPCService</td>
+<td>VXLAN tunnels</td>
+<td>VxlanAddDelTunnelV3</td>
+</tr>
+<tr>
+<td>lcp.RPCService</td>
+<td>LCP pairs</td>
+<td>LcpItfPairAddDelV3, LcpItfPairGet</td>
+</tr>
+<tr>
+<td>acl.RPCService</td>
+<td>ACLs</td>
+<td>AclAddReplace, AclInterfaceSetAclList</td>
+</tr>
+<tr>
+<td>policer.RPCService</td>
+<td>Policers</td>
+<td>PolicerAddDel</td>
+</tr>
+<tr>
+<td>sflow.RPCService</td>
+<td>sFlow</td>
+<td>SflowEnableDisable, SflowSamplingRateSet</td>
+</tr>
+</tbody>
+</table>
+<h3 id="stats-client-separate-from-binary-api">Stats Client (separate from binary API)</h3>
+<p>Stats use shared memory, not the binary API socket. Separate connection:</p>
+<table>
+<thead>
+<tr>
+<th>Stat type</th>
+<th>Method</th>
+<th>Data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>InterfaceStats</td>
+<td>GetInterfaceStats</td>
+<td>rx/tx packets/bytes, drops, errors per interface</td>
+</tr>
+<tr>
+<td>NodeStats</td>
+<td>GetNodeStats</td>
+<td>clocks/packet, vectors/call per graph node</td>
+</tr>
+<tr>
+<td>SystemStats</td>
+<td>GetSystemStats</td>
+<td>vector rate, input rate</td>
+</tr>
+</tbody>
+</table>
+<p>Stats socket default: <code>/run/vpp/stats.sock</code></p>
+<h2 id="performance-reference">Performance Reference</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+<th>Hardware</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPv4/IPv6 forwarding</td>
+<td>~35 Mpps total</td>
+<td>Xeon D1518 4C, 3 workers, 6x10G</td>
+<td>IPng production</td>
+</tr>
+<tr>
+<td>MPLS forwarding</td>
+<td>18-20 Mpps/thread</td>
+<td>Same</td>
+<td>IPng MPLS series</td>
+</tr>
+<tr>
+<td>L2 cross-connect</td>
+<td>&gt;14.88 Mpps/thread</td>
+<td>Same</td>
+<td>IPng VLL benchmark</td>
+</tr>
+<tr>
+<td>VXLAN (IPv4 underlay)</td>
+<td>~14 Mpps/thread</td>
+<td>Same</td>
+<td>IPng VLL benchmark</td>
+</tr>
+<tr>
+<td>Clocks/packet (1 Mpps)</td>
+<td>~660</td>
+<td>Same</td>
+<td>IPng monitoring</td>
+</tr>
+<tr>
+<td>Route loading (via netlink)</td>
+<td>~175K routes/sec</td>
+<td>Same</td>
+<td>IPng LCP Part 5</td>
+</tr>
+<tr>
+<td>Route loading (binary API)</td>
+<td>~250K calls/sec</td>
+<td>GoVPP estimated</td>
+<td>Benchmark needed</td>
+</tr>
+<tr>
+<td>sFlow overhead</td>
+<td>11 CPU cycles/packet</td>
+<td>VPP 25.02</td>
+<td>IPng sFlow Part 2</td>
+</tr>
+<tr>
+<td>Power consumption</td>
+<td>~45W fully loaded</td>
+<td>Supermicro SYS-5018D-FN8T</td>
+<td>IPng hardware review</td>
+</tr>
+</tbody>
+</table>
+<h3 id="efficiency-under-load">Efficiency Under Load</h3>
+<p>VPP gets more efficient as load increases due to instruction/data cache reuse in the
+vector processing model. <code>vectors_per_call</code> metric shows this: 1.00 = idle (one packet
+at a time), 256 = saturated (processing full vectors). Production typically 4-16.</p>
+<h2 id="hardware-reference">Hardware Reference</h2>
+<table>
+<thead>
+<tr>
+<th>Device</th>
+<th>CPU</th>
+<th>NICs</th>
+<th>VPP Perf (64B)</th>
+<th>Power</th>
+<th>Price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Supermicro 5018D-FN8T</td>
+<td>Xeon D1518 4C 2.2GHz</td>
+<td>2x10G + 6x1G + add-in</td>
+<td>~35 Mpps</td>
+<td>~45W</td>
+<td>~$800</td>
+</tr>
+<tr>
+<td>Netgate 6100</td>
+<td>Atom C-3558 4C 2.2GHz</td>
+<td>2x10G + 4x2.5G + 2x1G</td>
+<td>5 Mpps (1 worker)</td>
+<td>19W</td>
+<td>$699</td>
+</tr>
+<tr>
+<td>GoWin R86S</td>
+<td>Pentium N6005 4C 2GHz</td>
+<td>OCP + 3x2.5G</td>
+<td>13.4 Mpps</td>
+<td>17-20W</td>
+<td>~$314</td>
+</tr>
+<tr>
+<td>Gowin 1U N305</td>
+<td>i3-N305 8C 3GHz</td>
+<td>OCP 2x25G + 2x2.5G + 3x1G</td>
+<td>18.34 Mpps</td>
+<td>47.5W</td>
+<td>-</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-vpp-does-not-provide">What VPP Does NOT Provide</h2>
+<ul>
+<li>No routing protocols (BGP, OSPF, IS-IS). Ze's job.</li>
+<li>No firewall (nftables/iptables bypassed). VPP ACLs are basic match/action.</li>
+<li>No hierarchical QoS. VPP policers are flat token buckets, not HTB/HFSC.</li>
+<li>No kernel features on fast path (traffic control, XDP, conntrack, eBPF).</li>
+<li>DPDK/RDMA NIC drivers only (not all hardware supported).</li>
+<li>Minimum 4 physical CPU cores, 8 GB RAM.</li>
+</ul>
+<h2 id="facts">Facts</h2>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VPP v26.06 <code>sflow_plugin.so</code> attaches on the <code>device-input</code> feature arc before <code>ip4-inacl</code>/<code>ip6-inacl</code>, selects packets using an O(1) per-worker skip counter whose cost does not grow with flow count, and delivers sampled packet headers over Linux <code>psample</code> generic netlink multicast (<code>PSAMPLE_CMD_SAMPLE</code>), whereas <code>flowprobe</code> maintains a per-flow hash table.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/node.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow_netlink.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/flowprobe/node.c</td>
+<td>verified: <code>sflow/node.c</code>, <code>sflow/sflow.c</code>, <code>sflow/sflow_netlink.c</code>, and <code>flowprobe/node.c</code> read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>src/plugins/sflow/sflow.api</code> defines <code>sflow_enable_disable</code> (per <code>hw_if_index</code>), global settings <code>sflow_sampling_rate_set</code>/<code>_get</code>, <code>sflow_header_bytes_set</code>/<code>_get</code>, <code>sflow_direction_set</code>/<code>_get</code>, <code>sflow_drop_monitoring_set</code>/<code>_get</code>, <code>sflow_polling_interval_set</code>/<code>_get</code>, and <code>sflow_interface_dump</code>/<code>_details</code>; <code>sflow_node_ingress_egress</code> populates <code>sample.input_if_index</code> from <code>vnet_get_sup_hw_interface</code>'s <code>hw_if_index</code> (falling back to <code>sw_if_index[VLIB_RX]</code>), and <code>send_packet_sample</code> emits <code>PSAMPLE_CMD_SAMPLE</code> carrying <code>PSAMPLE_ATTR_SAMPLE_GROUP</code>, <code>PSAMPLE_ATTR_IIFINDEX</code>, <code>PSAMPLE_ATTR_OIFINDEX</code>, <code>PSAMPLE_ATTR_ORIGSIZE</code>, <code>PSAMPLE_ATTR_GROUP_SEQ</code>, <code>PSAMPLE_ATTR_SAMPLE_RATE</code>, <code>PSAMPLE_ATTR_DATA</code>, and <code>PSAMPLE_ATTR_PROTO</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow.api, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/node.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/sflow/sflow.c</td>
+<td>verified: <code>sflow.api</code> (lines 37-284), <code>node.c</code> (lines 103-127), and <code>sflow.c</code> (lines 308-350) read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux-cp</code> punts locally destined IPv4/IPv6 control-plane packets (such as BGP TCP/179) to the paired Linux TAP interface without decrementing IPv4 TTL or IPv6 Hop-Limit, and injects locally originated replies onto the physical port without decrementing TTL/Hop-Limit.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/</td>
+<td>unverified: reading pinned VPP v26.06 <code>src/plugins/linux-cp/</code> punt/inject nodes and running Child 1's real-VPP <code>TestVPPBGPCoPPAndGTSMWiring</code> test (sending TTL=255 and TTL=254 BGP packets across <code>ze-vpp-deployment</code>) settles TTL/Hop-Limit preservation</td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 native <code>vnet/dev</code> devices are configured in <code>startup.conf</code> under <code>devices { dev pci/&lt;addr&gt; { driver &lt;name&gt; port &lt;n&gt; { ... } } }</code> or attached via <code>src/vnet/dev/dev.api</code> (<code>dev_attach</code>, <code>dev_detach</code>, <code>dev_create_port_if</code>, <code>dev_remove_port_if</code>); <code>dev-config</code> logs parse or attach errors without aborting VPP startup.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/dev/config.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/dev/dev.api</td>
+<td>verified: <code>src/vnet/dev/config.c</code> (lines 225-295) and <code>src/vnet/dev/dev.api</code> read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>VPP v26.06 registers the OCTEON 10 native driver as <code>octeon</code> only when built with <code>VPP_PLATFORM_NAME=octeon10</code> (or <code>octeon9</code>) and Marvell's <code>octeon-roc</code> headers and static library (<code>libocteon-roc.a</code>); its <code>eth_pause_frame</code> device and port argument defaults to <code>false</code> (<code>is_pause_frame_enable = false</code>), and <code>oct_port_pause_flow_control_init()</code> runs only when explicitly enabled.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/CMakeLists.txt, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/init.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/drivers/octeon/port.c</td>
+<td>verified: <code>CMakeLists.txt</code> (lines 4-20), <code>init.c</code> (lines 79-83, 113-117, 585-588), and <code>port.c</code> (lines 140, 148-150, 248-253) read from pinned VPP v26.06 commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code></td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td>On an Asterfusion ET2700-2P2S (Marvell OCTEON 10 CN103, 8 Neoverse N2 cores, 16-48 GB RAM), the real sustainable IMIX forwarding rate with a full BGP table (at least 1.2M IPv4 and 300k IPv6 routes), both one-way and bidirectional, is unknown until measured on a loan unit.</td>
+<td>third_party/vpp-patches-v26.06/Dockerfile</td>
+<td>unverified: full-table IMIX forwarding benchmark (unidirectional and bidirectional) on a real ET2700-2P2S loan unit settles the forwarding rate</td>
+<td>2026-12-18</td>
+</tr>
+<tr>
+<td><code>vendor/go.fd.io/govpp/binapi/</code> carries the <code>bond</code> and <code>lacp</code> generated binary-API packages from <code>go.fd.io/govpp v0.13.0</code> (commit <code>d5d2eb17a2</code>), with CRCs matching VPP v26.06-release (<code>bond.api</code> v2.1.0 <code>0xa03f5330</code>, <code>lacp.api</code> v2.0.0 <code>0xe1609dab</code>).</td>
+<td>vendor/go.fd.io/govpp/binapi, d5d2eb17a2</td>
+<td>verified: compared module CRCs against <code>/usr/share/vpp/api/{core/bond,plugins/lacp}.api.json</code> in <code>ze-vpp-deployment:latest</code></td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>src/vnet/bonding/bond.api</code> defines <code>bond_create2</code> (<code>id</code>, <code>use_custom_mac</code>, <code>mac_address</code>, <code>mode</code> in round-robin/active-backup/xor/broadcast/lacp, <code>lb</code> in L2/L34/L23/RR/BC/AB, <code>numa_only</code>, <code>gso</code>), <code>bond_delete</code>, <code>bond_add_member</code> (<code>sw_if_index</code>, <code>bond_sw_if_index</code>, <code>is_passive</code>, <code>is_long_timeout</code>), <code>bond_detach_member</code>, <code>sw_bond_interface_dump</code>, and <code>sw_member_interface_dump</code>, with no API fields for <code>min_links</code>, active-backup <code>primary</code>, <code>ad_actor_sys_prio</code>, <code>ad_select</code>, <code>fail_over_mac</code>, <code>miimon</code>, or <code>encap2+3</code>/<code>encap3+4</code>/<code>vlan+srcmac</code> hash policies; <code>src/plugins/lacp/lacp.api</code> (<code>lacp_plugin.so</code>) defines <code>sw_interface_lacp_dump</code>/<code>sw_interface_lacp_details</code> exposing actor/partner system priority, system ID, key, port priority, port number, and state bitmasks (and no LACPDU packet counters).</td>
+<td>internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go TestVPPBondLACPDeployment</td>
+<td>verified: <code>TestVPPBondLACPDeployment</code> against <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) PASS (3.73s) created <code>BondEthernet0</code> (<code>mode: lacp</code>, <code>load balance: l34</code>), added <code>host-veth0</code>/<code>host-veth1</code>, read back <code>ListInterfaces</code> bond metadata and LACP actor state with nil LACPDU counters, created LCP pair on <code>bond0</code> while refusing LCP on enslaved <code>host-veth0</code>, detached both members, and deleted <code>BondEthernet0</code></td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>VPP v26.06 takes only the load balance values <code>L2</code>, <code>L34</code> and <code>L23</code> in <code>bond_create2</code>. It answers <code>Invalid argument (-73)</code> to <code>RR</code>, <code>BC</code> and <code>AB</code> in each mode. In the modes round-robin, active-backup and broadcast it ignores the hash it was given, and reads back the load balance of the mode.</td>
+<td>internal/plugins/iface/vpp/bond.go mapVPPBondModeAndLB</td>
+<td>verified: measured on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) with each mode and each value over the binary API, and read back with <code>show bond</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 keeps the multicast router advertisements that a port with a Linux Control Plane pair receives. It counts them (<code>ip6-icmp-input</code>, "router advertisements received"), and the Linux device of the port receives none.</td>
+<td>internal/le/test/deployment/vppifacebgpproofs.go advertised</td>
+<td>verified: measured on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) in the scenario <code>bgp-named-netns</code>: FRR sent 24, VPP counted 18, and <code>Icmp6InRouterAdvertisements</code> stayed 0 in the namespace of the Linux device</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 creates a VLAN sub-interface admin down, and drops what arrives for it until it is set up. The Linux device gets the admin state that the interface has when the pair is made.</td>
+<td>internal/component/iface/config_apply.go applyConfigPass, internal/component/iface/instance_ports_test.go TestStartRaisesAVLANThatWasThere</td>
+<td>verified: found on <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) in the scenario <code>bgp-session</code>, where BGP came up over the port and not over its VLAN until Ze set the VLAN up (commit d698e5f00f)</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06-release with <code>plugin default { disable }</code>, <code>linux_cp_plugin.so</code> requires <code>plugin tap_plugin.so { enable }</code> to create TAP LCP pairs; omitting <code>tap_plugin.so</code> fails <code>lcp_itf_pair_add_del</code> with <code>Feature disabled by configuration (-30)</code>.</td>
+<td>internal/component/vpp/startupconf.go GenerateStartupConf, internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go TestVPPBondLACPDeployment</td>
+<td>verified: reproduced <code>-30</code> against <code>ze-vpp-deployment:latest</code> (<code>vpp v26.06-release</code>) without <code>tap_plugin.so</code> and verified <code>SetupLCPPair</code> succeeded once <code>tap_plugin.so</code> was enabled</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, with no <code>default netns</code> in the <code>linux-cp</code> section and an empty <code>netns</code> in <code>lcp_itf_pair_add_del</code>, <code>lcp_itf_pair_create</code> gives <code>tap_create_if</code> no host namespace, so the TAP is created in the network namespace of the VPP process. A non-empty default is opened as <code>/var/run/netns/&lt;name&gt;</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_get_default_ns, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_set_default_ns, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/tap/tap.c tap_create_if</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for a VPP with no default; read <code>lcp_itf_pair_create</code>. A non-empty default was read, not measured</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_create</code> replaces an empty <code>netns</code> with the <code>linux-cp</code> default namespace before it stores the pair, and <code>lcp_itf_pair_details</code> reports the stored name. A pair created with an empty <code>netns</code> therefore reads back with the name of the default when one is set, and with an empty name when none is.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c send_lcp_itf_pair_details</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>VPP v26.06 can change the <code>linux-cp</code> default namespace while it runs: the handler of the API message <code>lcp_default_ns_set</code> calls <code>lcp_set_default_ns</code>, which replaces the default and touches no existing pair. <code>lcp_itf_pair_create</code> reads the default at each creation, so the new value applies only to the pairs created after it.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_default_ns_set_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_set_default_ns, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the CLI command <code>lcp default netns &lt;name&gt;</code> calls <code>lcp_set_default_ns</code>, so it sets the <code>linux-cp</code> default namespace as the API message does. It can stand in a file of CLI commands that VPP runs when it starts: the file that <code>exec &lt;file&gt;</code> or <code>startup-config &lt;file&gt;</code> names in the <code>unix</code> section of <code>startup.conf</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_cli.c lcp_default_netns_command_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/unix/main.c unix_config</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the CLI command <code>show lcp [phy &lt;interface&gt;]</code> prints the <code>linux-cp</code> default namespace, or <code>&lt;unset&gt;</code> when there is none, and then the LCP pairs, or the one pair of the named interface. A pair stored with a namespace is printed with its name.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_cli.c lcp_itf_pair_show_cmd, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_show, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c format_lcp_itf_pair</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_create</code> refuses an interface that already has an LCP pair with <code>VNET_API_ERROR_VALUE_EXIST</code>, and leaves the existing pair as it is.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_get_v2</code> for one interface and the delete of <code>lcp_itf_pair_add_del</code> both answer <code>VNET_API_ERROR_INVALID_SW_IF_INDEX</code> when that interface has no LCP pair, and also when VPP has no such interface.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_get_v2_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_add_del_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_delete</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for the delete on an interface with no pair (-2); the rest was read, not measured</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, deleting an interface also deletes its LCP pair.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_interface_add_del</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, the add of <code>lcp_itf_pair_add_del</code> for an index that no VPP interface has is refused with <code>VNET_API_ERROR_INVALID_SW_IF_INDEX</code>, and no TAP is created.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_add_del_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlibapi/api_helper_macros.h vnet_sw_if_index_is_api_valid</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_create</code> does not check whether the TAP name is in use, and <code>tap_create_if</code> opens a multi-queue TAP when Linux offers one and never sets <code>IFF_TUN_EXCL</code>. Linux v6.18 <code>tun_set_iff</code> attaches such an open to an existing multi-queue TAP of that name, so the add can succeed and two VPP interfaces then share one TAP. When the device of that name is not a multi-queue TAP, <code>tun_set_iff</code> refuses and the add fails.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/tap/tap.c tap_create_if, https://github.com/torvalds/linux v6.18 drivers/net/tun.c tun_set_iff</td>
+<td>verified: read from source at the pinned v26.06 commit and at Linux v6.18; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06 one LCP pair can be given a namespace of its own, which VPP uses in place of the <code>linux-cp</code> default: the <code>netns</code> field of <code>lcp_itf_pair_add_del</code> names it, and so does the CLI command <code>lcp create &lt;interface&gt; host-if &lt;name&gt; netns &lt;namespace&gt;</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_cli.c lcp_itf_pair_create_command_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>VPP v26.06 can give the index of a deleted interface to an interface created later, because both come from one pool of free indexes. The <code>sw_interface_event</code> message that reports a deletion carries the index and no name.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_delete_sw_interface, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_create_sw_interface_no_callbacks, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c send_sw_interface_event</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06 each pair that <code>show lcp</code> prints is one row, which holds the VPP interface, the VPP side of the TAP, the Linux name of the TAP, its Linux index and, for a pair stored with a namespace, <code>netns &lt;name&gt;</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c format_lcp_itf_pair</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td><code>ip netns pids &lt;name&gt;</code> of iproute2 v6.12.0 prints the id of each process whose <code>/proc/&lt;pid&gt;/ns/net</code> has the device and inode of the file that names the namespace, so a second name for the same namespace gives the same list. It prints an error when it cannot open that file.</td>
+<td>https://github.com/iproute2/iproute2 v6.12.0 ip/ipnetns.c netns_pids</td>
+<td>verified: read from source at v6.12.0; not run</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_get</code> sends one <code>lcp_itf_pair_details</code> for each LCP pair, whoever created the pair, and then its reply. Each details message holds the name of the TAP and the namespace stored with the pair. When VPP must stop before the last pair, the reply carries <code>VNET_API_ERROR_EAGAIN</code> and the cursor from which the next request continues. After the last pair it carries no error and the cursor <code>~0</code>. With no pair at all VPP sends the reply alone, with no error, and does not set its cursor, so the end of the read shows in the absence of an error and not in the cursor.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_get_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlibapi/api_helper_macros.h REPLY_AND_DETAILS_MACRO_END</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06, a request of <code>lcp_itf_pair_get</code> that continues from a cursor is answered with <code>VNET_API_ERROR_INVALID_VALUE</code> when the pair at the cursor and every pair after it were deleted, while other pairs remain.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_get_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlibapi/api_helper_macros.h REPLY_AND_DETAILS_MACRO_END</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06 with <code>lcp-auto-subint</code> on, creating a VLAN sub-interface of an interface that has an LCP pair also creates a pair for the VLAN. Its Linux side is a VLAN device on the parent's TAP, named as that TAP followed by a dot and the sub-interface id. It goes in the namespace stored with the parent's pair or, when that pair is stored with none, in the <code>linux-cp</code> default of that moment. When that default was set after the parent's pair was made, Linux looks in it for the parent's TAP by an index of another namespace, so the VLAN device is not made, or is made on another device that has that index. VPP does this only when the VLAN is created, so a VLAN that exists before its parent has a pair stays without one, and VPP does not return a failure to the program that creates the VLAN.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_interface_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/torvalds/linux v6.18 net/8021q/vlan_netlink.c vlan_newlink</td>
+<td>verified: read from source at the pinned v26.06 commit and at Linux v6.18; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06, deleting the LCP pair of an interface deletes its TAP, and Linux v6.18 then removes the VLAN devices on that TAP. VPP still lists the pairs of the interface's VLANs until each VLAN, or the interface itself, is deleted.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_delete_by_index, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_interface_add_del, https://github.com/torvalds/linux v6.18 net/8021q/vlan.c vlan_device_event</td>
+<td>verified: read from source at the pinned v26.06 commit and at Linux v6.18; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06 an LCP pair joins one VPP interface to one Linux device: a TAP, or for a VLAN sub-interface a VLAN device on the TAP of its parent. VPP passes to that device the IP and ARP packets of the interface that are for the host, and sends out of the interface what Linux transmits on the device. VPP creates a pair only when an API client or a CLI command asks for one, or for a new VLAN when <code>lcp-auto-subint</code> is on, so any other new interface, a bond included, has none.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_node.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_cli.c lcp_itf_pair_create_command_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_interface_add_del</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_create</code> gives the TAP the name in the request, not the name of the VPP interface, and never shortens it. It refuses a name of 16 characters or more, and a name with any character other than a letter, a digit, <code>-</code>, <code>_</code>, <code>%</code>, <code>@</code>, <code>:</code> or <code>.</code>, with <code>VNET_API_ERROR_INVALID_ARGUMENT</code>, and creates no pair. The name VPP builds for the pair of a VLAN passes the same check. The name field of <code>lcp_itf_pair_add_del</code> holds 15 characters.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_validate_if_name, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_interface_add_del</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for the requested name and the refusal of 16 characters (-73) over the command line; the rest was read, not measured</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the add of an LCP pair fails, and no TAP is created, when VPP cannot open the namespace the pair is to go in, as when no namespace has that name. The pair of a VLAN fails in the same case. <code>lcp_set_default_ns</code> accepts a default namespace that cannot be opened, so only the creation of a pair shows the fault. The VPP process opens the namespace in the file system it sees: a name that starts with <code>/</code> is a path, <code>pid:&lt;n&gt;</code> is the namespace of process <code>&lt;n&gt;</code>, and any other name is <code>/var/run/netns/&lt;name&gt;</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/tap/tap.c tap_create_if, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_set_default_ns, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vppinfra/linux/netns.c clib_netns_open</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for a port and a missing namespace (-12); the rest was read, not measured</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>VPP v26.06 holds its interfaces, its LCP pairs and the <code>linux-cp</code> default namespace in the memory of its process, and saves none of them. A VPP that starts again has only what <code>startup.conf</code>, the command files it names, and later API and CLI requests create. The TAP of a pair is not persistent, so Linux v6.18 removes it when the VPP process ends.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_pool, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_set_default_ns, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_create_sw_interface_no_callbacks, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/tap/tap.c tap_create_if, https://github.com/torvalds/linux v6.18 drivers/net/tun.c __tun_detach</td>
+<td>verified: read from source at the pinned v26.06 commit and at Linux v6.18; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In VPP v26.06 each <code>create_loopback</code> request, and each <code>bond_create2</code> request with the id <code>~0</code>, makes a new interface. Neither message carries a name, so VPP cannot tell that a client asks a second time for an interface it already made.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c vl_api_create_loopback_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/interface.c vnet_create_loopback_interface, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/cli.c bond_create_if</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In Linux v6.18 a new process stays in the network namespace of the thread that starts it, unless that thread asks for a new one, and a socket belongs to the namespace of the thread that creates it. TCP looks for the listener of a connection in the namespace of the device that received the packet, so a listener is not reached through a device in another namespace.</td>
+<td>https://github.com/torvalds/linux v6.18 kernel/nsproxy.c copy_namespaces, https://github.com/torvalds/linux v6.18 net/socket.c sock_create, https://github.com/torvalds/linux v6.18 net/ipv4/tcp_ipv4.c tcp_v4_rcv, https://github.com/torvalds/linux v6.18 net/ipv6/tcp_ipv6.c tcp_v6_rcv</td>
+<td>verified: read from source at Linux v6.18; not run</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>In Linux v6.18 the device and inode of a namespace file, such as <code>/proc/&lt;pid&gt;/ns/net</code> or a bind mount of it under <code>/var/run/netns/</code>, identify the namespace: two such files with the same device and inode are the same namespace, whatever their names.</td>
+<td>https://github.com/torvalds/linux v6.18 fs/nsfs.c ns_match</td>
+<td>verified: read from source at Linux v6.18; not run</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td><code>ip netns add &lt;name&gt;</code> of iproute2 v6.12.0 creates a new network namespace and mounts it at <code>/var/run/netns/&lt;name&gt;</code>. It fails when a file of that name exists there.</td>
+<td>https://github.com/iproute2/iproute2 v6.12.0 ip/ipnetns.c netns_add</td>
+<td>verified: read from source at v6.12.0; not run</td>
+<td>2026-12-22</td>
+</tr>
+<tr>
+<td>The systemd unit in VPP v26.06's own Debian and RPM packaging is <code>vpp.service</code>, and it starts <code>/usr/bin/vpp -c /etc/vpp/startup.conf</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/pkg/debian/vpp.service, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b extras/rpm/vpp.service</td>
+<td>verified: both unit files read at the pinned v26.06 commit; no package was installed</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux_nl_plugin.so</code> opens its netlink sockets in the <code>linux-cp</code> default namespace, or in the network namespace of the VPP process when no default is set. It opens the notification socket when the first LCP pair is added and applies the route changes announced from then on; it dumps the routes that already exist only when it resynchronizes after a socket error.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c lcp_nl_open_socket, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c lcp_nl_open_sync_socket, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c lcp_nl_pair_add_cb, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c nl_route_process</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux_nl_plugin.so</code> copies into the VPP FIB the Linux unicast routes whose next-hop interface maps to a VPP interface (the TAP of an LCP pair, or a VLAN or tunnel interface the plugin tracks), and the blackhole, unreachable and prohibit routes whatever their interface. It skips routes of protocol <code>kernel</code> and of the Linux <code>local</code> table. Routes of protocol <code>static</code> or lower take the FIB source <code>lcp-rt</code> at priority 0x10, and other protocols take <code>lcp-rt-dynamic</code> at 0x11. The lower priority value wins, so for the same prefix both hide a route from a source at 0x80, the priority of <code>FIB_SOURCE_API</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_route_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_route_path_parse, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_route_path_add_special, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_source.h foreach_fib_source, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_source.c fib_source_cmp</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-21</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the source of the best route for a prefix is the one with the lowest priority, and between two sources of one priority the one registered first. VPP's interface routes are at 0x03, SRv6 steering (<code>FIB_SOURCE_SR</code>) at 0x10, API clients at 0x80, the command line at 0x81 and DHCP at 0xb0. SRv6 steering is built in, and <code>linux-cp</code> registers <code>lcp-rt</code> (0x10) and <code>lcp-rt-dynamic</code> (0x11) when its plugin starts, so a source that an API client registers at 0x10 is behind SRv6 steering and <code>lcp-rt</code> and ahead of <code>lcp-rt-dynamic</code>. <code>fib_source_add</code> always makes a new source, and no API message changes the priority of one.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_source.h foreach_fib_source, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_source.c fib_source_reg_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_source.c fib_source_get_prio, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_api.c vl_api_fib_source_add_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/srv6/sr_steering.c sr_steering_policy, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_init</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for one API source at 0x10 against interface routes, SRv6 steering, <code>lcp-rt</code> and <code>lcp-rt-dynamic</code>; read <code>foreach_fib_source</code> and <code>fib_source_reg_init</code>. The places of the API clients, the command line and DHCP were read, not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 with <code>lcp-sync</code> on, an address added to or removed from an interface that has an LCP pair is written to the Linux device inside the request, before VPP answers it. When Linux refuses the address, VPP logs a warning and answers success. <code>lcp_itf_pair_create</code> gives the Linux device the MAC address, the MTU and the link state of the VPP interface, and no address the interface already has.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_ip4_add_del_interface_addr, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_ip6_add_del_interface_addr, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for the addresses of a port and a VLAN and for a pair made after the address; read <code>lcp_itf_pair_create</code>. The MAC address, the MTU, the link state and an address Linux refuses were read, not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the CLI command <code>lcp lcp-sync on</code> copies the admin state, the MTU and every address of each paired interface to its Linux device, also when <code>lcp-sync</code> is on already. With <code>lcp-sync</code> on, a change of the admin state or of the MTU of a paired interface does the same for that interface and its sub-interfaces.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_set_sync, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_pair_sync_state_all, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_admin_state_change, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_mtu_change</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for the addresses, with <code>lcp-sync</code> on already; read <code>lcp_set_sync</code>. The admin state, the MTU and the second sentence were read, not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06, <code>lcp_itf_pair_create</code> refuses a TAP with <code>VNET_API_ERROR_INVALID_ARGUMENT</code> for an interface whose hardware class is not Ethernet, and accepts a TUN there. The request names the kind: <code>LCP_API_ITF_HOST_TAP</code> or <code>LCP_API_ITF_HOST_TUN</code>.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.api lcp_itf_host_type</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, on an IPIP tunnel, where the TUN carried TCP over IPv4 both ways, and with <code>lcpprobe2.sh</code> on GRE, WireGuard and IPIP over IPv6; read <code>lcp_itf_pair_create</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the pair of a VLAN needs the pair of its parent, and is refused with <code>VNET_API_ERROR_INVALID_SW_IF_INDEX</code> without it. When a Linux device of the requested name already exists in the namespace, <code>lcp_itf_pair_create</code> makes no VLAN device and takes the existing one as the Linux side, whatever that device is.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux-cp</code> asks <code>tap_create_if</code> for no checksum or segmentation offload on the TAP it makes, so VPP turns the offloads of the TAP off (<code>TUNSETOFFLOAD</code> 0), and Linux completes the TCP checksum before VPP reads the frame.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_create, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/tap/tap.c tap_create_if</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>: 658 IPv4 and 685 IPv6 TCP packets that left by a port, and 338 and 343 by a VLAN, all had a valid checksum; read <code>lcp_itf_pair_create</code> and <code>tap_create_if</code> for the reason</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 an ARP reply received on a paired interface is copied to the TAP, and VPP learns from it too. An IPv6 neighbor advertisement received there is first read by VPP, which learns the neighbor, and is then punted, and the pair sends punted packets of that interface to the TAP.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_node.c lcp_arp_phy_node, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_nd.c icmp6_neighbor_solicitation_or_advertisement, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip6-nd/ip6_nd.c ip6_icmp_neighbor_advertisement_node, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_add</td>
+<td>verified: read from source at the pinned v26.06 commit. <code>lcpprobe.sh</code> measured on VPP v26.06 that TCP works from Linux to a neighbor over a port and a VLAN in both families, and did not follow the ARP and neighbor packets themselves</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 with <code>linux-cp</code> loaded punts the TCP and UDP packets for its own addresses whose port VPP does not serve, and the pair sends those of its interface to the Linux device. A packet Linux sends on a TAP leaves by the paired interface with the Ethernet header Linux wrote, and VPP makes no route lookup for it.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_interface_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_node.c lcp_xc_inline</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe.sh</code>, for TCP both ways over a port and a VLAN, IPv4 and IPv6, and over the port with a TTL or hop limit of 1; read <code>lcp_interface_init</code> and <code>lcp_xc_inline</code>. UDP and the absence of a route lookup were read, not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the node <code>linux-cp-punt-l3</code>, which carries a packet to a TUN past VPP's TTL decrement, is enabled on the arcs <code>ip4-punt</code> and <code>ip6-punt</code> only when the TUN's pair is the one pair in the <code>linux-cp</code> default namespace at that moment. With the pairs of a port, a VLAN and a loopback made before that of an IPIP tunnel, and no request that enables the node, TCP packets of TTL 1 for the router's IPv4 address on the tunnel still reach Linux. The API messages <code>feature_is_enabled</code> and <code>feature_enable_disable</code> read and set the node on an arc.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_node.c lcp_punt_l3_node, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/feature/feature.api feature_is_enabled</td>
+<td>verified: the second sentence measured on VPP v26.06 with <code>lcpprobe.sh</code>, and it disproves the drop this row inferred before; the rest read in <code>lcp_itf_pair_add</code> and <code>lcp_punt_l3_node</code>. <code>lcpprobe2.sh</code> measured the same for GRE, for IPIP over IPv6, and for WireGuard with a route to the peer, in both families</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06, MPLS on a paired interface enables MPLS on its TAP and, with <code>lcp-sync</code> on, writes the Linux setting <code>net/mpls/conf/&lt;device&gt;/input</code>. VPP does so when MPLS is enabled on the interface, and also when the pair is made on an interface that has MPLS already.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_mpls_sync.c lcp_mpls_sync_pair_add_cb</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 with <code>lcp-auto-subint</code> on, <code>linux_nl_plugin.so</code> answers the removal of a Linux VLAN device whose pair VPP still holds by deleting the pair and the VPP sub-interface. Linux removes the VLAN devices of a TAP with the TAP, so deleting the pair of a port before the pairs of its VLANs can delete the VLANs in VPP.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_link_del</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 refuses to set a sub-interface up while its parent is down.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c</td>
+<td>verified: measured on VPP v26.06 with <code>fwprobe.sh</code>; read <code>vnet_sw_interface_set_flags_helper</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>With <code>lcp-sync</code> on, VPP v26.06 sets a VPP link up when the Linux TAP of its LCP pair is set up, and the TAP follows a VPP link that goes up. Making the pair of a link that is down does not set the link up, not for a moment, and leaves the TAP down.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c</td>
+<td>verified: measured on VPP v26.06 with <code>fwprobe.sh</code>, ten pairs; read <code>lcp_router_link_add</code> and <code>lcp_itf_pair_create</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 sends <code>sw_interface_event</code> without the admin-up flag and with <code>deleted</code> false when an interface is created.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c</td>
+<td>verified: measured on VPP v26.06 with <code>fwprobe.sh</code>, on a loopback; read <code>sw_interface_add_del_function</code> and <code>send_sw_interface_event</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 sets a new PPPoE session interface up when it creates it, and the PPPoE decapsulation code does not name the admin state.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/pppoe/pppoe.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/pppoe/pppoe_decap.c</td>
+<td>verified: read session creation, searched the decapsulation code for <code>admin</code>; not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 binds an ACL to an interface that is down, and the ACL filters from the first packet after the interface goes up.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/acl/acl.c</td>
+<td>verified: measured on VPP v26.06 with <code>fwprobe.sh</code>: 1107 permitted and 0 denied packets; read <code>acl_interface_set_inout_acl_list</code></td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 passes the packets that arrive through an IPIP tunnel whose interface is down. An input ACL that denies everything stops them.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipip/node.c</td>
+<td>verified: measured on VPP v26.06 with <code>fwprobe.sh</code>: 776 packets without the ACL, 0 with it; searched <code>ipip/node.c</code> for <code>admin</code>, no match. GRE and WireGuard not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 <code>linux_nl_plugin.so</code> opens VPP to local multicast. When Linux announces the first address of a family on the device of a paired interface, it makes the VPP interface accept <code>224.0.0.0/24</code>, or <code>ff00::/8</code> for IPv6, and it takes that away with the last address. It also gives those groups a local path in each VPP table that it handles a Linux route of. <code>linux-cp</code> alone does neither.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_link_addr_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_ip4_mroutes_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_ip6_mroutes_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_table_add_or_lock</td>
+<td>verified: read from source at the pinned v26.06 commit; not run on a live VPP</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>The VPP v26.06 API request <code>lcp_default_ns_get</code> answers the <code>linux-cp</code> default namespace at that moment, before any pair exists too. The name is empty when VPP has none.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_api.c vl_api_lcp_default_ns_get_t_handler, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp.c lcp_get_default_ns</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe2.sh</code>, with no default and with one that no pair used yet; read both functions</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In Linux v6.11 and later, the ioctl <code>PIDFD_GET_NET_NAMESPACE</code> on a pidfd answers a descriptor of the network namespace the process runs in. The caller needs the right to read that process (<code>ptrace_may_access</code>), and a process that is gone gives an error.</td>
+<td>https://github.com/torvalds/linux v6.11 fs/pidfs.c pidfd_ioctl</td>
+<td>verified: read from source at Linux v6.11, and measured with <code>lcpprobe2.sh</code>: the namespace of the process behind VPP's API socket, and of a peer in the caller's own namespace</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the connected prefix of a WireGuard interface reaches no peer. The interface is not point-to-point, so <code>linux-cp</code> sends what Linux writes to its TUN through a route lookup, as forwarded traffic is. The connected prefix is a glean route, with no next hop. WireGuard ties an adjacency to a peer only when a neighbor adjacency exists for a next hop that the peer's <code>allowed-ips</code> cover, and it takes the first such peer, not the one with the longest prefix. The API request that adds a peer adds no route. A route to the peer's address with that address as the next hop on the interface makes the adjacency.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_node.c lcp_xc_l3_inline, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip4_forward.c ip4_add_interface_prefix_routes, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/wireguard/wireguard_if.c wg_if_update_adj, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/wireguard/wireguard_peer.c wg_peer_if_adj_change, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/wireguard/wireguard_peer.c wg_peer_fill</td>
+<td>verified: measured on VPP v26.06 with <code>lcpprobe2.sh</code>: TCP between Linux and the peer fails both ways in both families with the connected prefix, and works with a route to the peer's address. It also works with a route for the half of the connected prefix that holds the peer, <code>10.91.5.2/31</code> of a /30 and <code>2001:db8:a5::/65</code> of a /64, with the peer's address as the next hop and <code>allowed-ips</code> of <code>0.0.0.0/0</code> and <code>::/0</code>. The routes were added on the command line; read the functions named for the reason. Forwarded traffic, the other half of the prefix, and a next hop that is not the peer's address were not measured</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>A WireGuard interface that VPP v26.06 made with no source address sends its handshakes from <code>0.0.0.0</code>, and none completes. A handshake that the peer starts does not complete either, also when the VPP peer has no endpoint. With an address of the router as <code>src_ip</code> in <code>wireguard_interface_create</code> it completes in both cases.</td>
+<td>internal/plugins/iface/vpp/wireguard.go ensureWireguardInterface</td>
+<td>verified: measured on VPP v26.06 against a Linux WireGuard device that starts the handshake, with the source <code>0.0.0.0</code> and with an address of the router, each with and without an endpoint on the VPP peer: no handshake with <code>0.0.0.0</code>, and a handshake and ping with the address</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>VPP v26.06 drops every packet it takes out of a VXLAN tunnel that <code>vxlan_add_del_tunnel_v3</code> made with <code>decap_next_index</code> 0, and it sends into that tunnel all the same. With the value that stands for "unset", 0xffffffff, a packet goes to <code>l2-input</code>, which serves a bridge or a cross-connect and not an address on the tunnel. With the number of <code>ethernet-input</code>, all three work. <code>add_node_next</code> answers that number for the node <code>vxlan4-input</code> or <code>vxlan6-input</code>, and the same one each time.</td>
+<td>internal/plugins/iface/vpp/vxlan.go vxlanDecapNext</td>
+<td>verified: measured on VPP v26.06 against a Linux VXLAN device: ping to an address of the tunnel with each of the three values, over IPv4 and IPv6 for <code>ethernet-input</code>, and through a cross-connect and a bridge for <code>ethernet-input</code></td>
+<td>2026-12-24</td>
+</tr>
+</tbody>
+</table>
+<h2 id="design-decisions">Design decisions</h2>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>It forbids</th>
+<th>Source</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it</td>
+<td>A mode where Ze only connects to a VPP it may not kill or restart, leaving recovery to the operator or another supervisor</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime</td>
+<td>An enabled VPP with no restart method Ze can run itself</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured, Ze continues from where it is</td>
+<td>Killing, rebuilding or tearing down sessions and adjacencies over a VPP proven alive, forwarding and still holding Ze's state</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated</td>
+<td>Leaving VPP-backed interfaces up in Ze, or leaving IGP and BGP peers to learn of the failure only from their own timers</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss. This narrows the row "After a failure, when the VPP process is alive": Ze continues from where it is only through form (1) below, inside the timer, and a declared loss is never adopted</td>
+<td>Declaring a loss on one probe missed inside the timer, or a second window after the declaration in which a live VPP is kept, reconnected to or adopted</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>As soon as a loss is declared, Ze makes sure the process is terminal (kill through the retained pidfd, then wait for the exit proof), then restarts and reconfigures VPP. Ze is the only restarter: a systemd unit it drives does not restart VPP itself (Restart=no)</td>
+<td>Restarting before the exit proof, killing by PID, or leaving the restart to systemd or another supervisor</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>"Recovered" has exactly two forms. (1) Inside the single timer Ze reconnects to the same pidfd-proven process and a full readback of what it installed (interfaces, LCP pairs, owned routes, PPPoE sessions) matches: Ze continues, with no kill and no withdrawal. Any mismatch means form (1) failed. (2) A forced restart (kill through the retained pidfd, exit proof) followed by a correct reconfiguration, exactly as at boot. Routes are withdrawn only when neither form succeeds within the recovery deadline and the crash-loop limit</td>
+<td>Adopting after the timer expired, adopting on a partial or mismatched readback or a process not proven the same, or withdrawing while either form can still succeed</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed interfaces down in Ze's model, so IGP and BGP react) only when neither recovery form succeeds within the recovery deadline and the crash-loop limit. This narrows the row "When VPP could have crashed or stopped forwarding": Ze updates IGP and BGP peers only then</td>
+<td>Withdrawing routes or taking VPP-backed interfaces down while a restart is recovering, or keeping them advertised once Ze cannot recover VPP</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings and adapts. No unit policy is required: Ze reads the unit's effective settings each time it acts on VPP, and adapts its restart to them. This supersedes the second sentence of the row "As soon as a loss is declared" (Ze the only restarter, Restart=no) and its forbids clause "or leaving the restart to systemd or another supervisor"; correcting that row needs Thomas's decision-change</td>
+<td>Requiring or refusing a Restart= value, or any other unit setting, as a condition of running VPP, and acting on unit settings read earlier than the action</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>Two limits. The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed alive test is the loss declaration. A second, separate limit then bounds the reconnect-and-verify attempt of form (1). When that limit expires without form (1), Ze makes the process terminal (kill through the retained pidfd, then wait for the exit proof), then restarts and reconfigures VPP. This supersedes the row "One timer" (its single timer, "a declared loss is never adopted" and its forbids clause "a second window after the declaration"), and narrows the row "As soon as a loss is declared": the kill follows the second limit, not the declaration</td>
+<td>Declaring a loss on one probe missed inside the alive-test time, killing before the reconnect-and-verify limit expires without form (1), a reconnect attempt with no bound, restarting before the exit proof, or killing by PID</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>Form (1) adopts on the presence of data ("We should take the presence of data as a sign that the software is still running and reconciliation may be then happening in the background."). Inside the reconnect-and-verify limit, the same pidfd-proven process answering over the API with the data Ze configured is the sign it is alive: Ze adopts it, with no kill and no withdrawal, and reconciles in the background, as the fib-vpp replay and sweep and the iface reconcile do. A mismatch the background reconciliation finds is repaired, not treated as a loss. Form (2) stays a forced restart followed by a correct reconfiguration, exactly as at boot. This narrows the row "Recovered has exactly two forms": a full readback match is no longer required, and a mismatch no longer fails form (1)</td>
+<td>Holding form (1) until a full readback completes, killing a VPP that answers with its configured data because a dump is slow, declaring a loss over a mismatch background reconciliation can repair, or adopting a process not proven the same</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery. Past either, Ze withdraws: VPP-backed interfaces go down in Ze's model, so IGP and BGP react, and ze doctor reports it. Blackholing while Ze restarts inside both limits is accepted. The default values are proposed at design review for Thomas's approval. This adopts the recovery deadline and the crash-loop limit that the rows "Recovered has exactly two forms" and "Blackholing during the restart is accepted" carried as proposals, and narrows the row "When VPP could have crashed or stopped forwarding": Ze updates IGP and BGP peers only past a limit</td>
+<td>Withdrawing routes or taking VPP-backed interfaces down while a restart is inside both limits, or restarting with no bound while VPP-backed interfaces stay up in Ze's model</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the VPP-backed interfaces come up in Ze's model and the routes return by themselves, and ze doctor reports the state throughout. This narrows the crash-loop limit: past it Ze withdraws and keeps restarting</td>
+<td>Stopping recovery after a withdrawal, waiting for an operator command to bring VPP back, or a withdrawn state ze doctor does not report</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers. Ze's own protocol timers (BFD detection, OSPF and IS-IS dead intervals, BGP hold) keep running during recovery, as their RFCs say</td>
+<td>Holding, extending or suspending Ze's own protocol timers while VPP recovers, or a withdrawal caused by the VPP loss itself</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed ("We should report but not refuse if the customers have changed the software, for example. It may mean that we have an out of date configuration. We should make sure the customer updates it but not cause a routing outage."). ze doctor names the process, the configured unit, that the configuration may be out of date, and the exact fix, and Ze keeps working with that process</td>
+<td>Refusing, killing or disconnecting from a VPP only because its process is not in the configured unit, or keeping silent about it</td>
+<td>plan/post-release/features/spec-vpp-failure-lifecycle.md</td>
+<td>2026-11-23</td>
+</tr>
+<tr>
+<td>Ze's own VPP build is always installed with Ze: no installation of Ze is without it. On the appliance the image build places the built VPP bundle as files in the image's root file system. On Linux the VPP files are installed in a Ze-owned folder for internal binaries, placed as the Filesystem Hierarchy Standard says, and Ze finds its VPP by scanning its own folder. One package carries ze and the VPP files, as a DEB built the usual Debian way and as an RPM. In Thomas's words (voice-transcribed): "on the appliance we should manage the VPP binary. Can we generate it and add it to the file system ?", "So we should always install our VPP with the software.", "VPP bundle placed in the image's file system", "for linux it should be installed in a ze folder for binaries following the LSB", "ok for having a .deb for installation too follow the usal debian packaging method in repos", "One package", "you can do rpm too", "same for vpp install it in the same folder as ze and make sure ze will scan that folder". This supersedes his decision of 2026-11-19 that the runtime lives inside the ze binary, and the words "as it does with the embedded runtime" of the row "Ze knows how to manage and restart an external VPP"; correcting that row needs Thomas's decision-change</td>
+<td>Embedding the VPP bundle in the ze binary, or unpacking it at start. An appliance image or a Ze package that carries no Ze-built VPP. A second package for the VPP files. Ze's VPP files placed outside the Ze folder, such as at /usr/bin/vpp where a distribution's VPP package installs. Finding Ze's own VPP at a fixed path in place of the scan of Ze's folder</td>
+<td>plan/release/delivery/spec-vpp-embedded-runtime.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none: a VPP at /usr/bin/vpp is never started in its place. In Thomas's words (voice-transcribed), asked whether a VPP at /usr/bin/vpp is ever started when Ze finds none in its folder: "No, the only start is on VPP." This withdraws the fallback to an operator-installed /usr/bin/vpp that he kept on 2026-11-19</td>
+<td>A managed start that runs /usr/bin/vpp, or any VPP that was not installed with Ze, when Ze's own VPP is not found</td>
+<td>plan/release/delivery/spec-vpp-embedded-runtime.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>Every Ze patch is ported to VPP version 26, and that one version is used everywhere. In Thomas's words (voice-transcribed), asked which patched VPP is ours, (a) v26.06 with the IPsec patch, (b) v25.10 with the PPPoE patches, or (c) both patch sets on one version before the first release: "Oh, we should port all our patches to version 26 and use that version everywhere. C"</td>
+<td>A Ze patch that exists only on another VPP version. A second patched VPP version built or used beside v26.06</td>
+<td>plan/release/delivery/spec-vpp-embedded-runtime.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out. In Thomas's words (voice-transcribed), asked whether every image carries VPP, test images included, (a) yes, one path and no setting, or (b) a field in the appliance config leaves it out: "A"</td>
+<td>A field, a flag or a build mode that leaves Ze's VPP out of an appliance image</td>
+<td>plan/release/delivery/spec-vpp-embedded-runtime.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>The DEB "built the usual Debian way" of the row "Ze's own VPP build is always installed with Ze" means this: nFPM stays the tool that assembles the package, the package follows Debian Policy, and the APT and DNF repository comes after the first release. In Thomas's words (voice-transcribed), asked what "the usual Debian packaging method in repos" changes, (A) nFPM stays, the package follows Debian Policy for file locations, maintainer scripts and configuration kept on removal, and the APT and DNF repository stays after the first release, (B) the repository in the first release, or (C) debhelper in place of nFPM: "a"</td>
+<td>Replacing nFPM with debhelper to build the package. An APT or DNF repository as a condition of the first release</td>
+<td>plan/release/delivery/spec-release-build.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP: no package, tarball or appliance image of the first release holds Ze's VPP, and no first-release page presents VPP as a supported data plane. The rows of this section about Ze's own VPP build, the port of its patches to v26.06 and the appliance image carrying it apply from the first release that ships VPP. In Thomas's words (voice-transcribed): "VPP is for post-release", "yes we do not have the time to complete VPP before the release"</td>
+<td>A first-release artifact that carries Ze's VPP. VPP work, tests or evidence that hold the first release. A first-release page that calls VPP a supported data plane</td>
+<td>plan/post-release/features/spec-vpp-embedded-runtime.md</td>
+<td>2026-11-28</td>
+</tr>
+<tr>
+<td>Ze starts VPP only in a way that it controls: it spawns the process itself, which the appliance needs, or it drives a systemd unit, which a Linux server needs. An operator who starts VPP themselves accepts that Ze takes control of its restart when it crashes. In Thomas's words (voice-transcribed): "We should not accept a solution where we don't have a starting mechanism we control or understand", "they should accept that we will take control of the restart of the software if it crashes"</td>
+<td>An accepted configuration in which Ze has no way of its own to start VPP, or leaving a failed VPP down because an operator started it</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>Who starts VPP and which VPP runs are two questions. Ze controls how VPP runs and starts, and may delegate the starting to systemd. While Ze patches VPP, only Ze's own VPP is accepted, also when systemd manages it; a VPP that needs no patch of Ze could come from the operating system. The appliance always carries Ze's own. In Thomas's words (voice-transcribed): "It may not have to start itself, it may delegate the starting to systemd", "If we patch it, we should not accept the built-in of the OS. However, we may accept the management to be done by systemd"</td>
+<td>Accepting the VPP of the operating system while Ze patches VPP, or refusing a systemd unit because Ze does not spawn the process itself</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>On a Linux server the <code>ze</code> program carries Ze's VPP and the hashes of its files, so one file is deployed. Ze writes VPP to disk, as the user it runs as, only when the configuration uses VPP, and checks the hashes. The installation gives that user the right to control the VPP service. In Thomas's words (voice-transcribed): "embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used". This supersedes, for a Linux server, the clause of the row "Ze's own VPP build is always installed with Ze" that forbids the embedding; the appliance image keeps VPP as files. Correcting that row needs Thomas's decision-change</td>
+<td>On a Linux server, VPP files on disk while no configuration uses VPP, a second file to deploy, or running VPP files that do not match the hashes</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>Without Ze's own VPP, Ze refuses to run the VPP backend. In Thomas's words (voice-transcribed): "if the user doesn't install our VPP, we refuse to run the backend"</td>
+<td>Running the backend on another VPP, or using the kernel in its place without saying so</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>A DEB, an RPM and every other package carry the same single <code>ze</code> program, with VPP inside it, and the install steps of the package set up the system. In Thomas's words (voice-transcribed): "On Debian or RPM or all other things we want to keep the same single binary and use a Debian install steps to set up the system"</td>
+<td>A package that ships the files of VPP beside <code>ze</code>, a separate package for VPP, or a <code>ze</code> program that differs between a package and a tarball in what it carries</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>Ze does not work with a VPP that is not its own: it reports it and does not use it. In Thomas's words (voice-transcribed): "We changed the requirement because the patching situation of VPP changed and is probably going to get more patched. Therefore, we cannot make sure the software works if it's not our version". This narrows the row "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit": it now holds only for Ze's own VPP started outside the unit. Correcting that row needs Thomas's decision-change</td>
+<td>Adopting or programming a VPP that Ze did not build because it answers on the API socket</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>The time between two tries to start VPP doubles, up to a maximum that is not long. In Thomas's words (voice-transcribed): "The doubling should to have a maximum as well because we don't want the time to be too long between try"</td>
+<td>A delay between two tries that grows without a maximum, or that leaves a repaired VPP waiting long for its next start</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+<tr>
+<td>After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze's model only when VPP has stayed up for a wait. The wait starts at 60 s, doubles, and is at most 10 minutes. The log does not repeat the same entry at each attempt. In Thomas's words (voice-transcribed): "we need a maximum", "The exponential back of proposed works"</td>
+<td>A return as soon as VPP answers after repeated crashes, a wait with no maximum, or a log that fills with the same entry</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md</td>
+<td>2026-12-24</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

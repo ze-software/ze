@@ -1,0 +1,1229 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Authorization - Ze</title>
+        <meta name="description" content="Ze documentation: guide/authorization.md" />
+        <meta property="og:title" content="Authorization - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/authorization.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Authorization - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/authorization.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/authorization/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/authorization/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-secure">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="authorization">Authorization</h1>
+    <p>Ze uses profile-based command authorization (RBAC) to control which
+commands each user can execute. Profiles are defined in the daemon
+configuration alongside user accounts. Each user is assigned one or more
+profiles; each profile contains ordered rules that allow or deny
+commands.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#concepts">Concepts</a>
+<ol>
+<li><a href="#profiles">Profiles</a></li>
+<li><a href="#entries">Entries</a></li>
+<li><a href="#default-action">Default action</a></li>
+<li><a href="#evaluation-order">Evaluation order</a></li>
+<li><a href="#what-happens-when-a-backend-will-not-build">What happens when a backend will not build</a></li>
+</ol></li>
+<li><a href="#matching-rules">Matching rules</a>
+<ol>
+<li><a href="#prefix-matching-default">Prefix matching (default)</a></li>
+<li><a href="#regex-matching">Regex matching</a></li>
+</ol></li>
+<li><a href="#what-string-gets-matched">What string gets matched</a>
+<ol>
+<li><a href="#commands-for-one-network-instance">Commands for one network instance</a></li>
+<li><a href="#configuration-mode">Configuration mode</a></li>
+<li><a href="#web-pages-that-a-command-grants">Web pages that a command grants</a></li>
+</ol></li>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#defining-profiles">Defining profiles</a></li>
+<li><a href="#assigning-profiles-to-users">Assigning profiles to users</a></li>
+<li><a href="#tacacs-profile-mapping">TACACS+ profile mapping</a></li>
+<li><a href="#login-service-sets">Login-service sets</a></li>
+</ol></li>
+<li><a href="#built-in-profiles">Built-in profiles</a>
+<ol>
+<li><a href="#admin">admin</a></li>
+<li><a href="#read-only">read-only</a></li>
+</ol></li>
+<li><a href="#common-patterns">Common patterns</a>
+<ol>
+<li><a href="#allow-specific-commands-only-allowlist">Allow specific commands only (allowlist)</a></li>
+<li><a href="#deny-dangerous-commands-denylist">Deny dangerous commands (denylist)</a></li>
+<li><a href="#allow-a-command-family-but-deny-a-specific-sub-command">Allow a command family but deny a specific sub-command</a></li>
+<li><a href="#restrict-sub-commands-with-regex">Restrict sub-commands with regex</a></li>
+<li><a href="#multiple-profiles">Multiple profiles</a></li>
+</ol></li>
+<li><a href="#fail-closed-behaviour">Fail-closed behaviour</a>
+<ol>
+<li><a href="#explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</a></li>
+</ol></li>
+<li><a href="#validation">Validation</a></li>
+<li><a href="#things-that-do-not-work">Things that do NOT work</a></li>
+<li><a href="#reference">Reference</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Authorization is separate from authentication. Authentication (covered
+in <code>authentication.md</code>) decides <em>who the user is</em>. Authorization decides
+<em>what they can do</em>. Named <code>login-service</code> sets under <code>system authorization</code>
+sit beside <code>profile</code> and decide <em>which login doors</em> an account can enter.</p>
+<h2 id="concepts">Concepts</h2>
+<h3 id="profiles">Profiles</h3>
+<p>A profile is a named set of authorization rules. Each profile has two
+sections:</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Governs</th>
+<th>ReadOnly flag</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run</code></td>
+<td>Operational (read-only) commands: the read verbs <code>show</code>, <code>monitor</code> and <code>resolve</code>, plus the noun-first roots <code>validate</code>, <code>help</code>, <code>system</code>, <code>plugin</code> and <code>rib</code></td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>edit</code></td>
+<td>Entry into the configuration editor and commands such as <code>clear</code>, <code>set</code>, <code>delete</code>, <code>request</code>, <code>commit</code>, <code>update</code>, <code>create</code>, <code>send</code>, <code>debug</code>, <code>cache</code>, and everything else</td>
+<td><code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p>The dispatcher classifies commands automatically by their leading verb.
+You do not choose which section a command falls into.</p>
+<p>The read verbs are not listed twice. <code>IsReadOnlyPath</code> asks
+<code>command.IsReadOnlyVerb</code>, which reads the verb's role out of <code>command.Verbs</code>,
+so a verb whose role changes there changes the section its commands land in.
+The five noun-first roots predate the verb-first grammar and are the only names
+this decision holds of its own.</p>
+<h3 id="entries">Entries</h3>
+<p>Each section contains an ordered list of numbered entries. Each entry
+has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>number</code></td>
+<td>uint32</td>
+<td>Sequence number controlling evaluation order (lowest first)</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td><code>allow</code> or <code>deny</code></td>
+<td>What to do when this entry matches</td>
+</tr>
+<tr>
+<td><code>match</code></td>
+<td>string</td>
+<td>The pattern to match against the command</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td>boolean</td>
+<td>If <code>true</code>, <code>match</code> is a Go regular expression. If absent or <code>false</code>, <code>match</code> is a prefix.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="default-action">Default action</h3>
+<p>Each section has a <code>default-action</code> (<code>allow</code> or <code>deny</code>). When no entry
+matches the command, the default action applies.</p>
+<h3 id="evaluation-order">Evaluation order</h3>
+<ol>
+<li>The dispatcher resolves the command and determines which section
+applies (run or edit).</li>
+<li>Entries are evaluated in ascending <code>number</code> order.</li>
+<li>The <strong>first matching entry wins</strong>. Its action is the verdict.</li>
+<li>If no entry matches, <code>default-action</code> applies.</li>
+</ol>
+<p>When a user has multiple profiles, the profiles are evaluated in
+assignment order. The first profile with a matching entry wins. If no
+profile has a matching entry, the first profile's <code>default-action</code>
+applies.</p>
+<h3 id="what-happens-when-a-backend-will-not-build">What happens when a backend will not build</h3>
+<p>The rules above assume a chain. Where a BACKEND failed to build, it is dropped
+and the chain composes from the rest.</p>
+<p>These rules then still apply. The first authorizer any surviving backend
+contributed decides. Where the local backend survived, that is the local RBAC
+store this page describes.</p>
+<p>A RADIUS <code>source-address</code> that Ze cannot bind puts a daemon in that state. So
+does any other error while the chain is built.</p>
+<p>Where EVERY backend failed there is no chain, and then <strong>every command is
+refused.</strong> Nothing was installed to consult, and no session exists to ask: ssh
+is not started either, because nothing can authenticate.</p>
+<h2 id="matching-rules">Matching rules</h2>
+<h3 id="prefix-matching-default">Prefix matching (default)</h3>
+<p>When <code>regex</code> is absent or <code>false</code>, the <code>match</code> string is compared as a
+<strong>case-insensitive prefix with word-boundary enforcement</strong>.</p>
+<p>A match string of <code>"show rib"</code> matches:</p>
+<ul>
+<li><code>show rib</code> (exact)</li>
+<li><code>show rib rpf family ipv4/unicast address 192.0.2.1</code> (prefix + space boundary)</li>
+<li><code>show rib | limit protocol bgp | limit peer 10.0.0.1</code> (prefix + pipe arguments)</li>
+<li><code>SHOW RIB | status</code> (case insensitive)</li>
+</ul>
+<p>It does <strong>not</strong> match:</p>
+<ul>
+<li><code>show ribs</code> (no word boundary after "rib")</li>
+<li><code>show</code> (match string is longer than the command)</li>
+<li><code>show route</code> ("route" is not "rib" + space)</li>
+</ul>
+<p><strong>The key insight: prefix matching authorizes the command stem, not the
+arguments.</strong> When you allow <code>"show rib"</code>, all subcommands and pipe
+operations that follow (such as <code>rpf</code>, <code>| best</code>, <code>| limit protocol bgp</code>,
+<code>| limit peer &lt;sel&gt;</code>, or <code>| status</code>) are implicitly permitted. This is the
+standard network OS approach: authorize the command, not every parameter.</p>
+<h3 id="regex-matching">Regex matching</h3>
+<p>When <code>regex</code> is <code>true</code>, the <code>match</code> string is a Go regular expression
+(the <code>regexp</code> package syntax). The regex is tested with <code>MatchString</code>,
+meaning it matches anywhere in the command unless you anchor it with <code>^</code>
+and <code>$</code>.</p>
+<p>A regular expression ignores case, as a prefix does, because the dispatcher
+runs a command typed in any case: <code>"^restart$"</code> matches <code>RESTART</code>. A leading
+<code>(?i)</code> is accepted and changes nothing. To compare one part with its letters as
+typed, such as a name that differs from another only by case, write that part as
+<code>(?-i:Edge-A)</code>. An allow entry on <code>Edge-A</code> without that group therefore also
+grants the command on <code>edge-a</code>. A character class ignores case too: <code>[A-Z]</code>
+matches a lower-case letter and <code>[^A-Z]</code> matches none.</p>
+<p>Examples:</p>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Matches</th>
+<th>Does not match</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"^show bgp (peer|rpki)( |$)"</code></td>
+<td><code>show bgp peer</code>, <code>show bgp rpki</code>, <code>show bgp peer | limit ip 10.0.0.1</code></td>
+<td><code>show bgp rs</code>, <code>show bgp irr</code></td>
+</tr>
+<tr>
+<td><code>"peer .* show"</code></td>
+<td><code>peer 10.0.0.1 show</code>, <code>peer myrouter show</code></td>
+<td><code>peer 10.0.0.1 list</code></td>
+</tr>
+<tr>
+<td><code>"^restart$"</code></td>
+<td><code>restart</code></td>
+<td><code>restart now</code></td>
+</tr>
+<tr>
+<td><code>"^clear (bgp|counters)"</code></td>
+<td><code>clear bgp peer1</code>, <code>clear counters all</code></td>
+<td><code>clear l2tp session</code></td>
+</tr>
+</tbody>
+</table>
+<p>An entry whose regular expression does not compile, or whose <code>match</code> is empty,
+cannot be compared with a command. A <code>deny</code> entry then denies every command that
+reaches it, and an <code>allow</code> entry grants nothing. The entries before it keep
+deciding. You meet this only when Ze starts on such a configuration: it starts,
+and the log and <code>ze doctor</code> name the entry and the command that corrects it.
+<code>ze config validate</code>, a commit and a reload refuse the configuration.</p>
+<p>The same holds for a prefix that is not written as a command line is. The line has
+one space between two words and none at its ends, and it quotes a word only when
+the word is empty or holds white space, a quote or a backslash:</p>
+<table>
+<thead>
+<tr>
+<th>Meant for</th>
+<th><code>match</code> that begins no line</th>
+<th><code>match</code> to write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>every peer</td>
+<td><code>"request peer "</code></td>
+<td><code>"request peer"</code></td>
+</tr>
+<tr>
+<td>the peer <code>edge1</code></td>
+<td><code>"request peer \"edge1\""</code></td>
+<td><code>"request peer edge1"</code></td>
+</tr>
+</tbody>
+</table>
+<p>A name that holds a space needs its quotes: the peer <code>edge 1</code> is written <code>match "request peer \"edge 1\""</code>. Without them Ze reads two words, and accepts the entry.</p>
+<p>When the broken <code>deny</code> entry is in the <code>edit</code> section of your own profile, it can
+also refuse the correction, because <code>config set</code> and <code>config commit</code> reach it.
+Log in with <a href="../operator-access-rbac/#the-recovery-account">the recovery account</a>
+and type the correction there, or correct the configuration file and reload Ze.</p>
+<p><strong>Use prefix matching when you can.</strong> It is simpler, faster, and covers
+most real-world policies. Use regex only when you need to restrict which
+sub-commands are allowed under a common prefix, or when the command
+structure requires non-prefix patterns.</p>
+<h2 id="what-string-gets-matched">What string gets matched</h2>
+<p>The authorization check receives the <strong>line as the dispatcher reads it</strong>:
+the words typed, every argument and pipe operation included, with a few
+rewrites. On a command whose usage shows a mandatory <code>&lt;selector&gt;</code>, the selector
+is written in that place, however it was typed:</p>
+<table>
+<thead>
+<tr>
+<th>Typed</th>
+<th>Matched as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clear bgp rib in selector 192.0.2.9</code> (the form MCP, REST, gRPC and the web admin form can send)</td>
+<td><code>clear bgp rib in 192.0.2.9</code></td>
+</tr>
+<tr>
+<td><code>clear bgp rib out family ipv4/unicast 192.0.2.9</code></td>
+<td><code>clear bgp rib out 192.0.2.9 family ipv4/unicast</code></td>
+</tr>
+<tr>
+<td><code>clear 192.0.2.9 bgp rib in</code></td>
+<td><code>clear bgp rib in 192.0.2.9</code></td>
+</tr>
+<tr>
+<td><code>request peer pause 192.0.2.9</code></td>
+<td><code>request peer 192.0.2.9 pause</code></td>
+</tr>
+</tbody>
+</table>
+<p>Any other mandatory value that a command shows between its words is written in its
+place too, as described below the next table.</p>
+<p>A word that a command's default selector takes is written in its
+pipe form, so <code>show l2tp session 7</code> is matched as <code>show l2tp session | limit id 7</code>. On a command its owner opens to protocol providers (<code>show rib</code> is the
+command built for this), the one word that selects a protocol is written as
+<code>| limit protocol &lt;p&gt;</code>, and that stage moves first among the <code>| limit</code>
+stages: <code>show rib bgp | limit family ipv4/unicast</code> and <code>show rib | limit family ipv4/unicast | limit protocol bgp</code> are both matched as <code>show rib | limit protocol bgp | limit family ipv4/unicast</code>. An entry that matches <code>show rib | limit protocol bgp</code> therefore governs every spelling of that line.</p>
+<p><strong>An entry on the words after the selector matches no line.</strong> The last row above
+is why: with the selector written in its place, no line begins with <code>request peer pause</code>. An entry whose <code>match</code> is <code>request peer pause</code>, allow or deny,
+therefore never applies, and neither does <code>send bgp withdraw</code> or <code>update bgp peer prefix</code>. Write the selector's place into it:</p>
+<table>
+<thead>
+<tr>
+<th>Intended for</th>
+<th>Entry that applies</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>allow <code>request peer pause</code> on every peer</td>
+<td><code>regex true</code>, <code>match "^request peer [^ \"]+ pause( |$)"</code></td>
+</tr>
+<tr>
+<td>deny <code>request peer pause</code> on every peer</td>
+<td><code>regex true</code>, <code>match "^request peer .+ pause( |$)"</code></td>
+</tr>
+<tr>
+<td><code>request peer pause</code> with the selector 192.0.2.9</td>
+<td><code>match "request peer 192.0.2.9 pause"</code></td>
+</tr>
+<tr>
+<td>every <code>request peer</code> command with the selector 192.0.2.9</td>
+<td><code>match "request peer 192.0.2.9"</code></td>
+</tr>
+</tbody>
+</table>
+<p>The dispatcher runs a command typed in any case, and Ze writes the words that name
+the command in its own letters before it compares an entry: <code>REQUEST peer Edge1 PAUSE</code> is matched as <code>request peer Edge1 pause</code>. The value of a <code>| limit</code> stage is
+written as Ze prints it: an address typed as <code>2001:DB8:0::1</code> is matched as
+<code>2001:db8::1</code>, so write it that way in an entry. Every other word, such as the peer
+name <code>Edge1</code>, keeps the letters typed, and both kinds of entry ignore case.</p>
+<p>The two regular expressions differ because a selector that holds a space is
+written in quotes in the line. The deny form covers such a selector. The allow
+form matches no quote, so it leaves every quoted selector to the default action.
+The deny form also refuses another command whose text holds the word, such as
+<code>request peer edge1 disable will pause soon</code>.</p>
+<p>A line that types any other value between the words of a command names no command,
+and is refused before authorization: <code>request bgp-rib plugin restart</code> does not run
+<code>request plugin restart</code>. The same holds for a second value typed there beside the
+selector (<code>request 192.0.2.9 peer ipv4/unicast refresh</code>). A line that gives the
+selector twice is refused before authorization too.</p>
+<p>Some commands show a value between their words that is not a selector, and an entry
+is written with the value in that place. <code>create interface name &lt;name&gt; address &lt;prefix&gt;</code>
+is covered by <code>match "create interface name eth0"</code> for one interface. The <code>dummy name</code>,
+<code>bridge name</code> and <code>veth name</code> forms are other commands, with entries of their own,
+such as <code>match "create interface dummy name eth0"</code>.</p>
+<p>Such a value can also be typed after the command, and Ze writes a mandatory one in its
+place before it compares an entry: <code>update fleet divergence name adopt edge-01 version &lt;v&gt;</code> is matched as <code>update fleet divergence name edge-01 adopt version &lt;v&gt;</code>.
+An entry that names the value therefore covers both lines, and an entry that leaves it
+out, such as <code>create interface name address</code> or <code>update fleet divergence name adopt</code>, never
+applies. To cover every value, write a regular expression with <code>regex true</code>, as for the
+peer above: <code>match "^request config artifact .+ set( |$)"</code> for a deny entry, <code>match "^request config artifact [^ \"]+ set( |$)"</code> for an allow entry. An entry that ends in
+front of the value, such as <code>match "request config artifact"</code>, covers every command
+that begins with those words.</p>
+<p>An optional value is compared where it is typed: <code>delete agent skill agent all</code> and
+<code>delete agent all skill</code> need an entry each.</p>
+<p>A value that follows the command is compared as typed: <code>request plugin restart bgp-rib</code> and <code>request plugin restart name bgp-rib</code> run the same command, and MCP, REST,
+gRPC and the web admin form send the second. Cover both with <code>regex true</code>, <code>match "^request plugin restart (name )?bgp-rib( |$)"</code>.</p>
+<p><strong>An entry compares the text of the selector and never works out which peers it
+names.</strong> An entry that denies <code>clear bgp rib out 192.0.2.9</code> does not match the
+same command typed with <code>*</code>, with the pattern <code>192.0.2.*</code>, with a list such as
+<code>192.0.2.7,192.0.2.9</code>, with the exclusion <code>!192.0.2.7</code>, with that peer's name,
+with its port (<code>192.0.2.9:179</code>), or with a space inside quotes (<code>" 192.0.2.9"</code>),
+and each of those also acts on 192.0.2.9. To confine a user to some peers,
+set <code>default-action deny</code> in the <code>edit</code> section and write one <code>allow</code> entry for
+each selector the user may type. A <code>deny</code> entry on one peer in a section that
+allows everything else does not confine anybody.</p>
+<p>The provider that answers such a line is reached through its hidden command,
+which is not authorized again, so it needs no entry of its own. An operator
+who types the hidden command is refused, with the line that selects the
+provider as the fix. A line the dispatcher refuses while it reads it, such
+as a <code>| limit</code> value of the wrong type, is refused before authorization.</p>
+<p>For peer-scoped commands dispatched through the typed command system,
+the canonical authorization string prepends <code>"peer"</code> to the command
+tokens (but not the peer selector value itself). For example, if a
+plugin dispatches command <code>"show routes"</code> scoped to peer <code>"10.0.0.1"</code>,
+the authorization string is <code>"peer show routes"</code>, not
+<code>"peer 10.0.0.1 show routes"</code>.</p>
+<p>For operational commands entered at the CLI (the common case), the
+authorization string is that line as read: <code>show bgp peer</code>,
+<code>clear counters</code>, etc. Configuration mode is different, and the next section
+covers it.</p>
+<p><strong>Every command now starts with its verb, so profile entries must too.</strong> The bare
+forms that once worked without a verb (<code>bgp summary</code>, <code>system memory</code>, <code>daemon reload</code>) were removed from the command tree. Prefix matching is anchored at the
+start of the typed string, so an entry whose <code>match</code> is <code>bgp</code> no longer covers
+<code>show bgp</code>. Review any denylist entry keyed on a bare form: it silently
+stops covering the command it was written for. Write <code>show bgp</code>, <code>show system</code>,
+and <code>request reload</code> instead.</p>
+<h3 id="commands-for-one-network-instance">Commands for one network instance</h3>
+<p><code>show network instance red rib</code> runs <code>show rib</code> in the
+<a href="../network-instances/">network instance</a> <code>red</code>. Ze compares two lines with your
+entries:</p>
+<ol>
+<li>The command without the instance, <code>show rib</code>, decides the right, as if you had
+typed it. An entry that allows or denies <code>show rib</code> therefore covers every
+instance, and needs no change when you add one.</li>
+<li>The full line can then only refuse. Ze reads the entries again, in order. A <code>deny</code>
+entry that matches the full line and not <code>show rib</code> refuses the command. An <code>allow</code>
+entry that matches the full line ends the check. <code>default-action</code> is not used.</li>
+</ol>
+<p>To refuse one instance, put a <code>deny</code> entry on it beside the entry that allows the
+command:</p>
+<table>
+<thead>
+<tr>
+<th>Intended for</th>
+<th>Entry</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>deny every <code>show</code> command in <code>red</code></td>
+<td><code>match "show network instance red"</code></td>
+</tr>
+<tr>
+<td>deny <code>show rib</code> in <code>red</code> only</td>
+<td><code>match "show network instance red rib"</code></td>
+</tr>
+<tr>
+<td>deny every command in <code>red</code></td>
+<td><code>regex true</code>, <code>match "^[a-z]+ network instance red( |$)"</code></td>
+</tr>
+</tbody>
+</table>
+<p>An <code>allow</code> entry for the full line grants nothing on its own, because the first
+comparison never reads it. To give a user one instance only, allow the command, allow
+the full line for that instance, and then deny the others:</p>
+<table>
+<thead>
+<tr>
+<th>Order</th>
+<th>Action</th>
+<th><code>match</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td><code>allow</code></td>
+<td><code>"show network instance red rib"</code></td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>deny</code></td>
+<td><code>"show network instance"</code></td>
+</tr>
+<tr>
+<td>30</td>
+<td><code>allow</code></td>
+<td><code>"show rib"</code></td>
+</tr>
+</tbody>
+</table>
+<p>This user can still type <code>show rib</code>, which answers for the default instance. The
+entry at 20 also refuses the list of instances, <code>show network instance</code>. The names of
+instances keep the letters typed, and both kinds of entry ignore case.</p>
+<p>For a user who cannot run <code>show network instance</code>, Tab offers no instance name, the refusal
+of an unknown name lists none, and the <a href="../web-interface/#workbench-routes-page">Routes page</a>
+of the web interface offers none. That page offers an instance only to a user who can also
+run <code>show route</code> and has no <code>deny</code> entry for <code>show network instance &lt;name&gt; route</code>.</p>
+<p>The answers of other commands can still hold a name: <code>show rib</code> in the column <code>table</code>,
+<code>show ddos | incidents</code> in <code>network-instance</code>, and the archive of <code>request support archive</code>.
+Deny these commands too if the user must not see the names.</p>
+<p>The support archive also holds the routes of every instance, whoever collects it. A <code>deny</code>
+entry for <code>show network instance red</code> does not take the routes of <code>red</code> out of it. So
+allow <code>request support archive</code> only for a user who may see every instance.</p>
+<!-- test: cmd/ze/hub/aaa_full_line_test.go TestInstanceDenyThroughEachAuthorizer -->
+<h3 id="configuration-mode">Configuration mode</h3>
+<p>Ze checks entry into the interactive editor separately from each change. Each
+change is authorized by a permission string from a fixed table, judged in the
+<code>edit</code> section. The SSH session editor, the web editor, the web terminal and
+the REST and gRPC config sessions use the same strings, so one profile entry
+governs a change on every surface.</p>
+<table>
+<thead>
+<tr>
+<th>Editor verb</th>
+<th>Permission string</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>configure</code>, direct editor login or automatic entry in the terminal</td>
+<td><code>config enter</code></td>
+</tr>
+<tr>
+<td><code>set</code>, <code>activate</code>, <code>resume</code></td>
+<td><code>config set</code></td>
+</tr>
+<tr>
+<td><code>delete</code>, <code>deactivate</code></td>
+<td><code>config delete</code></td>
+</tr>
+<tr>
+<td><code>commit</code></td>
+<td><code>config commit</code></td>
+</tr>
+<tr>
+<td><code>discard</code> (<code>discard session</code> included)</td>
+<td><code>config discard</code></td>
+</tr>
+<tr>
+<td><code>rollback</code></td>
+<td><code>config rollback</code></td>
+</tr>
+<tr>
+<td><code>rename</code></td>
+<td><code>config rename</code></td>
+</tr>
+<tr>
+<td><code>copy</code>, <code>insert</code></td>
+<td><code>config add</code></td>
+</tr>
+<tr>
+<td><code>save</code>, <code>load</code></td>
+<td><code>config save</code></td>
+</tr>
+</tbody>
+</table>
+<p>The SSH and web terminals check <code>config enter</code> in the profile’s <code>edit</code>
+section before opening the editor. The same check applies when you type
+<code>set</code> at <code>ze&gt;</code> or request the editor with <code>ze config edit</code> over SSH. For a
+named configuration the permission includes the name, for example
+<code>config enter branch.conf</code>. The daemon’s own configuration uses <code>config enter</code>.</p>
+<p><strong>Review existing profiles before upgrading.</strong> A prefix rule for <code>config</code>
+already includes entry. If your profile denies by default and grants only
+specific changes such as <code>config set</code>, add <code>config enter</code> to keep interactive
+access. To keep a user out of the editor, leave entry denied and check their
+other profiles for broader grants. Review operational commands separately
+in the <code>run</code> section.</p>
+<p>Entry lets the user browse settings with <code>show</code>, <code>edit</code>, <code>up</code> and <code>top</code>.
+Each change still needs its own permission. For example, <code>top set ...</code>
+needs <code>config set</code>. Ze checks <code>run &lt;command&gt;</code> as the operational command it runs.</p>
+<p>When the profiles load, Ze logs a warning for each prefix entry that matches neither a
+command nor one of these permission strings, and <code>ze doctor</code> reports the same entry
+under <code>doctor-authz-match-unknown-command</code>. Both say what the entry does not do, why,
+and what to write:</p>
+<pre><code>authorization entry 10 of profile ops refuses nothing: no command line begins with "request config artifact set"
+the command is written request config artifact &lt;artifact&gt; set, and Ze compares an entry with the value in that place
+fix: match "^request config artifact .+ set( |$)" with regex true, or one entry for each value
+</code></pre>
+<p>An allow entry <code>grants nothing</code> in place of <code>refuses nothing</code>. For an entry that names
+no command, such as a misspelled <code>confg set</code>, the reason is <code>Ze knows no command that begins with these words</code>, and the fix is the command that lists the ones it knows.
+An entry that is empty or not written as a command line is gets no such warning: the
+start reports it with its profile, as described under "Regex matching".</p>
+<p>The check covers the words of the command and a value between them, so <code>request peer 192.0.2.9 pause</code> is known, and <code>request peer pause</code> and <code>create interface name address</code>,
+which leave out the value, are reported. It does not judge the words after the
+command, so an entry <code>show rib bgp</code> is not reported although no line begins with it.
+Neither is <code>delete container volume name instance web</code>, which matches no line because Ze
+writes the volume behind <code>name</code>, in front of the instance. An entry <code>config</code>, <code>config commit</code> or <code>config commit client-edge.conf</code> is known.</p>
+<!-- test: internal/component/config/infra/authz_match_refusal_test.go TestUnknownMatchEntrySaysWhatToWrite -->
+<p>An SSH session that edits another stored configuration than the daemon's own,
+such as a hub editing a client's configuration with <code>ze config edit client-edge.conf</code>, adds the configuration's name to the string:
+<code>config commit client-edge.conf</code>. Prefix matching keeps an entry <code>config</code> or
+<code>config commit</code> covering it, and an entry that names the file restricts that
+file alone. This profile lets its user change the daemon's configuration and
+edit <code>client-edge.conf</code>, but refuses a commit of <code>client-edge.conf</code>:</p>
+<pre><code class="language-ze-security-profile">edit {
+    default-action allow
+    entry 10 {
+        action deny
+        match "config commit client-edge.conf"
+    }
+}
+</code></pre>
+<p>Ze adds the name as it is, with no quotes around it. A prefix cannot name a
+configuration whose name holds a quote, a backslash, a tab, a space at its end or
+two spaces in a row: validation refuses the entry. Write it with <code>regex true</code>, as
+in <code>match "^config commit my  router[.]conf$"</code>.</p>
+<p>A refused change prints <code>command restricted by access control:</code> followed by
+the permission string, then <code>ask an administrator for a profile whose edit section allows &lt;permission&gt;</code>. Nothing changes:
+not the candidate, not the stored configuration, not the running one.</p>
+<p>An SSH session with no authorizer refuses editor entry and every change. A daemon with no
+<code>system.authorization</code> stays permissive (see "Fail-closed behaviour" below).
+The console of <code>ze start --cli</code>, and <code>ze config edit</code> in file mode (<code>-f</code>) or
+backup mode (<code>--backup</code>), authenticate nobody and keep every verb.
+<code>ze config edit</code> in session mode connects to the daemon over SSH, so it is
+authorized like any SSH session.</p>
+<h3 id="web-pages-that-a-command-grants">Web pages that a command grants</h3>
+<p>Some web pages act on the device without running a command. They are
+judged by the Ze command that does the same thing, in the section that
+command lands in. The gokrazy management UI at <code>/gokrazy/</code> is one: its update
+handlers need <code>update system firmware apply</code> and its reboot handler
+<code>request reboot</code>, both judged in <code>edit</code>. The table of every page is in
+<a href="../appliance/">appliance.md</a>, "The gokrazy management UI".</p>
+<h2 id="configuration">Configuration</h2>
+<h3 id="defining-profiles">Defining profiles</h3>
+<p>Profiles are defined under <code>system &gt; authorization</code>:</p>
+<pre><code class="language-ze">system {
+    authorization {
+        profile admin {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action allow
+            }
+        }
+        profile noc {
+            run {
+                default-action allow
+                entry 10 {
+                    action deny
+                    match "show audit"
+                }
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "clear interface counters all"
+                }
+            }
+        }
+        profile monitoring {
+            run {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show bgp"
+                }
+                entry 20 {
+                    action allow
+                    match "show interface"
+                }
+            }
+            edit {
+                default-action deny
+            }
+        }
+    }
+}
+</code></pre>
+<p>Here <code>noc</code> can run every read command except <code>show audit</code>, and one command that
+changes state: <code>clear interface counters all</code>. A <code>clear</code>, <code>request</code> or other
+command that changes state is judged in <code>edit</code>, so an entry for it under <code>run</code>
+decides nothing.</p>
+<h3 id="assigning-profiles-to-users">Assigning profiles to users</h3>
+<p>Profiles are assigned in the <code>system &gt; authentication &gt; user</code> block.
+Each user has a <code>profile</code> leaf that takes a list of profile names:</p>
+<pre><code class="language-ze-security-users">system {
+    authentication {
+        user alice {
+            password "$2a$10$..."
+            profile [ admin ]
+        }
+        user bob {
+            password "$2a$10$..."
+            profile [ noc ]
+        }
+        user grafana {
+            password "$2a$10$..."
+            profile [ monitoring ]
+        }
+    }
+}
+</code></pre>
+<p>Each name is a profile defined under <code>system authorization</code> or one of the
+<a href="#built-in-profiles">built-in profiles</a>, <code>admin</code> and <code>read-only</code>, which need no
+definition. Commit and <code>ze config validate</code> refuse any other name.</p>
+<h3 id="tacacs-profile-mapping">TACACS+ profile mapping</h3>
+<p>For TACACS+ authenticated users, profiles are assigned by privilege
+level using <code>tacacs-profile</code>:</p>
+<pre><code class="language-ze">system {
+    authentication {
+        tacacs-profile 15 { profile [ admin ]; }
+        tacacs-profile 1  { profile [ read-only ]; }
+    }
+}
+</code></pre>
+<p>See <code>tacacs.md</code> for full TACACS+ configuration.</p>
+<h3 id="login-service-sets">Login-service sets</h3>
+<p>Define named login-service sets under <code>system authorization login-service</code> beside <code>profile</code>. Each set lists the registered login doors (<code>ssh</code>, <code>web</code>, <code>rest</code>, <code>grpc</code>, <code>mcp</code>, <code>gnmi</code>, <code>looking-glass</code>) that an account can authenticate through.</p>
+<pre><code class="language-ze-security-login">system {
+    authorization {
+        login-service ops-ssh-web {
+            service [ ssh web ]
+        }
+        login-service api-only {
+            service [ rest grpc ]
+        }
+        login-service no-login {
+        }
+    }
+    authentication {
+        user alice {
+            password "$2a$10$..."
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        user grafana {
+            password "$2a$10$..."
+            profile [ monitoring ]
+            login-service api-only
+        }
+        tacacs-profile 15 {
+            profile [ admin ]
+            login-service ops-ssh-web
+        }
+        radius {
+            server 10.0.0.1 {
+                port 1812
+                key "$9$encrypted-key"
+            }
+            default-profile [ read-only ]
+            login-service ops-ssh-web
+        }
+    }
+}
+</code></pre>
+<p>The <code>login-service</code> leaf on <code>user</code>, <code>tacacs-profile</code>, and <code>radius</code> is a YANG leafref to <code>system authorization login-service</code> with <code>require-instance true</code>. Commit and <code>ze config validate</code> reject any reference to an undefined set and list the defined sets. Each <code>service</code> value is validated against the login services registered in this build.</p>
+<p>Omitting <code>login-service</code> on an account or remote mapping admits that account on every door. Assigning a <code>login-service</code> set with an empty <code>service</code> list (<code>no-login</code> above) denies every checked door. Refer to <a href="../authentication/#login-service-authorization">Authentication</a> for surface coverage, reload behavior, and the recovery account rule.</p>
+<h2 id="built-in-profiles">Built-in profiles</h2>
+<p>Ze provides two built-in profiles that can be referenced without
+defining them in the configuration: a user's <code>profile</code>, a <code>tacacs-profile</code>'s
+<code>profile</code> and the RADIUS <code>default-profile</code> may name them, and a RADIUS
+server may send their names. If you define a profile with the same name,
+your definition replaces the built-in one.</p>
+<p>Authorization is in use once the configuration defines a profile or names
+one, a built-in one included. From then on every built-in profile you did not
+redefine is in force beside your own, and <a href="#fail-closed-behaviour">fail-closed
+behaviour</a> applies.</p>
+<h3 id="admin"><code>admin</code></h3>
+<p>Allows everything. Both <code>run</code> and <code>edit</code> default to <code>allow</code> with no
+entries.</p>
+<h3 id="read-only"><code>read-only</code></h3>
+<p>Allows operational reads, including <code>show data check</code>. The profile denies
+<code>config enter</code>, so <code>configure</code> leaves you at the operational prompt. It also
+denies configuration changes and commands such as <code>restart</code>, <code>kill</code>, <code>clear</code>,
+<code>debug</code>, <code>delete data key</code>, <code>update data key</code>, <code>update data config</code> and
+<code>request data repair</code>. Use a narrower profile if the user needs only
+<a href="../operator-access-rbac/"><code>show version</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Default</th>
+<th>Entries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run</code></td>
+<td><code>allow</code></td>
+<td>10: deny <code>restart</code>, 20: deny <code>kill</code>, 30: deny <code>clear</code>, 40: deny <code>debug</code></td>
+</tr>
+<tr>
+<td><code>edit</code></td>
+<td><code>deny</code></td>
+<td>(none)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="common-patterns">Common patterns</h2>
+<h3 id="allow-specific-commands-only-allowlist">Allow specific commands only (allowlist)</h3>
+<p>Set <code>default-action deny</code> and add <code>allow</code> entries for each permitted
+command:</p>
+<pre><code class="language-ze-security-authorization">profile monitoring {
+    run {
+        default-action deny
+        entry 10 {
+            action allow
+            match "show rib | limit protocol bgp"
+        }
+        entry 20 {
+            action allow
+            match "show bgp rpki"
+        }
+    }
+    edit {
+        default-action deny
+    }
+}
+</code></pre>
+<p>This user can run <code>show rib bgp</code> (authorized on its canonical line
+<code>show rib | limit protocol bgp</code>, with or without pipe operations such as
+<code>| limit peer 10.0.0.1</code>) and <code>show bgp rpki</code>, but nothing else.</p>
+<h3 id="deny-dangerous-commands-denylist">Deny dangerous commands (denylist)</h3>
+<p>Set <code>default-action allow</code> and add <code>deny</code> entries for commands to block.
+Commands that change state are judged in <code>edit</code>, so deny them there:</p>
+<pre><code class="language-ze-security-authorization">profile noc {
+    run {
+        default-action allow
+    }
+    edit {
+        default-action allow
+        entry 10 {
+            action deny
+            match "request reboot"
+        }
+        entry 20 {
+            action deny
+            match "clear"
+        }
+    }
+}
+</code></pre>
+<p>This user can also open the configuration editor and commit, because the <code>edit</code>
+default is <code>allow</code>. To refuse that, add a <code>deny</code> entry that matches <code>config</code>.</p>
+<h3 id="allow-a-command-family-but-deny-a-specific-sub-command">Allow a command family but deny a specific sub-command</h3>
+<p>Use entry ordering. Lower-numbered entries are evaluated first:</p>
+<pre><code class="language-ze-security-profile">run {
+    default-action deny
+    entry 10 {
+        action deny
+        match "show rib rpf"
+    }
+    entry 20 {
+        action allow
+        match "show rib"
+    }
+}
+</code></pre>
+<p>Entry 10 blocks <code>show rib rpf</code> (and anything starting with
+that prefix). Entry 20 allows all other <code>show rib</code> commands. Order
+matters: if entry 20 came first, it would match <code>show rib rpf</code>
+before entry 10 could deny it.</p>
+<h3 id="restrict-sub-commands-with-regex">Restrict sub-commands with regex</h3>
+<p>When prefix matching is too broad, use regex to allow only specific
+sub-commands:</p>
+<pre><code class="language-ze-security-profile">run {
+    default-action deny
+    entry 10 {
+        action allow
+        match "^show bgp (peer|rpki)( |$)"
+        regex true
+    }
+}
+</code></pre>
+<p>This allows <code>show bgp peer</code> and <code>show bgp rpki</code> (with or
+without trailing arguments or pipes) but denies <code>show bgp rs</code> or
+<code>show bgp irr</code>.</p>
+<h3 id="multiple-profiles">Multiple profiles</h3>
+<p>A user can be assigned multiple profiles. They are evaluated in list
+order; the first profile with a matching entry wins:</p>
+<pre><code class="language-ze-security-password">system {
+    authentication {
+        user ops {
+            password "$2a$10$..."
+            profile [ restricted ops-extra ]
+        }
+    }
+    authorization {
+        profile restricted {
+            run {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show bgp"
+                }
+            }
+            edit { default-action deny; }
+        }
+        profile ops-extra {
+            run {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show interface"
+                }
+            }
+            edit { default-action deny; }
+        }
+    }
+}
+</code></pre>
+<p>For user <code>ops</code>, the command <code>show bgp peer</code> matches entry 10 in
+<code>restricted</code> (allow). The command <code>show interface</code> matches no entry in
+<code>restricted</code>, and matches entry 10 in <code>ops-extra</code> (allow). An unmatched
+command like <code>show health</code> falls to the first profile's default (deny).</p>
+<h2 id="fail-closed-behaviour">Fail-closed behaviour</h2>
+<p>Authorization is in use once the configuration defines a profile under
+<code>system authorization</code>, or names one in a user's <code>profile</code>, a
+<code>tacacs-profile</code>'s <code>profile</code> or the RADIUS <code>default-profile</code>, a built-in
+profile included. From then on every user with no applicable profile is
+<strong>denied all commands</strong>: a local user with no <code>profile</code> list, and a remote
+login whose profile names match no profile Ze holds. This prevents an
+unassigned user from silently becoming admin-equivalent.</p>
+<p>When the configuration neither defines nor names a profile, authorization is
+not in use and every command is allowed to a session whose login named no
+profile, except the explicit-grant commands below, which no user is granted
+then.</p>
+<p>A login that names profiles is judged by them even then. A RADIUS server's
+Filter-Id is read at login, so a RADIUS-only box with no <code>system authorization</code> block still receives profile names: the built-in <code>admin</code> and
+<code>read-only</code> profiles judge them exactly as they would on a box that
+configures authorization, and any other name grants nothing. A RADIUS user
+sent <code>Filter-Id = read-only</code> is refused <code>clear interface counters all</code>, and a
+user sent a name Ze does not hold is refused every command. Each such name is
+logged as a warning and raised in <code>ze show errors</code> under
+<code>doctor-authz-profile-unknown</code>, at most once a minute per name, with the
+command that defines it:</p>
+<pre><code class="language-console">set system authorization profile &lt;name&gt; run default-action allow
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Empty username</th>
+<th>Known user, no profile</th>
+<th>Known user, profile assigned</th>
+<th>Login named profiles (RADIUS Filter-Id)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No profile defined or named</td>
+<td>Allow all</td>
+<td>Allow all</td>
+<td>N/A</td>
+<td>Evaluate built-in profiles; unknown names grant nothing</td>
+</tr>
+<tr>
+<td>A profile defined or named</td>
+<td>Deny</td>
+<td>Deny</td>
+<td>Evaluate profiles</td>
+<td>Evaluate profiles; unknown names grant nothing</td>
+</tr>
+</tbody>
+</table>
+<h3 id="explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</h3>
+<p>Sensitive commands that expose secret material register <code>RequireExplicitAuthz</code>
+and <code>NotReadOnly</code>. Today <code>show pki certificate bundle pem confirm | limit name &lt;name&gt;</code>
+uses this gate.</p>
+<p>An explicit-grant command always defaults to deny. It refuses unconfigured
+RBAC, <code>default-action allow</code> (including <code>admin</code>), <code>read-only</code>, and the recovery
+account. It also refuses shared or unauthenticated API callers, internal RPC,
+and plugin endpoints without an explicit compiled bus grant. Broad prefixes
+(such as <code>show</code> or <code>show pki</code>) and wildcard regexes (such as <code>.*</code>) do not grant
+access.</p>
+<p>To allow private-key bundle export, add an explicit <code>allow</code> entry in the
+profile's <code>edit</code> section. Write either the canonical command path (for all
+certificates) or the certificate-scoped form (for one certificate):</p>
+<pre><code class="language-ze">system {
+    authorization {
+        profile pki-exporter {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate bundle pem"
+                }
+            }
+        }
+        profile pki-dev1-only {
+            run {
+                default-action allow
+            }
+            edit {
+                default-action deny
+                entry 10 {
+                    action allow
+                    match "show pki certificate bundle pem confirm | limit name dev-1"
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>A <code>deny</code> entry with a lower sequence number overrides a later <code>allow</code> entry.
+When TACACS+ command authorization is enabled, Ze sends the command tokens over
+RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+only to local explicit-grant evaluation.</p>
+<h2 id="validation">Validation</h2>
+<p><code>ze config validate</code> checks that:</p>
+<ul>
+<li>Every profile has a non-empty name</li>
+<li>Every entry has a non-empty <code>match</code> string</li>
+<li>Every prefix is written as a command line is: no space at either end, no two in
+a row outside quotes, and no quotes around a word that needs none</li>
+<li>No two entries of a section have the same number (<code>10</code> and <code>010</code> are one
+number). A start on such a section asks the <code>deny</code> entry first</li>
+<li>Regex entries compile without errors</li>
+<li>Every profile a user's <code>profile</code>, a <code>tacacs-profile</code>'s <code>profile</code> or the
+RADIUS <code>default-profile</code> names is defined under <code>system authorization</code> or
+built in (<code>admin</code>, <code>read-only</code>)</li>
+</ul>
+<pre><code>$ ze config validate myconfig.conf
+configuration valid
+</code></pre>
+<p>A commit and a reload run the same checks. An invalid regex pattern is refused
+with the entry, the reason and the correction:</p>
+<pre><code>authorization profile "test", run entry 10: "[broken" is not a regular expression Ze can read (missing closing ])
+no command can be compared with it, so the entry cannot decide anything; Ze names one such entry at a time
+fix: set system authorization profile test run entry 10 match "&lt;a regular expression&gt;"
+</code></pre>
+<p><code>show config validation &lt;file&gt; | json</code> reports it under the code
+<code>config-authz-profile</code>, with the reason in <code>help</code> and the correction in <code>fix</code>.</p>
+<h2 id="things-that-do-not-work">Things that do NOT work</h2>
+<table>
+<thead>
+<tr>
+<th>Attempt</th>
+<th>Why it fails</th>
+<th>Use this instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Matching on IP addresses with prefix mode</td>
+<td>Prefix matches the command stem, not individual tokens in the middle</td>
+<td>Use <code>regex true</code> with a pattern like <code>"^show bgp peer [|] limit ip 10\\.0\\.0\\.1$"</code></td>
+</tr>
+<tr>
+<td>Using <code>match "show"</code> to allow all show commands and denying specific ones with higher entry numbers</td>
+<td>The first match wins; entry 10 <code>allow "show"</code> matches before entry 20 <code>deny "show bgp secret"</code></td>
+<td>Put the more specific <code>deny</code> entry at a lower number than the broader <code>allow</code></td>
+</tr>
+<tr>
+<td>Expecting regex to be anchored by default</td>
+<td>Go regex <code>MatchString</code> matches anywhere in the string; <code>"restart"</code> matches <code>"show restart status"</code></td>
+<td>Anchor explicitly: <code>"^restart( |$)"</code></td>
+</tr>
+<tr>
+<td>Referencing a profile name that does not exist</td>
+<td>Commit and <code>ze config validate</code> refuse it with <code>no profile "&lt;name&gt;" is configured: name one of "&lt;names&gt;"</code> (<code>default-profile</code> for RADIUS), listing the defined profiles and the built-in <code>admin</code> and <code>read-only</code>, which are always accepted. A user's <code>profile</code>, a <code>tacacs-profile</code>'s <code>profile</code> and the RADIUS <code>default-profile</code> declare the <code>authz-profile</code> reference source</td>
+<td>Define the profile in the same commit, or name one that exists</td>
+</tr>
+<tr>
+<td>Referencing an undefined <code>login-service</code> set or unregistered service name</td>
+<td>Commit and <code>ze config validate</code> refuse undefined set references through the leafref. They also reject unregistered or compiled-out service names and list offered services</td>
+<td>Define the set under <code>system authorization login-service</code> and use only services offered by this build</td>
+</tr>
+</tbody>
+</table>
+<h2 id="reference">Reference</h2>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>YANG schema</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/yang/ze-authz-conf.yang</code></span></span></td>
+</tr>
+<tr>
+<td>Profile evaluation</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>Store (thread-safe registry)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/authz.go</code></span></span></td>
+</tr>
+<tr>
+<td>StoreAuthorizer adapter</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/register.go</code></span></span></td>
+</tr>
+<tr>
+<td>Canonical command builder</td>
+<td><code>internal/component/aaa/command_args.go</code> (<code>CanonicalCommand</code>, <code>ExplicitAuthorizer</code>, <code>AuthorizeExplicit</code>)</td>
+</tr>
+<tr>
+<td>Read-only verb classification</td>
+<td><code>internal/component/plugin/server/command.go</code> (<code>IsReadOnlyPath</code>)</td>
+</tr>
+<tr>
+<td>Dispatcher authorization check</td>
+<td><code>internal/component/plugin/server/command.go</code> (<code>isAuthorized</code>, <code>isAuthorizedExplicit</code>, <code>isAuthorizedCommandArgs</code>)</td>
+</tr>
+<tr>
+<td>Configuration-mode permission table</td>
+<td><code>internal/component/cli/config_permission.go</code> (<code>ConfigPermission</code>)</td>
+</tr>
+<tr>
+<td>SSH editor authorizer binding</td>
+<td><code>cmd/ze/hub/session_factory.go</code> (<code>buildSessionModelFactory</code>)</td>
+</tr>
+<tr>
+<td>Built-in admin profile</td>
+<td><code>internal/component/authz/authz.go</code> (<code>builtinAdminProfile</code>)</td>
+</tr>
+<tr>
+<td>Built-in read-only profile</td>
+<td><code>internal/component/authz/authz.go</code> (<code>builtinReadOnlyProfile</code>)</td>
+</tr>
+<tr>
+<td>Built-in profile list, installed in every store</td>
+<td><code>internal/component/authz/authz.go</code> (<code>builtinProfiles</code>, <code>builtinProfileNames</code>, <code>Store.InstallBuiltinProfiles</code>)</td>
+</tr>
+<tr>
+<td>Profile name reference source (<code>authz-profile</code>)</td>
+<td><code>internal/component/authz/profile_reference.go</code> (<code>ProfileReferenceSource</code>, <code>profileReference</code>), registered in <code>internal/component/authz/register.go</code></td>
+</tr>
+<tr>
+<td>Store built when a profile is defined or named</td>
+<td><code>internal/component/config/infra/authz.go</code> (<code>extractAuthzConfig</code>, <code>namedProfiles</code>)</td>
+</tr>
+<tr>
+<td>Values of every leaf naming a reference source</td>
+<td><code>internal/component/config/yang/reference_source.go</code> (<code>Validator.ReferenceSourceValues</code>)</td>
+</tr>
+<tr>
+<td>Login-service registry</td>
+<td><code>internal/component/config/loginservice/registry.go</code> (<code>Register</code>, <code>MustRegister</code>, <code>Names</code>, <code>Registered</code>, <code>Lookup</code>)</td>
+</tr>
+<tr>
+<td>Login-service validator</td>
+<td><code>internal/component/config/validators.go</code> (<code>LoginServiceValidator</code>)</td>
+</tr>
+<tr>
+<td>Login-service gate</td>
+<td><code>internal/component/aaa/login_profiles.go</code> (<code>CheckLoginService</code>, <code>CheckLoginSet</code>, <code>SetAcceptedLoginSets</code>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overviews</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-web-workbench">
+                        <span class="page-sidebar-link-label">Web Workbench</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-audit-trail">
+                        <span class="page-sidebar-link-label">Audit Trail</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-operator-access">
+                        <span class="page-sidebar-link-label">Operator Access</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-tacacs">
+                        <span class="page-sidebar-link-label">TACACS+ AAA</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-authentication">
+                        <span class="page-sidebar-link-label">Operator Authentication</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-radius">
+                        <span class="page-sidebar-link-label">RADIUS Login</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guides</h2>
+                    <a class="page-sidebar-link" href="../web-interface/">
+                        <span class="page-sidebar-link-label">Web Workbench guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../audit/">
+                        <span class="page-sidebar-link-label">Audit Trail guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">Operator Access guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../tacacs/">
+                        <span class="page-sidebar-link-label">TACACS+ AAA guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../authentication/">
+                        <span class="page-sidebar-link-label">Operator Authentication guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../radius/">
+                        <span class="page-sidebar-link-label">RADIUS Login guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

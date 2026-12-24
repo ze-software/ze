@@ -155,7 +155,7 @@
             <li>Modular: everything is a plugin, the engine is minimal</li>
             <li>Easy to integrate with: Plugin SDK (Go, Python) or JSON/text protocol (any language)</li>
             <li>Modern: supports RPKI origin validation</li>
-            <li>AI-ready: self-describing CLI, MCP transport, <code>ze help --ai</code></li>
+            <li>AI-ready: self-describing CLI, MCP transport, <code>ze help ai</code></li>
         </ul>
         <h3>License</h3>
         <ul>
@@ -370,7 +370,7 @@
         <h2>ExaBGP Compatibility: Your Scripts Still Work</h2>
         <h3>Migration tools</h3>
         <ul>
-            <li><code>ze config migrate</code> converts ExaBGP configs to ze format automatically</li>
+            <li><code>ze exabgp migrate</code> converts ExaBGP configs to ze format automatically (command updated 21 December 2026)</li>
             <li><code>ze exabgp plugin</code> runs existing ExaBGP processes with ze as the engine</li>
             <li>Bidirectional translation: ze JSON to ExaBGP JSON, ExaBGP commands to ze commands</li>
         </ul>
@@ -396,7 +396,7 @@
         </ul>
         <h3>Machine integration</h3>
         <ul>
-            <li><code>ze help --ai</code> generates a machine-readable command reference from the live binary</li>
+            <li><code>ze help ai</code> generates a machine-readable command reference from the live binary</li>
             <li>MCP transport: any AI assistant connects and gets full daemon control</li>
             <li>Typed tools: <code>ze_announce</code>, <code>ze_withdraw</code>, <code>ze_peers</code>, <code>ze_peer_control</code></li>
         </ul>

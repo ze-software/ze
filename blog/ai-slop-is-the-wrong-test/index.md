@@ -28,7 +28,7 @@ One reason bugs survive is that extra tests cannot be trusted on count alone. A 
 
 In Ze, we test each change against what the router must do. For a BGP encoder, unit tests check that it writes the right bytes for the protocol. Fuzz tests then feed it broken input to see how it reacts.
 
-Unit tests alone are not enough. An encoder can return valid bytes even if the running router fails to send them to another router. Integration tests start Ze alongside other routers such as FRR, BIRD and GoBGP, and check what they exchange over a live session. Ze's [quality model](../../quality/) lists the checks each kind of change needs. Some parts of Ze do not yet meet that bar, and a passing run says nothing about a case the tests never cover.
+Unit tests alone are not enough. An encoder can return valid bytes even if the running router fails to send them to another router. Integration tests start Ze alongside other routers such as FRR, BIRD and GoBGP, and check what they exchange over a live session. Ze's [quality model](../../release/master/quality/) lists the checks each kind of change needs. Some parts of Ze do not yet meet that bar, and a passing run says nothing about a case the tests never cover.
 
 Performance changes face the same bar. A speed or memory change needs a repeatable benchmark, or it adds complexity without saving anything. It also has to stay safe. A shared buffer cuts memory allocations, yet if another message overwrites it too early, the reader gets a corrupted route. In [How Ze reuses memory for BGP UPDATEs](../how-ze-manages-memory/), I explain how we decide when data can be shared and when it must be copied.
 

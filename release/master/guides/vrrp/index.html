@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>VRRP - Ze</title>
+        <meta name="description" content="Ze documentation: guide/vrrp.md" />
+        <meta property="og:title" content="VRRP - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/vrrp.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="VRRP - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/vrrp.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/vrrp/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/vrrp/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../../../assets/vendor/asciinema-player.css" />
+        <script src="../../../../assets/vendor/asciinema-player.min.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="vrrp">VRRP</h1>
+    <p>VRRP gives a LAN a gateway address that survives the loss of the router holding
+it. Two or more routers share a virtual IP; one is Active (Master) and answers
+for it, the others wait. If the Active router dies, a Backup takes the address
+over, and the hosts on the segment never change their default gateway.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#ipv4-forwarding-and-redirects">IPv4 forwarding and redirects</a></li>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#tracking-an-interface">Tracking an interface</a></li>
+<li><a href="#choosing-a-version">Choosing a version</a></li>
+<li><a href="#running-beside-keepalived">Running beside keepalived</a></li>
+<li><a href="#ipv6">IPv6</a></li>
+<li><a href="#the-address-owner">The address owner</a></li>
+</ol></li>
+<li><a href="#proxy-arp-is-refused">Proxy ARP is refused</a></li>
+<li><a href="#the-virtual-mac">The virtual MAC</a></li>
+<li><a href="#operating">Operating</a></li>
+<li><a href="#requirements-and-limits">Requirements and limits</a></li>
+<li><a href="#diagnostics">Diagnostics</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Ze implements <a href="https://www.rfc-editor.org/rfc/rfc9568.html" target="_blank" rel="noopener">RFC 9568</a> (VRRPv3,
+IPv4 and IPv6) by default, and <a href="https://www.rfc-editor.org/rfc/rfc3768.html" target="_blank" rel="noopener">RFC 3768</a>
+(VRRPv2, IPv4 only) as a per-group opt-in for talking to older equipment.</p>
+<blockquote>
+<p><strong>Status: Experimental.</strong> Wire-format tests and the keepalived scenarios below
+cover particular election, node-death, graceful-stop, and virtual-MAC ownership
+paths; they do not establish a complete implementation or production readiness.
+Tracked-priority handover and recovery have passed live ownership and
+reachability checks against keepalived 2.4.3, including peer loss at reduced
+priority and restoration of the tracked uplink. Those checks cover the corrected
+macvlan receive and unicast-only Backup-filter paths. See
+<a href="../../reference/rfcs/#first-hop-redundancy">RFC status</a>.</p>
+</blockquote>
+<p>The Docker interop lab runs the <code>vrrp-mastership-keepalived</code> scenario
+(<code>./le test integration interop</code>). Ze at priority 200 and keepalived 2.4.3 at 100 contend
+for one virtual IP on a shared segment, VRID 10, VRRPv3 pinned on both sides
+(keepalived speaks v2 by default, and RFC 9568 Section 7.1 has a v3 router discard
+a v2 advertisement, so the two would never see each other). Every assertion reads
+which container owns the address with <code>ip -o -f inet addr</code> inside that container,
+never from ze's own output.</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>What it asserts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Ze holds the virtual IP alone, continuously, for longer than keepalived's Active_Down_Interval. Held over a window and not read at an instant: a build whose <code>SendAdvert</code> returned without sending passed the instantaneous form.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Ze gets SIGTERM and keepalived takes the address over inside its own Active_Down_Interval (3 x 1s + Skew_Time = 3.61s at priority 100). Only ze's RFC 9568 Section 6.4.3 shutdown Priority 0 advertisement collapses that wait, so the bound is an assertion about ze rather than about a timeout.</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Ze returns, preempts, and keepalived releases. The election runs again rather than latching.</td>
+</tr>
+</tbody>
+</table>
+<p>Split brain is its own assertion: two owners is what a scenario watching only its
+own side would call a pass.</p>
+<p>A second scenario, <code>vrrp-v2-owner-keepalived</code>, runs Ze as a VRRPv2 address owner.
+keepalived claims the same address at priority 255 from a greater source address.
+RFC 3768 Section 7.1 has the owner discard every advertisement, so Ze keeps the
+address on its virtual-MAC interface and counts each discard as <code>owner</code> under
+<code>packet-errors</code> in <code>show vrrp | statistics</code>. Without the discard, keepalived's
+advertisement wins the tie-break and Ze gives the address up.</p>
+<p>The IPv6 unsolicited Neighbor Advertisement burst on promotion is resolved on the
+caller's goroutine, because netlink sockets are created in the calling thread's
+network namespace and a lazy resolution on the announcer worker saw the wrong one.
+A compile-time check pins that path: a type assertion cannot report a break, so the
+break is a build error instead.</p>
+<h3 id="ipv4-forwarding-and-redirects">IPv4 forwarding and redirects</h3>
+<p>VRRP supplies the virtual gateway addresses and MACs; IPv4 forwarding must also
+be enabled for the router, including its virtual-MAC interfaces. A system-wide
+<code>net.ipv4.ip_forward=1</code> before group creation enables forwarding on those devices.</p>
+<p>When Linux emits an ICMP redirect for a packet sent to a virtual MAC, its source
+is that virtual router's VIP. Ze sets
+<code>net.ipv4.icmp_errors_use_inbound_ifaddr=1</code> while IPv4 groups exist so that the
+reverse route to a host cannot select the physical address or another group's
+VIP. This affects IPv4 ICMP error source selection throughout the network
+namespace. The prior value is restored when the last IPv4 group is removed;
+Ze does not disable redirects.</p>
+<h2 id="configuration">Configuration</h2>
+<p>A VRRP group lives under the interface unit's address family, next to the
+addresses it backs:</p>
+<pre><code class="language-ze">interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group uplink {
+                        vrid 10;
+                        virtual-address [ 192.0.2.1 ];
+                        priority 200;
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p><code>group uplink</code> is a name you choose, for your own readability: it names the
+group in <code>show vrrp</code> output, in log lines, and in the <code>group</code> metric label. It
+carries no protocol meaning. The protocol identity is <code>vrid</code>, which is
+mandatory, must be 1..255, and must match on every router in the group.</p>
+<p>The two routers in a group differ only in <code>priority</code>. Give the router you want
+to win the higher number.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vrid</code></td>
+<td>none (mandatory)</td>
+<td>Virtual Router ID, 1..255. The same value on every router in the group.</td>
+</tr>
+<tr>
+<td><code>virtual-address</code></td>
+<td>none (at least one)</td>
+<td>The address(es) the group backs. A leaf-list: <code>[ 192.0.2.1 192.0.2.2 ]</code>.</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td>100</td>
+<td>1..254. Highest wins. 255 is reserved for the address owner and is assigned by ze, never by you.</td>
+</tr>
+<tr>
+<td><code>preempt</code></td>
+<td>true</td>
+<td>Whether a higher-priority router takes mastership back when it returns.</td>
+</tr>
+<tr>
+<td><code>preempt-delay-seconds</code></td>
+<td>0</td>
+<td>0..3600. How long a returning higher-priority router waits before preempting. Useful when a router's uplinks converge more slowly than it boots, so it does not take the gateway back before it can forward.</td>
+</tr>
+<tr>
+<td><code>accept-mode</code></td>
+<td>false</td>
+<td>VRRPv3 only. Whether a non-owner Active accepts packets addressed to the virtual IP. False is the RFC default and means a ping to the virtual IP gets no reply from a non-owner. Forwarding, ARP and Neighbor Discovery are unaffected.</td>
+</tr>
+<tr>
+<td><code>advertise-interval-milliseconds</code></td>
+<td>1000</td>
+<td>How often the Active router advertises.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>3</td>
+<td><code>2</code> opts this group into VRRPv2.</td>
+</tr>
+<tr>
+<td><code>checksum</code></td>
+<td>rfc9568</td>
+<td>IPv4 VRRPv3 only. <code>rfc5798-compatible</code> computes the checksum over the IPv4 pseudo-header as RFC 5798 did, which keepalived requires. See <a href="#running-beside-keepalived">Running beside keepalived</a>.</td>
+</tr>
+<tr>
+<td><code>track</code></td>
+<td>absent</td>
+<td>Interfaces whose loss lowers the priority this group advertises. See <a href="#tracking-an-interface">Tracking an interface</a>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tracking-an-interface">Tracking an interface</h3>
+<p>A group can watch other interfaces and lower the priority it advertises while
+one of them is down. That is how a router hands the gateway over when an uplink
+fails, rather than only when VRRP itself stops.</p>
+<pre><code class="language-ze">interface {
+    backend kernel;
+    ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group uplink {
+                        vrid 10;
+                        virtual-address [ 192.0.2.1 ];
+                        priority 200;
+                        track {
+                            interface eth1 {
+                                priority-decrement 150;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>While <code>eth1</code> is down this router advertises 50 instead of 200, so a Backup
+configured at 100 takes the gateway. When <code>eth1</code> returns, the router advertises
+200 again and takes it back (subject to <code>preempt</code>).</p>
+<p>The decrement changes preference, not eligibility. Ze remains Active until it
+receives a winning advertisement; it does not resign merely because an uplink
+went down. The higher-priority Backup must have preemption enabled to take over.
+If that peer then disappears while the tracked interface is still down, Ze can
+take the gateway at priority 50. A returning peer at 100 takes it back, and
+restoring the tracked interface lets Ze preempt at 200.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interface &lt;name&gt;</code></td>
+<td>none</td>
+<td>The interface to watch. Up to 16 for one group. The name is an interface from the interface tree, or a kernel device name.</td>
+</tr>
+<tr>
+<td><code>priority-decrement</code></td>
+<td>none (mandatory)</td>
+<td>1..254. The priority subtracted while this interface is down.</td>
+</tr>
+</tbody>
+</table>
+<p>Four rules decide what tracking does:</p>
+<ul>
+<li><strong>Decrements add up.</strong> Two tracked interfaces down cost the sum of their
+decrements.</li>
+<li><strong>The result never falls below 1.</strong> RFC 9568 Section 5.2.4 keeps a Backup
+router in 1..254, and 0 says the Active router stopped participating, so a
+decrement at or past the configured priority leaves this router at 1.</li>
+<li><strong>A name Ze cannot resolve counts as DOWN.</strong> An uplink Ze cannot find is not
+carrying traffic. Ze logs the resolver error, so a typo shows up in the log
+rather than in an unexplained priority.</li>
+<li><strong>Tracking is refused on the address owner.</strong> That router advertises 255 (RFC
+9568 Section 5.2.4), so no decrement could take effect. Ze rejects the
+configuration rather than accepting it and ignoring it.</li>
+</ul>
+<p>Ze reads the tracked interface's OPERATIONAL state and nothing else. An
+interface that is up while it blackholes traffic still counts as up. <code>show vrrp</code>
+reports <code>effective-priority</code> beside the configured <code>priority</code>, and lists the
+tracked interfaces that are down now under <code>tracked-down</code>.</p>
+<p>Ze tracks an interface. It does not track a route or run a health-check script:
+both need machinery Ze does not have, and neither is configurable.</p>
+<h3 id="choosing-a-version">Choosing a version</h3>
+<p>Both routers must use the same version. If the versions differ, each router
+ignores the other's advertisements and both claim the virtual address.</p>
+<p>VRRPv3 is Ze's default. VyOS and keepalived use version 2 for IPv4 unless you
+set them to version 3. Beside such a router, set version 3 on it, or set
+<code>version 2</code> on Ze's group:</p>
+<pre><code class="language-ze">interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group legacy {
+                        vrid 20;
+                        version 2;
+                        virtual-address [ 192.0.2.5 ];
+                        advertise-interval-milliseconds 2000;
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>VRRPv2 is IPv4-only and has no <code>accept-mode</code>; ze rejects a config that combines
+them rather than ignoring the leaf. The two versions also encode the advertise
+interval differently, which constrains what you can ask for:</p>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Interval encoding</th>
+<th>Valid <code>advertise-interval-milliseconds</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3</td>
+<td>centiseconds</td>
+<td>any multiple of 10</td>
+</tr>
+<tr>
+<td>2</td>
+<td>whole seconds</td>
+<td>any multiple of 1000</td>
+</tr>
+</tbody>
+</table>
+<p>Ze refuses an interval it cannot put on the wire instead of silently rounding
+it, because a rounded interval is a timing mismatch you would only discover as a
+flapping election.</p>
+<p>RFC 3768's authentication types are deliberately not implemented: RFC 9568
+Section 9 removed them, as they protect against no real attack.</p>
+<h3 id="running-beside-keepalived">Running beside keepalived</h3>
+<p>RFC 9568 computes the IPv4 VRRPv3 checksum over the VRRP message alone, and ze
+does the same by default. keepalived, and other routers written to RFC 5798,
+compute it over an IPv4 pseudo-header as well and drop an advertisement in the
+other form, so the two routers never hear each other and both take the virtual
+IP. Set <code>checksum rfc5798-compatible</code> on a group that shares its segment with
+them:</p>
+<pre><code class="language-ze">interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.251/24 ];
+                vrrp {
+                    group gateway {
+                        vrid 10;
+                        checksum rfc5798-compatible;
+                        virtual-address [ 192.0.2.1 ];
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>A group accepts only the form it is configured for, so every router in the
+group needs the same choice. A mismatch shows up as a rising <code>checksum</code> count
+in <code>show vrrp | statistics</code> and the <code>ze_vrrp_packet_errors_total</code> metric. The leaf
+exists only for IPv4: IPv6 covers a pseudo-header in both RFCs. Version 2 always
+sums the message alone and refuses <code>rfc5798-compatible</code>.</p>
+<h3 id="ipv6">IPv6</h3>
+<p>An IPv6 group's first virtual address must be the link-local one, because
+RFC 9568 Section 5.2.9 makes the first address the advert's source identity:</p>
+<pre><code class="language-ze">interface {
+    backend kernel;
+    ethernet eth0 {
+        unit 0 {
+            ipv6 {
+                address [ 2001:db8::2/64 ];
+                vrrp {
+                    group uplink-v6 {
+                        vrid 10;
+                        virtual-address [ fe80::1 2001:db8::1 ];
+                        priority 200;
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>IPv4 and IPv6 groups are independent state machines even when they share a
+<code>vrid</code>, so a group of each on one unit is normal and correct.</p>
+<p>IPv6 needs none of the ARP-flux sysctls IPv4 needs: Neighbor Solicitation for
+the virtual IP targets its solicited-node multicast group, which only the
+virtual-MAC macvlan joins (the parent does not hold the virtual IP), so the
+parent never competes to answer. Ze does disable Duplicate Address Detection on
+that macvlan (<code>accept_dad=0</code>): a virtual IP lives on one router at a time, so DAD
+would only add a tentative window during which the address is unreachable right
+after a promotion. It also stops that macvlan answering ARP (<code>arp_ignore=8</code>), so
+the IPv6 virtual MAC is never offered for an IPv4 address, and makes it a router
+on the link (<code>forwarding=1</code> on the macvlan only), so its Neighbor Advertisements
+for the virtual IP carry the Router flag RFC 9568 Section 6.4.3 requires. The
+macvlan derives no IPv6 link-local from the virtual MAC (<code>addr_gen_mode</code> none,
+RFC 9568 Section 7.4): its only link-local is the group's first virtual address,
+present while the group is Active, which is also the source of its ICMPv6
+redirects. No automated test checks IPv6 interoperability with keepalived:
+the committed keepalived QEMU lab runs IPv4 groups only.</p>
+<h3 id="the-address-owner">The address owner</h3>
+<p>If a group's virtual address equals an address configured on the unit, that
+router owns the address and ze assigns it priority 255 automatically
+(RFC 9568 Section 5.2.4). The owner always wins. Do not set <code>priority 255</code>
+yourself; ze rejects it, because the owner is derived from the addresses, and a
+hand-set 255 on a non-owner would claim an authority the router does not have.</p>
+<p>A <code>version 2</code> owner discards every advertisement it receives, as RFC 3768
+Section 7.1 requires, and counts each one under the <code>owner</code> packet-error reason.
+A second box claiming the same address therefore cannot demote it. A
+<code>version 3</code> owner follows RFC 9568 erratum 8298 instead: it processes the
+advertisement, so two owners of one address resolve by election. It still
+treats the advertisement as a sign of misconfiguration: each one is counted
+under the <code>owner-conflict</code> packet-error reason, and a warning naming the
+sender is logged at most once a minute per group. The exception is a <code>version 3</code>
+group configured <code>checksum rfc5798-compatible</code>: that group keeps RFC 5798 as
+published, so its owner discards every advertisement it receives, as RFC 5798
+Section 7.1 requires, and counts each one under the <code>owner</code> reason.</p>
+<p>A <code>version 2</code> backup that receives an advertisement whose address list differs
+from its own counts it under <code>address-list</code>. It drops it, unless the sender
+advertised priority 255: an advertisement from the address owner is still
+processed, as RFC 3768 Section 7.1 says.</p>
+<h2 id="proxy-arp-is-refused">Proxy ARP is refused</h2>
+<p>RFC 9568 Section 8.1.3 says: "If Proxy ARP is to be used on a VRRP Router, then
+the VRRP Router MUST advertise the Virtual Router MAC address in the Proxy ARP
+message." Linux answers a proxy ARP request with the receiving device's own MAC
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-proxy-arp-mac" target="_blank" rel="noopener">LL-PROXY-ARP-MAC</a>), so
+hosts would keep a MAC that does not move on failover.</p>
+<p>Use <code>ze config validate &lt;file&gt;</code> to check a file offline. The VRRP plugin
+also checks the candidate before the daemon applies a change from
+<code>commit now</code> in the configuration editor. Both checks refuse proxy ARP on
+any unit that carries an IPv4 VRRP group.</p>
+<p>Proxy ARP can come from <code>ipv4 proxy-arp true</code> on the unit, a
+<code>sysctl-profile</code> on the unit that sets <code>proxy_arp</code> (the builtin <code>proxy</code> profile
+or one of your own), or a <code>sysctl setting</code> of <code>net.ipv4.conf.&lt;device&gt;.proxy_arp</code>,
+<code>net.ipv4.conf.all.proxy_arp</code> or <code>net.ipv4.conf.default.proxy_arp</code>. The last one
+counts because ze creates the virtual-MAC macvlan, which takes the <code>default</code>
+value. <code>proxy_arp_pvlan</code> (private VLAN proxy ARP) is the same reply path, so
+Ze also refuses the same keys ending in <code>proxy_arp_pvlan</code>.</p>
+<p>Ze checks the configured interface name and the kernel device name when it
+can resolve the device. An Ethernet interface can select the device by
+<code>os-name</code> or by hardware address, for example <code>mac { match 00:11:22:33:44:55; }</code>.
+For a VLAN, Ze checks both <code>eth0.100</code> and the sysctl spelling <code>eth0/100</code>.
+Turn off proxy ARP there, or run the group on an interface without it.</p>
+<p>The same check runs on a runtime write: <code>set sysctl &lt;key&gt; &lt;value&gt;</code> that turns
+proxy ARP on for a device a running IPv4 VRRP group uses, or for <code>all</code> or
+<code>default</code>, is refused with the same explanation.</p>
+<h2 id="the-virtual-mac">The virtual MAC</h2>
+<p>Each group gets its own macvlan device carrying the RFC virtual MAC:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Virtual MAC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPv4</td>
+<td><span class="ev-src"><span class="ev-ref"><code>00:00:5e:00:01:{vrid}</code></span></span></td>
+</tr>
+<tr>
+<td>IPv6</td>
+<td><span class="ev-src"><span class="ev-ref"><code>00:00:5e:00:02:{vrid}</code></span></span></td>
+</tr>
+</tbody>
+</table>
+<p>This is why failover works without the hosts noticing. The virtual MAC moves
+with the virtual IP, so a host's ARP or neighbour entry for the gateway stays
+valid: the address it points at simply arrives from a different router. Ze
+additionally sends gratuitous ARP (IPv4) or unsolicited Neighbor Advertisements
+(IPv6) on promotion so switches relearn the port immediately.</p>
+<p>The macvlan is created and destroyed with the group. It belongs to the plugin,
+not to your config, and you do not declare it.</p>
+<p>It hangs off the device the interface's hardware selector names. If you pin an
+interface to a NIC with <code>mac/match</code>, or alias it with <code>os-name</code>, the virtual
+router lives on THAT NIC, and the kernel name it currently wears does not
+matter. Move the card to another slot, let the kernel rename it, and the group
+follows on the next commit. A group on a VLAN-tagged unit lives on the tag of
+the selected device, not on the tag of the name you chose.</p>
+<p>The <code>device</code> label on ze's VRRP metrics and state-change events names that same
+resolved device. On an interface with no selector nothing changes, because the
+logical name and the kernel name are the same string. On a selected interface
+the label carries the NIC's kernel name rather than the name you chose, so a
+dashboard or alert keyed on the old value follows it.</p>
+<p>A selector that names no present device, or that more than one device answers,
+runs no virtual router at all. Ze does not fall back to a device that merely
+shares the interface's name: that device is not the link you asked to protect.
+The group starts when the selector answers exactly one device, and the daemon
+logs the reason while it does not. That log line says whether the group will
+retry: a group that never started waits for the next configuration apply.</p>
+<p>A group that is ALREADY running is never stopped by a resolution failure. Ze
+cannot tell "this NIC is gone" from "I could not read the interface list this
+second", and treating the second as the first would fail a working master over
+for a transient error. A running group keeps the device it is on, and the
+ordinary liveness check decides whether it advertises there: if the NIC really
+did go away, the group stands down and comes back by itself when the NIC
+returns, with no commit from you.</p>
+<p>A host on the segment that resolves the virtual IP gets the <strong>virtual MAC</strong>, not
+the router's real MAC, so failover is transparent at L2: the address moves to a
+different router without the host's ARP or neighbour entry changing. Achieving
+this on Linux, where the macvlan's parent holds a real address in the same
+subnet, requires the macvlan to be the sole ARP responder for the virtual IP.
+Ze arranges that automatically when it creates the macvlan (you configure
+nothing): the device is created in macvlan <em>private</em> mode, the virtual IP is
+installed with the parent's subnet prefix, and a small set of <code>arp_ignore</code>,
+<code>arp_filter</code>, and <code>rp_filter</code> sysctls stop the parent answering for the virtual
+IP while letting the macvlan answer with the virtual MAC. This mirrors what
+keepalived's <code>use_vmac</code> does, and ze restores the sysctls it changed when the
+last group on an interface goes away. This behaviour is verified against
+keepalived under QEMU (<code>le test</code>'s VRRP interop lab).</p>
+<p>If Ze cannot read or set a required sysctl, the group does not start. It attempts
+to restore shared settings changed by that setup and reports both setup and
+restoration errors. Failed restores retain the original values even when no
+group started. A later config apply retries the affected restoration before
+setup; teardown also retries settings no longer held by an active group.</p>
+<p>A few consequences of this mechanism are worth knowing:</p>
+<ul>
+<li><strong>Ze owns the parent's <code>arp_ignore</code>, <code>arp_filter</code>, and <code>rp_filter</code> while a
+group is active.</strong> It re-asserts them on every config apply, so if you also set
+those knobs on the same interface unit, ze's values win for as long as VRRP
+runs there. Do not rely on a conflicting manual setting on a VRRP interface.</li>
+<li><strong>Two namespace-wide settings stay changed while IPv4 groups exist.</strong>
+<code>net.ipv4.conf.all.rp_filter=0</code> lets the macvlan disable reverse-path filtering,
+and <code>net.ipv4.icmp_errors_use_inbound_ifaddr=1</code> selects the inbound virtual
+router's address for ICMP errors. Normal teardown attempts to restore both
+saved values; failures are logged and retain the originals for retry. SIGKILL
+skips cleanup and leaves the settings in place until the namespace is reset
+or an operator restores them.</li>
+<li><strong>The address owner answers with the virtual MAC too.</strong> When the virtual IP
+equals a real address on the unit, that address also lives on the parent, and
+the kernel would answer ARP and Neighbor Solicitations for it from the parent
+with the real MAC. ze installs the address on the macvlan as a host route (to
+avoid a duplicate subnet route) and drops the parent's answers for it with two
+firewall tables, <code>ze_vrrp_owner_arp</code> and <code>ze_vrrp_owner_nd</code>, which
+<code>show firewall ruleset</code> lists. Hosts therefore learn only the virtual MAC, as
+the RFCs require. The ARP table needs a kernel built with
+<code>CONFIG_NF_TABLES_ARP</code>; ze's appliance kernel has it.</li>
+<li><strong>A Backup drops traffic sent to the virtual MAC.</strong> The virtual-MAC interface
+exists in every state, and the kernel would forward what it receives even with
+no virtual IP on it. While a group is not Active, ze drops host-type unicast
+received on that PRIVATE interface with the firewall table <code>ze_vrrp_backup</code>,
+which <code>show firewall ruleset</code> lists. Multicast VRRP advertisements and IPv6 ND
+remain receivable. The Active router forwards the virtual-MAC unicast traffic.</li>
+<li><strong>First-resolution race (IPv4 only).</strong> The very first host to ARP for the
+virtual IP right as a router becomes Active can, for one resolution, cache the
+parent's real MAC before the macvlan takes over; it converges to the virtual
+MAC on its next resolution. keepalived's <code>use_vmac</code> behaves identically. IPv6
+has no such race (Neighbor Solicitation is not a broadcast).</li>
+</ul>
+<h2 id="operating">Operating</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show vrrp</code></td>
+<td>Every group: state, priority, vrid, virtual addresses.</td>
+</tr>
+<tr>
+<td><code>show vrrp | limit name eth0</code></td>
+<td>Only the groups on one interface. <code>show vrrp eth0</code> is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do.</td>
+</tr>
+<tr>
+<td><code>show vrrp | statistics</code></td>
+<td>Per-group counters, including rejected packets and why.</td>
+</tr>
+<tr>
+<td><code>clear vrrp statistics all</code></td>
+<td>Resets every group's counters. <code>clear vrrp statistics</code> alone is refused.</td>
+</tr>
+</tbody>
+</table>
+<p>State changes are logged as <code>vrrp: state change</code> with <code>from</code>, <code>to</code>, and a
+<code>reason</code>, so a failover leaves a record of what triggered it.</p>
+<p><code>show vrrp</code> lists <code>filters-waiting</code> for a group when the firewall did not take the last
+change of one of its dataplane filters. The group stays in the election meanwhile, and
+Ze tries again by itself, at least every 30 seconds. <code>ze doctor</code> says what the group
+does wrong until then, and what the firewall answered.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>The filter</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>backup-discard</code></td>
+<td>Stops a backup from forwarding frames sent to the virtual MAC. If its removal waits on a master, hosts have no gateway through this router.</td>
+</tr>
+<tr>
+<td><code>accept-mode</code></td>
+<td>Stops a master from accepting packets sent to the virtual address, unless <code>accept-mode true</code> or ownership allows it.</td>
+</tr>
+<tr>
+<td><code>address-owner</code></td>
+<td>Stops the parent interface from answering for the virtual address with its physical MAC.</td>
+</tr>
+</tbody>
+</table>
+<p>The terminal lab keeps the shown Ze process running throughout two failures.
+First, losing <code>zetrk1</code> lowers its priority from 200 to 50, below keepalived's
+100. Then stopping only keepalived lets Ze take the VIP even at priority 50:
+tracking changes preference, not eligibility. Restarting keepalived hands
+the VIP back; restoring the tracked uplink lets Ze preempt at 200. The lab
+checks exclusive VIP ownership, the VRID 12 virtual MAC and reachability
+through each transition.</p>
+<figure class="terminal-demo" data-terminal-demo="vrrp-tracking">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Keep a gateway available if a link fails</h3>
+      <p>The Virtual Router Redundancy Protocol (VRRP) lets two routers share one gateway address. We’ll disconnect a link and check which router takes over.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>vrrp-tracking.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../../../assets/demos/vrrp-tracking.cast?v=697ae12d0d"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Keep a gateway available if a link fails demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../../../assets/demos/vrrp-tracking.cast?v=697ae12d0d">Download the asciicast</a> or
+      <a href="../../../../assets/demos/vrrp-tracking.txt?v=577d1b843c">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze a16790b4c3</span><span>2 minutes 40 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/vrrp-tracking.txt?v=577d1b843c">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>VRRP tracking and peer-failover walkthrough
+
+Lab: VIP 203.0.113.1, VRID 12; shown Ze priority 200 and keepalived priority 100.
+$ ze-demo card topic-vrrp overview
+$ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
+$ ze cli -c &#39;show vrrp | no-more&#39;
+
+Load: gateway group and tracked zetrk1 decrement 150 in one SSH candidate.
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/vrrp/1-group.conf
+ze# show | compare
+ze# load file absolute merge topics/vrrp/2-tracking.conf
+ze# show | compare
+ze# commit now
+
+Proof: show vrrp, kernel VIP ownership, virtual MAC and a real reachability probe.
+$ ze-demo card topic-vrrp proof
+$ ze cli -c &#39;show vrrp | limit name zeptrk0 | no-more&#39;
+$ ip -br address show
+$ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
+
+Failure: uplink down makes Ze Backup at 50; stopping only keepalived makes Ze Master at 50.
+$ ze-demo card topic-vrrp failure
+$ ze-demo run showcase-lab control tracked-uplink down
+$ ze cli -c &#39;show vrrp | limit name zeptrk0 | no-more&#39;
+$ ip link show zetrk1
+$ ip -n showcase-vrrp -br address show
+$ ping -I zeptrk0 -c 3 -W 2 203.0.113.1
+$ ze-demo card topic-vrrp takeover
+$ ze-demo run showcase-lab control keepalived stop
+$ ze cli -c &#39;show vrrp | limit name zeptrk0 | no-more&#39;
+$ ip -br address show
+$ ip -n showcase-vrrp -br address show
+$ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
+
+Fix: restart keepalived (Ze Backup 50), restore uplink (Ze Master 200), inspect statistics and reachability with the same shown PID.
+$ ze-demo card topic-vrrp fix
+$ ze-demo run showcase-lab control keepalived start
+$ ze cli -c &#39;show vrrp | limit name zeptrk0 | no-more&#39;
+$ ip -n showcase-vrrp -br address show
+$ ze-demo run showcase-lab control tracked-uplink up
+$ ze cli -c &#39;show vrrp | limit name zeptrk0 | no-more&#39;
+$ ze cli -c &#39;show vrrp | statistics | no-more&#39;
+$ ip -br link show
+$ ip netns exec showcase-vrrp ping -I eth0 -c 3 -W 2 203.0.113.1
+$ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
+$ ze-demo card topic-vrrp recap</code></pre>
+  </details>
+</figure>
+<p>For Prometheus:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_vrrp_state{device,group,vrid,family}</code></td>
+<td>Current state of each group.</td>
+</tr>
+<tr>
+<td><code>ze_vrrp_transitions_total</code></td>
+<td>State transitions, for spotting a flapping group.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="requirements-and-limits">Requirements and limits</h2>
+<p><strong>A ping to the virtual IP gets no reply unless you ask for one.</strong> RFC 9568
+Section 6.4.3 says a non-owner Active router must not accept packets addressed to
+the virtual IP, and <code>accept-mode</code> defaults to false, so ze installs a drop rule
+for the virtual addresses while the group is Active. Forwarding is unaffected:
+hosts using the virtual IP as their default gateway keep working, the router
+still answers ARP and Neighbor Discovery for it, and IPv6 Neighbor Solicitations
+and Advertisements are never dropped. Set <code>accept-mode true</code> if you monitor the
+gateway by pinging its virtual IP. The router that owns the address as a real
+interface address accepts on it whatever the leaf says. The rules appear in
+<code>show firewall ruleset</code> under the <code>vrrp</code> table.</p>
+<p><strong>Tracking watches an interface, not a route or a script.</strong> <code>track interface</code>
+lowers the advertised priority while a watched interface is down, as Junos and
+Nokia do. VyOS differs: there, a tracked interface that goes down puts the group
+in the FAULT state, and the router leaves the election. Route tracking and
+health-check-script tracking are not implemented: a tracked route needs a watch
+keyed on a prefix, and a health check needs a script runner with its own timers
+and security surface. Apart from tracking, failover is driven by VRRP's own
+triggers: loss of the Active router's adverts, carrier loss on the VRRP
+interface, or a graceful stop.</p>
+<p><strong>Kernel backend only.</strong> VRRP needs macvlan devices and raw sockets, which the
+VPP backend does not provide. A VPP-backed config carrying a VRRP group is
+rejected at validation rather than started in a degraded state.</p>
+<p><strong>Default instance only.</strong> Ze refuses a VRRP group on an interface that a named
+<a href="../network-instances/">network instance</a> lists. <code>track interface</code> can name such an
+interface, because VRRP reads only its link state.</p>
+<p><strong>A virtual address that a BGP peer uses cannot be deleted alone.</strong> When a BGP peer
+has the <code>virtual-address</code> as its <code>connection local ip</code>, Ze refuses a commit that
+deletes the address, its group or its interface, and the refusal names the group.
+Change or delete the peer in the same commit
+(<a href="../config-reload/#an-address-that-bgp-still-uses">the rule</a>).</p>
+<p><strong>Moving a virtual address between groups does not restart a BGP session.</strong> Ze
+accepts a commit that moves a <code>virtual-address</code> from one group to another, because the
+router can still have it. For an address of an interface, Ze stops the BGP sessions on
+it before the move and starts them after. For a virtual address it does not, so
+a session can lose its address during the commit and end by its hold timer. To avoid
+that, run <code>clear bgp peer &lt;name&gt;</code> after the commit, or delete the peer in one commit
+and add it again in the next.</p>
+<p><strong>Raw socket privileges.</strong> Ze needs <code>CAP_NET_RAW</code> and <code>CAP_NET_ADMIN</code> to send
+adverts (IP protocol 112) and to manage the macvlan.</p>
+<p><strong>Multicast must reach the segment.</strong> Adverts go to <code>224.0.0.18</code> (IPv4) or
+<code>ff02::12</code> (IPv6) with TTL/hop-limit 255, and RFC 9568 requires receivers to
+discard anything arriving with a lower TTL. A device that rewrites the TTL or
+filters link-local multicast will break the election.</p>
+<h2 id="diagnostics">Diagnostics</h2>
+<p>For the configuration, <code>ze doctor</code> runs the same verifier a commit runs, so the two can
+never disagree. It also asks the running daemon about checksum modes and filters.</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-vrrp-config-invalid</code></td>
+<td>A cross-leaf rule was broken (for example <code>accept-mode</code> with <code>version 2</code>, or <code>track</code> on the address-owner group).</td>
+</tr>
+<tr>
+<td><code>doctor-vrrp-checksum-mismatch</code></td>
+<td>An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (<code>rfc5798-compatible</code> vs <code>rfc9568</code>), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568.</td>
+</tr>
+<tr>
+<td><code>doctor-vrrp-filter-waiting</code></td>
+<td>The firewall did not add or remove a <a href="#operating">dataplane filter</a> of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature.</td>
+</tr>
+<tr>
+<td><code>doctor-vrrp-raw-socket</code></td>
+<td>The raw socket VRRP needs cannot be opened, usually missing <code>CAP_NET_RAW</code>. On a host that is not Linux the transport cannot run at all, and the message names the host's OS.</td>
+</tr>
+</tbody>
+</table>
+<p>A VPP-backed tree carrying a VRRP group is reported under <code>doctor-dataplane-mismatch</code> by the config component's data-plane check. Run <code>ze show diagnostic &lt;code&gt;</code> for the remediation.</p>
+<!-- test: test/vrrp/vrrp-config.ci -- every valid shape shown above validates -->
+<!-- test: test/vrrp/vrrp-config-invalid.ci -- every rejection rule described above -->
+<!-- test: test/vrrp/vrrp-doctor.ci -- the diagnostic codes are explainable -->
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/#interface-configuration">
+                        <span class="page-sidebar-link-label">Configure a link</span>
+                        <small>Set interface properties and addresses.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#ipv6-router-advertisements">
+                        <span class="page-sidebar-link-label">Advertise IPv6 prefixes</span>
+                        <small>Set router advertisements on a LAN.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../bfd/">
+                        <span class="page-sidebar-link-label">Track reachability</span>
+                        <small>Choose BFD timers and check the session.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-vrrp">
+                        <span class="page-sidebar-link-label">VRRP</span>
+                        <small>Keep a default gateway available when a router or link fails.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-vrrp">
+                        <span class="page-sidebar-link-label">VRRP</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

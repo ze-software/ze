@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Configuration Syntax Changes - Ze</title>
+        <meta name="description" content="Ze documentation: architecture/config/deprecated-options.md" />
+        <meta property="og:title" content="Configuration Syntax Changes - Ze" />
+        <meta property="og:description" content="Ze documentation: architecture/config/deprecated-options.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Configuration Syntax Changes - Ze" />
+        <meta name="twitter:description" content="Ze documentation: architecture/config/deprecated-options.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/reference/deprecations/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/reference/deprecations/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Architecture</span>
+    <h1 id="configuration-syntax-changes">Configuration Syntax Changes</h1>
+    <p>Ze has not shipped a stable release, so there is no deprecation lifecycle for
+its config syntax. The infrastructure that converts a config written in an
+older format of Ze's own syntax is kept: <code>ze config migrate</code> and the start-time
+schema evolution run every conversion a package registers, and the load
+parsers refuse a registered relocated block or retired leaf naming that fix
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/syntax.md" target="_blank" rel="noopener">syntax</a>, "Schema Evolution and Migration"). The conversion of one
+format change is written only once Ze has a stable release, so none is
+registered today. When the syntax changes, the configurations in the
+repository are converted in the same change.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#compatibility-rules">Compatibility rules</a></li>
+<li><a href="#unsupported-exabgp-extensions">Unsupported ExaBGP extensions</a></li>
+<li><a href="#commands">Commands</a></li>
+</ol></details></nav><div class="doc-body">
+<p>A config file records the schema stamp of the release that wrote it, and
+recovery after a downgrade chooses the newest rollback file that the running
+binary can parse.</p>
+<h2 id="compatibility-rules">Compatibility rules</h2>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What Ze does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Current config</td>
+<td><code>ze config validate &lt;file&gt;</code> checks it directly.</td>
+</tr>
+<tr>
+<td>Older pre-release Ze syntax</td>
+<td>An unknown keyword fails the parse, naming the line and the unknown keyword; a renamed value of a string leaf parses and is refused by the commit check that judges it, naming the leaf and the fix line. Edit the file to the current syntax.</td>
+</tr>
+<tr>
+<td>ExaBGP syntax</td>
+<td><code>ze exabgp migrate</code> converts the shapes it supports and warns about the extensions it does not translate.</td>
+</tr>
+<tr>
+<td>Newer schema stamp after downgrade</td>
+<td>Startup tries rollback files newest-first and writes back the first one this binary can parse.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="unsupported-exabgp-extensions">Unsupported ExaBGP extensions</h2>
+<p><code>ze exabgp migrate</code> translates the capability keywords Ze has a session
+setting for, and WARNS about every other keyword the block holds. The warning
+goes to stderr, names the peer and names each keyword in one line. The migrated
+session negotiates less than the ExaBGP config asked for, so read the warnings
+before you deploy the output.</p>
+<p>The set is derived, not listed: <code>migrateCapability</code> declares the keywords it
+translates (<code>route-refresh</code>, <code>extended-message</code>, <code>link-local-nexthop</code>, <code>asn4</code>,
+<code>graceful-restart</code>, <code>software-version</code>, <code>add-path</code>), and anything else in the
+block reaches the warning. A keyword ExaBGP adds later is therefore reported
+without an edit here.</p>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capability { multi-session; }</code></td>
+<td>Warns: <code>peer &lt;name&gt;: the capability block asks for "multi-session", which `ze exabgp migrate` does not translate, so the migrated config does not ask for it</code></td>
+</tr>
+<tr>
+<td><code>capability { aigp enable; }</code></td>
+<td>Same warning, naming <code>aigp</code>. Ze's AIGP codec is always on and has no per-peer switch, so there is no setting to translate the keyword into</td>
+</tr>
+<tr>
+<td>Several in one peer</td>
+<td>One warning names them all, in the order the block declares them</td>
+</tr>
+<tr>
+<td><code>operational { ... }</code> under an ExaBGP neighbor</td>
+<td><code>ze exabgp migrate</code> stops at the parser: <code>line N: unknown field in neighbor: operational</code></td>
+</tr>
+<tr>
+<td><code>capability { multi-session; }</code> in Ze syntax</td>
+<td><code>ze config migrate</code> stops at the parser: <code>line N: unknown field in capability: multi-session</code></td>
+</tr>
+<tr>
+<td><code>operational { ... }</code> under a peer, in Ze syntax</td>
+<td><code>ze config migrate</code> stops at the parser: <code>line N: unknown field in peer: operational</code></td>
+</tr>
+</tbody>
+</table>
+<p>The capability block is the only place a warning replaces a refusal. An
+<code>operational { ... }</code> block, in either syntax, is a parse error: the grammar has
+no such field, so there is nothing to leave out.</p>
+<p>Two of the keywords are worth knowing by name, because each comes from an IETF
+draft that expired without becoming an RFC.</p>
+<table>
+<thead>
+<tr>
+<th>Extension</th>
+<th>Draft</th>
+<th>Expired</th>
+<th>Codepoint</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>multi-session</code></td>
+<td>draft-ietf-idr-bgp-multisession-07</td>
+<td>2013-03-16</td>
+<td>Section 4 assigns capability code 68</td>
+</tr>
+<tr>
+<td><code>operational</code></td>
+<td>draft-ietf-idr-operational-message-00</td>
+<td>2012-09-01</td>
+<td>Section 9 requests a capability code and a BGP message type from IANA. Neither was allocated</td>
+</tr>
+</tbody>
+</table>
+<p><code>operational</code> therefore has no assigned value to put on the wire. ExaBGP fills
+both with private values of its own, capability <code>0xB9</code> and message type <code>0x06</code>.
+Ze does not copy a private codepoint.</p>
+<h2 id="commands">Commands</h2>
+<pre><code class="language-bash"># Check whether a file matches the current binary
+ze config validate config.conf
+
+# Convert an ExaBGP config to Ze syntax
+ze exabgp migrate exabgp.conf
+
+# Rewrite a current Ze config in the set or hierarchical form
+ze config migrate format hierarchical config.conf
+
+# List the format conversions this binary carries
+ze config migrate --list
+</code></pre>
+<p>See <a href="https://github.com/ze-software/ze/blob/main/docs/config-migration.md" target="_blank" rel="noopener">Configuration Migration</a> for command details.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

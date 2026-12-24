@@ -2,7 +2,7 @@
   "stem": "rfc3579",
   "title": "RADIUS (Remote Authentication Dial In User Service) Support For Extensible Authentication Protocol (EAP)",
   "walked": true,
-  "requirements": 50,
+  "requirements": 61,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 19,
+    "total": 30,
     "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 17,
+    "not-assessed": 28,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

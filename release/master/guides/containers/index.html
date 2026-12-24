@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Containers - Ze</title>
+        <meta name="description" content="Ze documentation: guide/containers.md" />
+        <meta property="og:title" content="Containers - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/containers.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Containers - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/containers.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/containers/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/containers/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="containers">Containers</h1>
+    <p>This guide covers OCI containers that Ze runs itself under the <code>container</code>
+configuration root. To run Ze inside a Docker container instead, see
+<a href="../docker/">Docker</a>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#how-the-model-works">How the model works</a></li>
+<li><a href="#first-container-walkthrough">First container walkthrough</a></li>
+<li><a href="#commands">Commands</a>
+<ol>
+<li><a href="#container-inspection-logs-and-restart">Container inspection, logs, and restart</a></li>
+<li><a href="#image-store-and-network-commands">Image store and network commands</a></li>
+</ol></li>
+<li><a href="#container-states">Container states</a></li>
+<li><a href="#periodic-health-checks">Periodic health checks</a></li>
+<li><a href="#reading-and-streaming-logs">Reading and streaming logs</a></li>
+<li><a href="#secrets-and-environment-variables">Secrets and environment variables</a></li>
+<li><a href="#doctor-checks-and-fixes">Doctor checks and fixes</a></li>
+<li><a href="#prometheus-metrics">Prometheus metrics</a></li>
+<li><a href="#mapping-from-a-common-router-container-model">Mapping from a common router container model</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Container support is compiled into builds that carry the <code>ze_container</code> tag,
+including the default daemon and appliance builds. Ze uses its own patched
+<code>libcontainer</code> runtime with the container init role inside the <code>ze</code> binary.
+Containers run on Linux only, and any enabled container requires root
+(<code>euid 0</code>) and cgroup v2 with <code>CONFIG_CFS_BANDWIDTH</code>. When the data directory
+filesystem enforces ext4 project quotas (<code>CONFIG_QUOTA</code> with <code>prjquota</code>),
+writable layers and persistent volumes are hard-capped with project quotas.</p>
+<h2 id="how-the-model-works">How the model works</h2>
+<ul>
+<li><strong>Configuration decides whether a container runs.</strong> Each container is a
+<code>container instance &lt;name&gt;</code> entry with <code>enabled</code> (default <code>true</code>). There is
+no <code>start</code> or <code>stop</code> command. Use <code>set container instance &lt;name&gt; enabled false</code>
+to keep configuration while stopping the container, or
+<code>request container restart name &lt;name&gt;</code> to bounce it.</li>
+<li><strong>Images are fetched explicitly.</strong> Committing a container whose image is not
+in the store succeeds and places the container in <code>waiting-image</code>. Run
+<code>ze create container image reference &lt;ref&gt;</code> to pull it; waiting containers
+start automatically once the fetch completes.</li>
+<li><strong>Short image names resolve once.</strong> A name with no registry host resolves on
+<code>docker.io</code> (with <code>library/</code> for a single-word name), and no tag means
+<code>latest</code>. Listings always record the whole resolved reference and the
+content-addressed <code>sha256</code> digest.</li>
+<li><strong>Limits are mandatory with positive defaults.</strong> No resource limit accepts
+<code>0</code> as "unlimited". Every container starts with <code>memory 512</code>,
+<code>shared-memory 64</code>, <code>cpu 100</code>, <code>process-limit 256</code>, <code>storage 256</code>, and
+<code>stop-timeout 10</code>.</li>
+<li><strong>Networks and published ports stay explicit.</strong> Bridge networks are named
+<code>zcn-&lt;name&gt;</code> (up to 11 characters in <code>&lt;name&gt;</code>). Published ports add
+translation rules in Ze's own <code>ze_container</code> / <code>ze_container6</code> tables and
+still require an accepting rule in the operator's forward firewall policy.</li>
+<li><strong>Persistent volumes and writable layers are Ze-managed and capped.</strong>
+Declared <code>volume</code> entries live under the store's <code>volumes/&lt;instance&gt;/&lt;volume&gt;/</code>
+directory (mode <code>0700</code>, default <code>size 64</code> MiB) and survive image updates.
+Writable layers default to <code>storage 256</code> MiB (<code>1..1048576</code> MiB). When the
+data directory filesystem enforces ext4 project quotas (<code>caps-enforced: true</code>
+in <code>show container store</code>), Ze assigns project IDs from
+<code>meta/container/project-id</code> and enforces hard limits on both; <code>ze doctor</code>
+checks the kernel with <code>container-quota</code> (<code>CONFIG_QUOTA</code>) and the data
+directory filesystem with <code>container-storage-quota</code>.</li>
+</ul>
+<h2 id="first-container-walkthrough">First container walkthrough</h2>
+<ol>
+<li>Run Ze as root on the router. Fetch the image into the local store.</li>
+</ol>
+<pre><code>ze create container image reference redis:7
+ze show container image list
+</code></pre>
+<ol start="2">
+<li>Enable the kernel interface backend so Ze can create the network bridge.
+Configure the network, instance, published port and matching firewall rule
+in <code>ze config edit</code>. <strong>The forward chain below drops all other transit
+traffic.</strong> On a router that already forwards for a LAN, add a term that accepts
+that traffic first, or add the <code>cache</code> term to your existing forward chain.</li>
+</ol>
+<pre><code class="language-ze-container-root">set interface backend kernel
+set container network lan prefix 10.200.0.0/24
+set container instance cache image redis:7
+set container instance cache network lan
+set container instance cache port redis public-port 6379
+set container instance cache port redis container-port 6379
+set container instance cache description "Local Redis cache"
+set firewall table main family inet
+set firewall table main chain forward type filter
+set firewall table main chain forward hook forward
+set firewall table main chain forward policy drop
+set firewall table main chain forward term established when connection-state established,related
+set firewall table main chain forward term established then accept
+set firewall table main chain forward term cache when protocol tcp
+set firewall table main chain forward term cache when destination-port 6379
+set firewall table main chain forward term cache when output-interface zcn-lan
+set firewall table main chain forward term cache then accept
+</code></pre>
+<p>Review the changes and run <code>commit confirmed 120</code> in the editor, then
+<code>commit accept</code> once you have checked that traffic still flows.</p>
+<ol start="3">
+<li>Inspect the container, its network attachment, and its recent output:</li>
+</ol>
+<pre><code>ze show container list
+ze cli -c "show container list | limit name cache | extensive"
+ze show container network list
+ze show container interface list
+ze cli -c "show container log | limit name cache"
+ze show doctor
+</code></pre>
+<p>A container that starts before its firewall rule exists still runs, and
+<code>ze show doctor</code> reports <code>doctor-container-port-blocked</code> with the <code>set firewall</code>
+lines needed to allow forwarded traffic.</p>
+<h2 id="commands">Commands</h2>
+<p>All container commands live in <code>ze-container-cmd.yang</code> and execute inside the
+<code>container</code> plugin process (whether internal or forked). Read and stream
+commands require read authorization; mutating verbs require edit authorization.</p>
+<h3 id="container-inspection-logs-and-restart">Container inspection, logs, and restart</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show container list</code></td>
+<td>List every configured container (<code>name</code>, <code>state</code>, <code>health</code> when configured and running, <code>reason</code>, <code>image</code>, <code>digest</code>, <code>restart-count</code>, <code>last-exit-status</code>, <code>since</code>)</td>
+</tr>
+<tr>
+<td><code>show container list | limit name &lt;name&gt; | extensive</code></td>
+<td>Full detail for one container, adding <code>process-id</code>, <code>previous-digest</code>, <code>description</code>, <code>limits</code>, <code>storage-used</code>, <code>capabilities</code>, <code>environment</code> (names only), <code>attachments</code>, <code>ports</code>, <code>volumes</code>, and <code>health-check</code> (when configured, with all 11 fields listed below). <code>show container list &lt;name&gt; | extensive</code> also works</td>
+</tr>
+<tr>
+<td><code>show container log [lines &lt;1..10000&gt;] [after &lt;seq&gt;] [| limit name &lt;name&gt;]</code></td>
+<td>Read sanitized stdout/stderr rows (<code>name</code>, <code>sequence</code>, <code>time</code>, <code>stream</code>, <code>line</code>), newest last (default <code>lines 100</code>). Omit <code>| limit name</code> to merge newest rows across all containers that retain output; <code>after</code> requires <code>| limit name &lt;name&gt;</code>. <code>show container log &lt;name&gt;</code> also works</td>
+</tr>
+<tr>
+<td><code>monitor container log [| limit name &lt;name&gt;]</code></td>
+<td>Stream new log rows as they arrive over SSH/CLI (all containers retaining output when <code>| limit name</code> is omitted). Returns a one-shot sample of the newest 100 rows on REST, gRPC, MCP, and web</td>
+</tr>
+<tr>
+<td><code>request container restart name &lt;name&gt;</code></td>
+<td>Stop and start a <code>running</code> container (resetting backoff), or start a <code>stopped</code>/<code>failed</code> container. Refuses <code>disabled</code> and <code>waiting-image</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="image-store-and-network-commands">Image store and network commands</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show container image list</code></td>
+<td>List stored images (<code>present</code>, <code>previous</code>), in-flight fetches (<code>fetching</code> with <code>received</code> bytes), and up to 16 failed fetches (<code>failed</code> with <code>error</code> and <code>code</code>)</td>
+</tr>
+<tr>
+<td><code>show container store</code></td>
+<td>Show store <code>path</code>, filesystem <code>total</code>, <code>free</code>, <code>reserve</code>, <code>caps-enforced</code> (live ext4 project-quota state), and per-instance <code>layers</code></td>
+</tr>
+<tr>
+<td><code>show container volume list</code></td>
+<td>List declared (<code>in-use</code>) and undeclared (<code>orphan</code>) volumes with configured <code>size</code> and measured <code>used</code> bytes</td>
+</tr>
+<tr>
+<td><code>show container network list</code></td>
+<td>List configured networks with <code>prefix</code>, <code>gateway</code>, bridge <code>interface</code>, <code>mtu</code>, <code>masquerade</code>, and <code>attached</code> count</td>
+</tr>
+<tr>
+<td><code>show container interface list</code></td>
+<td>List container attachments with <code>instance</code>, <code>network</code>, host-end <code>interface</code>, assigned <code>address</code>, <code>mac-address</code>, and <code>state</code></td>
+</tr>
+<tr>
+<td><code>create container image reference &lt;ref&gt;</code></td>
+<td>Pull and verify <code>&lt;ref&gt;</code> on the store's serialized fetch worker. Returns within 20 s; long pulls continue in the background while <code>show container image list</code> reports progress</td>
+</tr>
+<tr>
+<td><code>update container image name &lt;name&gt;</code></td>
+<td>Re-fetch the container's configured image. If the digest changed, restarts on an empty writable layer and retains the old digest as <code>previous</code></td>
+</tr>
+<tr>
+<td><code>update container image rollback name &lt;name&gt;</code></td>
+<td>Swap <code>current</code> and <code>previous</code> generations and restart the container with the previous writable layer</td>
+</tr>
+<tr>
+<td><code>delete container image digest &lt;digest&gt;</code></td>
+<td>Delete one image (12–64 hex digest prefix, optional <code>sha256:</code>). Refuses images held as <code>current</code> or <code>previous</code> by any configured container</td>
+</tr>
+<tr>
+<td><code>delete container image all</code></td>
+<td>Delete every image not held by any configured container, listing protected digests under <code>kept</code></td>
+</tr>
+<tr>
+<td><code>delete container volume name &lt;vol&gt; instance &lt;name&gt;</code></td>
+<td>Delete an orphaned, unheld volume (<code>instance</code> keyword is mandatory)</td>
+</tr>
+<tr>
+<td><code>clear container layer name &lt;name&gt;</code></td>
+<td>Empty a configured container's writable layer (restarting it if running) or remove an orphaned layer folder</td>
+</tr>
+</tbody>
+</table>
+<p>Interactive container shells, piped exec sessions, and bounded one-shot runs
+are implemented via <code>request container shell name &lt;name&gt;</code>,
+<code>show container session list</code>, and <code>delete container session id &lt;id&gt;</code> (with
+limits under <code>container shell</code>: <code>idle-timeout</code>, <code>absolute-timeout</code>, and
+<code>session-limit</code>, plus the daemon-wide cap of <code>16</code>). See
+<a href="../container-shell/">Container Shell Sessions</a>.</p>
+<h2 id="container-states">Container states</h2>
+<p><code>show container list</code> reports one of six states per configured container:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+<th>Key fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>running</code></td>
+<td>Entrypoint process is running</td>
+<td><code>digest</code>, <code>process-id</code> (in <code>extensive</code>), <code>since</code>, <code>restart-count</code></td>
+</tr>
+<tr>
+<td><code>waiting-image</code></td>
+<td>Configured image is absent from the store</td>
+<td><code>reason</code> names the whole reference and why it is absent</td>
+</tr>
+<tr>
+<td><code>restarting</code></td>
+<td>Entrypoint exited or start failed and retry backoff is running (1 s to 30 s, reset after 60 s running)</td>
+<td><code>restart-count</code>, <code>last-exit-status</code>, <code>reason</code> with next start time</td>
+</tr>
+<tr>
+<td><code>stopped</code></td>
+<td>Entrypoint exited and <code>restart</code> policy keeps it stopped (or no start ended yet)</td>
+<td><code>last-exit-status</code>, <code>reason</code> names exit status, time, and policy</td>
+</tr>
+<tr>
+<td><code>disabled</code></td>
+<td><code>enabled</code> is <code>false</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>Five consecutive start failures stopped automatic retries</td>
+<td><code>reason</code> names the failed step and cause</td>
+</tr>
+</tbody>
+</table>
+<h2 id="periodic-health-checks">Periodic health checks</h2>
+<p>Configure a <code>health-check</code> block under <code>container instance &lt;name&gt;</code> to verify
+that the workload inside a running container is healthy without altering its
+<code>restart</code> policy:</p>
+<pre><code class="language-ze-container-root">set container instance cache image redis:7
+set container instance cache health-check command "/usr/bin/redis-cli ping"
+set container instance cache health-check interval 15
+set container instance cache health-check timeout 3
+set container instance cache health-check retries 3
+set container instance cache health-check start-period 30
+</code></pre>
+<p>The example uses the same image as the walkthrough. Keep your existing
+image if it differs. Review the changes and run <code>commit now</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type and range</th>
+<th>Default</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>command</code></td>
+<td>string <code>1..4096</code></td>
+<td>mandatory</td>
+<td>Parsed with Ze's quoted-word grammar and executed directly inside the container (no host shell)</td>
+</tr>
+<tr>
+<td><code>interval</code></td>
+<td><code>uint16</code> <code>1..3600</code> seconds</td>
+<td><code>30</code></td>
+<td>Pause after one probe finishes before the next starts (no overlapping probes)</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td><code>uint16</code> <code>1..300</code> seconds</td>
+<td><code>5</code></td>
+<td>Maximum probe duration; must satisfy <code>timeout &lt;= interval</code></td>
+</tr>
+<tr>
+<td><code>retries</code></td>
+<td><code>uint8</code> <code>1..20</code></td>
+<td><code>3</code></td>
+<td>Consecutive failures after <code>start-period</code> required to enter <code>unhealthy</code></td>
+</tr>
+<tr>
+<td><code>start-period</code></td>
+<td><code>uint16</code> <code>1..3600</code> seconds</td>
+<td>unset</td>
+<td>Startup grace window where failures increment metrics without marking <code>unhealthy</code></td>
+</tr>
+</tbody>
+</table>
+<p>Health checks are <strong>report-only</strong>: an <code>unhealthy</code> container keeps <code>state: running</code>
+and is never automatically restarted. Editing any <code>health-check</code> leaf on a
+running container live-reconfigures the probe loop without restarting the
+container, resetting <code>health</code> to <code>starting</code> (and measuring <code>start-period</code> from
+reload time). Removing <code>health-check</code> stops probing, clears any active
+<code>doctor-container-unhealthy</code> warning, and removes per-instance health metrics.
+Health state is kept in memory only and resets to <code>starting</code> after a daemon
+restart.</p>
+<p>Health probes do not consume operator shell session slots, do not appear in
+<code>show container session list</code>, emit no shell audit records, and do not update
+<code>ze_container_shell_*</code> metrics. Because probes enter the container under entry
+design A1, <code>health-check</code> is refused on containers that grant <code>CAP_SYS_PTRACE</code>
+or <code>all</code>.</p>
+<p>When <code>health-check</code> is configured and the container is running,
+<code>show container list</code> carries <code>health</code> (<code>starting</code>, <code>healthy</code>, or <code>unhealthy</code>),
+omitting it otherwise. <code>show container list | limit name &lt;name&gt; | extensive</code>
+adds a <code>health-check</code> object whenever <code>health-check</code> is configured:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Presence</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>command</code></td>
+<td>always</td>
+<td>Configured probe command</td>
+</tr>
+<tr>
+<td><code>interval</code></td>
+<td>always</td>
+<td>Configured interval in seconds</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>always</td>
+<td>Configured timeout in seconds</td>
+</tr>
+<tr>
+<td><code>retries</code></td>
+<td>always</td>
+<td>Configured retry threshold</td>
+</tr>
+<tr>
+<td><code>start-period</code></td>
+<td>when configured</td>
+<td>Startup grace window in seconds</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>when running</td>
+<td><code>starting</code>, <code>healthy</code>, or <code>unhealthy</code></td>
+</tr>
+<tr>
+<td><code>consecutive-failures</code></td>
+<td>always</td>
+<td>Consecutive non-healthy probes since last healthy result or grace end</td>
+</tr>
+<tr>
+<td><code>last-check</code></td>
+<td>after first probe</td>
+<td>RFC 3339 completion timestamp</td>
+</tr>
+<tr>
+<td><code>last-exit-status</code></td>
+<td>on normal exit</td>
+<td>Exit status code (omitted on timeout, error, or signal)</td>
+</tr>
+<tr>
+<td><code>last-output</code></td>
+<td>when non-empty</td>
+<td>Sanitized, UTF-8-valid snippet capped at 200 bytes from a 4 KiB per-stream capture</td>
+</tr>
+<tr>
+<td><code>last-error</code></td>
+<td>when non-empty</td>
+<td>Timeout, signal, or launch/precondition error text</td>
+</tr>
+</tbody>
+</table>
+<h2 id="reading-and-streaming-logs">Reading and streaming logs</h2>
+<p>Each container's <code>log</code> setting controls stdout and stderr capture:</p>
+<ul>
+<li><code>buffer</code> (default): retains the newest 1 MiB of sanitized lines in an
+in-memory ring buffer. Control characters (except tab) are stripped and lines
+over 4096 bytes split at UTF-8 rune boundaries.</li>
+<li><code>system</code>: captures into the ring buffer and writes each sanitized line to Ze's
+system log.</li>
+<li><code>none</code>: drains both pipes without buffering or logging. <code>show container log</code>
+refuses a container configured with <code>log none</code> and suggests
+<code>set container instance &lt;name&gt; log buffer</code>.</li>
+</ul>
+<p>The ring buffer lives in memory, so a daemon restart clears it. On SSH and the
+CLI, <code>monitor container log</code> polls the buffer every 250 ms (using <code>after &lt;seq&gt;</code>
+when narrowed with <code>| limit name &lt;name&gt;</code>, or per-container sequences when
+omitted) and streams new rows as JSON lines until interrupted. On REST, gRPC,
+MCP, and the web admin tree, it returns a one-shot sample of the newest 100
+rows.</p>
+<h2 id="secrets-and-environment-variables">Secrets and environment variables</h2>
+<ul>
+<li>Use <code>environment &lt;NAME&gt; secret &lt;value&gt;</code> for sensitive variables and
+<code>registry &lt;host&gt; authentication password &lt;value&gt;</code> for registry credentials.
+Both leaves are marked <code>ze:sensitive</code> and render as <code>/* SECRET-DATA */</code> in
+<code>show config</code>.</li>
+<li><code>show container list | extensive</code> lists configured environment variable
+<strong>names only</strong>, never values or secrets.</li>
+<li>Ze never logs environment variable values, secrets, or registry credentials
+in listings, doctor findings, or its own diagnostic messages.</li>
+<li><strong>Warning about workload logs and health-check output:</strong> <code>show container log</code>,
+<code>monitor container log</code>, and health-check <code>last-output</code> capture whatever the
+workload or probe writes to stdout and stderr. If a workload or health-check
+probe prints an environment secret or token, that text appears in the log
+buffer, <code>show container list | extensive</code>, or <code>doctor-container-unhealthy</code>
+findings to any user authorized to read them. Do not print secrets from
+health-check probes.</li>
+</ul>
+<h2 id="doctor-checks-and-fixes">Doctor checks and fixes</h2>
+<p>All container doctor codes start with <code>doctor-container-</code>. The six spanning
+runtime checks run alongside the runtime (<code>791</code>–<code>795</code>, <code>797</code>), store (<code>796</code>),
+and network (<code>798</code>–<code>805</code>) checks:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Order</th>
+<th>Code</th>
+<th>Severity</th>
+<th>Reported when</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>container-image-absent</code></td>
+<td>806</td>
+<td><code>doctor-container-image-absent</code></td>
+<td>warning</td>
+<td>Container is in <code>waiting-image</code></td>
+<td><code>ze create container image reference REFERENCE</code></td>
+</tr>
+<tr>
+<td><code>container-restarting</code></td>
+<td>807</td>
+<td><code>doctor-container-restarting</code></td>
+<td>warning</td>
+<td>Container restarted 3 or more times since its last 60 s stable run</td>
+<td><code>ze show container log | limit name NAME</code></td>
+</tr>
+<tr>
+<td><code>container-stopped</code></td>
+<td>797</td>
+<td><code>doctor-container-stopped</code></td>
+<td>warning</td>
+<td>Container exited on its own with non-zero status and stays stopped</td>
+<td><code>ze request container restart name NAME</code></td>
+</tr>
+<tr>
+<td><code>container-failed</code></td>
+<td>795</td>
+<td><code>doctor-container-failed</code></td>
+<td>error</td>
+<td>Container failed five consecutive starts and is in <code>failed</code></td>
+<td>Cause-specific command or <code>ze request container restart name NAME</code></td>
+</tr>
+<tr>
+<td><code>container-store-orphan</code></td>
+<td>808</td>
+<td><code>doctor-container-store-orphan</code></td>
+<td>warning</td>
+<td>Store retains a writable layer or volume no longer in config</td>
+<td><code>ze clear container layer name NAME</code> or <code>ze delete container volume name VOLUME instance NAME</code></td>
+</tr>
+<tr>
+<td><code>container-session-process-survived</code></td>
+<td>809</td>
+<td><code>doctor-container-session-process-survived</code></td>
+<td>warning</td>
+<td>A shell session process survived <code>SIGHUP</code> and <code>SIGKILL</code></td>
+<td><code>ze request container restart name NAME</code></td>
+</tr>
+<tr>
+<td><code>container-terminal-refused</code></td>
+<td>810</td>
+<td><code>doctor-container-terminal-refused</code></td>
+<td>warning</td>
+<td>Container sent an invalid non-PTY-master descriptor on the console socket</td>
+<td><code>ze show container log | limit name NAME</code></td>
+</tr>
+<tr>
+<td><code>container-unhealthy</code></td>
+<td>811</td>
+<td><code>doctor-container-unhealthy</code></td>
+<td>warning</td>
+<td>Running container's <code>health-check</code> reached <code>retries</code> consecutive failures past <code>start-period</code></td>
+<td><code>ze show container list | limit name NAME | extensive</code></td>
+</tr>
+<tr>
+<td><code>container-storage-usage</code></td>
+<td>812</td>
+<td><code>doctor-container-storage-full</code></td>
+<td>warning</td>
+<td>Capped writable layer or persistent volume uses 90% or more of its storage cap. One large write to a very small cap can be refused below 90%, with no warning</td>
+<td>Layer: <code>set container instance NAME storage MEBIBYTES</code> with the larger value the finding gives. A running container restarts and keeps its data. When the finding says a larger cap is already configured, <code>ze request container restart name NAME</code> applies it and keeps the data. When no larger cap helps, the finding says why and gives <code>ze clear container layer name NAME</code>, which deletes everything the container has written there. Volume: <code>set container instance NAME volume VOLUME size &lt;SIZE&gt;</code></td>
+</tr>
+<tr>
+<td><code>container-port-blocked</code></td>
+<td>798</td>
+<td><code>doctor-container-port-blocked</code></td>
+<td>warning</td>
+<td>Forward-hook drop chain blocks a published port</td>
+<td><code>set firewall ...</code> term lines printed by the finding</td>
+</tr>
+<tr>
+<td><code>container-quota</code></td>
+<td>791 (post-config)</td>
+<td><code>doctor-container-kernel-quota-unavailable</code>, <code>doctor-container-kernel-quota-unknown</code></td>
+<td>error / warning</td>
+<td>Enabled container configured on a kernel without <code>CONFIG_QUOTA</code> (<code>/proc/sys/fs/quota</code>) or when <code>/proc/sys/fs</code> cannot be read</td>
+<td>Run on a kernel built with <code>CONFIG_QUOTA</code></td>
+</tr>
+<tr>
+<td><code>container-storage-quota</code></td>
+<td>792 (post-config)</td>
+<td><code>doctor-container-storage-quota-unavailable</code>, <code>doctor-container-storage-quota-unknown</code></td>
+<td>error / warning</td>
+<td>Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read)</td>
+<td><code>export ZE_DATA_DIR=&lt;ext4-with-prjquota&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>ze show diagnostic &lt;code&gt;</code> for the full explanation of any code. For
+runtime checks (<code>container-out-of-memory</code>, <code>container-process-limit</code>,
+<code>container-stop-killed</code>, <code>container-cleanup-incomplete</code>), store checks
+(<code>container-store</code>), and network checks (<code>799</code>–<code>805</code>), see
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/doctor-and-health-checks.md" target="_blank" rel="noopener">Doctor and Runtime Health Checks</a>.</p>
+<h2 id="prometheus-metrics">Prometheus metrics</h2>
+<p>When <code>telemetry prometheus enabled true</code> is configured, the <code>container</code> plugin
+exports twelve metrics (seven instance metrics and five shell session metrics):</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_container_instances</code></td>
+<td>gauge</td>
+<td><code>state</code></td>
+<td>Count of configured containers in each of the six states (0 for unused states)</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_running</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td><code>1</code> while the container is <code>running</code>, <code>0</code> otherwise</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_restarts_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total automatic restarts after the first start</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_last_exit_status</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td>Last exit code, or <code>128 + signal</code> when ended by a signal (deleted when unset)</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_oom_kills_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Cumulative cgroup v2 <code>memory.events</code> <code>oom_kill</code> count for the instance</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_healthy</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td><code>1</code> when health status is <code>healthy</code>, <code>0</code> when <code>health-check</code> is configured and status is <code>starting</code>, <code>unhealthy</code>, or not running</td>
+</tr>
+<tr>
+<td><code>ze_container_instance_health_checks_total</code></td>
+<td>counter</td>
+<td><code>name</code>, <code>result</code></td>
+<td>Total completed health-check probes by outcome (<code>healthy</code>, <code>unhealthy</code>, <code>timeout</code>, <code>error</code>)</td>
+</tr>
+<tr>
+<td><code>ze_container_shell_sessions_open</code></td>
+<td>gauge</td>
+<td><code>name</code></td>
+<td>Currently open shell sessions for the container</td>
+</tr>
+<tr>
+<td><code>ze_container_shell_sessions_started_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total shell sessions started for the container</td>
+</tr>
+<tr>
+<td><code>ze_container_shell_sessions_ended_total</code></td>
+<td>counter</td>
+<td><code>reason</code></td>
+<td>Total shell sessions ended across containers, by end reason</td>
+</tr>
+<tr>
+<td><code>ze_container_shell_bytes_in_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total input bytes relayed into shell sessions for the container</td>
+</tr>
+<tr>
+<td><code>ze_container_shell_bytes_out_total</code></td>
+<td>counter</td>
+<td><code>name</code></td>
+<td>Total output bytes relayed out of shell sessions for the container</td>
+</tr>
+</tbody>
+</table>
+<p>Per-instance series are deleted when a container leaves the configuration.
+<code>ze_container_instance_healthy</code> and all four
+<code>ze_container_instance_health_checks_total{name,result}</code> series are also deleted
+when <code>health-check</code> is removed on reload.</p>
+<h2 id="mapping-from-a-common-router-container-model">Mapping from a common router container model</h2>
+<p>If you already know an established router OS container model, use these Ze
+spellings:</p>
+<table>
+<thead>
+<tr>
+<th>Common router concept</th>
+<th>Ze equivalent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Named container list</td>
+<td><code>container instance &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>Disable flag (no value)</td>
+<td><code>enabled false</code> (positive boolean, default <code>true</code>)</td>
+</tr>
+<tr>
+<td>Command string + arguments string</td>
+<td><code>entrypoint</code> and <code>argument</code> ordered word lists</td>
+</tr>
+<tr>
+<td>Environment variable list</td>
+<td><code>environment &lt;NAME&gt; value &lt;text&gt;</code> or <code>environment &lt;NAME&gt; secret &lt;text&gt;</code></td>
+</tr>
+<tr>
+<td>Hostname</td>
+<td><code>hostname</code> (defaults to instance name)</td>
+</tr>
+<tr>
+<td>Restart policy with bare negative word</td>
+<td><code>restart never | on-failure | always</code> (default <code>on-failure</code>)</td>
+</tr>
+<tr>
+<td><code>0</code> meaning unlimited memory/CPU/shm</td>
+<td>Not accepted; every limit has a positive range and default</td>
+</tr>
+<tr>
+<td>Decimal CPU cores string</td>
+<td><code>cpu</code> integer percent of one core (<code>150</code> = 1.5 cores, default <code>100</code>)</td>
+</tr>
+<tr>
+<td>Auto-generated MAC keyword rewritten at commit</td>
+<td>Omit <code>mac-address</code>; Ze derives a stable address and never edits config</td>
+</tr>
+<tr>
+<td>External log backend names</td>
+<td><code>log buffer | system | none</code> (default <code>buffer</code>)</td>
+</tr>
+<tr>
+<td>Host-path bind-mounted volume</td>
+<td>Ze-managed <code>volume &lt;name&gt; { destination &lt;path&gt;; read-only &lt;bool&gt;; }</code></td>
+</tr>
+<tr>
+<td>Published port source/destination words</td>
+<td><code>public-port</code>, <code>public-address</code>, <code>container-port</code></td>
+</tr>
+<tr>
+<td>Always-on outbound NAT</td>
+<td><code>masquerade</code> boolean (default <code>true</code>)</td>
+</tr>
+<tr>
+<td>Unverified TLS flag for registry</td>
+<td>Not offered; use <code>transport http</code> or <code>trust-anchor &lt;pki-ca&gt;</code></td>
+</tr>
+<tr>
+<td>All-privileges flag</td>
+<td>Not offered; grant individual <code>capability</code>, <code>host-namespace</code>, or <code>device</code> items</td>
+</tr>
+<tr>
+<td>Pull image command</td>
+<td><code>create container image reference &lt;ref&gt;</code></td>
+</tr>
+<tr>
+<td>Show container detail command</td>
+<td><code>show container list | limit name &lt;name&gt; | extensive</code></td>
+</tr>
+<tr>
+<td>Show / follow container logs</td>
+<td><code>show container log | limit name &lt;name&gt;</code> / <code>monitor container log | limit name &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>Remove unused images</td>
+<td><code>delete container image all</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Reader paths</h2>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to the guide map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../quickstart/">
+                        <span class="page-sidebar-link-label">Quickstart</span>
+                        <small>Start from a minimal working setup.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ai-agent/">
+                        <span class="page-sidebar-link-label">Use Ze with an AI agent</span>
+                        <small>Let Claude Code or Codex drive Ze for you.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ubuntu-build-install/">
+                        <span class="page-sidebar-link-label">Build on Ubuntu</span>
+                        <small>Install Ze, create the store, and start SSH.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Debug by symptom when something is wrong.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">SSH and RBAC</span>
+                        <small>Set up operator accounts and profiles.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/command-equivalents/">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Compare Ze commands with familiar NOS syntax.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

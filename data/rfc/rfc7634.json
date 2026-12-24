@@ -2,19 +2,19 @@
   "stem": "rfc7634",
   "title": "ChaCha20, Poly1305, and Their Use in the Internet Key Exchange Protocol (IKE) and IPsec",
   "walked": true,
-  "requirements": 5,
+  "requirements": 6,
   "implementer": "mixed",
   "implemented": true,
   "must": {
-    "total": 2,
-    "kept": 2,
+    "total": 3,
+    "kept": 3,
     "ze-proven": 1,
-    "os-verified": 0,
-    "os-gap": 1,
+    "os-verified": 1,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 0,
+    "not-built": 1,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,7 +31,10 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
+    "os": 1,
     "unit": 1
   },
-  "unmet": []
+  "unmet": [
+    "RFC7634-3-2"
+  ]
 }

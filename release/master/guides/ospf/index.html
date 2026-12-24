@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>OSPF - Ze</title>
+        <meta name="description" content="Ze documentation: guide/ospf.md" />
+        <meta property="og:title" content="OSPF - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/ospf.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="OSPF - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/ospf.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/ospf/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/ospf/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../../../assets/vendor/asciinema-player.css" />
+        <script src="../../../../assets/vendor/asciinema-player.min.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="ospf">OSPF</h1>
+    <p>Ze includes an experimental native OSPF engine under the <code>ospf</code> config root. The same engine drives OSPFv2 for IPv4 and OSPFv3 for the <code>address-family ipv6</code> subsection: interface and neighbor state, LSDB flooding, SPF, ABR/NSSA policy, redistribution, and route installation are shared; the wire codec, raw transport, and prefix strategy are address-family specific.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#check-a-lab-adjacency">Check a lab adjacency</a></li>
+<li><a href="#how-ospf-selects-routes">How OSPF selects routes</a>
+<ol>
+<li><a href="#filtering-what-ospf-installs">Filtering what OSPF installs</a></li>
+</ol></li>
+<li><a href="#interface-network-types">Interface network types</a></li>
+<li><a href="#unnumbered-point-to-point-interfaces">Unnumbered point-to-point interfaces</a></li>
+<li><a href="#interface-cost">Interface cost</a></li>
+<li><a href="#multiple-address-families-rfc-5838">Multiple address families (RFC 5838)</a></li>
+<li><a href="#as-external-routes-and-redistribution">AS-External routes and redistribution</a></li>
+<li><a href="#stub-and-nssa-areas">Stub and NSSA areas</a></li>
+<li><a href="#virtual-links">Virtual links</a></li>
+<li><a href="#ospfv3-link-lsas">OSPFv3 Link-LSAs</a></li>
+<li><a href="#opaque-lsas-rfc-5250">Opaque LSAs (RFC 5250)</a></li>
+<li><a href="#traffic-engineering-rfc-3630-rfc-5392">Traffic Engineering (RFC 3630, RFC 5392)</a></li>
+<li><a href="#router-information-rfc-7770">Router Information (RFC 7770)</a></li>
+<li><a href="#extended-prefixlink-attributes-rfc-7684">Extended Prefix/Link Attributes (RFC 7684)</a></li>
+<li><a href="#bgp-link-state-export">BGP Link-State export</a></li>
+<li><a href="#segment-routing-rfc-8665-rfc-8666">Segment Routing (RFC 8665, RFC 8666)</a></li>
+<li><a href="#fast-reroute-lfa-and-ti-lfa-rfc-5286">Fast reroute: LFA and TI-LFA (RFC 5286)</a></li>
+<li><a href="#graceful-restart-rfc-3623-rfc-5187">Graceful Restart (RFC 3623, RFC 5187)</a></li>
+<li><a href="#multi-instance-rfc-6549">Multi-Instance (RFC 6549)</a></li>
+<li><a href="#authentication">Authentication</a></li>
+<li><a href="#ospfv3-ipsec-rfc-4552">OSPFv3 IPsec (RFC 4552)</a></li>
+<li><a href="#operational-commands">Operational Commands</a>
+<ol>
+<li><a href="#routes">Routes</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<p>OSPF runs in the default instance only. Ze refuses an OSPF interface that a named
+<a href="../network-instances/">network instance</a> lists, and a <code>router-address</code> that only such an
+interface has.</p>
+<h2 id="check-a-lab-adjacency">Check a lab adjacency</h2>
+<p>Use two routers on a dedicated link. Give them distinct router IDs, put both
+ends in the same area and choose the same <a href="#interface-network-types">point-to-point network type</a>.
+For IPv4, check <code>show ospf interface</code> on both ends, then run
+<a href="#operational-commands"><code>show ospf neighbor</code></a> at the Ze prompt. Expect the
+other router's ID in Full state on that link.</p>
+<p>If there is no neighbor, check the <a href="../production-diagnostics/#10-interface-down-link-flap">link state</a>,
+area and hello timers on both ends. To finish, remove the lab interface from
+OSPF on both routers or <a href="../config-editor/#rollback">restore their previous configurations</a>.
+Check that the lab neighbor disappears.</p>
+<h2 id="how-ospf-selects-routes">How OSPF selects routes</h2>
+<p>SPF builds one graph per area from Router-LSAs and Network-LSAs, enforces the RFC 2328 two-way check, derives next-hops from Router-LSA link data, merges equal-cost next-hops, and inserts one <code>locrib.Path</code> per next-hop, which the Loc-RIB ranks at the OSPF distance <code>rib { distance { ospf } }</code> declares (default 110). The kernel FIB path is Loc-RIB -&gt; sysrib -&gt; fibkernel, not redistribution events.</p>
+<p>ABR support treats a router as area-border only when it is active in the backbone and at least one other area. It originates Type 3 Summary-Network LSAs and Type 4 Summary-ASBR LSAs, applies configured area ranges with optional cost or <code>not-advertise</code>, withdraws stale self-originated summaries, accepts backbone summaries when calculating on an ABR, and computes inter-area costs as cost-to-advertising-ABR plus the summary metric.</p>
+<p>Neighbor changes queue self-LSA origination on the engine's maintenance worker.
+Hello processing can therefore continue while that worker reads live interface
+addresses and link speeds. Changes during an active pass queue another pass;
+MinLSInterval still limits publication, and the maintenance timer retries it.</p>
+<h3 id="filtering-what-ospf-installs">Filtering what OSPF installs</h3>
+<p><code>ospf filter import</code> judges each route SPF installs before the Loc-RIB selects
+it; the LSDB is never filtered. Each installed path carries its OSPF path type
+(<code>intra-area</code>, <code>inter-area</code>, <code>external-1</code>, <code>external-2</code>, and <code>nssa-1</code> or
+<code>nssa-2</code> for a route from a Type-7 LSA) and, for an external route, its tag.
+An OSPFv2 external route always carries the External Route Tag of its LSA. An
+OSPFv3 one carries a tag only when its LSA sets the T bit (RFC 5340 Appendix
+A.4.7). A rule in an import statement can match <code>route-type</code> or <code>tag</code> in
+its <code>when</code> block and set the distance in its <code>set</code> block. See
+<a href="../route-policy/">Route Policy at the Loc-RIB</a>.</p>
+<h2 id="interface-network-types">Interface network types</h2>
+<p>Each interface selects an RFC 2328 / RFC 5340 network type with <code>network-type</code>, in
+both families (the IPv6 <code>address-family ipv6</code> interface omits <code>loopback</code>):</p>
+<ul>
+<li><code>broadcast</code> (default): elects a DR/BDR, sends Hellos and floods to the all-routers
+multicast group, and the DR originates the Network-LSA.</li>
+<li><code>point-to-point</code>: no DR; one adjacency; a per-neighbor Router-LSA link.</li>
+<li><code>nbma</code> (non-broadcast multi-access): a multi-access link with no all-routers
+multicast. Ze discovers peers only through a per-interface <code>nbma-neighbor</code> list
+(IPv4 keyed by <code>address</code>; IPv6 keyed by <code>router-id</code> with an optional <code>link-local</code>),
+unicasts Hellos to each configured neighbor at <code>hello-interval</code>, and polls silent
+neighbors at the slower <code>poll-interval</code> (default 120 s, the RFC 2328 App C.5 Attempt
+state). A DR/BDR is elected over the eligible (priority &gt; 0) configured neighbors
+using the same election as broadcast, and the DR originates the Network-LSA (IPv4
+Type-2; IPv6 <code>0x2002</code> + the DR Network-Intra-Area-Prefix-LSA). A priority-0 neighbor
+is polled but never elected; when this router becomes DR/BDR it sends that neighbor a
+Start Hello (RFC 2328 sec 9.4 step 6). Flooding on an NBMA interface fans out unicast
+to each Flood-eligible neighbor.</li>
+<li><code>point-to-multipoint</code>: treats a multi-access link as a collection of point-to-point
+links. No DR, no Network-LSA; a full adjacency with every reachable neighbor, one
+point-to-point Router-LSA link per Full neighbor, plus a host route for the
+interface's own address so other routers can reach it. IPv4 emits the host route as a
+/32 Router-LSA stub link (mask 255.255.255.255, cost 0); IPv6 emits it as a /128
+prefix with the LA-bit in the Intra-Area-Prefix-LSA (OSPFv3 Router-LSAs are
+address-free). The next-hop resolves to the neighbor's advertised interface address
+(IPv4, RFC 2328 sec 16.1) or link-local (IPv6, RFC 5340 sec 3.8.1). Hellos go to the
+all-routers group (the broadcast variant) or, when an <code>nbma-neighbor</code> list is
+configured, unicast to that list (the non-broadcast variant).</li>
+</ul>
+<p>OSPFv2 stub advertisements include secondary IPv4 prefixes.
+The interface's first IPv4 address still binds the adjacency and DR identity.
+Each topology pass takes the primary address, its mask and secondary prefixes
+from one inventory read. A passive broadcast
+interface advertises subnets at the interface cost. With <code>network-type loopback</code>,
+each usable address is advertised as a /32 host route at metric zero, regardless
+of its kernel prefix length. Host127 addresses, such as Linux's default
+127.0.0.1, are excluded from stub advertisements.</p>
+<p>If a running interface's address inventory cannot be read, OSPF keeps that
+area's last complete Router and Network LSAs and retries. Other areas can
+still publish. The runtime doctor check and active warning identify the
+interface and provide its existing detail command for diagnosis.</p>
+<p>Configured NBMA neighbor and poll state appears in <code>show ospf interface</code>. The
+<code>ze_ospf_nbma_neighbors{interface,af,state}</code>, <code>ze_ospf_nbma_polls_total{interface,af}</code>,
+and <code>ze_ospf_ptmp_host_routes{interface,af}</code> metrics track NBMA/PtMP operation.</p>
+<h2 id="unnumbered-point-to-point-interfaces">Unnumbered point-to-point interfaces</h2>
+<p>An interface can run OSPFv2 without a subnet of its own by borrowing the
+address of another interface, usually the loopback (<code>ipv4 unnumbered</code>, see
+<code>docs/features/interfaces.md</code>). Ze installs the borrowed address as a /32, and
+OSPF treats a point-to-point interface whose IPv4 address is a /32 as
+unnumbered (RFC 2328 Section 8.1):</p>
+<table>
+<thead>
+<tr>
+<th>Behavior</th>
+<th>Unnumbered</th>
+<th>Numbered point-to-point</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IP source of OSPF packets</td>
+<td>the borrowed donor address</td>
+<td>the interface address</td>
+</tr>
+<tr>
+<td>Hello Network Mask</td>
+<td>0.0.0.0 (Section 9.5)</td>
+<td>the interface mask</td>
+</tr>
+<tr>
+<td>Router-LSA Type 1 Link Data</td>
+<td>the interface's ifIndex (Section 12.4.1.1)</td>
+<td>the interface address</td>
+</tr>
+<tr>
+<td>Router-LSA stub link</td>
+<td>none: the donor interface advertises the address</td>
+<td>the interface subnet</td>
+</tr>
+<tr>
+<td>SPF next hop</td>
+<td>the Full neighbor's Hello source on that interface, or the one recorded while Ze helps it restart</td>
+<td>the neighbor's Link Data address</td>
+</tr>
+<tr>
+<td>Kernel route</td>
+<td><code>via &lt;neighbor donor address&gt; dev &lt;interface&gt; onlink</code></td>
+<td><code>via &lt;neighbor address&gt; dev &lt;interface&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>The commit is refused when OSPF runs on an unnumbered unit with any network
+type other than <code>point-to-point</code>, because a /32 gives a broadcast or NBMA
+election no subnet to share.</p>
+<p>The route through an unnumbered neighbor names the neighbor's donor address as
+gateway, with the device and the kernel <code>onlink</code> flag, which is the form FRR
+installs. RFC 2328 Section 16.1.1 requires no next-hop address on a
+point-to-point link. A route with a device and no gateway works on
+a true point-to-point device but, on Ethernet, needs proxy-ARP on the neighbor,
+so Ze uses the on-link gateway. A fast-reroute alternate (LFA or TI-LFA) across
+an unnumbered link carries its device and the same flag.</p>
+<p>A donor that goes down, or loses the borrowed address, takes the link out of
+OSPF: iface removes the /32, and OSPF closes the interface's socket when an
+IPv4 address leaves it, then re-opens it only while the device still holds an
+IPv4 address. The interface stays down (no Hellos, adjacencies torn down) until
+the donor recovers and iface restores the /32. The same rule re-binds a
+numbered interface that loses one of several IPv4 addresses, at the cost of one
+adjacency flap. The address event names the OS device, so the interface name in
+the OSPF config must be the OS device name for this to fire; the periodic
+30-second rescan re-opens an interface whose address came back either way.</p>
+<p>The donor must run OSPF too, usually as a passive interface, because the
+unnumbered link advertises no route to the borrowed address. <code>ze doctor</code> warns
+with <code>doctor-ospf-unnumbered-donor-absent</code> when it does not, and prints the two
+<code>set ospf interfaces interface &lt;donor&gt; ...</code> commands that add it.</p>
+<p>Reverse-path filtering decides whether the first Hellos arrive. A neighbor's
+Hellos come from its donor address, and until OSPF learns a route to that
+address the kernel finds none. Linux, strict (<code>rp_filter</code> 1) or loose (2),
+drops a packet whose source it has no route back to at all, so a router whose
+only routes left with the subnet never hears its neighbor, and never learns
+the route that would admit it. The kernel applies the larger of the <code>all</code>
+value and the device's own
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/linux-limitations.md#ll-ipv4-conf-all-wins" target="_blank" rel="noopener">LL-IPV4-CONF-ALL-WINS</a>),
+so keep <code>rp_filter</code> at 0 on both <code>all</code> and the
+unnumbered device, or keep a route that covers the neighbor's donor (a default
+route out of the link does). The FRR interop scenario
+<code>ospf-p2p-unnumbered-frr</code> keeps such a default route on the FRR side.</p>
+<p>A Linux guest test, <code>TestOSPFUnnumberedSourcesFromDonorAddress</code>, opens an
+unnumbered device that holds only the borrowed /32 and shows the neighbor
+receives OSPF packets whose IP source is the donor address, as RFC 2328
+Section 8.1 asks; <code>TestOSPFRefusesDeviceWithoutRouterAddress</code> shows a router
+with no IPv4 address at all opens no OSPF interface.</p>
+<h2 id="interface-cost">Interface cost</h2>
+<p>The cost an interface advertises in its Router-LSA link is the <code>cost</code> leaf when the interface sets one. An interface that sets none is priced by the auto-cost convention: <code>reference-bandwidth</code> divided by the speed of the link, both in Mbit/s. Under the default reference bandwidth of 100000 a 10 Gbit/s link costs 10, a 1 Gbit/s link costs 100 and a 100 Mbit/s link costs 1000, so a faster path wins with no per-interface configuration. Raise <code>reference-bandwidth</code> to spread the costs of a fast network further apart; lower it to compress them.</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1
+    reference-bandwidth 400000
+    areas { area 0.0.0.0 { area-type normal; } }
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+        }
+        interface eth1 {
+            area 0.0.0.0
+            cost 5
+        }
+    }
+}
+</code></pre>
+<p>The quotient is clamped to the range a Router-LSA link metric carries, 1 to 65535: RFC 2328 Appendix C.3 states that the interface output cost "must always be greater than 0", and the wire field is two octets wide. A link at or above the reference bandwidth therefore costs 1, and a link slow enough to exceed 65535 is capped there.</p>
+<p>The speed comes from the kernel, and which devices answer is the kernel's decision: a loopback, a dummy and a tunnel report none, a bridge and any link with no carrier report a negative speed, and a veth reports 10000 because its driver declares 10 Gbit/s. An interface with no reported speed costs 1, which is what Ze advertised for every unconfigured interface before auto-cost existed. Set <code>cost</code> on it to price it deliberately. The speed is read again on each origination pass rather than cached, so a link that renegotiates re-prices itself on the next pass. The same cost is what <code>show ospf interface</code> reports, what an LDP-IGP sync hold-down raises to <code>65535</code>, and what the RFC 3630 TE metric falls back to when <code>te-metric</code> is unset.</p>
+<p>Changing <code>reference-bandwidth</code>, or adding, changing, or removing an interface's <code>cost</code> leaf, preserves established adjacencies in every address family. Removing <code>cost</code> restores auto-cost from the current reference bandwidth and link speed. Ze re-prices each interface in place and requests self-LSA origination at the commit. If MinLSInterval prevents publication, the maintenance timer retries after the interval, including on passive-only and loopback-only routers. A new router ID or an area-type change that changes the E-bit or N-bit still restarts the affected interfaces. Other restart boundaries inside an interface block, including area, network type, timers, and authentication, remain unchanged.</p>
+<p><code>reference-bandwidth</code> is one router-wide number. Every OSPFv3 address family under <code>address-family</code> prices a link exactly as the IPv4 family does, and no address family carries a reference bandwidth of its own, so one physical link never advertises two costs.</p>
+<p>Three conditions report no speed for any interface, not only for one device. A VPP interface has no <code>/sys/class/net</code> entry, so the VPP backend answers 0 for every interface. A host that is not Linux runs the stub backend, which answers 0 for every interface. Ze itself answers 0 when no interface backend is loaded. Auto-cost prices nothing under these three conditions, and every interface with no <code>cost</code> leaf costs 1. Set <code>cost</code> on each interface you must price there.</p>
+<h2 id="multiple-address-families-rfc-5838">Multiple address families (RFC 5838)</h2>
+<p>The OSPFv3 (IPv6) family carries several address families over one link, each as a separate
+OSPFv3 instance distinguished by its <strong>Instance ID range</strong> (RFC 5838 §2.1): IPv6-unicast
+0-31, IPv6-multicast 32-63, IPv4-unicast 64-95, IPv4-multicast 96-127. Configure each under
+<code>ospf { address-family { &lt;af&gt; { instance-id N; areas {...} interfaces {...} } } }</code>, where
+<code>&lt;af&gt;</code> is <code>ipv6-unicast</code> (or the bare <code>ipv6</code>), <code>ipv6-multicast</code>, <code>ipv4-unicast</code>, or
+<code>ipv4-multicast</code>. The Instance ID must fall inside the chosen AF's range or the config is
+rejected. Each configured AF runs its own engine instance with a private LSDB, neighbor
+table, SPF, and Loc-RIB install family (IPv6-unicast routes install into <code>family.IPv6Unicast</code>,
+IPv4-unicast into <code>family.IPv4Unicast</code>, etc.).</p>
+<p>A router running more than one address family sets the <strong>AF-bit</strong> (RFC 5838 §2.4) in its
+Hello and DD Options. A non-default AF requires the AF-bit to form an adjacency (§2.5); the
+default IPv6-unicast AF ignores a missing AF-bit for backward interoperability (§2.6), so a
+lone IPv6-unicast instance keeps the same on-wire bytes as before and peers with a legacy
+FRR <code>ospf6d</code>. IPv4-over-OSPFv3 (Instance ID 64-95) carries a 0-32-bit IPv4 prefix in a single
+32-bit word (§2.7) and takes its next hop from the IPv4 address in the leading 32 bits of the
+neighbor's Link-LSA (§2.5). <code>show ospf ipv6</code> lists each running AF instance with its address
+family and Instance ID.</p>
+<p>Every other <code>show ospf ipv6</code> view answers for each running address family: <code>neighbor</code>,
+<code>neighbor detail</code>, <code>interface</code>, <code>interface detail</code>, <code>spf</code>, <code>spf detail</code>,
+<code>graceful-restart</code>, <code>segment-routing</code> and the <code>database</code> views. Each row, or each database
+record, carries the <code>address-family</code> and <code>instance-id</code> of the instance it came from. Each of
+these views declares the two as its leading columns, so <code>| table</code> and <code>| text</code> show them
+first and the row's other keys after them in name order; <code>| json</code> and <code>| yaml</code> sort every
+key by name, as for any command. Add <code>address-family &lt;af&gt;</code> to read one instance only:</p>
+<pre><code>show ospf ipv6 neighbor
+show ospf ipv6 neighbor | limit address-family ipv4-unicast
+show rib ospf | limit family ipv4/unicast
+</code></pre>
+<p>The routes each address family computed are rows of <code>show rib ospf</code> (see
+<a href="#routes">Routes</a>): each row names the canonical family the address family installs
+into (<code>ipv6/unicast</code>, <code>ipv6/multicast</code>, <code>ipv4/unicast</code>, <code>ipv4/multicast</code>), and its
+<code>attributes</code> carry <code>version</code> 3 and the instance's <code>instance-id</code>, so a row of the
+IPv4-unicast instance at Instance ID 64 reads <code>ipv4/unicast</code> with <code>instance-id</code> 64. The keyword
+takes exactly the four names <code>ipv6-unicast</code>, <code>ipv6-multicast</code>, <code>ipv4-unicast</code> and
+<code>ipv4-multicast</code>, on every view and on <code>debug ipv6 ospf inject lsa</code>: the bare <code>ipv6</code> the
+config accepts is refused there, with the four names. An address
+family that is not running is refused with the running ones and the command that lists
+them, <code>show ospf ipv6 instance</code>. With no OSPFv3 address family configured, the list views
+answer an empty list and the database views the empty <code>ipv6-unicast</code> record. The two
+segment-routing views (<code>show ospf ipv6 segment-routing</code> and <code>show ospf ipv6 database segment-routing</code>) are the exception: they answer one record, the IPv6 Segment Routing state
+of the OSPFv2 Router ID, which belongs to no OSPFv3 instance and so carries neither
+<code>address-family</code> nor <code>instance-id</code>.</p>
+<h2 id="as-external-routes-and-redistribution">AS-External routes and redistribution</h2>
+<p>A router becomes an AS Boundary Router (ASBR) when it originates external LSAs, either by redistributing routes from another protocol or through <code>default-information originate</code>. OSPFv2 uses Type 5 AS-External-LSAs; OSPFv3 uses AS-External-LSAs (<code>0x4005</code>) in normal areas and NSSA-LSAs (<code>0x2007</code>) in attached NSSA areas. An OSPFv2 router that originates an AS-scope Type 11 opaque LSA (for example Router Information or Traffic Engineering flooded AS-wide) is also an ASBR (RFC 5250 Section 5), because routers in other areas track that LSA's originator through its ASBR routing table entry and ignore the LSA without one. The ASBR sets the E-bit in its Router-LSA; the ABR and ASBR roles are independent. AS-scoped Type 5 / <code>0x4005</code> LSAs live in the AS-wide store, separate from per-area LSDBs.</p>
+<p>Write one <code>import</code> per source. For example,
+<code>redistribute { destination ospf { import connected; import static; import bgp; } }</code>
+injects each accepted route as an external LSA in the configured address family.
+To export OSPF routes into BGP, use <code>redistribute { destination bgp { import ospf; } }</code>.
+OSPF ignores imports from itself to prevent loops.</p>
+<p>The <code>ospf filter export</code> chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A <code>statement</code> rule on the chain sets the metric (<code>set metric</code>, 0 to 16777215), the metric type (<code>set metric-type type-1</code> for E1, <code>type-2</code> for E2) and the External Route Tag (<code>set tag</code>) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's <code>set metric</code>, else metric 20, type-2, and its tag, which is the import chain's <code>set tag</code>, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.</p>
+<pre><code class="language-ze">policy {
+    statement ospf-export-policy {
+        rule connected-e1 {
+            when {
+                protocol [ connected ];
+            }
+            set {
+                metric 30;
+                metric-type type-1;
+            }
+            action next;
+        }
+        rule default-tag {
+            when {
+                tag [ 0 ];
+            }
+            set {
+                tag 7;
+            }
+            action continue;
+        }
+    }
+}
+ospf {
+    router-id 10.0.0.1;
+    filter {
+        export {
+            filters [ ospf-export-policy ];
+            final accept;
+        }
+    }
+}
+</code></pre>
+<p>The <code>ospf redistribute &lt;source&gt;</code> list holds only <code>nssa-propagate</code>. The metric, metric type and tag of a redistributed route are set by a <code>statement</code> rule matching <code>protocol [ &lt;source&gt; ]</code> on the export chain. A tag meant only for a route that carries none goes in a subsequent rule matching <code>tag [ 0 ]</code> (using <code>action next;</code> on the earlier rule so both rules run).</p>
+<p>A reload that changes the export chain judges the routes OSPF already holds again: a route the new chain rejects has its AS-external LSA flushed, a route it now accepts is originated, and a changed metric, metric type or tag re-originates the LSA with them. A reload that fails, in OSPF or in another plugin, restores the previous OSPF interfaces, costs, instances, address families and export chain. OSPF judges its retained routes against that restored chain again. A failure to restore the engines is reported to the daemon for recovery.</p>
+<p>The <code>redistribute</code> block is the whole configuration. It needs no <code>bus</code> endpoint
+block and no per-peer <code>bus</code> wiring. <code>import bgp</code> names the daemon's own Loc-RIB,
+and BGP peers feed it via the bus defaults. See
+<a href="../redistribution/">Route Filters and Redistribution</a>, "Route Redistribution".</p>
+<p>Received external LSAs are resolved by the external SPF stage, which runs after the intra-area and inter-area route tables are built. Each external is resolved against its ASBR (or a non-zero forwarding address, re-resolved through the route table; unreachable externals are skipped). Type 1 (E1) cost is the distance to the forwarding target plus the advertised metric; type 2 (E2) cost is the advertised metric only, tie-broken by the forwarding distance. A type 1 external always wins over a type 2 regardless of cost, and any external ranks below an intra-area or inter-area route for the same prefix. The winning path installs as one <code>locrib.Path</code>, ranked at the declared OSPF distance (default 110).</p>
+<p><code>default-information originate</code> advertises a default route: <code>0.0.0.0/0</code> as an OSPFv2 Type 5 AS-External-LSA, and <code>::/0</code> as an OSPFv3 AS-External-LSA, whose LS Type is <code>0x4005</code> rather than <code>0x0005</code> (RFC 5340 Section 4.4.3.6). The two numbers are not interchangeable and the wrong one fails quietly: RFC 5340 Appendix A.4.2.1 reads <code>0x0005</code> as U=0 with S2S1=00, which is link-local scope, so a v2-numbered default floods to the directly attached routers and no further. With <code>always</code> it originates unconditionally; otherwise it originates only while a non-OSPF default route exists in the Loc-RIB (OSPF's own default does not satisfy the condition). The engine re-evaluates the condition at config-apply and live on Loc-RIB default-route changes, withdrawing the LSA when the condition lapses.</p>
+<h2 id="stub-and-nssa-areas">Stub and NSSA areas</h2>
+<p>A stub area (<code>area-type stub</code>) carries no AS-External information: the E-bit is clear in every Hello and Router-LSA originated within it (a Hello whose E-bit does not match is dropped and no adjacency forms), Type 4 ASBR-Summary and Type 5 AS-External LSAs are neither accepted from nor flooded into the area, and each attached ABR injects a single Type 3 default (<code>0.0.0.0/0</code>; OSPFv3 injects the equivalent <code>::/0</code> as an Inter-Area-Prefix-LSA) at the configured <code>default-cost</code>. A totally-stubby area (<code>no-summary true</code>) additionally suppresses every inter-area Type 3 summary except that default, so a spoke holds only intra-area routes plus one default.</p>
+<p>An NSSA (<code>area-type nssa</code>, RFC 3101) is stub-like but permits local external redistribution. The N-bit must match between neighbors. The E-bit stays clear. An NSSA ASBR originates Type 7 LSAs for redistributed routes.</p>
+<p>Per-source redistribution controls the Type-7 P-bit with <code>nssa-propagate true</code>;
+without it the P-bit is clear (RFC 3101 Appendix D). A router also originating
+a Type-5 copy clears the Type-7 P-bit. A requested P-set advertisement requires
+a usable forwarding address; losing that address withdraws it. Interface
+down/up and maintenance reconciliation replay retained import intent with live
+interface state, preserving the prefix identity, metric and tag. Withdrawn
+imports are not replayed.</p>
+<p>Every NSSA border router originates a default into each directly attached NSSA, in both address families and with no operator leaf to enable it (RFC 3101 §2.4). A regular NSSA gets a P-clear Type 7 default: an OSPFv2 Type 7 LSA, or the OSPFv3 NSSA-LSA (<code>0x2007</code>) that carries the P-bit in its prefix options rather than in the LSA header. A no-summary NSSA gets the default through the summary path instead, as an OSPFv2 Type 3 summary-LSA or the OSPFv3 <code>::/0</code> Inter-Area-Prefix-LSA, and gets no Type 7 default at all (RFC 3101 §2.7). In both address families the border router rejects received Type 7 defaults when the P-bit is clear or summary import is disabled; a router that is not an NSSA border router installs them.</p>
+<p>An internal NSSA router can originate a P-set default with <code>nssa { default-originate true }</code> when it has a usable forwarding address. The leaf is an internal-router setting: a border router originates its default anyway, so the leaf changes nothing there, and it is inert in a no-summary NSSA because RFC 3101 §1.3 makes an internal router's Type 7 default and the no-summary option mutually exclusive.</p>
+<p>Among the ABRs attached to an NSSA, a <code>candidate</code> translates unless another ABR of the NSSA, reachable over the NSSA and as an ASBR over the backbone or a regular area, has a higher Router ID or is an <code>always</code> translator (RFC 3101 §3.1). The role is configurable per area (<code>nssa { translate-role candidate|always|never }</code>), with a <code>stability-interval</code> for handover. A <code>never</code> ABR does not translate, but its Router ID still counts: when it has the highest Router ID, no candidate translates, so set <code>always</code> on the router that must translate. The translator re-originates a P-set, nonzero-forwarding-address Type 7 as a Type 5, preserving the forwarding address, metric and tag. External route selection compares E1/E2 type and cost first. Only equivalent advertisements sharing a nonzero forwarding address use the §2.5(6) tie-break: P-set Type 7, then Type 5, then the higher advertising Router ID.</p>
+<p>Type-7 routes require the advertising ASBR to be reachable inside the
+originating NSSA, even when a forwarding address is present. Their nonzero
+forwarding address must resolve through an intra-area route in that NSSA.
+Type-5 ASBR and forwarding-address resolution use normal areas, not paths
+through an NSSA. SPF retains per-area candidates until these checks complete.</p>
+<p><strong>OSPF as a PE/CE protocol (RFC 4577): CE side only.</strong> Ze runs ordinary OSPF,
+which is all a CE router needs. Section 1 says: "No special procedures are
+needed in the CE router though; CE routers just run whatever OSPF
+implementations they may have." Ze does not implement the PE side: there is no
+VRF or OSPF-domain association, no Domain Identifier, no VPN-IPv4 import or
+export, no DN bit or VPN Route Tag loop prevention, and no sham links. These are
+not built yet; they have not been declined. When deploying Ze as a CE with a
+third-party PE, configure the backbone attachment RFC 4577 §4.1.4 requires,
+directly or by virtual link. The plain-prefix redistribution metric and tag
+settings do not compare VPN domains or generate VPN-IPv4 metadata.</p>
+<h2 id="virtual-links">Virtual links</h2>
+<p>A virtual link (RFC 2328 §15 for IPv4, RFC 5340 §4.2 for IPv6) is a logical unnumbered point-to-point link that belongs to the backbone but runs <em>through</em> a non-backbone, non-stub (for IPv6 also non-NSSA) transit area between two area-border routers. It repairs a partitioned backbone or attaches a remote area to Area 0 when a router has no physical backbone interface. Configure it under the transit area on both endpoints, keyed by the far endpoint's Router ID:</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1
+    interfaces {
+        interface eth0 { area 0.0.0.0; }
+        interface eth1 { area 0.0.0.1; }
+    }
+    areas {
+        area 0.0.0.0 { area-type normal; }
+        area 0.0.0.1 {
+            virtual-link 10.0.0.2 {
+                hello-interval 10
+                dead-interval 40
+                retransmit-interval 5
+                transmit-delay 1
+            }
+        }
+    }
+}
+</code></pre>
+<p>The transit area must be declared and must not be the backbone <code>0.0.0.0</code>, a stub, or (for IPv6) an NSSA; the router must be an area-border router; and <code>remote-router-id</code> must not be this router's own Router ID. These are rejected at config validation. The virtual link's <strong>cost is never configured</strong>: it is the transit area's intra-area SPF path cost to the neighbour, recomputed every SPF run. When the neighbour is reachable in the transit area and the adjacency reaches Full, the endpoint originates the virtual link into its <strong>backbone</strong> Router-LSA (an OSPFv2 Type-4 link record whose Link ID is the neighbour and Link Data is the local transit address; an OSPFv3 <code>RouterLinkTypeVirtual</code> record) and sets the Router-LSA <strong>V-bit in the transit area's Router-LSA</strong> (RFC 2328 §A.4.2 / §16.3 TransitCapability), which drives the far ABR's transit-area Summary-LSA pass. Virtual-link packets are routed across the transit area (IPv4 TTL &gt; 1; IPv6 global source with hop limit &gt; 1), not link-local. Inspect them with <code>show ospf virtual-links</code>. The IPv6 (OSPFv3) family carries its own list under <code>address-family ipv6</code>.</p>
+<p>An OSPFv3 virtual link requires global endpoint addresses. Each endpoint advertises
+one local <code>/128</code> with the LA bit in the transit area's Intra-Area-Prefix-LSA.
+Ze waits until both address advertisements are present and withdraws the virtual
+interface if either disappears. A subnet-only advertisement cannot supply a host
+address. Address changes are reconsidered after every SPF run; unchanged addresses
+and transit costs preserve the adjacency.</p>
+<p>Removing a virtual-link configuration stops its synthetic interface and removes
+its neighbor state. Changing the Hello or dead timer recreates that interface;
+a transit cost change updates the existing interface without restarting it.</p>
+<h2 id="ospfv3-link-lsas">OSPFv3 Link-LSAs</h2>
+<p>OSPFv3 Link-LSAs (<code>0x0008</code>) are stored in a link-scoped LSDB keyed by the receiving interface, not in the area or AS-wide stores. Ze originates one self Link-LSA per active OSPFv3 interface, carrying the interface link-local address and routable IPv6 prefixes, floods it only on that link, and releases the link store when the interface is removed. During database exchange, link-scoped LSAs participate in DD summaries and LS Request lookup using the interface context.</p>
+<h2 id="opaque-lsas-rfc-5250">Opaque LSAs (RFC 5250)</h2>
+<p>Ze implements the OSPFv2 opaque-LSA carrier framework (RFC 5250, which obsoletes RFC 2370) for Traffic Engineering, Router Information, Segment Routing and Grace-LSAs. The carrier provides scope-correct storage and flooding, the Opaque Type / Opaque ID split, O-bit capability negotiation and a consumer registry. Unknown application bodies remain uninterpreted; understood applications can reject malformed LSAs before storage, acknowledgement or flooding.</p>
+<p>The three opaque scopes map onto three stores: a Type 9 link-local opaque LSA lives in the per-interface link store and floods only on its arrival link; a Type 10 area opaque LSA lives in the per-area store; a Type 11 AS-wide opaque LSA lives in a dedicated AS-wide opaque store, parallel to the Type 5 AS-External store, and floods AS-wide but never into a stub or NSSA area. The 32-bit Link State ID splits into an 8-bit Opaque Type (an IANA registry selector) and a 24-bit Opaque ID (an application instance identifier). An opaque LSA never becomes an SPF vertex.</p>
+<p>Opaque capability is negotiated with the O-bit in the OSPF Options field. Enable it with <code>ospf { opaque true }</code>: Ze sets the O-bit in Database Description packets and floods opaque LSAs only to neighbours that also set it in their DD. The O-bit is a DD-only signal, not part of the Hello E/N option match. Received opaque LSAs are stored and re-flooded per scope regardless of the <code>opaque</code> leaf, subject to registered application validation. Disabling the leaf stops advertising opaque capability and originating opaque LSAs. A virtual neighbour's DD omits both Type-5 and Type-11 headers. A received Type-11 opaque LSA is usable only while its originating router is reachable (RFC 5250 §5). Opaque activity is counted by <code>ze_ospf_opaque_lsas{scope,opaque_type}</code>, <code>ze_ospf_opaque_originations_total{opaque_type}</code>, <code>ze_ospf_opaque_received_total{opaque_type,registered}</code>, <code>ze_ospf_opaque_consumer_errors_total{opaque_type}</code>, and <code>ze_ospf_opaque_capable_neighbors{interface}</code>.</p>
+<h2 id="traffic-engineering-rfc-3630-rfc-5392">Traffic Engineering (RFC 3630, RFC 5392)</h2>
+<p>Ze implements the OSPFv2 Traffic Engineering LSA as a consumer of the opaque carrier: it registers Opaque type 1 (RFC 3630 intra-area TE) and Opaque type 6 (RFC 5392 Inter-AS-TE-v2) and codes the TE LSA body (the Router-Address TLV, the Link TLV, and the link sub-TLVs). It requires <code>opaque true</code>. TE is not a routing change: the carrier floods the LSAs by scope, and the parsed topology feeds a passive Traffic Engineering Database (TED) that never triggers SPF (RFC 3630 §1).</p>
+<p>Enable TE per interface with a <code>traffic-engineering</code> block plus a stable TE <code>router-address</code>:</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1
+    opaque true
+    router-address 10.0.0.1
+    areas { area 0.0.0.0 { area-type normal; } }
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+            network-type point-to-point
+            cost 10
+            traffic-engineering {
+                enabled true
+                te-metric 100
+                max-bandwidth 1250000000            # bytes/second
+                max-reservable-bandwidth 1000000000 # bytes/second
+                admin-group 5                        # 32-bit mask, LSB = group 0
+            }
+        }
+    }
+}
+</code></pre>
+<p>Each enabled interface with a usable Link ID (a Full neighbour on point-to-point, a known DR on multi-access) originates one Link TE LSA at a distinct Instance; the Router-Address TLV is advertised once per router at Instance 0. The TE metric is independent of the OSPF cost and defaults to it when unset (RFC 3630 §2.5.5). Bandwidths are carried on the wire as 32-bit IEEE-754 bytes/second and stored as <code>float64</code> in the TED. A link that goes down or is de-configured is MaxAge-withdrawn, and its TED entry is removed.</p>
+<p>An inter-AS TE link (RFC 5392) is a proxied advertisement with no OSPF adjacency on the link. Configure it with an <code>inter-as</code> sub-block; it originates an Opaque-type-6 LSA carrying the Remote AS Number (required) and at least one Remote ASBR ID (IPv4 sub-TLV 22 or IPv6 sub-TLV 24), omitting the Link ID sub-TLV (RFC 5392 §3.2.1). The <code>scope</code> selects the flooding scope per RFC 5392 §3.1.1: <code>area</code> (Type 10) or <code>as</code> (Type 11, AS-wide). A Type-11 inter-AS entry is held usable only while its originator is reachable (RFC 5250 §5).</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1
+    opaque true
+    router-address 10.0.0.1
+    areas { area 0.0.0.0 { area-type normal; } }
+    interfaces {
+        interface eth0 {
+            area 0.0.0.0
+            network-type point-to-point
+            cost 10
+            traffic-engineering {
+                enabled true
+                inter-as {
+                    remote-as 65001
+                    remote-asbr-ipv4 203.0.113.9
+                    scope as        # Type 11 (AS-wide); "area" for Type 10
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>An interface carrying an <code>inter-as</code> block is passive whatever its <code>passive</code> leaf says: Ze sends no Hello and forms no adjacency over an inter-AS link (RFC 5392 §4). The interface stays in area state, so its TE advertisement is originated.</p>
+<p><code>show ospf te-database</code> renders the TED: router addresses and links with their Link ID, local/remote address, link type, TE metric, bandwidths, admin group, and (for inter-AS links) remote AS and ASBR. <code>show ospf database | limit type opaque-area</code> and <code>opaque-as</code> decode any TE LSA body inline. TE activity is counted by <code>ze_ospf_te_lsas{scope,kind}</code>, <code>ze_ospf_te_database_links{area}</code>, <code>ze_ospf_te_originations_total{kind}</code>, <code>ze_ospf_te_received_total{kind,usable}</code>, <code>ze_ospf_te_parse_errors_total{opaque_type}</code>, and <code>ze_ospf_te_unreachable_originators</code>. The read-only TED snapshot is available for a future RSVP-TE admission consumer; CSPF and RSVP-TE signalling are out of scope.</p>
+<h2 id="router-information-rfc-7770">Router Information (RFC 7770)</h2>
+<p>Ze advertises this router's optional capabilities in the Router Information (RI) LSA (RFC 7770, which obsoletes RFC 4970). The RI LSA carries two things this router controls: the Router Informational Capabilities TLV (type 1) and a consumer-neutral hook so a later extension (Segment Routing) can inject its own TLVs into the same LSA. RI is informational only: it never feeds SPF or the route table, so a received RI LSA changes no routing.</p>
+<p>The two address families carry the RI LSA differently but share one body. For OSPFv2 the RI LSA is an Opaque LSA with Opaque type 4 (RI rides the opaque carrier above and requires <code>opaque true</code>); the 24-bit Opaque ID is the RI LSA Instance ID (Instance 0 is LS ID <code>4.0.0.0</code>). For OSPFv3 the RI LSA is a native LSA with function code 12 and the U-bit set (0x800C link, 0xA00C area, 0xC00C AS), so a router that does not understand it still floods it (RFC 5340). Both carriages build the same TLV stream, so the advertised bytes are identical across the two families.</p>
+<p>Enable it with a <code>router-information</code> container. It applies to both address families (a top-level container drives the OSPFv3 family unless that family sets its own):</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1;
+    opaque true
+    router-information {
+        enabled true
+        scope area
+        scope as
+    }
+}
+</code></pre>
+<p>The <code>scope</code> leaf-list selects the flooding scope(s) per RFC 7770 §2.7 (<code>link</code> / <code>area</code> / <code>as</code>); when enabled with no scope listed it defaults to area + AS, matching the common Segment-Routing deployment. When AS scope is chosen and an NSSA is attached, Ze also advertises an area-scoped RI LSA into that NSSA (RFC 7770 §2.7 SHOULD).</p>
+<p>The Router Informational Capabilities TLV is always the first TLV in Instance 0 (RFC 7770 §2.4 MUST) and reflects live engine state, so it cannot advertise a capability the router lacks: bit 0/1 (graceful restart capable / helper) track the GR configuration, bit 2 (stub router) is set when max-metric or <code>ospf drain-on-shutdown</code> is configured (RFC 6987), and bit 3 (traffic engineering) is set when TE is configured (RFC 3630). The bits describe the router in the scope the LSA floods to (RFC 7770 §2.4): graceful restart and stub router are router-wide, while the TE bit follows the scope. An AS-scope RI LSA sets it when any interface runs TE; a TE router address with no TE interface does not set it, because the router then originates no TE LSA anywhere. An area-scope RI LSA sets it only when an interface of that area runs TE, and in the backbone also when TE runs only on inter-AS links, because the TE Router-Address is then advertised there. A link-scope RI LSA sets it when that interface runs TE. The <code>ze_ospf_ri_capability_bits</code> gauge reports the router-wide (AS-scope) word. An empty Functional Capabilities TLV (type 2) is carried as a placeholder (the RFC functional registry is initially empty). A downstream consumer registers additional TLVs; the originator emits them after the type-1 TLV in ascending TLV-type order, and if they overflow one LSA they spill into subsequent Instance IDs (a receiver uses the smallest Instance ID for an unspecified-multi-instance TLV, RFC 7770 §3). A registered builder that panics is isolated and counted, and the RI LSA is still emitted.</p>
+<p><code>show ospf database router-information</code> decodes the stored RI LSAs for both address families into the named capability bits and the TLV list. Its OSPFv3 entries come from every running OSPFv3 address family, each naming its <code>address-family</code> and <code>instance-id</code>; <code>| limit address-family &lt;af&gt;</code> narrows that OSPFv3 part to one family and leaves the OSPFv2 entries whole, and <code>show ospf ipv6 database router-information</code> shows the OSPFv3 entries alone. Both views
+declare <code>af</code>, <code>address-family</code> and <code>instance-id</code> as their leading columns, so <code>| table</code> shows
+those three first, and an OSPFv2 entry leaves the two OSPFv3 cells empty. RI activity is counted by <code>ze_ospf_ri_lsas{af,scope}</code>, <code>ze_ospf_ri_originations_total{af,scope}</code>, <code>ze_ospf_ri_received_total{af}</code>, <code>ze_ospf_ri_tlv_builder_errors_total</code>, and <code>ze_ospf_ri_capability_bits{bit}</code>.</p>
+<h2 id="extended-prefixlink-attributes-rfc-7684">Extended Prefix/Link Attributes (RFC 7684)</h2>
+<p>Ze carries OSPFv2 prefix and link attributes in the Extended Prefix Opaque LSA (Opaque type 7) and Extended Link Opaque LSA (Opaque type 8), as defined by RFC 7684. Their TLV containers hold the prefix or link identity and application sub-TLVs, including Segment Routing attributes when configured. These LSAs do not themselves install IP routes or enter SPF. Origination requires <code>opaque true</code>.</p>
+<p>Origination is off by default and gated per type: <code>ospf { extended-prefix true }</code> originates Extended Prefix Opaque LSAs, <code>ospf { extended-link true }</code> originates Extended Link Opaque LSAs. Reception (decode, store, show) is always on once the plugin is built, regardless of these leaves. The advertised set is derived from the router's authoritative base LSAs, so the Route Type and Link identity correlate with what a peer already sees: each Extended Prefix TLV's Route Type comes from the originating LSA (intra-area from a Router-LSA stub link, inter-area from a self Type-3 summary, AS-external from a self Type-5), and each Extended Link TLV's Link Type / Link ID / Link Data are copied from the matching Router-LSA point-to-point or transit link (RFC 2328 §A.4.2). An Extended Prefix Opaque LSA is flooded at the scope its prefixes require: area (Type 10) for intra-area, inter-area and NSSA-external prefixes (a Type 7 route lives inside its NSSA, which no Type 11 LSA enters, RFC 5250 Section 3), AS (Type 11) for AS-external prefixes; an Extended Link Opaque LSA is always area-scoped (RFC 7684 §3) and carries exactly one Extended Link TLV (§3.1 SHALL: one link per LSA, for fine-grained change handling). An ABR sets the A-Flag (0x80) on an inter-area prefix locally connected in another area, and preserves the N-Flag (0x40) when a host prefix is propagated between areas, whether the prefix is its own or another router advertised it with N in another area (§2.1). A prefix or link that disappears is MaxAge-withdrawn.</p>
+<p>On receipt, Ze validates top-level TLVs and nested sub-TLV framing before any LSDB processing. An overrun or trailing fragment shorter than a TLV header makes that LSA malformed: Ze counts and discards it without storage, acknowledgement or reflooding, including self-originated and MaxAge input and when origination is disabled (§5). Valid companion LSAs in the same update are still processed. Unknown opaque applications remain uninterpreted. For valid extended LSAs, the N-Flag is ignored on a non-host prefix (§2.1). When the same prefix appears in multiple Extended Prefix LSAs from one router, the lowest Opaque ID wins (§2); duplicate prefixes within one LSA use the first instance. Applications register sub-TLV codecs through <code>registerPrefixSubTLV</code> / <code>registerLinkSubTLV</code>; unknown sub-TLVs are skipped by Length, and a registered codec panic is recovered and counted.</p>
+<p><code>show ospf database | limit type opaque-area</code> / <code>opaque-as</code> decode the stored Extended Prefix/Link bodies inline (Route Type, prefix, A/N flags, Link Type/ID/Data, and each sub-TLV as type/length/hex or a registered codec's string), not as raw opaque hex. Extended Prefix/Link activity is counted by <code>ze_ospf_ext_prefix_lsas{scope}</code>, <code>ze_ospf_ext_link_lsas</code>, <code>ze_ospf_ext_originations_total{opaque_type}</code>, <code>ze_ospf_ext_malformed_total{opaque_type}</code>, and <code>ze_ospf_ext_subtlv_errors_total{registry}</code>.</p>
+<h2 id="bgp-link-state-export">BGP Link-State export</h2>
+<p>The OSPF engines publish native LSDB snapshots to the BGP-LS exporter. The
+snapshots include router and network-pseudonode identities, links and prefixes,
+with decoded TE and Segment Routing attributes where the applicable source LSAs
+provide them. OSPFv2 TE Router Addresses come only from area-scoped Type-10,
+opaque-type-1 LSAs. Inter-AS TE Link TLVs use opaque type 6 in Type-10 or Type-11
+LSAs; a Router Address body in that carrier does not supply an auxiliary ID.
+When both TLVs occur together, the adapter ignores the inapplicable Router
+Address and still exports the valid inter-AS Link TLV.
+The BGP-LS adapter ignores those bodies in other carriers without changing OSPF
+LSA storage or flooding.
+OSPFv2 and OSPFv3 keep their protocol, instance and area identities separate.
+The exporter consumes completed SPF reachability, including routers that
+advertise no selected IP prefix, and receives an updated snapshot after an
+LSDB change or SPF run. Removing an area or stopping an engine withdraws its
+previous snapshot.</p>
+<p>For RFC 9552 Section 5.2.3.1, OSPFv2 Extended Prefix advertisements inherit
+their route type from matching base LSAs when the Extended Prefix leaves it
+unspecified. AS-external and NSSA advertisements also use the base LSA to
+distinguish Type 1 from Type 2. Correlation follows the originating router and
+prefix, including an NSSA LSA in another area bucket for an AS-scoped Extended
+Prefix; the snapshot carries the resolved type to the BGP-LS Route Type TLV.</p>
+<p>The <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/wire/nlri-bgpls.md" target="_blank" rel="noopener">BGP-LS architecture</a> describes export
+configuration and how those snapshots become BGP Link-State NLRIs.</p>
+<h2 id="segment-routing-rfc-8665-rfc-8666">Segment Routing (RFC 8665, RFC 8666)</h2>
+<p>Ze implements OSPF Segment Routing over the MPLS data plane as one feature spanning both address families, exactly as OSPF itself is one engine across IPv4 and IPv6. The control plane is shared and written once: the SRGB (Segment Routing Global Block) and SRLB (Segment Routing Local Block) label ranges, the multi-range index-to-label arithmetic (<code>label = SRGB-base + index</code>, resolved across the originator's ranges in advertised order), the NP/E/M push/swap/PHP truth table, and the install through the existing <code>mpls-fib</code> bus. Only the wire carriage differs by address family: the IPv4 family (OSPFv2, RFC 8665) rides SR TLVs in the Router Information (RFC 7770) and Extended Prefix/Link (RFC 7684) opaque LSAs, while the IPv6 family (OSPFv3, RFC 8666) rides them in the OSPFv3 RI Opaque LSA and the RFC 8362 Extended LSAs. The RFC 8666 sub-TLV type codes (Prefix-SID 4, Adj-SID 5, LAN-Adj-SID 6, SID/Label 7, Extended Prefix Range 9) are the OSPFv3 Extended-LSA registry values and are deliberately different from the OSPFv2 RFC 8665 numbers.</p>
+<p>SR is off by default. Enable it per address family:</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1;
+    opaque true;
+    segment-routing {
+        enabled true;
+        srgb { lower-bound 16000; upper-bound 23999; }
+        srlb { lower-bound 40000; upper-bound 40999; }
+        prefix-sid 10.0.0.1/32 { index 1; node-sid true; }
+    }
+    address-family {
+        ipv6 {
+            segment-routing {
+                enabled true;
+                srgb { lower-bound 16000; upper-bound 23999; }
+            }
+        }
+    }
+}
+</code></pre>
+<p>When enabled, the RI LSA advertises SR-Algorithm 0 (SPF) plus the SRGB, SRLB, and optional SR Mapping-Server preference TLVs (area-scoped); the Extended Prefix LSA carries a Prefix-SID sub-TLV for each configured node prefix; and the Extended Link LSA carries an Adjacency-SID (and a LAN-Adjacency-SID on broadcast/NBMA) allocated from the SRLB for each Full adjacency. The same registered RI capability builders emit into both the OSPFv2 and the OSPFv3 RI LSA, so the SR-Algorithm/SRGB/SRLB advertisement is shared across the two families (RFC 8666 §4). When both families enable Segment Routing, the IPv4 block supplies the advertised SRGB and SRLB, and Ze refuses an IPv6 Prefix-SID whose index does not fit that SRGB or is already the index of an IPv4 Prefix-SID. On reception Ze records each remote router's SR-Algorithm and ordered SRGB, computes the outgoing MPLS label for a reachable Prefix-SID, and applies the next-hop router's NP/E/M flags: NP=0 means penultimate-hop popping (forward as plain IP), NP=1/E=0 keeps the label, NP=1/E=1 uses the Explicit NULL label (0 for IPv4, 2 for IPv6), and the M-Flag makes NP and E ignored. These flags are the ones the next-hop router itself advertised for the prefix, and they apply whenever it advertised the SID, even when the best path ends at another router advertising the same anycast SID (RFC 8665 §5, RFC 8666 §6); a next hop that advertised no SID for the prefix is a transit hop and keeps the label. A Prefix-SID with the M-Flag set came from a Mapping Server, which is not the prefix originator, so the route decides instead (RFC 8665 §5): the label is popped toward the originator of an intra-area prefix, and toward an ABR (inter-area prefix) or ASBR (external prefix) that advertises the prefix in an Extended Prefix TLV with the A-Flag set; everywhere else it is kept. OSPFv3 applies only the intra-area case, because Ze does not read the LA-bit RFC 8666 §6 uses for the other two, so a mapped inter-area or external IPv6 SID keeps its label. A Prefix-SID for an algorithm the originator did not advertise, or a duplicate Prefix-SID for the same prefix/topology/algorithm, is recorded but not installed. When an adjacency leaves Full, its Adjacency-SID advertisement and forwarding entry are withdrawn before the SRLB label is freed for reuse. Only V=0/L=0 (4-octet index) and V=1/L=1 (3-octet local label) are valid SID encodings; any other combination causes the SID advertisement to be ignored. An SR TLV or sub-TLV whose length is invalid makes the whole LSA that carries it malformed (RFC 8665 §9, RFC 8666 §10), and the LSA is counted and ignored. In OSPFv3 this covers the Prefix-SID, Adj-SID, LAN Adj-SID and Extended Prefix Range, and also the SID/Label sub-TLV (type 7, length 3 or 4, RFC 8666 §3.1) wherever it appears, although Ze reads no SID from it: a Router Information LSA applies none of its SR capabilities, an Extended Prefix LSA (or OSPFv3 Extended-LSA) installs none of its Prefix-SIDs and contributes none of its prefixes to the Extended Prefix attributes Ze resolves (a previous instance's prefixes are withdrawn), an Extended Link LSA lends none of its Adjacency-SIDs to a TI-LFA repair stack, and BGP-LS exports none of it. An SR-Algorithm TLV with no algorithm octet has an invalid length, since it cannot carry the mandatory Algorithm 0 (RFC 8665 §3.1); it condemns its Router Information LSA even when it is a second SR-Algorithm TLV that the first-occurrence rule would otherwise ignore. A Prefix-SID or Adjacency-SID length is exact and follows the V-Flag: 7 octets when it is set, 8 when it is clear (11 and 12 for a LAN Adjacency-SID). The length is judged before the V/L-Flags, so a sub-TLV whose length and flags are both invalid condemns the LSA, while one whose flags alone are invalid is ignored by itself. Prefix-SIDs are judged per prefix, topology (MT-ID) and algorithm. Within that scope, a router that advertises more than one Prefix-SID in an area has all of them ignored, even when they bind the same SID (RFC 8665 §5, RFC 8666 §6); a router advertising one Prefix-SID for Algorithm 0 and another for a Flexible Algorithm or another topology keeps its Algorithm 0 SID. Across routers the RFCs say nothing, and Ze applies its own policy: different routers binding the same SID to a prefix (an anycast prefix, or ABRs propagating one Prefix-SID) are one binding and it is used, while different routers binding different SIDs leave no binding to prefer, so all of them are ignored. A range TLV of valid length whose content is rejected, such as a range starting at a reserved label, is ignored alone and counted, and the rest of the LSA still applies.</p>
+<p>MPLS forwarding is programmed through the shared <code>mpls-fib</code> bus with two SR source tags (OSPF-SR for IPv4, OSPFv3-SR for IPv6), the third producer alongside RSVP-TE and LDP; the writer of the selected data plane programs the entries, <code>fib-kernel</code> on the kernel and <code>fib-vpp</code> on VPP, and it remains the single owner of that data plane's forwarding state. As LDP and RSVP-TE do, OSPF-SR waits for the writer's acknowledgement and logs a refused entry with its cause as a warning, keeps every entry it wants installed, and answers a writer's replay request with them, so on VPP an SR label emitted before fib-vpp opened its writer, or lost when VPP restarted, is installed when the writer asks. Each entry no writer carried out (refused on apply, not installed by a replay, or unprogrammable because OSPF runs as an external plugin and so has no event bus) is reported by the runtime <code>ze show doctor</code> check <code>ospf-sr-label-entries</code> as a <code>doctor-fib-mpls-no-writer</code> error naming the entry and the cause, until a later apply of the same label succeeds. Segment Routing labels are programmed only when OSPF runs inside the daemon. Prefix-SIDs install a push (ingress) or swap (transit) entry toward the SPF next-hop; Adjacency-SIDs install a pop/forward entry keyed by the local SRLB label. A Prefix-SID of this router with <code>no-php true</code> and no <code>explicit-null</code> installs a pop of its own label, because neighbors then keep that label on packets to the prefix (RFC 8665 §5, RFC 8666 §6). In OSPFv2 this needs <code>opaque true</code> and <code>extended-prefix true</code>, and an area border router that gives a Prefix-SID to another router's prefix swaps the label toward that router instead. The kernel takes labelled packets only on an interface whose <code>mpls { enabled true }</code> is set. A config reload applies a changed <code>segment-routing</code> block without restarting an adjacency. Removing an OSPF address family or instance, or stopping OSPF, withdraws its label entries. A graceful restart keeps the label entries Ze has, the Adjacency-SID entries included, until the restarted router leaves the restart. A restart that is prepared and does not take place stops keeping them when its grace period ends. SR reads the shared SPF route table (read-only) through a post-run hook that fires after the IP-route Installer has applied, so an SR label push always rides an already-installed IP route. SR LSAs are never SPF vertices and never change the route table directly.</p>
+<p><code>show ospf segment-routing</code> and <code>show ospf ipv6 segment-routing</code> render the configured SRGB/SRLB, the advertised algorithm, this node's Prefix-SIDs, and the allocated Adjacency-SIDs. The <code>ze doctor</code> check <code>doctor-ospf-segment-routing-overlap</code> reports an SRGB/SRLB overlap or other unsound range before runtime install. SR activity is exposed by the <code>ze_ospf_sr_*</code> metric series, all carrying an <code>af</code> label: <code>ze_ospf_sr_enabled</code>, <code>ze_ospf_sr_prefix_sids{direction}</code>, <code>ze_ospf_sr_adj_sids</code>, <code>ze_ospf_sr_labels_installed{op}</code>, <code>ze_ospf_sr_label_compute_errors_total{reason}</code>, <code>ze_ospf_sr_srlb_labels_in_use</code>, and <code>ze_ospf_sr_malformed_tlvs_total{tlv}</code>.</p>
+<h2 id="fast-reroute-lfa-and-ti-lfa-rfc-5286">Fast reroute: LFA and TI-LFA (RFC 5286)</h2>
+<p>Ze computes a loop-free backup next-hop for each primary next-hop and shows it, but does not use it for forwarding. The backup is not programmed into the FIB, so after a link or node failure traffic recovers only when OSPF converges again. Use this feature to see which prefixes a backup could protect, not to shorten an outage. It changes no OSPF packet on the wire (the only wire signal is the Adj-SID Backup flag advertised by Segment Routing), and it is off by default.</p>
+<p>Two tiers run. Base <strong>LFA</strong> (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get <code>D_opt(N,*)</code>, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality <code>D_opt(N,D) &lt; D_opt(N,S) + D_opt(S,D)</code> (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against <code>D_opt(S,D)</code> (Errata 2323). <strong>TI-LFA</strong> (<code>mode ti-lfa</code>) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).</p>
+<pre><code class="language-ze">ospf {
+    router-id 10.0.0.1;
+    opaque true;
+    segment-routing { enabled true; }
+    fast-reroute {
+        enabled true
+        mode ti-lfa          # lfa (default) or ti-lfa
+        node-protection true # prefer node-protecting alternates (RFC 5286 §3.6)
+    }
+}
+</code></pre>
+<p><code>show rib ospf | fast-reroute</code> gives each primary next-hop of every OSPF route its own row, with, under <code>attributes</code>, <code>protected</code>, and for a protected primary its <code>backup</code> next-hop, <code>backup-class</code> (node/link/downstream) and TI-LFA <code>repair-labels</code>; an unprotected primary carries <code>protected</code> false. It reports the backups SPF computed, never whether one is installed. Fast-reroute activity is exposed by the <code>ze_ospf_fast_reroute_*</code> metric series: <code>ze_ospf_fast_reroute_protected_prefixes{area,class}</code>, <code>ze_ospf_fast_reroute_unprotected_prefixes{area,reason}</code>, <code>ze_ospf_fast_reroute_backups_installed{kind}</code>, <code>ze_ospf_fast_reroute_compute_seconds{area}</code>, and <code>ze_ospf_fast_reroute_ti_lfa_repair_labels{area}</code>.</p>
+<p><strong>Gap: the backup is computed and shown, but not used for forwarding.</strong> The Linux kernel route holds the primary path only. The kernel has no standby next-hop in a multipath route, and it refuses the link-down flag from userspace, so Ze does not program the backup. When the primary link fails, traffic is not moved to the backup: it recovers only when OSPF converges again. While any installed route holds a backup that is not programmed, <code>show warnings</code> carries one <code>doctor-fib-backup-not-programmed</code> warning with the number of such routes.</p>
+<h2 id="graceful-restart-rfc-3623-rfc-5187">Graceful Restart (RFC 3623, RFC 5187)</h2>
+<p>Graceful Restart lets Ze restart or reload its OSPF control software while staying on the forwarding path ("non-stop forwarding"). It is one feature with one control plane spanning both address families: the restarter and helper state machines, the FIB-retention coupling, the non-volatile restart fact, and the config / CLI / metrics surface are shared, because the OSPF engine's FSM, flooding, DR election, SPF, and LSDB sequencing are address-family-neutral. Only the Grace-LSA wire object differs: the IPv4 family (OSPFv2, RFC 3623) carries it as a link-local Type-9 Opaque LSA (Opaque Type 3, Opaque ID 0, three TLVs) through the opaque carrier, and the IPv6 family (OSPFv3, RFC 5187) carries it as a native link-scope LSA (LS Type 0x000B, function code 11, two TLVs, Link State ID = the originating interface's Interface ID). Both encode the grace period as the Grace-LSA's LS age against the Grace Period TLV: LS age starts at 0, is never reset on retransmit, and DoNotAge is never set, so the grace clock cannot be extended indefinitely.</p>
+<p>It is configured under a single family-neutral <code>graceful-restart</code> container (a top-level container drives both families; the OSPFv3 family inherits it unless it sets its own). The <code>restarter</code> sub-container sets <code>support</code> (<code>disabled</code> default, <code>planned</code>, or <code>planned-and-unplanned</code>) and <code>restart-interval</code> (1..1800 s, default 120); the <code>helper</code> sub-container sets <code>support</code> (default true) and <code>strict-lsa-checking</code> (default true). With GR disabled (the default) Ze originates no Grace-LSA, never enters helper mode, and restarts exactly as a router without the feature.</p>
+<p>As the restarting router (RFC 3623 §2), Ze ensures the FIB is current, originates one Grace-LSA per interface, persists the restart fact (grace deadline, reason, and the OSPFv3 §3.1 LSA-ID -&gt; prefix and §3.2 Interface-ID preservation maps) to the ZeFS non-volatile store, and stops without withdrawing routes. During a daemon restart (<code>restart</code> drain kind), an engine with the restarter role enabled prepares a planned restart automatically (encoding <code>in-place</code> as reason 1 and <code>reboot</code> as reason 2, RFC 3623 Appendix A) and waits for every queued Grace-LSA to be acknowledged by its Full neighbours before exit (RFC 3623 §2.1), without originating <code>MaxLinkMetric</code>. During a daemon stop (<code>stop</code> drain kind, or <code>restart</code> when the restarter role is disabled), setting top-level <code>ospf drain-on-shutdown &lt;seconds&gt;</code> (up to 60 s) advertises <code>MaxLinkMetric</code> (<code>0xffff</code>) on Router-LSA transit and stub links (OSPFv2) and Router-referencing Intra-Area-Prefix-LSAs (OSPFv3), and raises self-injected external LSAs to <code>0xfffffe</code> (Type 2) / <code>0x7fffff</code> (Type 1) for the configured wait while keeping the NSSA translator and DR Network-referencing Intra-Area-Prefix-LSAs untouched. On resume it re-reads the fact; if the grace window is still open it enters in-restart mode: self-LSA origination is suppressed at the shared <code>originateSelfLSAs</code> chokepoint (both families), route install is suppressed at the SPF <code>Installer</code> (SPF still computes, e.g. for virtual-link restore, but neither installs nor withdraws), and the pre-restart RTPROT_ZE kernel routes are retained by the fib-kernel stale-mark-then-sweep. Ze exits when all pre-restart adjacencies re-reach Full or the grace period expires, whichever comes first (the other RFC 3623 §2.2 trigger, an LSA inconsistent with the pre-restart Router-LSA, is not implemented), then re-originates its self-LSAs (OSPFv3 with the preserved Interface IDs / LSA-IDs), re-installs routes (refreshing the retained kernel routes before the sweep deadline), flushes stale self-LSAs, and flushes its own Grace-LSAs. A stale restart fact whose grace window already closed is ignored, so an unrelated cold boot starts normally. The unplanned-outage path (RFC 3623 §5) is off by default and, when enabled, originates Grace-LSAs before any Hello with the reason restricted to unknown or switch-to-redundant-control-processor.</p>
+<p><code>request ospf graceful-restart</code> prepares a planned restart of the base OSPFv2 instance by hand. From then on that instance keeps its IP routes and Segment Routing label entries as they are, so run it right before the restart. A daemon restart prepares itself and does not need the command. Running the command again brings routes and labels up to date and starts the grace period again, for Ze and for its helpers. Within <code>min-ls-interval</code> (5000 milliseconds by default) of the last Grace-LSA, OSPF may not send another one, so the first grace period stays. If that graceful restart has already ended by then, Ze refuses the command and says how many seconds to wait. Ze also refuses the command while it is still in a graceful restart. If no restart follows within <code>restart-interval</code>, Ze ends the preparation, reports <code>doctor-ospf-graceful-restart-lapsed</code> in the log and in <code>ze show doctor</code>, flushes its Grace-LSAs and updates routes and labels again. Removing an OSPF instance or address family, or the whole <code>ospf</code> block, from the configuration also ends a preparation of what is removed, and its routes and labels are withdrawn.</p>
+<p>As a helper (RFC 3623 §3), on receiving a Grace-LSA that passes every §3.1 check (a Full adjacency with the restarting router X, where on an OSPFv2 broadcast, NBMA or point-to-multipoint segment X is the neighbour at the IP interface address the Grace-LSA body carries and on every other segment, and always for OSPFv3, X is the Grace-LSA's Advertising Router, the LSDB unchanged since X restarted, the grace period not expired, the helper policy permits, and this router not itself restarting) Ze enters helper mode: it keeps advertising the adjacency to X in its Router-LSA (and Network-LSA if DR) regardless of the neighbour's synchronisation state, and keeps X as DR if X was DR. Over a virtual link it also keeps the V-bit in the Router-LSA of the transit area. It exits when the Grace-LSA is flushed, the grace period expires, or (with strict LSA checking) a received LSA of LS type 1 to 5 or 7 (for OSPFv3, of area or AS scope) with changed content would have flooded to X, with the §3.2 exception (a changed AS-external LSA in a stub/NSSA area or over a virtual link, which would never flood to X, does not terminate helping). A flushed Grace-LSA is matched to X the same way as the one that started helping, so on an OSPFv2 broadcast, NBMA or point-to-multipoint segment the flush ends the session of the neighbour at the IP interface address its body carries. A flush on such a segment that carries no IP interface address, or names an address no neighbour holds, is ignored, and Ze then keeps helping until the grace period expires, as FRR does. A re-received Grace-LSA while already helping just updates the grace period.</p>
+<p><code>show ospf graceful-restart</code> and <code>show ospf ipv6 graceful-restart</code> report the per-family restarter state (restarting or not, which a prepared restart also is, grace deadline, reason) and the active helper sessions (which neighbours are helped and their remaining grace). Graceful Restart activity is counted by <code>ze_ospf_gr_restarter_active{family}</code>, <code>ze_ospf_gr_restarter_exits_total{family,reason}</code>, <code>ze_ospf_gr_helper_sessions{family,interface}</code>, <code>ze_ospf_gr_helper_exits_total{family,reason}</code>, and <code>ze_ospf_gr_grace_lsas{family,direction}</code>. The restarter series cover a restart in force, so a preparation that no restart followed is not counted as an exit. A <code>ze doctor</code> check (<code>doctor-ospf-graceful-restart-nvs</code>) warns when the restarter is enabled but the non-volatile restart-fact store is unwritable.
+<strong>OSPF uses the daemon-owned store through state RPCs.</strong> It does not open a
+second store or require a separate <code>ze.config.dir</code> setting. OSPF reads its restart
+state before it processes packets, and with cryptographic authentication its saved
+boot count too. State that is unavailable, unreadable or corrupt, or a used-up boot
+count, refuses the start; there is no clock-derived fallback.
+A reload whose new engines cannot read that state, and whose engines of the
+running config cannot read it again either, says so: the error tells you to run
+<code>ze doctor</code> and fix the store problem it reports, or <code>ze init</code> when ze has no
+persistent store, and it names the daemon restart as the last repair.
+Restart writes wait for the daemon's durable acknowledgement. Reads distinguish
+absent state from unavailable or corrupt state.</p>
+<h2 id="multi-instance-rfc-6549">Multi-Instance (RFC 6549)</h2>
+<p>Several independent OSPFv2 instances can coexist on one physical interface / subnet. RFC 6549 carves an 8-bit Instance ID out of the OSPFv2 common header by splitting the former 16-bit Authentication Type field into an Instance ID (header offset 14) and an 8-bit AuType (offset 15); the header size is unchanged. Ze runs one full OSPFv2 engine per configured Instance ID (its own LSDB, SPF, and neighbour table), each demultiplexed by the Instance ID: a received packet whose Instance ID does not match the receiving engine's is discarded before any handler runs, so neighbours only form within a matching instance.</p>
+<p>An interface joins one or more instances with the per-interface <code>instance-id</code> leaf-list; absent, it belongs to the base instance 0, which is bit-for-bit identical to base OSPFv2 (a Ze router with no multi-instance config interoperates unchanged with a legacy peer such as FRR). A non-zero Instance ID is transmitted in every packet's header and, on a legacy peer, is read as a mismatched 16-bit AuType and dropped at authentication -- the intended isolation. Listing two Instance IDs on one interface enrols it in two coexisting instances.</p>
+<pre><code class="language-ze">ospf {
+	router-id 10.0.0.1
+	areas { area 0.0.0.0 { area-type normal; } }
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			instance-id 0
+			instance-id 5
+		}
+	}
+}
+</code></pre>
+<p><code>show ospf instance</code> lists each configured instance with its Instance ID and the size of its isolated area/interface/neighbour/database state. The demux exposes <code>ze_ospf_instances</code> (gauge) and <code>ze_ospf_instance_mismatch_drops_total{interface}</code> (counter, packets dropped because their Instance ID matched no configured instance). The Instance ID has local subnet significance only: it lives only in the packet header, is never carried in an LSA, and is never compared across links. Ze does not compute per-topology routes (Multi-Topology Routing / RFC 4915 is out of scope), so the reserved Instance IDs 0/1/2 carry no special semantics.</p>
+<h2 id="authentication">Authentication</h2>
+<p>OSPFv2 packets can be authenticated per interface with a key chain (RFC 2328 Appendix D, RFC 5709, RFC 7474). Four schemes are supported, selected by the key algorithm and the chain's <code>extended-sequence</code> flag: AuType 0 (none), AuType 1 (<code>simple</code> 8-byte cleartext password), AuType 2 (<code>md5</code> keyed-MD5 or HMAC-SHA-1/256/384/512), and AuType 3 (the same HMAC-SHA algorithms with a 64-bit extended cryptographic sequence number). Every outgoing packet is signed and every incoming packet is verified before it reaches the ISM/NSM/LSDB; a packet that fails is dropped before any protocol processing and increments <code>ze_ospf_auth_failures_total{interface,reason}</code>.</p>
+<p>For cryptographic auth the OSPF common-header Checksum is zero, and the OSPF Packet Length covers only the header and body. The digest, preceded by a 64-bit sequence number for AuType 3, follows the body and counts only in the IP length. Digest and password comparisons are constant-time. Receive sequence checks are per neighbour for AuType 2 (RFC 2328 Appendix D keeps one sequence number for each neighbour, whatever the packet type or key), and per neighbour and packet type for AuType 3 (RFC 7474 §2). AuType 3 binds the IP source address into Apad (RFC 7474 §5) and uses a boot-count high word durably reserved in the daemon-owned state store before any packet is signed. Low-word wrap reserves another durable boot count before transmitting the wrapped sequence. If that reservation fails or cannot advance, packets are suppressed until it succeeds; no clock-derived or memory-only fallback is used.</p>
+<p>Saving the boot count is a disk write, and Ze does not wait for it to start. Until it is saved, an interface with a cryptographic key chain (AuType 2 or 3) sends nothing, so no adjacency comes up there; with <code>support planned-and-unplanned</code> graceful restart, the other interfaces of that instance wait too, until the count is saved or the grace period ends. All other interfaces and protocols run. On a healthy disk this takes milliseconds. When the disk needs more than 5 seconds, or the save fails, <code>ze doctor</code> and the log report <code>doctor-ospf-boot-count-pending</code> with the interfaces and the cause. OSPF tries again by itself, at most one minute apart, and the interfaces start once the count is saved. The report goes away then, or when a reload leaves no interface that waits for the count.</p>
+<p>After replacing the router or losing the non-volatile boot-count state, replace the OSPF authentication keys before resuming adjacencies (RFC 7474 §8). Stop affected OSPF instances, provision new shared secrets on this router and its peers, and retire the old keys from their accept windows before resuming. Restarting with an empty store cannot distinguish a new installation from lost state and does not make an old key safe to reuse.</p>
+<p>Keys are organised as named chains for hitless rotation: a chain holds multiple keys, the key whose <code>send-lifetime</code> covers the current time signs, and every key whose <code>accept-lifetime</code> covers the current time is accepted on receive. RFC 7474 section 4 requires that window to include the current time for a key used on reception, so a packet made with a key outside its window is dropped and counted as <code>accept-lifetime</code> in <code>ze_ospf_auth_failures_total</code>. Configure the two windows to overlap and a key rolls over without dropping the adjacency; close an <code>accept-lifetime</code> while a successor key is live and the key is retired without editing the chain. When every key of a chain has expired, Ze keeps the chain's last key for signing and verification as if its lifetime were infinite (RFC 5709 section 3.2), logs a warning, and emits the <code>ospf</code> <code>last-key-expiration</code> event, so authentication never lapses and the adjacency stays up until you configure a new key. A key with no <code>accept-lifetime</code> is accepted at every time. A chain is bound per interface, or an interface set to <code>authentication { mode inherit }</code> uses the area-level default chain. Secrets are stored <code>$9$</code>-encoded and never appear in plaintext in <code>show configuration</code> or backups.</p>
+<p>A commit refuses a key that Ze could never use, in a chain that an interface uses: a <code>send-lifetime</code> or an <code>accept-lifetime</code> that ends at or before its start, or a key with no <code>secret</code>. It refuses a <code>simple</code> password over 8 octets in every chain. An <code>md5</code> secret over 16 octets works, but Ze uses its first 16 octets only, and <code>ze doctor</code> warns about it. A commit also refuses an interface that asks for authentication and gets no key. That happens when the chain has no key, when <code>mode</code> asks for authentication and neither the interface nor the area names a chain, or when the interface names a chain but its mode is <code>inherit</code> (the default) and the area names none. In the last case, set the interface's <code>mode</code> to the algorithm of its keys. An <code>md5</code> or <code>hmac-sha</code> mode is refused with a chain in which a <code>simple</code> password signs at some time, because the packets of that time would carry the password in clear. Passive, loopback and disabled interfaces exchange no packets, so they are not judged.</p>
+<p>A reload, <code>ze config validate</code> and a start of Ze refuse the same faults as a commit, with the same message. So Ze does not start with a saved configuration that has one: correct the file with the command in the message, then start Ze again. <code>ze doctor config &lt;file&gt;</code> reports an interface with no usable key as <code>doctor-ospf-auth-no-usable-key</code>. It warns with <code>doctor-ospf-auth-key-chain</code> about a chain that no interface uses and that is not finished, and about an interface in mode <code>inherit</code> whose own chain is not read. Ze accepts both.</p>
+<p>A chain with a time between two <code>send-lifetime</code> windows at which no key signs is refused too, also when that time is over or no interface uses the chain. A chain whose keys all start later is valid: OSPF waits on the interfaces that use it.</p>
+<p>To run one interface without authentication in an area that has a key chain, set <code>authentication { mode none }</code> on that interface. It then sends and accepts packets without authentication, and the other interfaces of the area keep the chain. Ze refuses <code>mode none</code> on an interface that names a <code>key-chain</code> of its own, because the two contradict each other.</p>
+<p>A key signs nothing before its <code>send-lifetime</code> starts (RFC 7474 section 4). When every key of the chain starts later, OSPF does not run on the interface until the first one starts, and then starts there by itself. Until then <code>ze doctor</code> reports <code>doctor-ospf-auth-key-not-started</code> with the time. If the clock steps back before the key of a running interface, OSPF stops there and waits in the same way.</p>
+<p>A router that starts with a wrong clock and learns the time through OSPF can wait for ever when every key has a start. To prevent that, keep one key without a <code>send-lifetime start</code>, or give the router an NTP server that it reaches without OSPF.</p>
+<p>A chain can hold a <code>simple</code> key and a cryptographic one, so an interface can move from a password to a digest without losing its adjacencies. While the password signs, Ze also accepts the digest keys that are inside their <code>accept-lifetime</code>. Once a digest signs, Ze accepts the password only when its <code>accept-lifetime</code> has an <code>end</code>, and only until that time. A password with no end is refused from the moment the digest signs.</p>
+<p>This is a departure from RFC 2328 section 8.2, which says: "The AuType specified in the packet must match the AuType specified for the associated area." It has a cost. The password goes over the link in clear, so a person on the link can capture it. Until the <code>accept-lifetime</code> ends, that person can send OSPF packets that Ze accepts, form an adjacency and inject routes. Keep the time short, and delete the <code>simple</code> key when every neighbour signs with the digest. Meanwhile <code>ze doctor</code> reports <code>doctor-ospf-auth-password-accepted</code> with the time at which it ends.</p>
+<h2 id="ospfv3-ipsec-rfc-4552">OSPFv3 IPsec (RFC 4552)</h2>
+<p>OSPFv3 has no authentication field of its own, so an IPv6-family interface is protected by
+manually keyed IPsec Security Associations (SAs) instead. AH gives integrity only; ESP
+gives integrity, and confidentiality when an <code>encryption-algorithm</code> and <code>encryption-key</code>
+are set. This path is Linux-only, and it is mutually exclusive with a RFC 7166
+authentication key chain on the same interface.</p>
+<p>One <code>ipsec</code> block puts these in the kernel. All SAs have the block's <code>spi</code> and <code>key</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Number</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transport-mode SA</td>
+<td>One each for <code>ff02::5</code>, <code>ff02::6</code> and the interface's own link-local address, and one for each neighbor</td>
+</tr>
+<tr>
+<td>XFRM policy for protocol 89</td>
+<td>Three, for out, in and forward, on that interface only</td>
+</tr>
+<tr>
+<td>Requirement on the OSPFv3 socket</td>
+<td>One for each OSPFv3 address family on the interface. The kernel gives the socket only the packets that these SAs protect</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-ze-ospf-ipsec">ospf {
+    router-id 10.0.0.1
+    address-family {
+        ipv6 {
+            areas { area 0.0.0.0 { area-type normal; } }
+            interfaces {
+                interface eth1 {
+                    area 0.0.0.0
+                    ipsec {
+                        protocol ah
+                        spi 256
+                        algorithm sha256
+                        key &lt;64-hex-characters&gt;
+                        replay-window 64
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Give an interface its own <code>spi</code> to give it its own SA. Two interfaces with the same <code>spi</code>
+and <code>protocol</code> share one SA (RFC 4552 §8), so the rest of their <code>ipsec</code> blocks must be
+the same too, and Ze refuses the config when it is not. With a shared SA, a packet that
+somebody records on one link passes the IPsec check on the other link. Two interfaces that
+share an SA need <code>replay-window 0</code>, because one SA has one window and the neighbors on two
+links have sequence numbers of their own (RFC 4302 §2.5, RFC 4303 §2.2). The same holds for
+several neighbors on one link, which Ze cannot see in the config. Write the <code>ipsec</code> block
+under <code>address-family ipv6</code>: every other OSPFv3 address family on the interface uses it, and
+Ze refuses a block under one of them. <code>spi</code> is 256 or
+above, because RFC 4303 §2.1 reserves 0 to 255. The <code>key</code> length must match <code>algorithm</code>
+(sha1 40, sha256 64, sha384 96, sha512 128 hex characters).</p>
+<p>An <code>ipsec</code> block does not work on an XFRM interface (<code>interface xfrm</code>), because the kernel
+does not apply OSPFv3's IPsec there. OSPFv3 stays down on it until you remove the block.</p>
+<p>OSPFv3 never runs without IPsec on an interface that has an <code>ipsec</code> block. Every OSPFv3
+packet that arrives there without it is dropped, multicast and unicast, in every OSPFv3
+address family on that interface. When Ze cannot install the protection, OSPFv3 stays down
+on that interface and the others run. <code>ze doctor</code> and the log then report
+<code>doctor-ospfv3-ipsec-interface-down</code> with the interface and the cause. Ze tries again
+every 30 seconds.</p>
+<p>A new <code>spi</code>, <code>key</code> or other <code>ipsec</code> value restarts OSPFv3 on that interface, so its
+adjacencies go down until the neighbors have the same values.</p>
+<p><code>replay-window</code> is the anti-replay window in packets, for AH and ESP alike. RFC 4302
+§3.4.3 and RFC 4303 §3.4.3 require every implementation to support the anti-replay service
+and leave its use to the receiver, per SA. Ze accepts 0, which disables it, or 32 to 255;
+32 is the minimum window those sections make mandatory to support, and 64 is the size they
+prefer. The kernel performs the per-packet check.</p>
+<p>The default is 0, and leaving it there is the RFC's own advice for this path. RFC 4302 §5:
+"If the key used to compute an ICV is manually distributed, correct provision of the
+anti-replay service would require correct maintenance of the counter state at the sender,
+until the key is replaced ... Thus, a compliant implementation SHOULD NOT provide this
+service in conjunction with SAs that are manually keyed." Nothing rekeys these SAs, and
+the sequence counter lives in kernel state that a restart clears. So a peer that restarts
+begins again at sequence 1, and a receiver holding a window from before the restart drops
+those packets until its own SA is reinstalled. Enable the window only where a peer restart
+is an event you handle, because recovery needs the receiving interface to bounce.</p>
+<p>The kernel drops a packet that fails these checks before OSPF sees it. When a neighbor
+does not come up, read <code>ze_ospfv3_ipsec_kernel_drops_total{interface,reason}</code>. The reason
+that rises tells you what to check:</p>
+<table>
+<thead>
+<tr>
+<th><code>reason</code></th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>unprotected</code></td>
+<td>The neighbor sends OSPF without IPsec, or under another SA</td>
+</tr>
+<tr>
+<td><code>no-sa</code></td>
+<td>The neighbor uses another <code>spi</code> or another <code>protocol</code></td>
+</tr>
+<tr>
+<td><code>auth-failed</code></td>
+<td>The neighbor uses another <code>key</code> or another algorithm</td>
+</tr>
+<tr>
+<td><code>replayed</code></td>
+<td><code>replay-window</code> is on, and the neighbor restarted or packets were repeated</td>
+</tr>
+<tr>
+<td><code>sa-mismatch</code></td>
+<td>The neighbor sends something other than OSPF under this SA</td>
+</tr>
+<tr>
+<td><code>no-policy</code></td>
+<td>The node blocks by default, and no IPsec policy covers the packet</td>
+</tr>
+</tbody>
+</table>
+<p>Ze samples the counter every 15 seconds. The kernel keeps these numbers for the whole
+node, so the <code>interface</code> label is always empty and drops from IKE tunnels are included.</p>
+<h2 id="operational-commands">Operational Commands</h2>
+<p>Operational state is available through the <code>show ospf</code> command tree:</p>
+<pre><code class="language-text">show ospf
+show ospf instance
+show ospf neighbor
+show ospf interface
+show ospf database
+show ospf database | limit type router
+show ospf database | limit type opaque-area
+show ospf database router-information
+show ospf te-database
+show rib ospf
+show ospf spf
+show ospf border-routers
+show ospf ldp-sync
+</code></pre>
+<p>The <a href="../command-reference/#show-ospf-ldp-sync">command reference</a> describes the
+<code>show ospf ldp-sync</code> columns, and the <code>debug ospf inject</code> commands for a lab.</p>
+<p>Use a router ID to find all adjacencies with that router across links.
+To see all neighbors on a link,
+select the interface instead. The short form of <code>show ospf neighbor</code> takes
+a router ID, and the short form of <code>show ospf interface</code> takes a name.</p>
+<pre><code class="language-text">show ospf neighbor 192.0.2.1
+show ospf neighbor | limit router-id 192.0.2.1
+show ospf neighbor | limit interface eth0
+show ospf interface eth0
+show ospf interface | limit name eth0
+</code></pre>
+<p>On OSPFv3 the short form still selects an address family. The router ID
+uses dotted decimal even for IPv6 neighbors. Combine the filters in
+either order to inspect one family on a link.</p>
+<pre><code class="language-text">show ospf ipv6 neighbor | limit router-id 192.0.2.1
+show ospf ipv6 neighbor | limit interface eth0 | limit address-family ipv6-unicast
+show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
+</code></pre>
+<p><code>show ospf database | limit type opaque-link</code>, <code>| limit type opaque-area</code> and <code>| limit type opaque-as</code> filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. <code>show ospf database router-information</code> decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). <code>show ospf te-database</code> renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).</p>
+<p><code>show ospf</code> is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). <code>show ospf database</code> lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). <code>show ospf spf</code> reports per-area last run, duration, node count, pending state, and current throttle delay. <code>show ospf border-routers</code> reports reachable ABRs and ASBRs with their area, metric, and next-hop set.</p>
+<h3 id="routes">Routes</h3>
+<p>OSPF's routes are the <code>ospf</code> scope of the one routing-table command: <code>show rib ospf</code>,
+the same answer as <code>show rib | limit protocol ospf</code>. It answers the routes every OSPFv2
+instance (RFC 6549 Instance IDs included) and every OSPFv3 address family computed, in
+the <code>show rib</code> routes envelope: one row per primary next-hop, with the core keys every
+<code>show rib</code> row carries (<code>prefix</code>, the canonical <code>family</code>, <code>protocol</code> <code>ospf</code>, <code>next-hop</code>,
+<code>interface</code>, <code>metric</code>, <code>route-type</code> in the <code>rib import</code> vocabulary, <code>table</code> <code>default</code>,
+<code>selected</code> true; <code>distance</code> and <code>age</code> null) and OSPF's own fields under <code>attributes</code>:
+<code>area</code>, <code>origin</code>, <code>version</code> (2 or 3), <code>instance-id</code>, and <code>tag</code> on a tagged external
+route. <code>show rib</code>'s <code>| limit</code> keys narrow it (<code>family</code>, <code>exact</code>, <code>longest-match</code>,
+<code>covering</code>, <code>longer</code>, <code>prefix</code>, <code>next-hop</code>, <code>table</code>), and <code>| where attributes.area == 0.0.0.0</code> or <code>| sort metric</code> work on its rows.</p>
+<pre><code class="language-text">show rib ospf
+show rib ospf | limit family ipv6/unicast
+show rib ospf | limit exact 10.0.0.0/24
+show rib ospf | fast-reroute
+</code></pre>
+<p>The runtime can be reset without reconfiguring via <code>clear ospf process all</code> (tear down every adjacency and re-run SPF), <code>clear ospf neighbor all</code> (re-form every adjacency; <code>clear ospf neighbor</code> and <code>clear ospf process</code> alone are refused, because everything is never the default), and <code>clear ospf counters</code> (reset the SPF-run log). The neighbor and database views are also available in the web UI at <code>/ospf</code> and <code>/ospf/database</code>, with live updates over SSE.</p>
+<p>The terminal lab adds area 0 and <code>frr0</code> to an already-running Ze router.
+It follows the FRR neighbor to Full, finds that router's Router-LSA, and
+checks the route to <code>10.255.1.2/32</code>. A live change to Hello interval 20
+deliberately disagrees with FRR's interval 10. Inspect the current timers
+with <code>show ospf interface | recursive</code> and the actual rejection reason with
+<code>show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total</code>.
+Restoring interval 10 must restore the adjacency and route in the same process.</p>
+<figure class="terminal-demo" data-terminal-demo="ospf-adjacency">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Track down a missing route</h3>
+      <p>Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>ospf-adjacency.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Track down a missing route demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../../../assets/demos/ospf-adjacency.cast?v=08fc0bb1d3">Download the asciicast</a> or
+      <a href="../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze a16790b4c3</span><span>3 minutes 18 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/ospf-adjacency.txt?v=6a8d2f466f">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>OSPF live adjacency and Hello-mismatch walkthrough
+
+Lab: Ze on frr0, FRR neighbor 172.29.0.2 and loopback 10.255.1.2/32.
+$ ze-demo card topic-ospf overview
+$ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
+$ ze cli -c &#39;show ospf neighbor | no-more&#39;
+
+Load: area 0 and broadcast interface timers 10/40 in one SSH candidate.
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/ospf/1-area.conf
+ze# show | compare
+ze# load file absolute merge topics/ospf/2-interface.conf
+ze# show | compare
+ze# commit now
+
+Proof: show ospf neighbor | recursive, database router and route connect Full to the Router-LSA and loopback next hop.
+$ ze-demo card topic-ospf proof
+$ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
+$ ze cli -c &#39;show ospf interface | recursive | no-more&#39;
+$ ze cli -c &#39;show ospf database | limit type router | no-more&#39;
+$ ze cli -c &#39;show rib ospf | no-more&#39;
+
+Failure: commit Hello interval 20; inspect current interface timers, lost adjacency/route and the hello-interval packet-drop metric.
+$ ze-demo card topic-ospf failure
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/ospf/3-mismatch.conf
+ze# show | compare
+ze# commit now
+$ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
+$ ze cli -c &#39;show ospf interface | recursive | no-more&#39;
+$ ze cli -c &#39;show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more&#39;
+$ ze cli -c &#39;show rib ospf | no-more&#39;
+
+Fix: commit interval 10, require all three protocol observations again, and print the unchanged shown PID.
+$ ze-demo card topic-ospf fix
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/ospf/4-recovery.conf
+ze# show | compare
+ze# commit now
+$ ze cli -c &#39;show ospf neighbor | recursive | no-more&#39;
+$ ze cli -c &#39;show ospf database | limit type router | no-more&#39;
+$ ze cli -c &#39;show rib ospf | no-more&#39;
+$ cat /src/tmp/terminal-demos/state/showcase-lab/ze.pid
+$ ze-demo card topic-ospf recap</code></pre>
+  </details>
+</figure>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../redistribution/">
+                        <span class="page-sidebar-link-label">Redistribute routes</span>
+                        <small>Choose which sources feed another protocol.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../bfd/">
+                        <span class="page-sidebar-link-label">Track reachability</span>
+                        <small>Choose BFD timers and check the session.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../route-policy/">
+                        <span class="page-sidebar-link-label">Apply route policy</span>
+                        <small>Filter routes before they enter the system RIB.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-ospf">
+                        <span class="page-sidebar-link-label">OSPFv2 / OSPFv3</span>
+                        <small>Exchange link-state routes with IPv4 and IPv6 neighbours.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-ospf">
+                        <span class="page-sidebar-link-label">OSPF</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

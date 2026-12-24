@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -75,7 +75,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -90,7 +90,7 @@
 <h2 id="the-repository-supplies-the-objectives">The repository supplies the objectives</h2>
 <p>From the start, I wanted to design a system for developing Ze alongside the software itself. The repository would hold the requirements and explain how to check them, so an agent could recognise incomplete or incorrect work before presenting it as finished. The detailed procedures have evolved as we observed where agents went wrong, including where they followed my instructions and still produced the wrong result.</p>
 <p>Writing these instructions is a form of metaprogramming: I am writing rules for how another program develops and evaluates Ze. The application around the model, usually called its harness, supplies the tools to edit files and run commands. The repository supplies the objectives and the means of judging the result for this particular project. Getting that judgement wrong can teach an agent to satisfy a check while leaving the feature broken.</p>
-<p>Ze has many such constraints, so putting every rule into every prompt would surround the relevant guidance with pages unrelated to the task. The <a href="https://github.com/ze-software/ze/blob/main/AGENTS.md" target="_blank" rel="noopener">root instructions</a>, maintained in <a href="https://github.com/ze-software/ze/blob/main/ai/INSTRUCTIONS.md" target="_blank" rel="noopener"><code>ai/INSTRUCTIONS.md</code></a>, explain how to find the applicable rules and design documents. The <a href="https://github.com/ze-software/ze/blob/main/ai/INDEX.md" target="_blank" rel="noopener">task index</a> then gives the session a starting point for the part of Ze it is changing.</p>
+<p>Ze has many such constraints, so putting every rule into every prompt would surround the relevant guidance with pages unrelated to the task. The root instructions, maintained in <a href="https://github.com/ze-software/ze/blob/main/ai/INSTRUCTIONS.md" target="_blank" rel="noopener"><code>ai/INSTRUCTIONS.md</code></a>, explain how to find the applicable rules and design documents. The <a href="https://github.com/ze-software/ze/blob/main/ai/INDEX.md" target="_blank" rel="noopener">task index</a> then gives the session a starting point for the part of Ze it is changing.</p>
 <p>The links between code and design are the subject of <a href="../ai-coding-has-not-had-its-rails-moment/">AI coding has not had its Rails moment</a>. Once the agent has found the applicable requirements, it still needs to establish whether its implementation meets them.</p>
 <h2 id="choose-evidence-for-the-requested-behaviour">Choose evidence for the requested behaviour</h2>
 <p>Suppose I ask for a setting to take effect when Ze reloads its configuration. A unit test can confirm that a helper parses the new value correctly while leaving unchecked whether the running daemon ever applies it. If the agent treats that result as completion, it can stop before the requested feature works.</p>
@@ -136,7 +136,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 9 August 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 9 August 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

@@ -20,8 +20,9 @@ Third-party code and fonts that Ze includes keep their own copyright and
 licenses. `ze thanks` lists the third-party works compiled into the `ze`
 binary you run, with the version, license, and copyright holder of each, and
 `ze thanks licence` prints their license texts, which the binary carries. The
-[Dependencies page](../reference/dependencies/) lists the same works and the
+[Dependencies page](../release/master/reference/dependencies/) lists the same works and the
 development tools Ze is built with.
+<!-- source: internal/plugins/thanks/thanks.go -- listHandler, licenceHandler -->
 
 ## License
 

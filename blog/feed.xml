@@ -20,7 +20,7 @@
             <guid isPermaLink="true">https://ze-software.net/blog/testing-ze-on-my-home-router/</guid>
             <pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
             <dc:creator>Thomas Mangin</dc:creator>
-            <description>Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.</description>
+            <description>Taking a VyOS home router configuration onto an Intel-based mini PC, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze's testing catches upstream.</description>
         </item>
         <item>
             <title>Debugging a live router at two in the morning</title>

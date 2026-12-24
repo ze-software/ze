@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Dependencies - Ze</title>
+        <meta name="description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta property="og:title" content="Dependencies - Ze" />
+        <meta property="og:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Dependencies - Ze" />
+        <meta name="twitter:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/reference/dependencies/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/reference/dependencies/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labelledby="dependencies-title" class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Setup</span>
+    <h1 id="dependencies-title">Dependencies</h1>
+    <p>Ze uses 70 direct Go dependencies. The list and versions come from <code>go.mod</code>, and each entry explains how Ze uses that dependency, with references to the code that imports it.</p>
+</div>
+                <input id="dep-search" type="search" placeholder="Filter dependencies (e.g. nftables, ssh, prometheus)..." aria-label="Filter dependencies" />
+<details class="dep-group" open>
+<summary>Terminal, Web &amp; SSH Interfaces <span class="dep-group-count">12</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">charm.land/bubbletea/v2</code></td><td><code>v2.1.1</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>The Elm-style TUI framework driving Ze&#39;s interactive CLI: config editor, dashboard, monitor, ping and traceroute views, run per SSH session.</td></tr>
+<tr><td><code class="concept-software">charm.land/bubbles/v2</code></td><td><code>v2.2.2</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Pre-built TUI widgets (text input, viewport) for the CLI&#39;s interactive screens.</td></tr>
+<tr><td><code class="concept-software">charm.land/lipgloss/v2</code></td><td><code>v2.1.1</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Styling and layout for the CLI&#39;s colors, borders, and widths.</td></tr>
+<tr><td><code class="concept-software">charm.land/wish/v2</code></td><td><code>v2.0.5</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc</td><td>SSH server middleware that wires each incoming session to run the CLI&#39;s Bubbletea program.</td></tr>
+<tr><td><code class="concept-software">charm.land/ssh</code></td><td><code>v0.4.3</code></td><td><code>BSD-3-Clause</code></td><td>Glider Labs</td><td>SSH session and public-key types that the wish server and the CLI&#39;s key-based auth build on.</td></tr>
+<tr><td><code class="concept-software">github.com/a-h/templ</code></td><td><code>v0.3.1118</code></td><td><code>MIT</code></td><td>Adrian Hesketh</td><td>Compiles the typed server-rendered components used by Ze&#39;s web configuration interface and BGP looking glass into Go.</td></tr>
+<tr><td><code class="concept-software">github.com/charmbracelet/colorprofile</code></td><td><code>v0.4.3</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc</td><td>Forces a deterministic color profile in render tests, so CLI screenshot/layout tests don&#39;t depend on the terminal running them.</td></tr>
+<tr><td><code class="concept-software">github.com/charmbracelet/x/ansi</code></td><td><code>v0.11.9</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Measures how many columns styled text takes, so the CLI&#39;s tables fit the screen, and strips terminal escape codes in the CLI editor tests.</td></tr>
+<tr><td><code class="concept-software">github.com/muesli/reflow</code></td><td><code>v0.3.0</code></td><td><code>MIT</code></td><td>Christian Muehlhaeuser</td><td>ANSI-aware text width calculation, so the CLI&#39;s prompt and status bar line up correctly despite embedded color codes.</td></tr>
+<tr><td><code class="concept-software">github.com/creack/pty</code></td><td><code>v1.1.24</code></td><td><code>MIT</code></td><td>Keith Rarick</td><td>Opens a pseudo-terminal in a Linux integration test that exercises serial console handling.</td></tr>
+<tr><td><code class="concept-software">github.com/chromedp/chromedp</code></td><td><code>v0.23.1</code></td><td><code>MIT</code></td><td>Kenneth Shaw</td><td>Drives headless Chrome in a test that proves the website fills its published figures from the facts snapshot.</td></tr>
+<tr><td><code class="concept-software">github.com/chromedp/cdproto</code></td><td><code>v0.160.1</code></td><td><code>MIT</code></td><td>Kenneth Shaw</td><td>Chrome DevTools Protocol types that a browser test uses with chromedp to watch the homepage router lab boot.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Networking &amp; Protocols <span class="dep-group-count">7</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/miekg/dns</code></td><td><code>v1.1.73</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors, Miek Gieben</td><td>DNS message parsing and serving underneath Ze&#39;s DNS server engine, the AS112 blackhole plugin, and GeoDNS. It&#39;s the library underpinning CoreDNS.</td></tr>
+<tr><td><code class="concept-software">github.com/insomniacslk/dhcp</code></td><td><code>v0.0.0-20261014062924-c6bb46ad3f3a</code></td><td><code>BSD-3-Clause</code></td><td>Andrea Barberio</td><td>DHCPv4/DHCPv6 client used for interface lease handling and the installer&#39;s disk-provisioning DHCP client.</td></tr>
+<tr><td><code class="concept-software">github.com/beevik/ntp</code></td><td><code>v1.6.0</code></td><td><code>BSD-2-Clause</code></td><td>Brett Vickers</td><td>NTP client queries used by the ntp plugin.</td></tr>
+<tr><td><code class="concept-software">golang.zx2c4.com/wireguard/wgctrl</code></td><td><code>v0.0.0-20241231184526-a9ab2273dd10</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Creates and configures WireGuard interfaces and peers from the interface kernel backend.</td></tr>
+<tr><td><code class="concept-software">github.com/mdlayher/packet</code></td><td><code>v1.2.0</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Raw AF_PACKET sockets behind the <code>diag capture</code> CLI command.</td></tr>
+<tr><td><code class="concept-software">github.com/packetcap/go-pcap</code></td><td><code>v0.0.0-20260731105150-c86974bbfbcd</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Only its filter subpackage: parses tcpdump/BPF-style filter expressions for <code>diag capture</code>. Packet capture itself goes through mdlayher/packet instead.</td></tr>
+<tr><td><code class="concept-software">github.com/cloudflare/circl</code></td><td><code>v1.6.5</code></td><td><code>BSD-3-Clause</code></td><td>Cloudflare, The Go Authors</td><td>Only its Ed448 package: Ed448 signatures for IKEv2 authentication (RFC 8420).</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Linux Kernel Interfaces <span class="dep-group-count">12</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/vishvananda/netlink</code></td><td><code>v1.3.1</code></td><td><code>Apache-2.0</code></td><td>Vishvananda Ishaya, Docker, Inc.</td><td>The main library for configuring the Linux network stack: links, addresses, routes, neighbors, bridges, VLANs, tunnels, IPsec, QoS. Used across interfaces, traffic, FIB, OSPF, ISIS, and MPLS.</td></tr>
+<tr><td><code class="concept-software">github.com/vishvananda/netns</code></td><td><code>v0.0.5</code></td><td><code>Apache-2.0</code></td><td>Vishvananda Ishaya, Docker, Inc.</td><td>Linux network-namespace handles, used alongside netlink sockets for namespace-scoped route watching.</td></tr>
+<tr><td><code class="concept-software">github.com/google/nftables</code></td><td><code>v0.3.0</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Programs the kernel&#39;s nftables firewall (tables, chains, rules, sets) over netlink.</td></tr>
+<tr><td><code class="concept-software">github.com/mdlayher/netlink</code></td><td><code>v1.11.2</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Low-level generic netlink sockets, used to flush conntrack flow entries for flow export.</td></tr>
+<tr><td><code class="concept-software">github.com/mdlayher/genetlink</code></td><td><code>v1.4.0</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Generic netlink family dialing, used to attach to the kernel&#39;s psample subsystem for sampled flow export.</td></tr>
+<tr><td><code class="concept-software">github.com/cilium/ebpf</code></td><td><code>v0.22.0</code></td><td><code>MIT</code></td><td>Nathan Sweet, Cloudflare, Authors of Cilium</td><td>Assembles and attaches eBPF programs in pure Go, no clang or libbpf needed, to count traffic for the trafficusage plugin.</td></tr>
+<tr><td><code class="concept-software">filippo.io/mlockexe</code></td><td><code>v1.0.0</code></td><td><code>CC0-1.0 OR 0BSD</code></td><td>No copyright holder stated</td><td>Locks the running ze executable&#39;s own file-backed pages in memory with mlock2(2) and MLOCK_ONFAULT, so the kernel cannot evict the daemon&#39;s text under memory pressure. A router short of memory reclaims page cache, and the running daemon IS page cache: without the lock it waits on the disk holding its own binary at the moment it must keep sessions alive.</td></tr>
+<tr><td><code class="concept-software">github.com/opencontainers/runc</code></td><td><code>v1.5.3</code></td><td><code>Apache-2.0</code></td><td>Docker, Inc.</td><td>Provides the libcontainer runtime library used by the Linux container plugin, including its container init sequence.</td></tr>
+<tr><td><code class="concept-software">github.com/opencontainers/cgroups</code></td><td><code>v0.1.0</code></td><td><code>Apache-2.0</code></td><td>The containerd Authors</td><td>Describes and manages the Linux control groups used by the container plugin for resource limits and cleanup.</td></tr>
+<tr><td><code class="concept-software">github.com/opencontainers/runtime-spec</code></td><td><code>v1.3.0</code></td><td><code>Apache-2.0</code></td><td>The Linux Foundation</td><td>Provides OCI seccomp action definitions used by the container plugin&#39;s system-call filter tests.</td></tr>
+<tr><td><code class="concept-software">github.com/cyphar/filepath-securejoin</code></td><td><code>v0.7.0</code></td><td><code>BSD-3-Clause AND MPL-2.0</code></td><td>Docker Inc &amp; Go Authors, SUSE LLC</td><td>Resolves each path inside a container image layer without letting a symbolic link or &#39;..&#39; escape the image&#39;s root, when the container image store unpacks a layer on Linux.</td></tr>
+<tr><td><code class="concept-software">github.com/klauspost/compress</code></td><td><code>v1.20.5</code></td><td><code>BSD-3-Clause AND Apache-2.0 AND MIT</code></td><td>The Go Authors, Klaus Post, The New York Times Company, The Snappy-Go Authors, The filepathx Authors</td><td>Decodes zstd-compressed container image layers in the container image store, with one decoder thread and a bounded window.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Routing &amp; Dataplane <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/gaissmai/bart</code></td><td><code>v0.30.0</code></td><td><code>MIT</code></td><td>Karl Gaissmaier</td><td>Balanced Routing Table, built on Knuth&#39;s Allotment Routing Table (ART): the longest-prefix-match structure underneath Ze&#39;s RIB store.</td></tr>
+<tr><td><code class="concept-software">go.fd.io/govpp</code></td><td><code>v0.13.0</code></td><td><code>Apache-2.0</code></td><td>Cisco and/or its affiliates</td><td>Binary-API client for FD.io VPP, used by the optional VPP dataplane backends for interfaces, firewall, traffic, FIB, and IKE.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Config, RPC &amp; Telemetry <span class="dep-group-count">5</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/openconfig/goyang</code></td><td><code>v1.6.4-0.20251113201521-a80f2799d7b9</code></td><td><code>Apache-2.0</code></td><td>Google Inc.</td><td>Parses and validates the YANG module definitions behind Ze&#39;s config schema, CLI completion, and validation engine.</td></tr>
+<tr><td><code class="concept-software">github.com/openconfig/gnmi</code></td><td><code>v0.14.1</code></td><td><code>Apache-2.0</code></td><td>Google Inc.</td><td>Generated gNMI protobuf/gRPC types that Ze&#39;s gNMI server implements for Get/Set/Subscribe/Capabilities.</td></tr>
+<tr><td><code class="concept-software">google.golang.org/grpc</code></td><td><code>v1.85.1</code></td><td><code>Apache-2.0</code></td><td>gRPC authors</td><td>Backs Ze&#39;s gRPC servers: gNMI and Ze&#39;s own management API.</td></tr>
+<tr><td><code class="concept-software">google.golang.org/protobuf</code></td><td><code>v1.36.12</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Runtime support for the generated protobuf message types behind Ze&#39;s gRPC API.</td></tr>
+<tr><td><code class="concept-software">google.golang.org/grpc/cmd/protoc-gen-go-grpc</code></td><td><code>v1.6.2</code></td><td><code>Apache-2.0</code></td><td>gRPC authors</td><td>Build-time only: the protoc plugin used to regenerate the gRPC API&#39;s Go bindings from ze.proto.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Observability <span class="dep-group-count">5</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/prometheus/client_golang</code></td><td><code>v1.25.0</code></td><td><code>Apache-2.0</code></td><td>The Prometheus Authors</td><td>Ze&#39;s internal metrics backend: counters, gauges, and histograms against a private registry.</td></tr>
+<tr><td><code class="concept-software">github.com/prometheus/client_model</code></td><td><code>v0.6.3</code></td><td><code>Apache-2.0</code></td><td>The Prometheus Authors</td><td>The metric sample types the L2TP subscriber tests and the BGP interop lab read a gauge&#39;s current value through.</td></tr>
+<tr><td><code class="concept-software">github.com/prometheus/common</code></td><td><code>v0.74.0</code></td><td><code>Apache-2.0</code></td><td>The Prometheus Authors</td><td>Reads the Prometheus text exposition format back: the IPsec interop test parses Ze&#39;s own metrics answer and compares the gauges against the kernel.</td></tr>
+<tr><td><code class="concept-software">github.com/prometheus/procfs</code></td><td><code>v0.23.0</code></td><td><code>Apache-2.0</code></td><td>The Prometheus Authors</td><td>Parses Linux /proc for the telemetry collector: CPU, memory, network device and socket stats, conntrack, softnet.</td></tr>
+<tr><td><code class="concept-software">github.com/sirupsen/logrus</code></td><td><code>v1.10.2</code></td><td><code>MIT</code></td><td>Simon Eskildsen</td><td>Only to satisfy GoVPP&#39;s logging interface, bridged into Ze&#39;s own slog logger via a hook. Not used as Ze&#39;s own logger.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>AI Assistant <span class="dep-group-count">1</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">charm.land/fantasy</code></td><td><code>v0.48.6</code></td><td><code>Apache-2.0</code></td><td>Charmbracelet, Inc.</td><td>LLM agent loop and OpenAI-compatible, OpenAI, and Anthropic providers (ze_ai, compile-out-able) running over the engineer&#39;s reverse SSH channel.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Standard Library Extensions (golang.org/x) <span class="dep-group-count">9</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">golang.org/x/crypto</code></td><td><code>v0.61.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>SSH protocol primitives and certificate signing for the SSH server, plus password hashing.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/mod</code></td><td><code>v0.43.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Parses and rewrites go.mod files when the appliance build prepares an isolated instance of the tree, so an image is never built from the tracked working copy.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/net</code></td><td><code>v0.65.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Raw ICMP packet connections for the traceroute plugin, and hostname normalization for MCP&#39;s auth.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/sync</code></td><td><code>v0.25.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>errgroup, which the plugin manager uses to drain every plugin&#39;s event queue concurrently and return the first failure.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/sys</code></td><td><code>v0.51.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Low-level Linux syscalls: disk sync and reboot in the installer, used throughout the Linux-specific components.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/term</code></td><td><code>v0.49.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Reads passwords without echo and detects an interactive terminal during CLI login.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/text</code></td><td><code>v0.45.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Prepares TACACS+ usernames with the PRECIS UsernameCasePreserved profile that RFC 8907 Section 3.7 requires.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/tools</code></td><td><code>v0.53.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Build-time only: goimports, pinned via a tools.go tracking file, never compiled into Ze&#39;s binaries.</td></tr>
+<tr><td><code class="concept-software">golang.org/x/vuln</code></td><td><code>v1.9.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Build-time only: govulncheck, pinned through the tools.go tracking file, which reports known vulnerabilities in the modules Ze vendors.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Testing &amp; Build Tooling <span class="dep-group-count">17</span></summary>
+<table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
+<tr><td><code class="concept-software">github.com/google/rpmpack</code></td><td><code>v0.7.1</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Builds reproducible RPM packages for Ze releases.</td></tr>
+<tr><td><code class="concept-software">github.com/cavaliergopher/cpio</code></td><td><code>v1.0.1</code></td><td><code>BSD-3-Clause</code></td><td>Ryan Armstrong</td><td>Reads the payload of the RPM packages Ze builds, in the test that checks what they install.</td></tr>
+<tr><td><code class="concept-software">github.com/gofrs/flock</code></td><td><code>v0.13.2</code></td><td><code>BSD-3-Clause</code></td><td>The Gofrs, Tim Heckman</td><td>Locks pending RFC approval records while development tools update them, so concurrent writers preserve each other&#39;s approvals.</td></tr>
+<tr><td><code class="concept-software">github.com/moby/sys/user</code></td><td><code>v0.5.0</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Parses container account files through the runtime library; regression tests check valid groups and rejection of oversized group lines.</td></tr>
+<tr><td><code class="concept-software">github.com/moby/patternmatcher</code></td><td><code>v0.6.1</code></td><td><code>Apache-2.0</code></td><td>Docker, Inc.</td><td>Applies .dockerignore patterns when preparing the files sent to Docker for lab image builds.</td></tr>
+<tr><td><code class="concept-software">mvdan.cc/sh/v3</code></td><td><code>v3.14.1</code></td><td><code>BSD-3-Clause</code></td><td>Daniel Martí</td><td>Parses Bash commands so the agent safety checks can inspect the commands a session is about to run.</td></tr>
+<tr><td><code class="concept-software">github.com/stretchr/testify</code></td><td><code>v1.12.1</code></td><td><code>MIT</code></td><td>Mat Ryer, Tyler Bunnell and contributors</td><td>Assertion and require helpers used across the Go unit test suite.</td></tr>
+<tr><td><code class="concept-software">github.com/pelletier/go-toml/v2</code></td><td><code>v2.4.3</code></td><td><code>MIT</code></td><td>Thomas Pelletier</td><td>Parses kl2tpd TOML configuration in the L2TP scale-input tests.</td></tr>
+<tr><td><code class="concept-software">github.com/gokrazy/gokapi</code></td><td><code>v0.0.0-20251205165548-0927bab199d4</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Exercises the gokrazy on-device API&#39;s remote connection setup in appliance updater tests, proving reserved password bytes survive URL construction and invalid-port errors omit credentials.</td></tr>
+<tr><td><code class="concept-software">github.com/gokrazy/tools</code></td><td><code>v0.0.0-20261026191944-942a8faaca93</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Drives gokrazy appliance image builds from Ze&#39;s appliance build tooling.</td></tr>
+<tr><td><code class="concept-software">github.com/gokrazy/updater</code></td><td><code>v0.0.0-20260620140544-0a84d8ab3878</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Referenced only in a regression test against Ze&#39;s own vendored update-push logic, written locally after a bug was found upstream. Not used in production.</td></tr>
+<tr><td><code class="concept-software">github.com/sivchari/gomu</code></td><td><code>v0.3.0</code></td><td><code>MIT</code></td><td>sivchari</td><td>Mutation-testing tool, run as a native Go command to advisory-score how well the test suite exercises the code. Not a build or CI gate.</td></tr>
+<tr><td><code class="concept-software">gopkg.in/yaml.v3</code></td><td><code>v3.0.1</code></td><td><code>MIT AND Apache-2.0</code></td><td>Kirill Simonov, Canonical Ltd</td><td>Parses GitHub Actions workflow YAML in verification tests so aliases, duplicate keys, and malformed trigger structures fail closed.</td></tr>
+<tr><td><code class="concept-software">github.com/golangci/golangci-lint/v2</code></td><td><code>v2.15.0</code></td><td><code>GPL-3.0</code></td><td>No copyright holder stated</td><td>The linter behind <code>./le go lint run</code>, pinned through the tools.go tracking file so every machine and every CI job lints with one version.</td></tr>
+<tr><td><code class="concept-software">honnef.co/go/tools</code></td><td><code>v0.8.2</code></td><td><code>MIT</code></td><td>Dominik Honnef</td><td>Staticcheck, run beside golangci-lint from the same tools.go pin, for the analyses golangci-lint does not carry.</td></tr>
+<tr><td><code class="concept-software">github.com/yuin/goldmark</code></td><td><code>v1.8.7</code></td><td><code>MIT</code></td><td>Yusuke Inuzuka</td><td>Renders the Markdown of <code>docs/</code> and the website into the published HTML pages, in the Go site build that replaced the retired Python renderers.</td></tr>
+<tr><td><code class="concept-software">github.com/anmitsu/go-shlex</code></td><td><code>v0.0.0-20200514113438-38f4b401e2be</code></td><td><code>MIT</code></td><td>anmitsu &lt;anmitsu.s@gmail.com&gt;</td><td>Splits an operator-typed command line into words for the stress-reproduction runner, so a quoted argument survives.</td></tr>
+</tbody></table></details>
+<h2 id="shipped-title">Also in the shipped binary</h2>
+<p>The shipped <code>ze</code> binary also carries these works: the Go modules the direct dependencies bring in, Go itself, the web interface assets, and code copied or ported into Ze. None of them is a direct dependency, so the count above leaves them out. Module versions come from <code>go.mod</code>; the others are the versions of the copies Ze carries. <code>ze thanks</code> lists the works one binary carries, and <code>ze thanks licence</code> prints their licence texts.</p>
+<details class="dep-group" open>
+<summary>Terminal, Web &amp; SSH Interfaces <span class="dep-group-count">16</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/charmbracelet/log"><code class="concept-software">charm.land/log/v2</code></a></td><td><code>v2.0.1</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc</td><td>Leveled logger that wish, the SSH server middleware, writes through.</td></tr>
+<tr><td><a href="https://github.com/atotto/clipboard"><code class="concept-software">github.com/atotto/clipboard</code></a></td><td><code>v0.1.4</code></td><td><code>BSD-3-Clause</code></td><td>Ato Araki</td><td>Copy and paste for the text inputs of the Bubbles widgets.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/keygen"><code class="concept-software">github.com/charmbracelet/keygen</code></a></td><td><code>v0.5.4</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc</td><td>Generates SSH key pairs for wish, the SSH server middleware.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/ultraviolet"><code class="concept-software">github.com/charmbracelet/ultraviolet</code></a></td><td><code>v0.0.0-20261023060817-a45b7c86333f</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc</td><td>Cell-based screen rendering and keyboard input underneath Bubble Tea and Lip Gloss.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/x"><code class="concept-software">github.com/charmbracelet/x/term</code></a></td><td><code>v0.2.2</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Reads and sets terminal modes for Bubble Tea and Lip Gloss.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/x"><code class="concept-software">github.com/charmbracelet/x/termios</code></a></td><td><code>v0.1.1</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Reads and sets Unix terminal attributes for the SSH server and the screen renderer.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/x"><code class="concept-software">github.com/charmbracelet/x/windows</code></a></td><td><code>v0.2.2</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Windows console calls for the screen renderer. Unused on Linux.</td></tr>
+<tr><td><a href="https://github.com/clipperhouse/displaywidth"><code class="concept-software">github.com/clipperhouse/displaywidth</code></a></td><td><code>v0.11.0</code></td><td><code>MIT</code></td><td>Matt Sherman</td><td>Measures how many terminal columns a string takes, for the CLI&#39;s layout.</td></tr>
+<tr><td><a href="https://github.com/clipperhouse/uax29"><code class="concept-software">github.com/clipperhouse/uax29/v2</code></a></td><td><code>v2.7.0</code></td><td><code>MIT</code></td><td>Matt Sherman</td><td>Splits text into user-visible characters by the Unicode rules, for the terminal width calculations.</td></tr>
+<tr><td><a href="https://github.com/go-logfmt/logfmt"><code class="concept-software">github.com/go-logfmt/logfmt</code></a></td><td><code>v0.6.1</code></td><td><code>MIT</code></td><td>go-logfmt</td><td>Encodes the key=value log format for the SSH middleware&#39;s logger.</td></tr>
+<tr><td><a href="https://github.com/lucasb-eyer/go-colorful"><code class="concept-software">github.com/lucasb-eyer/go-colorful</code></a></td><td><code>v1.4.1</code></td><td><code>MIT</code></td><td>Lucas Beyer</td><td>Color conversion for the terminal styling libraries.</td></tr>
+<tr><td><a href="https://github.com/mattn/go-runewidth"><code class="concept-software">github.com/mattn/go-runewidth</code></a></td><td><code>v0.0.31</code></td><td><code>MIT</code></td><td>Yasuhiro Matsumoto</td><td>Measures character widths for the terminal widgets and text layout.</td></tr>
+<tr><td><a href="https://github.com/muesli/cancelreader"><code class="concept-software">github.com/muesli/cancelreader</code></a></td><td><code>v0.2.2</code></td><td><code>MIT</code></td><td>Erik Geiser and Christian Muehlhaeuser</td><td>Lets Bubble Tea stop waiting for keyboard input when a program ends.</td></tr>
+<tr><td><a href="https://github.com/pires/go-proxyproto"><code class="concept-software">github.com/pires/go-proxyproto</code></a></td><td><code>v0.16.0</code></td><td><code>Apache-2.0</code></td><td>Paulo Pires</td><td>Reads the PROXY protocol header, which carries a client&#39;s original address, for the SSH server library.</td></tr>
+<tr><td><a href="https://github.com/rivo/uniseg"><code class="concept-software">github.com/rivo/uniseg</code></a></td><td><code>v0.4.8-0.20261110175422-3a370411ca06</code></td><td><code>MIT</code></td><td>Oliver Kuederle</td><td>Splits text into characters and lines by the Unicode rules, for the terminal widgets.</td></tr>
+<tr><td><a href="https://github.com/xo/terminfo"><code class="concept-software">github.com/xo/terminfo</code></a></td><td><code>v1.3.1</code></td><td><code>MIT</code></td><td>Anmol Sethi</td><td>Reads the terminfo database, which says what each terminal can do, for color detection and screen rendering.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Networking &amp; Protocols <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/pierrec/lz4"><code class="concept-software">github.com/pierrec/lz4/v4</code></a></td><td><code>v4.1.33</code></td><td><code>BSD-3-Clause</code></td><td>Pierre Curto</td><td>LZ4 compression, brought in by the uio helpers of the DHCP library.</td></tr>
+<tr><td><a href="https://github.com/u-root/uio"><code class="concept-software">github.com/u-root/uio</code></a></td><td><code>v0.0.0-20240224005618-d2acac8f3701</code></td><td><code>BSD-3-Clause</code></td><td>u-root Authors</td><td>Binary buffer reading and random numbers for the DHCP library.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Linux Kernel Interfaces <span class="dep-group-count">9</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/containerd/console"><code class="concept-software">github.com/containerd/console</code></a></td><td><code>v1.0.5</code></td><td><code>Apache-2.0</code></td><td>The containerd Authors</td><td>Handles container consoles for runc&#39;s container runtime library.</td></tr>
+<tr><td><a href="https://github.com/coreos/go-systemd"><code class="concept-software">github.com/coreos/go-systemd/v22</code></a></td><td><code>v22.7.0</code></td><td><code>Apache-2.0</code></td><td>CoreOS, Inc</td><td>Talks to systemd over D-Bus for the control-group library.</td></tr>
+<tr><td><a href="https://github.com/godbus/dbus"><code class="concept-software">github.com/godbus/dbus/v5</code></a></td><td><code>v5.2.4</code></td><td><code>BSD-2-Clause</code></td><td>Georg Reinke (&lt;guelfey at gmail dot com&gt;), Google</td><td>D-Bus client underneath the systemd bindings.</td></tr>
+<tr><td><a href="https://github.com/mdlayher/socket"><code class="concept-software">github.com/mdlayher/socket</code></a></td><td><code>v0.8.0</code></td><td><code>MIT</code></td><td>Matt Layher</td><td>Low-level sockets underneath the packet capture and netlink libraries.</td></tr>
+<tr><td><a href="https://github.com/moby/sys"><code class="concept-software">github.com/moby/sys/capability</code></a></td><td><code>v0.5.0</code></td><td><code>BSD-2-Clause</code></td><td>The Capability Authors, Suryandaru Triandana &lt;syndtr@gmail.com&gt;</td><td>Reads and sets Linux process capabilities for runc&#39;s container runtime library.</td></tr>
+<tr><td><a href="https://github.com/moby/sys"><code class="concept-software">github.com/moby/sys/mountinfo</code></a></td><td><code>v0.7.3</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Reads the kernel&#39;s mount table for the container and control-group libraries.</td></tr>
+<tr><td><a href="https://github.com/moby/sys"><code class="concept-software">github.com/moby/sys/userns</code></a></td><td><code>v0.2.1</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Detects a Linux user namespace for the container and control-group libraries.</td></tr>
+<tr><td><a href="https://github.com/mrunalp/fileutils"><code class="concept-software">github.com/mrunalp/fileutils</code></a></td><td><code>v0.5.1</code></td><td><code>Apache-2.0</code></td><td>Docker, Inc.</td><td>File copying helpers for runc&#39;s container runtime library.</td></tr>
+<tr><td><a href="https://github.com/opencontainers/selinux"><code class="concept-software">github.com/opencontainers/selinux</code></a></td><td><code>v1.15.1</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>SELinux labels for runc&#39;s container runtime library.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Routing &amp; Dataplane <span class="dep-group-count">3</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/fsnotify/fsnotify"><code class="concept-software">github.com/fsnotify/fsnotify</code></a></td><td><code>v1.10.1</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors, fsnotify Authors</td><td>File change notifications: GoVPP waits for VPP&#39;s API socket with it.</td></tr>
+<tr><td><a href="https://github.com/ftrvxmtrx/fd"><code class="concept-software">github.com/ftrvxmtrx/fd</code></a></td><td><code>v0.0.0-20150925145434-c6d800382fff</code></td><td><code>MIT</code></td><td>Serge Zirukin</td><td>Receives a file descriptor from another process: GoVPP opens VPP&#39;s statistics memory with it.</td></tr>
+<tr><td><a href="https://github.com/lunixbochs/struc"><code class="concept-software">github.com/lunixbochs/struc</code></a></td><td><code>v0.0.0-20241101090106-8d528fa2c543</code></td><td><code>MIT</code></td><td>Ryan Hileman</td><td>Packs and unpacks C-style structures for GoVPP&#39;s binary messages.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Config, RPC &amp; Telemetry <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/google/go-cmp"><code class="concept-software">github.com/google/go-cmp</code></a></td><td><code>v0.7.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Compares Go values, for goyang&#39;s YANG handling.</td></tr>
+<tr><td><a href="https://google.golang.org/genproto/googleapis/rpc"><code class="concept-software">google.golang.org/genproto/googleapis/rpc</code></a></td><td><code>v0.0.0-20261208174415-ec42e8b014cb</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Generated types for the status and error details gRPC returns.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Observability <span class="dep-group-count">4</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/beorn7/perks"><code class="concept-software">github.com/beorn7/perks</code></a></td><td><code>v1.0.1</code></td><td><code>MIT</code></td><td>Blake Mizerany</td><td>Computes streaming quantiles for the Prometheus client&#39;s summaries.</td></tr>
+<tr><td><a href="https://github.com/cespare/xxhash"><code class="concept-software">github.com/cespare/xxhash/v2</code></a></td><td><code>v2.3.0</code></td><td><code>MIT</code></td><td>Caleb Spare</td><td>Fast 64-bit hash that the Prometheus and OpenTelemetry clients use.</td></tr>
+<tr><td><a href="https://github.com/munnerz/goautoneg"><code class="concept-software">github.com/munnerz/goautoneg</code></a></td><td><code>v0.0.0-20191010083416-a7dc8b61c822</code></td><td><code>BSD-3-Clause</code></td><td>Open Knowledge Foundation Ltd</td><td>Reads HTTP Accept headers, so a scraper gets the Prometheus format it asked for.</td></tr>
+<tr><td><a href="https://github.com/pandatix/go-abnf"><code class="concept-software">github.com/pandatix/go-abnf</code></a></td><td><code>v0.5.5</code></td><td><code>MIT</code></td><td>Lucas TESSON - PandatiX &lt;lucastesson@protonmail.com&gt;</td><td>Parses grammars written in ABNF, for the OpenMetrics parser of the Prometheus common library.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>AI Assistant <span class="dep-group-count">53</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/googleapis/google-cloud-go"><code class="concept-software">cloud.google.com/go/auth</code></a></td><td><code>v0.24.5</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Obtains Google Cloud credentials when the AI assistant reaches a model hosted on Google Cloud.</td></tr>
+<tr><td><a href="https://github.com/googleapis/google-cloud-go"><code class="concept-software">cloud.google.com/go/auth/oauth2adapt</code></a></td><td><code>v0.3.1</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Converts between Google&#39;s two credential types, golang.org/x/oauth2 and cloud.google.com/go/auth, for the Google API transport.</td></tr>
+<tr><td><a href="https://github.com/googleapis/google-cloud-go"><code class="concept-software">cloud.google.com/go/compute/metadata</code></a></td><td><code>v0.10.0</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Queries the Google Cloud metadata service, one of the places the Google credential code looks for an identity.</td></tr>
+<tr><td><a href="https://github.com/anthropics/anthropic-sdk-go"><code class="concept-software">github.com/anthropics/anthropic-sdk-go</code></a></td><td><code>v1.84.0</code></td><td><code>MIT</code> (the files under internal/encoding/json are copied from Go&#39;s library, and their headers name a BSD-style licence whose text the module does not carry)</td><td>Anthropic, PBC, The Go Authors</td><td>Client for Anthropic&#39;s Claude API, behind the AI assistant&#39;s Anthropic provider.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2</code></a></td><td><code>v1.49.1</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>Amazon.com, Inc. or its affiliates, Stripe, Inc., The Go Authors</td><td>Core of the AWS SDK: shared types, request signing and retries for reaching Claude models hosted on Amazon Bedrock.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream</code></a></td><td><code>v1.7.30</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Decodes the AWS event-stream framing that Amazon Bedrock streams model answers in.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/config</code></a></td><td><code>v1.33.29</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Loads AWS settings from the environment and the shared configuration files, for the Bedrock provider.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/credentials</code></a></td><td><code>v1.21.10</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Retrieves AWS credentials from each source the AWS SDK supports, for the Bedrock provider.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/feature/ec2/imds</code></a></td><td><code>v1.20.13</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Client for the EC2 instance metadata service, one of the AWS SDK&#39;s credential sources.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/internal/configsources</code></a></td><td><code>v1.5.16</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Internal AWS SDK part: resolves configuration values for the AWS sign-in and token clients.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/internal/endpoints/v2</code></a></td><td><code>v2.8.16</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Internal AWS SDK part: resolves the service endpoints of the AWS sign-in and token clients.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/internal/v4a</code></a></td><td><code>v1.5.16</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Internal AWS SDK part: Signature Version 4A request signing, used by the token service client.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding</code></a></td><td><code>v1.13.28</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Internal AWS SDK part: handles the Accept-Encoding header for the token service client.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/internal/presigned-url</code></a></td><td><code>v1.14.16</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Internal AWS SDK part: fills presigned URLs into requests for the token service client.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/signin</code></a></td><td><code>v1.15.0</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Client for the AWS Sign-In service, one of the AWS SDK&#39;s credential sources.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/sso</code></a></td><td><code>v1.40.0</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Client for AWS single sign-on, one of the AWS SDK&#39;s credential sources.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/ssooidc</code></a></td><td><code>v1.45.0</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Client for the OpenID Connect side of AWS single sign-on, which issues its tokens.</td></tr>
+<tr><td><a href="https://github.com/aws/aws-sdk-go-v2"><code class="concept-software">github.com/aws/aws-sdk-go-v2/service/sts</code></a></td><td><code>v1.56.0</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Client for the AWS Security Token Service, which issues temporary credentials.</td></tr>
+<tr><td><a href="https://github.com/aws/smithy-go"><code class="concept-software">github.com/aws/smithy-go</code></a></td><td><code>v1.29.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>Amazon.com, Inc. or its affiliates, The Go Authors</td><td>Runtime that the generated AWS SDK clients are built on.</td></tr>
+<tr><td><a href="https://github.com/bahlo/generic-list-go"><code class="concept-software">github.com/bahlo/generic-list-go</code></a></td><td><code>v0.2.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Generic linked list underneath the ordered map used for JSON Schemas.</td></tr>
+<tr><td><a href="https://github.com/buger/jsonparser"><code class="concept-software">github.com/buger/jsonparser</code></a></td><td><code>v1.6.1</code></td><td><code>MIT</code></td><td>Leonid Bugaev</td><td>Parses JSON without decoding it whole, for the ordered map used for JSON Schemas.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/openai-go"><code class="concept-software">github.com/charmbracelet/openai-go</code></a></td><td><code>v0.0.0-20260921175203-216db9e71b83</code></td><td><code>Apache-2.0</code> (the files under internal/encoding/json are copied from Go&#39;s library, and their headers name a BSD-style licence whose text the module does not carry)</td><td>OpenAI, The Go Authors</td><td>Client for the OpenAI API, behind the AI assistant&#39;s OpenAI and OpenAI-compatible providers.</td></tr>
+<tr><td><a href="https://github.com/charmbracelet/x"><code class="concept-software">github.com/charmbracelet/x/exp/slice</code></a></td><td><code>v0.1.0</code></td><td><code>MIT</code></td><td>Charmbracelet, Inc.</td><td>Slice helpers for fantasy, the library that runs the AI assistant&#39;s agent loop.</td></tr>
+<tr><td><a href="https://github.com/coder/websocket"><code class="concept-software">github.com/coder/websocket</code></a></td><td><code>v1.8.15</code></td><td><code>ISC</code></td><td>Coder</td><td>WebSocket connections for the OpenAI client.</td></tr>
+<tr><td><a href="https://github.com/felixge/httpsnoop"><code class="concept-software">github.com/felixge/httpsnoop</code></a></td><td><code>v1.1.0</code></td><td><code>MIT</code></td><td>Felix Geisendörfer (felix@debuggable.com)</td><td>Captures HTTP response sizes and status codes for the OpenTelemetry HTTP instrumentation.</td></tr>
+<tr><td><a href="https://github.com/go-logr/logr"><code class="concept-software">github.com/go-logr/logr</code></a></td><td><code>v1.4.4</code></td><td><code>Apache-2.0</code></td><td>The logr Authors</td><td>Logging interface that OpenTelemetry reports its own messages through.</td></tr>
+<tr><td><a href="https://github.com/go-logr/stdr"><code class="concept-software">github.com/go-logr/stdr</code></a></td><td><code>v1.2.2</code></td><td><code>Apache-2.0</code></td><td>The logr Authors</td><td>Connects that logging interface to Go&#39;s standard logger, for OpenTelemetry.</td></tr>
+<tr><td><a href="https://github.com/go-viper/mapstructure"><code class="concept-software">github.com/go-viper/mapstructure/v2</code></a></td><td><code>v2.5.0</code></td><td><code>MIT</code></td><td>Mitchell Hashimoto</td><td>Decodes generic maps into Go structures for fantasy, the library that runs the AI assistant&#39;s agent loop.</td></tr>
+<tr><td><a href="https://github.com/goccy/go-yaml"><code class="concept-software">github.com/goccy/go-yaml</code></a></td><td><code>v1.19.2</code></td><td><code>MIT</code> (stdlib_quote.go is copied from Go&#39;s strconv package, and its header names a BSD-style licence whose text the module does not carry)</td><td>Masaaki Goshima, The Go Authors</td><td>YAML support for the JSON Schema validator.</td></tr>
+<tr><td><a href="https://github.com/google/s2a-go"><code class="concept-software">github.com/google/s2a-go</code></a></td><td><code>v0.1.11</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Client for Google&#39;s Secure Session Agent, which can hold TLS keys for the Google Cloud connections.</td></tr>
+<tr><td><a href="https://github.com/google/uuid"><code class="concept-software">github.com/google/uuid</code></a></td><td><code>v1.6.0</code></td><td><code>BSD-3-Clause</code></td><td>Google Inc.</td><td>Generates unique identifiers for fantasy, the library that runs the AI assistant&#39;s agent loop.</td></tr>
+<tr><td><a href="https://github.com/googleapis/enterprise-certificate-proxy"><code class="concept-software">github.com/googleapis/enterprise-certificate-proxy</code></a></td><td><code>v0.3.26</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Client for Google&#39;s external certificate signer, for Google Cloud connections that need a client certificate.</td></tr>
+<tr><td><a href="https://github.com/googleapis/gax-go"><code class="concept-software">github.com/googleapis/gax-go/v2</code></a></td><td><code>v2.27.1</code></td><td><code>BSD-3-Clause</code></td><td>Google Inc.</td><td>Shared helpers for Google API clients, used by the Google credential code.</td></tr>
+<tr><td><a href="https://github.com/invopop/jsonschema"><code class="concept-software">github.com/invopop/jsonschema</code></a></td><td><code>v0.14.0</code></td><td><code>MIT</code></td><td>Alec Thomas</td><td>Generates JSON Schemas from Go types for the Anthropic client.</td></tr>
+<tr><td><a href="https://github.com/kaptinlin/jsonpointer"><code class="concept-software">github.com/kaptinlin/jsonpointer</code></a></td><td><code>v0.4.28</code></td><td><code>MIT</code></td><td>kaptinlin</td><td>Resolves JSON Pointers (RFC 6901) for the JSON Schema validator.</td></tr>
+<tr><td><a href="https://github.com/kaptinlin/jsonschema"><code class="concept-software">github.com/kaptinlin/jsonschema</code></a></td><td><code>v0.9.10</code></td><td><code>MIT</code></td><td>kaptinlin</td><td>Validates JSON against a JSON Schema for fantasy, the library that runs the AI assistant&#39;s agent loop.</td></tr>
+<tr><td><a href="https://github.com/molecule-man/go-brrr"><code class="concept-software">github.com/molecule-man/go-brrr</code></a></td><td><code>v1.3.1</code></td><td><code>MIT</code></td><td>Andrii Berezhynskyi, Brotli Authors, Arm Limited</td><td>Brotli compression (RFC 7932) that the AI assistant&#39;s OpenAI provider can apply to its requests.</td></tr>
+<tr><td><a href="https://github.com/pb33f/go-yaml"><code class="concept-software">github.com/pb33f/go-yaml</code></a></td><td><code>v0.1.1</code></td><td><code>Apache-2.0 AND MIT</code></td><td>Kirill Simonov, Canonical Ltd, The go-yaml Project Contributors</td><td>YAML support for the ordered map used for JSON Schemas.</td></tr>
+<tr><td><a href="https://github.com/pb33f/ordered-map"><code class="concept-software">github.com/pb33f/ordered-map/v2</code></a></td><td><code>v2.3.2</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>Map that keeps its keys in order, for the JSON Schemas the Anthropic client sends.</td></tr>
+<tr><td><a href="https://github.com/standard-webhooks/standard-webhooks"><code class="concept-software">github.com/standard-webhooks/standard-webhooks/libraries</code></a></td><td><code>v0.0.1</code></td><td><code>MIT</code></td><td>Svix</td><td>Verifies webhook signatures for the Anthropic client.</td></tr>
+<tr><td><a href="https://github.com/tidwall/gjson"><code class="concept-software">github.com/tidwall/gjson</code></a></td><td><code>v1.20.0</code></td><td><code>MIT</code></td><td>Josh Baker</td><td>Reads single values out of JSON for the Anthropic and OpenAI clients.</td></tr>
+<tr><td><a href="https://github.com/tidwall/match"><code class="concept-software">github.com/tidwall/match</code></a></td><td><code>v1.2.0</code></td><td><code>MIT</code></td><td>Josh Baker</td><td>Wildcard matching for gjson&#39;s JSON queries.</td></tr>
+<tr><td><a href="https://github.com/tidwall/pretty"><code class="concept-software">github.com/tidwall/pretty</code></a></td><td><code>v1.2.2</code></td><td><code>MIT</code></td><td>Josh Baker</td><td>Formats JSON for gjson.</td></tr>
+<tr><td><a href="https://github.com/tidwall/sjson"><code class="concept-software">github.com/tidwall/sjson</code></a></td><td><code>v1.2.5</code></td><td><code>MIT</code></td><td>Josh Baker</td><td>Sets single values in JSON for the Anthropic and OpenAI clients.</td></tr>
+<tr><td><a href="https://github.com/yosida95/uritemplate"><code class="concept-software">github.com/yosida95/uritemplate/v3</code></a></td><td><code>v3.0.2</code></td><td><code>BSD-3-Clause</code></td><td>Kohei YOSHIDA</td><td>URI templates (RFC 6570) for the JSON Schema validator.</td></tr>
+<tr><td><a href="https://pkg.go.dev/go.opentelemetry.io/auto/sdk"><code class="concept-software">go.opentelemetry.io/auto/sdk</code></a></td><td><code>v1.2.2</code></td><td><code>Apache-2.0</code></td><td>The OpenTelemetry Authors</td><td>Lets an external agent collect OpenTelemetry traces. Part of the OpenTelemetry API the AI client libraries bring in.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go-contrib"><code class="concept-software">go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc</code></a></td><td><code>v0.73.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>OpenTelemetry instrumentation of gRPC calls, brought in by the Google API transport.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go-contrib"><code class="concept-software">go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp</code></a></td><td><code>v0.73.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>OpenTelemetry instrumentation of HTTP calls, brought in by the Google API transport.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go"><code class="concept-software">go.opentelemetry.io/otel</code></a></td><td><code>v1.48.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>OpenTelemetry API that the Anthropic and Google client libraries report their activity through.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go"><code class="concept-software">go.opentelemetry.io/otel/log</code></a></td><td><code>v1.48.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>Logging part of the OpenTelemetry API.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go"><code class="concept-software">go.opentelemetry.io/otel/metric</code></a></td><td><code>v1.48.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>Metrics part of the OpenTelemetry API, used by the Google client libraries.</td></tr>
+<tr><td><a href="https://github.com/open-telemetry/opentelemetry-go"><code class="concept-software">go.opentelemetry.io/otel/trace</code></a></td><td><code>v1.48.0</code></td><td><code>Apache-2.0 AND BSD-3-Clause</code></td><td>The OpenTelemetry Authors, The Go Authors</td><td>Tracing part of the OpenTelemetry API, used by the Anthropic and Google client libraries.</td></tr>
+<tr><td><a href="https://github.com/googleapis/google-api-go-client"><code class="concept-software">google.golang.org/api</code></a></td><td><code>v0.317.0</code></td><td><code>BSD-3-Clause</code></td><td>Google Inc., LightStep Inc., Joshua Tacoma, The Go Authors</td><td>Transport and options for Google APIs, used by the Anthropic client to reach models on Google Cloud.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Standard Library Extensions (golang.org/x) <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://golang.org/x/oauth2"><code class="concept-software">golang.org/x/oauth2</code></a></td><td><code>v0.38.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>OAuth 2.0 tokens for gRPC&#39;s credential support and the AI assistant&#39;s cloud providers.</td></tr>
+<tr><td><a href="https://golang.org/x/time"><code class="concept-software">golang.org/x/time</code></a></td><td><code>v0.16.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Rate limiter used by Google&#39;s credential code and API transport.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Testing &amp; Build Tooling <span class="dep-group-count">8</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/antihax/optional"><code class="concept-software">github.com/antihax/optional</code></a></td><td><code>v1.0.0</code></td><td><code>MIT</code></td><td>Adam Hintz</td><td>Optional-parameter types for gokapi&#39;s gokrazy on-device API client.</td></tr>
+<tr><td><a href="https://github.com/donovanhide/eventsource"><code class="concept-software">github.com/donovanhide/eventsource</code></a></td><td><code>v0.0.0-20210830082556-c59027999da0</code></td><td><code>Apache-2.0</code></td><td>eventsource authors</td><td>Reads server-sent events: the gokrazy tools stream an appliance&#39;s logs with it.</td></tr>
+<tr><td><a href="https://github.com/gokrazy/internal"><code class="concept-software">github.com/gokrazy/internal</code></a></td><td><code>v0.0.0-20260625065634-6994f9152c44</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Helpers shared by the gokrazy build tools and their on-device API client.</td></tr>
+<tr><td><a href="https://github.com/google/renameio"><code class="concept-software">github.com/google/renameio/v2</code></a></td><td><code>v2.0.2</code></td><td><code>Apache-2.0</code></td><td>Google Inc.</td><td>Writes files atomically for the gokrazy build tools.</td></tr>
+<tr><td><a href="https://github.com/mattn/go-isatty"><code class="concept-software">github.com/mattn/go-isatty</code></a></td><td><code>v0.0.24</code></td><td><code>MIT</code></td><td>Yasuhiro MATSUMOTO &lt;mattn.jp@gmail.com&gt;</td><td>Tells whether output goes to a terminal, for the gokrazy build tools&#39; progress display.</td></tr>
+<tr><td><a href="https://github.com/spf13/cobra"><code class="concept-software">github.com/spf13/cobra</code></a></td><td><code>v1.10.2</code></td><td><code>Apache-2.0</code></td><td>The Cobra Authors</td><td>Command-line parser of the gokrazy build tool.</td></tr>
+<tr><td><a href="https://github.com/spf13/pflag"><code class="concept-software">github.com/spf13/pflag</code></a></td><td><code>v1.1.0</code></td><td><code>BSD-3-Clause</code></td><td>Alex Ogier, The Go Authors</td><td>Command-line flags for the gokrazy build tool.</td></tr>
+<tr><td><a href="https://golang.org/x/crypto/x509roots/fallback"><code class="concept-software">golang.org/x/crypto/x509roots/fallback</code></a></td><td><code>v0.0.0-20261020153306-9f2b28d4331a</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Mozilla&#39;s root certificates, which the gokrazy build tools put in an appliance image.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Go Toolchain <span class="dep-group-count">1</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/golang/go"><code class="concept-software">Go standard library and runtime</code></a></td><td><code>go1.27.5</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>The language runtime and standard library that every Ze binary is compiled with and links.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Web Interface Assets <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://unpkg.com/htmx.org@4.0.0/"><code class="concept-software">htmx</code></a></td><td><code>4.0.0</code></td><td><code>0BSD</code></td><td>No copyright holder stated</td><td>Drives the partial page updates of the web interface and the looking glass, including the live views fed by server-sent events.</td></tr>
+<tr><td><a href="https://unpkg.com/uplot@1.6.32/"><code class="concept-software">uPlot</code></a></td><td><code>1.6.32</code></td><td><code>MIT</code></td><td>Leon Sorokin</td><td>Draws the time-series charts of the web interface and the looking glass.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>REST API Explorer <span class="dep-group-count">15</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://unpkg.com/swagger-ui-dist@5.32.2/"><code class="concept-software">swagger-ui</code></a></td><td><code>5.32.2</code></td><td><code>Apache-2.0</code></td><td>SmartBear Software Inc.</td><td>Renders the interactive explorer the REST API serves for its OpenAPI description.</td></tr>
+<tr><td><a href="https://github.com/necolas/normalize.css"><code class="concept-software">normalize.css</code></a></td><td><code>7.0.0</code></td><td><code>MIT</code></td><td>Nicolas Gallagher and Jonathan Neal</td><td>Evens out browser default styles inside the swagger-ui stylesheet the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/JedWatson/classnames"><code class="concept-software">classnames</code></a></td><td><code>2.5.1</code></td><td><code>MIT</code></td><td>Jed Watson</td><td>Builds CSS class lists inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/unclechu/node-deep-extend"><code class="concept-software">deep-extend</code></a></td><td><code>0.6.0</code></td><td><code>MIT</code></td><td>Viacheslav Lotsmanov</td><td>Merges nested objects inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/feross/buffer"><code class="concept-software">buffer</code></a></td><td><code>6.0.3</code></td><td><code>MIT</code></td><td>Feross Aboukhadijeh</td><td>The buffer module from node.js for the browser, bundled inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/Starcounter-Jack/JSON-Patch"><code class="concept-software">fast-json-patch</code></a></td><td><code>3.1.1</code></td><td><code>MIT</code></td><td>Joachim Wester</td><td>Applies JSON patches inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/jonschlinkert/repeat-string"><code class="concept-software">repeat-string</code></a></td><td><code>1.6.1</code></td><td><code>MIT</code></td><td>Jon Schlinkert</td><td>Repeats strings inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/cure53/DOMPurify"><code class="concept-software">dompurify</code></a></td><td><code>3.3.2</code></td><td><code>Apache-2.0 OR MPL-2.0</code></td><td>Dr.-Ing. Mario Heiderich, Cure53</td><td>Sanitises the HTML that the swagger-ui script of the REST API explorer renders from API descriptions.</td></tr>
+<tr><td><a href="https://github.com/feross/ieee754"><code class="concept-software">ieee754</code></a></td><td><code>1.2.1</code></td><td><code>BSD-3-Clause</code></td><td>Fair Oaks Labs, Inc.</td><td>Reads and writes IEEE 754 numbers in binary buffers inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/nodeca/js-yaml"><code class="concept-software">js-yaml</code></a></td><td><code>4.1.1</code></td><td><code>MIT</code></td><td>Vitaly Puzrin</td><td>Parses YAML API descriptions inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/feross/safe-buffer"><code class="concept-software">safe-buffer</code></a></td><td><code>5.2.1</code></td><td><code>MIT</code></td><td>Feross Aboukhadijeh</td><td>Provides a safe buffer interface inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/facebook/react"><code class="concept-software">react</code></a></td><td><code>18.3.1</code></td><td><code>MIT</code></td><td>Facebook, Inc. and its affiliates</td><td>The component library the swagger-ui script of the REST API explorer is built with.</td></tr>
+<tr><td><a href="https://github.com/facebook/react"><code class="concept-software">react-dom</code></a></td><td><code>18.3.1</code></td><td><code>MIT</code></td><td>Facebook, Inc. and its affiliates</td><td>Renders the React components of the swagger-ui script the REST API explorer loads into the page.</td></tr>
+<tr><td><a href="https://github.com/facebook/react"><code class="concept-software">scheduler</code></a></td><td><code>0.23.2</code></td><td><code>MIT</code></td><td>Facebook, Inc. and its affiliates</td><td>Schedules React&#39;s rendering work inside the swagger-ui script the REST API explorer loads.</td></tr>
+<tr><td><a href="https://github.com/facebook/react"><code class="concept-software">use-sync-external-store</code></a></td><td><code>1.4.0</code></td><td><code>MIT</code></td><td>Meta Platforms, Inc. and affiliates</td><td>Connects React components to shared state inside the swagger-ui script the REST API explorer loads.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Copied and Ported Source <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/gokrazy/internal"><code class="concept-software">gokrazy FAT writer</code></a></td><td>not versioned</td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Writes the FAT16B file system images of the appliance ISO installer, copied from gokrazy&#39;s internal package because Go does not allow importing it.</td></tr>
+<tr><td><a href="https://github.com/Exa-Networks/exabgp"><code class="concept-software">ExaBGP</code></a></td><td><code>f9bfb853b924e97deba646b0bd50693ab07c4f3e</code></td><td><code>BSD-3-Clause</code></td><td>Exa Networks Limited, Thomas Mangin, Nikita Shirokov, Orange, Alcatel-Lucent, Job Snijders, Evelio Vila, Hiroki Shirokura</td><td>The source of the API text and JSON formats and the tables the ExaBGP bridge ports, so scripts written for ExaBGP run against Ze.</td></tr>
+</tbody></table></details>
+<details class="dep-group" open>
+<summary>Registry and Profile Data <span class="dep-group-count">2</span></summary>
+<table><thead><tr><th>Name</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why it is there</th></tr></thead><tbody>
+<tr><td><a href="https://github.com/moby/profiles"><code class="concept-software">Moby default seccomp profile</code></a></td><td><code>f862455628f78f84c937e967e4a03902fb1dee11</code></td><td><code>Apache-2.0</code></td><td>No copyright holder stated</td><td>The default system-call filter of a container, which Ze&#39;s container runtime derives its own seccomp profile from.</td></tr>
+<tr><td><a href="https://www.iana.org/protocols"><code class="concept-software">IANA protocol registries</code></a></td><td><code>2025-10-09</code></td><td><code>CC0-1.0</code></td><td>No copyright holder stated</td><td>The IPv4 and IPv6 special-purpose address registries Ze embeds to recognise special-purpose addresses.</td></tr>
+</tbody></table></details>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Research</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Trust context</h2>
+                    <a class="page-sidebar-link" href="../../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality evidence</span>
+                        <small>How dependencies fit into the verification story.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../architecture/">
+                        <span class="page-sidebar-link-label">Architecture</span>
+                        <small>Where dependencies sit in the design.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../../security/">
+                        <span class="page-sidebar-link-label">Security</span>
+                        <small>How to report vulnerabilities and what is in scope.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../../project/activity/">
+                        <span class="page-sidebar-link-label">Activity</span>
+                        <small>Project movement around dependency changes.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

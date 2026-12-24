@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Command Ownership and Plugin Structure - Ze</title>
+        <meta name="description" content="Ze documentation: architecture/command-ownership.md" />
+        <meta property="og:title" content="Command Ownership and Plugin Structure - Ze" />
+        <meta property="og:description" content="Ze documentation: architecture/command-ownership.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Command Ownership and Plugin Structure - Ze" />
+        <meta name="twitter:description" content="Ze documentation: architecture/command-ownership.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/architecture/command-ownership/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/architecture/command-ownership/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Architecture</span>
+    <h1 id="command-ownership-and-plugin-structure">Command Ownership and Plugin Structure</h1>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#the-folder-test">The Folder Test</a></li>
+<li><a href="#three-directories-three-roles">Three Directories, Three Roles</a>
+<ol>
+<li><a href="#core-infrastructure-primitives">core/ -- Infrastructure Primitives</a></li>
+<li><a href="#component-shared-subsystem-implementations">component/ -- Shared Subsystem Implementations</a></li>
+<li><a href="#plugins-self-contained-feature-owners">plugins/ -- Self-Contained Feature Owners</a></li>
+</ol></li>
+<li><a href="#plugin-directory-layout">Plugin Directory Layout</a>
+<ol>
+<li><a href="#yang-as-data-not-code">YANG as Data, Not Code</a></li>
+<li><a href="#how-codegen-enables-the-folder-test">How Codegen Enables the Folder Test</a></li>
+<li><a href="#the-cli-command-owner">The CLI command owner</a></li>
+</ol></li>
+<li><a href="#yang-container-merge">YANG Container Merge</a></li>
+<li><a href="#verb-root-anchors">Verb-Root Anchors</a>
+<ol>
+<li><a href="#what-stays-central">What Stays Central</a></li>
+</ol></li>
+<li><a href="#self-containment-invariant">Self-Containment Invariant</a></li>
+<li><a href="#handler-registration">Handler Registration</a></li>
+<li><a href="#what-the-removal-test-forbids">What the Removal Test Forbids</a>
+<ol>
+<li><a href="#what-shared-code-may-carry">What shared code may carry</a></li>
+</ol></li>
+<li><a href="#finding-the-owner-follow-the-code-not-the-wire-method">Finding the Owner: follow the code, not the wire method</a></li>
+<li><a href="#carving-a-command-into-its-owner">Carving a Command Into Its Owner</a>
+<ol>
+<li><a href="#unowned-verb-roots">Unowned verb roots</a></li>
+<li><a href="#dedicated-feature-modules">Dedicated feature modules</a></li>
+</ol></li>
+<li><a href="#registration-over-hardcoding-the-cli-client-too">Registration Over Hardcoding: the CLI client too</a></li>
+<li><a href="#the-removal-compliance-guards-in-the-tree">The Removal-Compliance Guards In The Tree</a></li>
+<li><a href="#summary-where-things-go">Summary: Where Things Go</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="the-folder-test">The Folder Test</h2>
+<p>Every feature in Ze passes two folder tests:</p>
+<p><strong>Copy test:</strong> copy a plugin folder into the project, run codegen (<code>./le repo update</code>),
+and the plugin's commands, YANG schema, and handlers are live. No manual wiring.</p>
+<p><strong>Delete test:</strong> delete a plugin folder, run codegen, and every one of its features
+disappears. Every other plugin and the core keep working. No dangling references,
+no broken builds.</p>
+<p>These two tests are the load-bearing invariant of the architecture. Everything
+below exists to make them hold.</p>
+<h2 id="three-directories-three-roles">Three Directories, Three Roles</h2>
+<pre><code>internal/
+    core/           # shared primitives, no subsystem knowledge
+    component/      # shared subsystem implementations and services
+    plugins/        # self-contained command-only and full-subsystem owners
+</code></pre>
+<h3 id="core-infrastructure-primitives"><code>core/</code> -- Infrastructure Primitives</h3>
+<p>Leaf packages that provide reusable services. They depend on nothing else
+internal (or only on other <code>core/</code> packages). No subsystem-specific knowledge.</p>
+<p>Examples: <code>slogutil</code> (logging), <code>crashlog</code> (panic capture), <code>env</code> (environment
+variables), <code>family</code> (address families), <code>health</code> (health registry), <code>metrics</code>
+(prometheus), <code>events</code> (event bus), <code>diagnostic</code> (doctor codes), <code>textbuf</code>
+(string building), <code>paths</code> (file locations).</p>
+<h3 id="component-shared-subsystem-implementations"><code>component/</code> -- Shared Subsystem Implementations</h3>
+<p>Subsystem logic that multiple owners use can compose <code>core/</code> and other
+<code>component/</code> packages. A component owns configuration YANG when its data model
+belongs to the shared subsystem rather than one removable plugin.</p>
+<p>Examples include <code>bgp</code> (BGP engine), <code>config</code> (config system), <code>cli</code> (SSH CLI
+editor), <code>iface</code> (interface management), <code>host</code> (hardware detection),
+<code>firewall</code>, <code>doctor</code> (readiness checks), <code>web</code>, and <code>l2tp</code>.</p>
+<h3 id="plugins-self-contained-feature-owners"><code>plugins/</code> -- Self-Contained Feature Owners</h3>
+<p>Each folder under <code>internal/plugins/</code> owns a removable feature surface. Two
+plugin shapes use this directory:</p>
+<ul>
+<li>A <strong>command-only plugin</strong> owns command YANG, RPC handlers, and CLI
+registration. It delegates the operation to a <code>component/</code> or <code>core/</code>
+package.</li>
+<li>A <strong>full-subsystem plugin</strong> also owns its protocol or service runtime,
+configuration, lifecycle, and state in the same folder.</li>
+</ul>
+<p>Both shapes can own user commands. Removing either folder removes all surfaces
+that belong to that owner.</p>
+<p>A full-subsystem plugin declares the commands it owns in one <code>commandDecls()</code>
+function in its own package. Two readers call it and neither copies it: the
+<code>registry.Registration</code> its <code>init()</code> builds, which a catalog generator reads
+from the linked composition root, and the <code>sdk.Registration</code> its runner passes
+to <code>p.Run</code>, which a running daemon reads over Stage 1. <code>./le plugin declarations check</code> fails with the package and the command when the two
+disagree.</p>
+<h2 id="plugin-directory-layout">Plugin Directory Layout</h2>
+<pre><code>internal/plugins/&lt;name&gt;/
+    register.go            # lifecycle or offline CLI registration, when needed
+    *.go                   # runtime, config, and state for a full-subsystem plugin
+    yang/
+        ze-&lt;name&gt;-*.yang   # hand-written command or config definitions
+        compiled.go        # Generated declarations and exact source
+        register.go        # Generated module registration and imports
+    cmd/
+        register.go        # pluginserver.RegisterRPCs() in init()
+        handler.go         # RPC handler functions
+</code></pre>
+<p>Command-only plugins omit subsystem runtime files. Full-subsystem plugins keep
+their runtime with the command and configuration surfaces that they own.</p>
+<h3 id="yang-as-data-not-code">YANG as Data, Not Code</h3>
+<p>Write the module in a <code>yang/</code> subfolder. The generator checks that source
+and writes its compiled declaration in <code>compiled.go</code> and its initialization
+and dependencies in <code>register.go</code>. Both files are local build output.
+Supported build commands generate them when the source changes.</p>
+<p>A module's <code>import</code> or <code>include</code> of a module another <code>yang/</code> package holds
+becomes a blank Go import of that package in the generated <code>register.go</code>. The
+YANG statement is the one declaration of the dependency, and the Go import
+makes every binary that links a module also link the modules it needs, which
+the generator checks: an unresolved import or include fails generation. <code>TestYANGImportsFollowGoImports</code> (<code>internal/component/plugin/all</code>)
+checks the same property over the registered set.</p>
+<p>This means adding a YANG command schema to a plugin is:</p>
+<ol>
+<li>Write <code>ze-&lt;name&gt;-cmd.yang</code> in the plugin's <code>yang/</code> folder</li>
+<li>Run <code>./le repo update</code></li>
+<li>Done: the command generates <code>compiled.go</code>, <code>register.go</code>, and updates <code>all.go</code></li>
+</ol>
+<h3 id="how-codegen-enables-the-folder-test">How Codegen Enables the Folder Test</h3>
+<p>The codegen (<code>internal/le/plugin/imports.Write</code>) scans the directory tree for:</p>
+<ul>
+<li>Packages containing <code>yang.RegisterCompiledModule</code> calls -&gt; adds to <code>all.go</code> schema imports</li>
+<li>Packages containing <code>pluginserver.RegisterRPCs</code> calls -&gt; adds to <code>all.go</code> RPC imports</li>
+<li>Packages calling a <code>command</code> or <code>command/registry</code> registrar that <code>commandRegistrars</code> lists, resolved through the file's imports -&gt; adds to <code>all.go</code> CLI command imports</li>
+<li>Packages under <code>internal/component/</code> calling <code>config.RegisterServiceBlock</code> or <code>config.RegisterServiceChildren</code>, resolved through the file's imports -&gt; adds to <code>all.go</code> (or their feature-gate <code>all_&lt;tag&gt;.go</code>) service block imports</li>
+<li><code>yang/</code> directories containing <code>.yang</code> files -&gt; generates <code>compiled.go</code> and <code>register.go</code></li>
+</ul>
+<p>Because discovery is directory-based, copying a plugin folder in (or deleting it)
+and re-running codegen is all that's needed to wire (or unwire) the plugin.</p>
+<p>Discovery classifies paths relative to the checkout, so an absolute path and
+<code>.</code> generate the same product imports. The <code>zetest</code> build links the schemas and
+handlers under <code>internal/test/plugins</code> through its own composition root.</p>
+<p><code>le go module move ... apply</code> refreshes the moved tree through that same
+<code>pluginimports.Write</code> producer. It does not execute the generator's Go source:
+the generator is a library package, not a standalone program. A generation
+error retains its cause in the diagnostic and returns a failing move result.</p>
+<h3 id="the-cli-command-owner">The CLI command owner</h3>
+<p>A package whose <code>init()</code> calls <code>registry.MustRegisterRootHandler</code>,
+<code>registry.RegisterRoot</code>, <code>command.MustRegisterLocal</code> or any other registrar that
+<code>commandRegistrars</code> (<code>internal/le/plugin/imports</code>) lists owns a command, and
+nothing else in the product imports it. Without a blank import it compiles,
+links nowhere and registers nothing: <code>ze &lt;command&gt;</code> answers "unknown command"
+while the build, the lint and every gate stay green. <code>./le plugin imports check</code>
+reports such a package, and the walk is deliberately NOT scoped by the plugin
+search roots, because a command owner legitimately lives outside every one of
+them.</p>
+<p>A registrar of the same two packages that declares no command, such as
+<code>command.RegisterValueKind</code>, is not on that list, so a package that calls nothing
+else is no owner and this rule does not link it. <code>TestEveryCommandRegistrarIsMatched</code>
+refuses a registrar that neither that list nor the test's own list of exceptions
+names.</p>
+<p>Three reasons stop the composition root from naming a command owner, and
+<code>cmd/ze/ze_core_dispatch.go</code> blank-imports those by hand with the reason beside
+each line:</p>
+<table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>How it is recognised</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The package reaches <code>plugin/all</code></td>
+<td>computed from the import graph</td>
+<td><code>internal/component/config/yang/cli</code>, <code>internal/plugins/completion</code></td>
+</tr>
+<tr>
+<td>Another composition root owns it</td>
+<td>the <code>codegen:skip</code> marker and its reason</td>
+<td><code>internal/perf/cli</code>, which only le links</td>
+</tr>
+<tr>
+<td>The package IS a composition root</td>
+<td>its directory is named <code>all</code></td>
+<td><code>internal/component/aaa/all</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="yang-container-merge">YANG Container Merge</h2>
+<p>Owners declare their commands by re-stating the path from the verb root:</p>
+<pre><code class="language-yang">module ze-host-cmd {
+    namespace "urn:ze:host:cmd";
+    prefix hostcmd;
+    import ze-extensions { prefix ze; }
+
+    container show {
+        container host {
+            container cpu {
+                ze:command "ze-host:show-cpu";
+            }
+        }
+    }
+}
+</code></pre>
+<p>The YANG loader unions same-named top-level containers across all registered
+modules. The owner module needs no <code>import</code> or <code>augment</code> of the central verb
+schema. Give each module a unique <code>namespace</code> and <code>prefix</code>.</p>
+<p>A leaf that a shared container declares reaches every command below it,
+whichever module declares the command. A module whose command needs such a leaf
+from another owner's module depends on that module, and it MUST <code>import</code> it.
+The import becomes the Go import that links the leaf into every binary that
+links the command. <code>ze-update-cmd</code>, <code>ze-cli-cache-cmd</code> and
+<code>ze-cli-announce-cmd</code> import <code>ze-raw-cmd</code> for the <code>send bgp</code> selector. Without
+the import, a binary that links the command alone registers it with
+<code>RequiresSelector</code> and no selector leaf, and <code>NewServer</code> refuses to start.</p>
+<h2 id="verb-root-anchors">Verb-Root Anchors</h2>
+<p>Multi-owner verbs (<code>show</code>, <code>clear</code>, <code>monitor</code>, <code>delete</code>, <code>set</code>, <code>update</code>) keep a
+bare anchor in the central package <code>internal/component/cmd/&lt;verb&gt;/</code>. The anchor
+declares only truly generic commands (cross-plugin aggregations, process-global
+introspection). Each owner container-merges its subtree onto the verb root.</p>
+<p>A central self-containment test bans every migrated token to prevent drift back.</p>
+<h3 id="what-stays-central">What Stays Central</h3>
+<p>A command stays in the central verb package only when it has no single removable
+owner:</p>
+<ul>
+<li>Aggregates a cross-plugin registry (<code>show policy list</code>, <code>show metrics name</code>)</li>
+<li>Reads the generic core system (<code>show version</code>, <code>show health</code>, <code>show uptime</code>)</li>
+<li>Is process-global (<code>show system memory</code>, <code>show system goroutines</code>)</li>
+</ul>
+<h2 id="self-containment-invariant">Self-Containment Invariant</h2>
+<p>Two tests enforce the invariant per verb:</p>
+<p><strong>Central guard</strong> (e.g. <code>cmd/show/yang/self_containment_test.go</code>):
+a banned-token map listing every owner-migrated command. If any banned token
+appears in the central YANG, the test fails.</p>
+<p><strong>Owner presence</strong> (e.g. <code>plugins/host/yang/self_containment_test.go</code>):
+asserts the owner's YANG declares its commands. If the owner is deleted, the
+presence test vanishes with it (correct). If someone moves the command back to
+central, the presence test fails (incorrect, caught).</p>
+<p>When carving a new command out of a central schema:</p>
+<ol>
+<li>Add the banned token to the central guard test</li>
+<li>Add the presence assertion to the owner's YANG test</li>
+<li>Both halves must exist before the carve is complete</li>
+</ol>
+<h2 id="handler-registration">Handler Registration</h2>
+<p>Handlers register via <code>pluginserver.RegisterRPCs()</code> in an <code>init()</code> function, either inside the plugin's <code>cmd/</code> package or in the plugin's own package beside its <code>registry.Register</code> call (<code>internal/plugins/as112</code>, <code>internal/plugins/cos</code>):</p>
+<pre><code class="language-go">func init() {
+    pluginserver.RegisterRPCs(
+        pluginserver.RPCRegistration{
+            WireMethod: "ze-host:show-cpu",
+            Handler:    handleShowHostCPU,
+        },
+    )
+}
+</code></pre>
+<p>The package must be blank-imported (directly or transitively) from
+<code>internal/component/plugin/all/all.go</code>. The codegen scans for packages
+containing <code>pluginserver.RegisterRPCs</code> or <code>yang.RegisterCompiledModule</code> calls, a
+call to a <code>command</code> or <code>command/registry</code> registrar that <code>commandRegistrars</code>
+lists, or a <code>config.RegisterServiceBlock</code> / <code>config.RegisterServiceChildren</code> call
+under <code>internal/component/</code>, and generates the import list.
+A registrar call counts when its qualifier names an import of one of those two
+packages (under any alias, or unqualified through a dot import); the two
+declaring packages are never owners themselves.</p>
+<h2 id="what-the-removal-test-forbids">What the Removal Test Forbids</h2>
+<table>
+<thead>
+<tr>
+<th>Anti-pattern</th>
+<th>Why it fails the removal test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A plugin's command spelling in generic dispatch (<code>internal/component/plugin/server</code>)</td>
+<td>Deleting the plugin leaves dead BGP or iface knowledge in shared code</td>
+</tr>
+<tr>
+<td>A plugin's subtree in a central verb schema, such as <code>show bgp ...</code> in <code>internal/component/cmd/show/yang/ze-cli-show-cmd.yang</code></td>
+<td>Deleting the plugin leaves a <code>show bgp</code> branch with no handler</td>
+</tr>
+<tr>
+<td>Plugin handlers registered from a central verb package (<code>internal/component/cmd/show</code>, <code>internal/component/cmd/delete</code>)</td>
+<td>Deleting the plugin leaves the central package referencing gone symbols</td>
+</tr>
+<tr>
+<td>Help, usage or inventory strings that hardcode a plugin's commands in a generic package</td>
+<td>Deleting the plugin leaves help advertising commands that no longer exist</td>
+</tr>
+<tr>
+<td>The CLI helper (<code>cmd/ze/internal/cmdutil</code>) special-casing a plugin's selectors</td>
+<td>Selector handling is generic, and per-plugin knowledge belongs to the owner</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-shared-code-may-carry">What shared code may carry</h3>
+<p>Generic command plumbing carries selector scope, not command spelling. The
+dispatcher extracts a typed selector value because a YANG <code>ArgDef</code> declares it,
+and it contains no plugin grammar: not the word <code>peer</code>, <code>bgp</code> or <code>bfd</code>. The
+classification rule is ownership before grammar.</p>
+<h2 id="finding-the-owner-follow-the-code-not-the-wire-method">Finding the Owner: follow the code, not the wire method</h2>
+<p>The <code>ze-&lt;owner&gt;:</code> prefix on a <code>WireMethod</code> names the package that registers the
+handler (<code>docs/architecture/api/wire-format.md</code>, "Method Naming"), and the
+command-contract gate enforces it. That records where the handler lives, which
+is not yet proof that it lives with its owner: a handler still in a central
+package carries <code>ze-cmd:</code>. The owner is what the handler actually calls, and
+carving the handler into that owner moves its prefix with it.</p>
+<table>
+<thead>
+<tr>
+<th>Command (WireMethod)</th>
+<th>What the handler calls</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze-iface:show-route</code>, <code>ze-iface:show-neighbor</code></td>
+<td><code>iface.ListKernelRoutes</code>, <code>iface.ListNeighbors</code> (kernel tables through the iface backend)</td>
+<td><code>internal/component/iface</code>, not central <code>show</code> and not the BGP RIB</td>
+</tr>
+<tr>
+<td><code>ze-bgp:pool-stats</code></td>
+<td><code>bgp/plugins/rib/pool</code> attribute-pool metrics</td>
+<td>The BGP RIB plugin</td>
+</tr>
+<tr>
+<td><code>ze-cmd:bgp-metrics-values</code>, <code>ze-cmd:bgp-metrics-list</code></td>
+<td>The generic core Prometheus registry (<code>internal/core/metrics</code>)</td>
+<td>Generic, stays central</td>
+</tr>
+<tr>
+<td><code>ze-cmd:bgp-subscribe</code>, <code>ze-cmd:bgp-unsubscribe</code></td>
+<td>The generic <code>pluginserver</code> subscription manager</td>
+<td>Generic, stays central</td>
+</tr>
+<tr>
+<td><code>ze-cmd:show-policy-list</code></td>
+<td>The cross-plugin filter-type registry (<code>registry.FilterTypesMap</code>)</td>
+<td>Generic, stays central</td>
+</tr>
+</tbody>
+</table>
+<p>A command is generic, and stays central, only when it has no single removable
+owner: it aggregates a cross-plugin registry, reads a generic core system, or is
+process-global (<code>show warnings</code>, <code>show health</code>, <code>subscribe</code>). Everything that
+reads one plugin's or one component's state belongs to that owner, even while
+its WireMethod still carries the central <code>ze-cmd:</code> prefix.</p>
+<h2 id="carving-a-command-into-its-owner">Carving a Command Into Its Owner</h2>
+<ol>
+<li><strong>Handler.</strong> Add <code>func init() { pluginserver.RegisterRPCs(...) }</code> and the
+handler in the owner package. When the owner package is already
+blank-imported, because it has a <code>register.go</code> the generator's <code>pluginDirs</code>
+finds or it sits in <code>rpcDirs</code>, the registration links with no generator and
+no manual-island change. The handler imports <code>plugin</code> and <code>pluginserver</code> plus
+the owner's own API, so it creates no import cycle.</li>
+<li><strong>Schema, by container merge rather than <code>augment</code>.</strong> Add
+<code>&lt;owner&gt;/yang/ze-&lt;x&gt;-cmd.yang</code>, a standalone module that re-declares the path
+from the root. The YANG loader unions same-named top-level containers across
+every registered module, so the owner module needs no <code>import</code> or <code>augment</code>
+of the central schema and has no base-module coupling. Give it a unique
+<code>namespace</code> and <code>prefix</code>, <code>import ze-extensions</code>, and add the embed var and
+the <code>yang.RegisterCompiledModule</code> call. A new <code>&lt;owner&gt;/yang/</code> package whose
+<code>register.go</code> imports <code>config/yang</code> is auto-discovered, so re-run the plugin
+import generator to refresh <code>internal/component/plugin/all/all.go</code>.</li>
+<li><strong>Schema location.</strong> The command YANG lives in <code>&lt;owner&gt;/yang/</code>, a sibling of
+<code>cli</code> and <code>cmd</code>, and never under <code>&lt;owner&gt;/cmd/yang/</code>.</li>
+<li><strong>Both halves of the invariant.</strong> The owner <code>yang/</code> gets a presence test
+asserting its command tokens are declared, and the central verb schema test
+bans the moved tokens.</li>
+</ol>
+<h3 id="unowned-verb-roots">Unowned verb roots</h3>
+<p>A verb whose subcommands belong to several owners, such as <code>monitor bgp</code>,
+<code>monitor vpn ipsec</code> and <code>monitor ping</code>, does not declare its root container
+inside any one plugin. Declaring it there means deleting that plugin deletes the
+whole verb. The root lives in a central, plugin-free package
+<code>internal/component/cmd/&lt;verb&gt;</code>: a <code>doc.go</code> that blank-imports its <code>yang/</code>
+subpackage. Each owner container-merges only its own subtree onto that root, and
+the central package holds no handlers.</p>
+<p>The root anchor stays even when it declares zero commands. Once every subcommand
+of a verb has carved out, the central verb schema is a bare <code>container &lt;verb&gt;</code>
+with no <code>ze:command</code> leaf of its own. <code>internal/component/cmd/clear</code> is the
+precedent: <code>clear interface counters</code> (iface), <code>clear dns cache</code> (resolve),
+<code>clear vpn ipsec sa</code> (ike), <code>clear l2tp ...</code> (l2tp) and <code>clear bgp rib ...</code>
+(bgp) are all owner-owned, so <code>ze-cli-clear-cmd.yang</code> declares only the bare
+anchor. Owners attach to it two ways, and the second has a hard dependency on
+it:</p>
+<ul>
+<li><strong>Container merge.</strong> The owner declares its own
+<code>container &lt;verb&gt; { container &lt;noun&gt; ... }</code> and the YANG loader unions
+same-named roots. iface, resolve and ike use this for <code>clear</code>. New carves use
+this shape, because it creates no base-module coupling.</li>
+<li><strong>Augment.</strong> The owner declares <code>augment "/&lt;prefix&gt;:&lt;verb&gt;"</code> against the
+anchor module. l2tp and bgp use this for <code>clear</code>, through
+<code>augment "/cliclearcmd:clear"</code>. An augment names its target module, so
+deleting the anchor breaks every augmenting owner's build. That is the
+concrete reason the bare anchor remains.</li>
+</ul>
+<h3 id="dedicated-feature-modules">Dedicated feature modules</h3>
+<p>When one feature spreads across several verbs, a one-shot root command, a <code>show</code>
+view, a <code>monitor</code> stream and a <code>resolve</code> variant, the feature gets its own
+module <code>internal/component/&lt;feature&gt;</code> that owns every one of those commands,
+rather than scattering them across the verb packages. When two such modules
+would share low-level primitives, ping and traceroute both build ICMP echo
+packets and resolve targets, those primitives are extracted to an
+<code>internal/core/&lt;x&gt;</code> package such as <code>internal/core/probe</code>, so neither feature
+module depends on the other or on a central verb package.</p>
+<h2 id="registration-over-hardcoding-the-cli-client-too">Registration Over Hardcoding: the CLI client too</h2>
+<p>The registration discipline covers the CLI client model, not only the daemon's
+command and schema tree. The daemon registers streaming views generically with
+<code>pluginserver.RegisterMonitorProvider(MonitorProvider{Prefix, CreateFn})</code> and
+<code>RegisterStreamingHandler(prefix, handler)</code>, resolved by longest-prefix
+<code>matchesPrefix</code>. The Bubble Tea client mirrors this with its own view registry.</p>
+<p>The anti-pattern is each rich live view (dashboard, traceroute, ping, traffic)
+adding its own field, factory, state and dispatch to the core <code>cli.Model</code>, wired
+one at a time in <code>cmd/ze/hub/session_factory.go</code> and
+<code>internal/component/cli/client/main.go</code>. Every new view then edits the core
+struct in four or five places, which is the opposite of a core that discovers
+features through a registry.</p>
+<p>The shape in the tree is the client-side view registry in
+<code>internal/component/cli/view_registry.go</code>: <code>RegisterView(viewSpec{key, prefix, matches, start})</code>, <code>RegisteredViews()</code>, and a longest-prefix <code>resolveView</code>
+copied from <code>matchesPrefix</code>. Each view registers from its own
+<code>register_view_*.go</code> <code>init()</code> and hangs its session state off the single
+<code>Model.activeView</code> handle plus the generic <code>Model.viewFactories</code> store, with no
+per-feature field. Consumers iterate <code>cli.RegisteredViews()</code> and inject each
+factory by key through <code>SetViewFactory</code> rather than through typed setters. The
+<code>TestModelHasNoPerFeatureViewField</code> reflection guard fails when a per-feature
+field returns.</p>
+<p>The same owner registration may declare browser controls through its <code>browser</code>
+projection. <code>ViewInfo.Browser</code> reports that capability; adapters do not keep a
+second command inventory. <code>RunBrowserView</code> drives the existing <code>Model</code> and
+<code>activeView</code> with a headless Bubble Tea program. Control IDs map to the owner's
+existing key handlers, so numeric sorting, stable selection and detail targeting
+remain the dashboard's responsibility. The transport authorizes and accounts
+the monitor before opening it, and supplies the existing factories/executor
+bound to the original caller and request context.</p>
+<p><code>BrowserViewAvailable</code> exposes that same argument/pipe-aware selector to the
+transport. Hub <code>view_factory.go</code> supplies the factory composition for both SSH
+and web builds; <code>view_web.go</code> installs the original caller's dispatcher for
+summary and detail requests. The web action route carries only opaque handles
+and declared control IDs, so it cannot select a new command or authorization
+policy.</p>
+<p>The runner accepts at most eight queued actions, keeps one detached plain-text
+frame of at most 64 KiB, and bounds a frame to sixteen controls. It uses no
+terminal input, renderer or signal handler. One bounded command worker handles
+the registered poll/timer chain, with generation-tagged results. Cancellation
+joins the program and worker, explicitly releases the active view, and closes
+the model. Probe drains yield after 256 items so incoming data cannot starve
+actions. An undeclared action, unsupported command result or exceeded bound
+ends the request with an explicit error.</p>
+<h2 id="the-removal-compliance-guards-in-the-tree">The Removal-Compliance Guards In The Tree</h2>
+<p>The first instance is <code>TestShowSchemaHasNoBGPPluginCommands</code> in
+<code>internal/component/cmd/show/yang/self_containment_test.go</code>. It asserts the
+central <code>show</code> verb schema declares no part of the <code>show bgp ...</code> subtree
+(<code>ze-rib-api:</code>, <code>ze-bgp:peer-</code>, <code>ze-bgp:show-decode</code>, <code>ze-bgp:show-encode</code>),
+because <code>show rib bgp ...</code> and <code>show bgp peer</code> (and its peer actions) are owned by
+<code>internal/component/bgp/plugins/cmd/{rib,peer}/yang</code>, and the offline
+<code>show bgp decode</code> and <code>show bgp encode</code> diagnostics are owned by
+<code>internal/component/bgp/cli/yang</code>. The owner half is
+<code>TestBGPToolsSchemaOwnsDecodeEncode</code>, which asserts the surface moved rather
+than vanished.</p>
+<p>Non-BGP owners share one general central guard,
+<code>TestShowSchemaHasNoMigratedOwnerCommands</code> in the same file. Its banned-token
+map grows by one entry per carved owner: flow export, RSVP-TE, LDP, policy
+routes, static, VPN IPsec, VPP, the iface kernel reads. Each owner's <code>yang/</code>
+package holds the matching presence test, such as
+<code>TestRSVPTECmdSchemaOwnsShowRSVPTE</code>. For <code>clear</code>, the pair is
+<code>TestClearSchemaHasNoMigratedOwnerCommands</code> and, for example,
+<code>TestResolveCmdSchemaOwnsClearDNSCache</code>.</p>
+<p>An owner whose every command is its own, such as static and connected, whose
+only commands are the hidden commands of their <code>show rib</code> providers, is banned
+by its whole wire-method prefix (<code>"ze-static:</code>, <code>"ze-connected:</code>), so no command
+of that owner can drift into the central schema under any name.</p>
+<h2 id="summary-where-things-go">Summary: Where Things Go</h2>
+<table>
+<thead>
+<tr>
+<th>Artifact</th>
+<th>Location</th>
+<th>Hand-written?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Implementation library</td>
+<td>Shared code: <code>component/&lt;name&gt;/</code> or <code>core/&lt;name&gt;/</code><br>Full-subsystem plugin: <code>plugins/&lt;name&gt;/</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Config YANG (data model)</td>
+<td>Shared subsystem: <code>component/&lt;name&gt;/yang/</code><br>Full-subsystem plugin: <code>plugins/&lt;name&gt;/yang/</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Command YANG (CLI tree)</td>
+<td><code>plugins/&lt;name&gt;/yang/</code>, never <code>&lt;owner&gt;/cmd/yang/</code></td>
+<td>Yes (<code>.yang</code> only)</td>
+</tr>
+<tr>
+<td>YANG embed + register</td>
+<td><code>plugins/&lt;name&gt;/yang/</code></td>
+<td>Generated</td>
+</tr>
+<tr>
+<td>RPC handlers</td>
+<td><code>plugins/&lt;name&gt;/cmd/</code>, or the owner package</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Offline CLI registration</td>
+<td><code>plugins/&lt;name&gt;/register.go</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Help, usage and completion</td>
+<td>Derived from the owner's registry and schema</td>
+<td>Derived</td>
+</tr>
+<tr>
+<td>Doctor check and its unit test</td>
+<td>The owner package</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Blank imports</td>
+<td><code>all.go</code></td>
+<td>Generated</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

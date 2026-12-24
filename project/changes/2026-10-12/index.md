@@ -58,4 +58,4 @@ A requirement counts as covered once it has a test, and the code behind it has b
 
 These two weeks went into the tests that were hardest to prove. The tool that breaks the code can now run tests that need Ze's own kernel inside a virtual machine, break the Ze side of an interop test against another implementation, and prove requirements that only fail when two faults are combined. The defects the tests exposed were fixed as they were found, among them the BLACKHOLE and route-server leaks above.
 
-Today 1,994 of the 4,680 MUST requirements are covered: https://ze-software.net/quality/rfc-compliance/
+Today 1,994 of the 4,680 MUST requirements are covered: https://ze-software.net/release/master/quality/rfc-compliance/

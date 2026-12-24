@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Verify and Debugging Workflow - Ze</title>
+        <meta name="description" content="How ze verify, failure routing, traces, and debug logging work." />
+        <meta property="og:title" content="Verify and Debugging Workflow - Ze" />
+        <meta property="og:description" content="How ze verify, failure routing, traces, and debug logging work." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Verify and Debugging Workflow - Ze" />
+        <meta name="twitter:description" content="How ze verify, failure routing, traces, and debug logging work." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/verify-debugging/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/verify-debugging/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Quality</span>
+    <h1 id="verify-and-debugging-workflow">Verify and Debugging Workflow</h1>
+    <p>When a test fails, its failure report should identify the next command to run. This page explains how to read those reports and enable logging for the part of Ze under investigation.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#what-verify-does">What verify does</a></li>
+<li><a href="#reading-the-failure">Reading the failure</a></li>
+<li><a href="#trace-output">Trace output</a></li>
+<li><a href="#debug-logging">Debug logging</a></li>
+<li><a href="#skipped-and-intermittent-tests">Skipped and intermittent tests</a></li>
+<li><a href="#debugging-order">Debugging order</a></li>
+</ol></details></nav><div class="doc-body">
+<p><code>./le verify current</code> is a release check. GitHub Actions starts the same verification for each pushed commit, and <a href="https://github.com/ze-software/ze/actions/workflows/verify.yml" target="_blank" rel="noopener">the list of runs</a> shows whether it passed. The command runs checks in stages, prevents overlapping verification runs, and reports commands for reproducing failures. During development, a change is checked with the tests for the affected packages and behavior; a full verification run is scheduled by the maintainer.</p>
+<pre><code class="language-bash">./le verify current fast
+./le verify current
+</code></pre>
+<h2 id="what-verify-does">What verify does</h2>
+<table>
+<thead><tr><th>Stage</th><th>Purpose</th><th>Typical rerun</th></tr></thead>
+<tbody>
+<tr><td>Lint and architecture checks</td><td>Formatting, code analysis, generated docs, component registration, and project rules.</td><td><code>./le go lint run</code> or the printed check command.</td></tr>
+<tr><td>Unit and race checks</td><td>Package behavior, affected test groups, and concurrent memory access.</td><td><code>go test -race -run TestName ./path/...</code></td></tr>
+<tr><td>Functional suites</td><td><code>.ci</code>, <code>.wb</code>, and <code>.et</code> behavior that an operator or browser can observe.</td><td><code>./le test &lt;suite&gt; NAME -v</code></td></tr>
+<tr><td>Compatibility checks</td><td>ExaBGP and related protocol compatibility checks included in this verification run.</td><td>The command printed by the failure group.</td></tr>
+</tbody>
+</table>
+<p>The verify runner writes logs under <code>tmp/</code>, keeps an index of failures, and groups related failures in its report. The job scheduler in <code>internal/le/job/job.go</code> limits how many resource-intensive jobs run at once. A verification run waits for a free slot, or takes the result of an identical run already in progress.</p>
+<h2 id="reading-the-failure">Reading the failure</h2>
+<p>Start with the first failing group. It tells you the stage, summary, related files, and rerun command. If the failure came from a functional transcript, rerun exactly that test with <code>-v</code>. If it came from a Go package, rerun one test or one package before rerunning a group target.</p>
+<pre><code class="language-bash">./le test bgp plugin 42 -v
+go test -race -run TestName ./internal/component/bgp/...
+</code></pre>
+<p>If the test is Linux-only, go straight to QEMU rather than trying to make Darwin behave like Linux.</p>
+<pre><code class="language-bash">./le test qemu run command 'le test bgp plugin 79 -v' keep-alive
+</code></pre>
+<h2 id="trace-output">Trace output</h2>
+<p>Functional runners emit per-step trace records. Human output shows the line and status. Machine output uses <code>VERIFY STEP</code> JSON so failure grouping can stay stable even when prose changes.</p>
+<pre><code class="language-text">  12 ✓ action open
+  13 ✗ expect element -&gt; expected element with text "Routes" not found
+VERIFY STEP: {"file":"test/web/foo.wb","step":13,"kind":"expect","status":"fail"}
+</code></pre>
+<p>Trace output is available for <code>.ci</code>, <code>.wb</code>, and <code>.et</code>. The first broken transition usually explains later assertion failures, so it is the useful place to begin.</p>
+<h2 id="debug-logging">Debug logging</h2>
+<p>Ze logging is controlled per subsystem through environment variables. Enable the log for the subsystem involved in the failure.</p>
+<table>
+<thead><tr><th>Area</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>BGP peer behavior</td><td><code>ze.log.bgp.reactor.peer=debug ./le test bgp plugin NAME -v</code></td></tr>
+<tr><td>Plugin server behavior</td><td><code>ze.log.plugin.server=debug ./le test bgp plugin NAME -v</code></td></tr>
+<tr><td>Config parsing</td><td><code>ze.log.config=debug ./le test bgp parse NAME -v</code></td></tr>
+<tr><td>Linux diagnosis</td><td><code>./le test qemu run command '...' keep-alive</code>, then inspect <code>ip</code>, <code>nft</code>, <code>dmesg</code>, and temp files.</td></tr>
+</tbody>
+</table>
+<p>Do not turn on every log by default. Broad logs can hide the one line that matters and can change timing in concurrent tests.</p>
+<h2 id="skipped-and-intermittent-tests">Skipped and intermittent tests</h2>
+<p>A skipped test supplies no result. <code>option=needs-linux</code> marks functional behavior that requires Linux. <code>.wb</code> has an explicit skip option for external browser fixtures. Go tests should skip only when an optional capability is absent and another check covers the required behavior.</p>
+<p>Intermittent failures need their cause fixed. Replace timing guesses with readiness checks, process waits, observable browser state, or protocol synchronization. If increasing a delay makes the test pass, the runner needs to check when the operation has finished.</p>
+<h2 id="debugging-order">Debugging order</h2>
+<p>The failure index gives you a command for reproducing the problem. If its output is insufficient, enable logging for the affected subsystem. A kernel-dependent failure needs Linux, while a disagreement with another daemon needs the interoperability lab. After the fix, rerun the failing test and the other tests reached by the change. After a push, GitHub Actions runs the full verification on the commit. <a href="https://github.com/ze-software/ze/actions/workflows/verify.yml" target="_blank" rel="noopener">The list of runs</a> shows its current state, including any failures already on <code>main</code>.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

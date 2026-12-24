@@ -2,7 +2,7 @@
   "stem": "rfc7947",
   "title": "Internet Exchange BGP Route Server",
   "walked": true,
-  "requirements": 8,
+  "requirements": 9,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,12 +19,12 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 5,
+    "total": 6,
     "proven": 5,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
-    "proof-pending": 0,
+    "proof-pending": 1,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 0,

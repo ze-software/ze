@@ -9,12 +9,12 @@
     "total": 138,
     "kept": 138,
     "ze-proven": 30,
-    "os-verified": 0,
-    "os-gap": 91,
+    "os-verified": 90,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 17,
+    "not-built": 18,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,6 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
+    "os": 90,
     "unit": 30
   },
   "unmet": [
@@ -50,6 +51,7 @@
     "RFC4861-7.2.6-1",
     "RFC4861-7.2.8-1",
     "RFC4861-7.2.8-2",
+    "RFC4861-8.3-3",
     "RFC4861-9-7"
   ]
 }

@@ -33,9 +33,9 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "functional": 5,
+    "functional": 8,
     "interop": 1,
-    "unit": 10
+    "unit": 7
   },
   "unmet": [
     "RFC9234-5-7",

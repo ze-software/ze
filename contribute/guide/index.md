@@ -45,10 +45,9 @@ cd ze
 
 On a fresh checkout, the launcher builds Ze with the checkout's feature selection
 before running the command. Later invocations reuse the existing binary.
-The [quickstart](../../guides/quickstart/) covers credentials and gets
-two BGP peers talking. For the full developer setup, including test dependencies, see
-[developer-setup.md](https://github.com/ze-software/ze/blob/main/docs/guide/developer-setup.md)
-in the repository.
+The [quickstart](../../release/master/guides/quickstart/) covers credentials and gets
+two BGP peers talking. The [developer setup guide](../../release/master/contribute/developer-setup/)
+lists the tools you need to build and test Ze.
 
 ## What a good change looks like
 
@@ -68,7 +67,7 @@ in the repository.
 
 There is no formal good-first-issue program yet. The most useful things an
 outside contributor can do right now are the ones that need real routing
-experience: run a lab peer, migrate an [ExaBGP config](../../use-cases/exabgp-migration/),
-stand up a looking glass, or run the [interop labs](../../labs/) and report
+experience: run a lab peer, migrate an [ExaBGP config](../../release/master/use-cases/exabgp-migration/),
+stand up a looking glass, or run the [interop labs](../../release/master/labs/) and report
 what does not match. Come and ask on [Discord](https://discord.gg/T8s7CjPDne)
 where help is most valuable at the moment.

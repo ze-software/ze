@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Filter BGP Imports with IRR - Ze</title>
+        <meta name="description" content="Ze documentation: guide/irr-filtering.md" />
+        <meta property="og:title" content="Filter BGP Imports with IRR - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/irr-filtering.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Filter BGP Imports with IRR - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/irr-filtering.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/irr-filtering/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/irr-filtering/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../../../assets/vendor/asciinema-player.css" />
+        <script src="../../../../assets/vendor/asciinema-player.min.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="filter-bgp-imports-with-irr">Filter BGP Imports with IRR</h1>
+    <p>Ze can build a BGP import prefix-list from an IRR AS-SET. The <code>irr</code> plugin resolves the AS-SET through an IRR whois server and stores the resulting IPv4 and IPv6 prefixes. The <code>bgp-filter-irr</code> plugin then rejects received routes that are not in the stored list of their session.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#complete-example">Complete example</a></li>
+<li><a href="#add-it-to-an-existing-stored-configuration">Add it to an existing stored configuration</a></li>
+<li><a href="#how-ze-finds-the-as-set">How Ze finds the AS-SET</a>
+<ol>
+<li><a href="#two-sessions-of-one-as-with-two-as-sets">Two sessions of one AS with two AS-SETs</a></li>
+<li><a href="#name-the-as-set-in-the-filter">Name the AS-SET in the filter</a></li>
+<li><a href="#listen-ranges">Listen ranges</a></li>
+<li><a href="#take-a-peer-out-of-irr-filtering">Take a peer out of IRR filtering</a></li>
+</ol></li>
+<li><a href="#changing-irr-settings-on-a-running-router">Changing IRR settings on a running router</a>
+<ol>
+<li><a href="#while-a-commit-applies">While a commit applies</a></li>
+</ol></li>
+<li><a href="#verify-before-carrying-traffic">Verify before carrying traffic</a></li>
+<li><a href="#refresh-and-failure-behavior">Refresh and failure behavior</a>
+<ol>
+<li><a href="#after-a-restart">After a restart</a></li>
+<li><a href="#a-rejected-route-is-evaluated-again-when-the-list-changes">A rejected route is evaluated again when the list changes</a></li>
+</ol></li>
+<li><a href="#local-demonstration">Local demonstration</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Use this for a customer or peer that should only announce prefixes registered to its network. It replaces a separate <code>bgpq4</code> job and static prefix-list deployment.</p>
+<h2 id="complete-example">Complete example</h2>
+<p>This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and <code>AS-CUSTOMER</code> with values for your network.</p>
+<pre><code class="language-ze">system {
+    irr {
+        server whois.radb.net
+        refresh-interval 3600
+    }
+    peeringdb {
+        url https://www.peeringdb.com
+    }
+}
+
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+
+    peer customer-a {
+        connection {
+            remote {
+                ip 198.51.100.2
+            }
+            local {
+                ip 198.51.100.1
+            }
+        }
+        session {
+            asn {
+                local 65000
+                remote 65001
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000
+                    }
+                }
+                ipv6/unicast {
+                    prefix {
+                        maximum 1000
+                    }
+                }
+            }
+            irr {
+                as-set AS-CUSTOMER
+            }
+        }
+        filter {
+            import {
+                filters [ bgp-filter-irr ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides <code>show rib bgp | adj-rib-in</code> so you can verify which routes passed. By default, Adj-RIB-In sees peer state changes and incoming UPDATEs, including the separate <code>bgp:update-filtered</code> events for filtered routes from route server clients. No per-peer bus settings are required.</p>
+<p><code>filters [ bgp-filter-irr ]</code> gives each session the prefix list of its own AS-SET. Write it once, in a peer, a group or the <code>bgp</code> block, and every session below that point runs it. A prefix that the session's list does not hold is rejected.</p>
+<p>No per-peer <code>bus</code> block is needed for <code>bgp-filter-irr</code>. A filter reference invokes the plugin directly through the BGP import filter chain, and <code>bgp-filter-irr</code> registers <code>bgp:refresh</code> on the bus automatically.</p>
+<h2 id="add-it-to-an-existing-stored-configuration">Add it to an existing stored configuration</h2>
+<p>If the stored <code>ze.conf</code> already contains the BGP peer but no IRR filter, stop Ze and add these settings to the stored configuration. Run in the store's folder, an offline <code>ze config set ze.conf ...</code> edits the stored configuration directly, but each command records its own version. So the stored configuration travels through stdin instead: <code>ze config cat</code> reads it, one <code>ze config set -</code> stage applies each setting, and <code>ze config import</code> stores the result as one new version.</p>
+<pre><code class="language-console">$ sudo systemctl stop ze.service
+$ ze config cat ze.conf |
+&gt; ze config set - bus endpoint bgp-filter-irr internal bgp-filter-irr |
+&gt; ze config set - system irr server whois.radb.net |
+&gt; ze config set - system irr refresh-interval 3600 |
+&gt; ze config set - bgp peer customer-a session irr as-set AS-CUSTOMER |
+&gt; ze config set - bgp peer customer-a filter import filters bgp-filter-irr |
+&gt; ze config set - bgp peer customer-a filter import final accept |
+&gt; ze config import --yes --name ze.conf -
+$ sudo systemctl start ze.service
+</code></pre>
+<p>The import replaces the stored <code>ze.conf</code> only because <code>--yes</code> confirms it; the previous version stays available to <code>ze config rollback</code>. Nothing here contacts the daemon, which is stopped anyway. Starting Ze loads the plugin; the <code>irr</code> plugin fetches the AS-SET in the background the first time and stores it. The peer starts once the list is stored, as <a href="#after-a-restart">After a restart</a> describes. Replace <code>ze.conf</code>, <code>customer-a</code> and <code>AS-CUSTOMER</code> with the stored configuration key, peer name and AS-SET for your deployment.</p>
+<p>Run <code>ze config cat ze.conf</code> before and after these commands to review the stored changes. This offline workflow is separate from the live SSH workflow in the demonstration below.</p>
+<h2 id="how-ze-finds-the-as-set">How Ze finds the AS-SET</h2>
+<p>Ze takes the first of these that exists:</p>
+<table>
+<thead>
+<tr>
+<th>Order</th>
+<th>AS-SET</th>
+<th><code>selected-by</code> in <code>show bgp irr</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>The peer's <code>session irr as-set</code></td>
+<td><code>peer</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Its group's <code>session irr as-set</code></td>
+<td><code>group</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>The one PeeringDB registers for the remote ASN</td>
+<td><code>peeringdb</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>None is registered: the prefixes registered to the AS itself, such as <code>AS65001</code></td>
+<td><code>as-number</code></td>
+</tr>
+</tbody>
+</table>
+<p>Set <code>as-set</code> when you know the correct AS-SET. This is the most predictable production configuration.</p>
+<p>PeeringDB can fail to answer. If Ze already found a set for that AS, the set and its last list stay in force. If it found none yet, Ze uses the prefixes registered to the AS itself, and <code>show bgp irr</code> says <code>selected-by: unconfirmed</code>. <code>ze show doctor</code> reports the failed question, and <code>ze_irr_refresh_outcomes_total</code> counts it as <code>discovery-failed</code>. Ze asks again every minute while the choice is unconfirmed, and the answer then replaces it. For a set PeeringDB named before, Ze asks again when the list is next due.</p>
+<p>Tab completes the name. On the peer's <code>session irr as-set</code>, on the firewall's AS-SET leaves, and after <code>update irr as-set</code> and <code>clear irr as-set</code>, Ze offers every AS-SET the <code>irr</code> plugin knows: each name a consumer references and each name it has stored, in upper case, marked "AS-SET with a stored IRR dataset" or "AS-SET a consumer references, nothing stored yet". The suggestion refuses nothing, so an AS-SET nothing references yet stays valid: writing it is how you ask for it.</p>
+<h3 id="two-sessions-of-one-as-with-two-as-sets">Two sessions of one AS with two AS-SETs</h3>
+<p>A customer can have two sessions with you and register different prefixes for each. Name one AS-SET per peer. One group chain filters both:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    group customers {
+        session {
+            asn {
+                local 65000
+                remote 65001
+            }
+        }
+        filter {
+            import {
+                filters [ bgp-filter-irr ];
+                final accept;
+            }
+        }
+        peer london {
+            connection {
+                remote { ip 198.51.100.2; }
+                local { ip 198.51.100.1; }
+            }
+            session { irr { as-set AS-LON; } }
+        }
+        peer paris {
+            connection {
+                remote { ip 203.0.113.2; }
+                local { ip 203.0.113.1; }
+            }
+            session { irr { as-set AS-PAR; } }
+        }
+    }
+}
+</code></pre>
+<p>Peer <code>london</code> accepts the prefixes of AS-LON, and peer <code>paris</code> those of AS-PAR. Sessions of different AS numbers can also use one AS-SET: Ze fetches and stores it once.</p>
+<h3 id="name-the-as-set-in-the-filter">Name the AS-SET in the filter</h3>
+<p>A filter can name its AS-SET. The peer then needs no <code>session irr</code> block:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    peer customer-b {
+        connection {
+            remote { ip 198.51.100.6; }
+            local { ip 198.51.100.1; }
+        }
+        session { asn { local 65000; remote 65002; } }
+        filter {
+            import {
+                filters [ bgp-filter-irr:AS-CUSTOMER ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>The name in the filter wins over the peer's <code>as-set</code>, its group's and PeeringDB. <code>show bgp irr</code> reports it as <code>selected-by: filter</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Name after <code>bgp-filter-irr:</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AS-CUSTOMER</code> or <code>as-customer</code></td>
+<td>That AS-SET. Upper and lower case are the same name</td>
+</tr>
+<tr>
+<td><code>AS64500:AS-CUSTOMERS</code></td>
+<td>A hierarchical AS-SET. At least one part must start with <code>AS-</code></td>
+</tr>
+<tr>
+<td><code>RIPE::AS-CUSTOMER</code></td>
+<td>The AS-SET as one registry holds it</td>
+</tr>
+<tr>
+<td><code>AS65001</code></td>
+<td>The prefixes registered to that AS itself</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>The same filter as <code>bgp-filter-irr</code> alone</td>
+</tr>
+</tbody>
+</table>
+<p>A commit and <code>ze config validate</code> refuse any other name, such as a bare AS number (<code>65001</code>), a variable (<code>$remote_as</code>) or <code>CUSTOMERS</code>. A router that starts with such a name leaves out the peer or group that holds it, and runs the others. If the chain of <code>bgp</code> itself holds it, Ze does not start. The filter runs on import only: in an export chain, every name is refused, and the fix is to delete the entry.</p>
+<p>Filters add up from <code>bgp</code> to group to peer. If a session runs <code>bgp-filter-irr</code> from its group and <code>bgp-filter-irr:AS-CUSTOMER</code> of its own, a prefix passes only when both lists hold it.</p>
+<p>Do not give a policy statement the name <code>bgp-filter-irr</code>. The chain would run the statement in place of the filter, while <code>show bgp irr</code> still lists the peer. If a statement already has that name, write <code>bgp-filter-irr:default</code> to run the session's IRR filter.</p>
+<h3 id="listen-ranges">Listen ranges</h3>
+<p>A dynamic group takes the same filter. Each member is filtered by its group's <code>as-set</code>, or by the set of the AS it connected with:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    group members {
+        connection {
+            remote {
+                ip dynamic
+                connect false
+                range 198.51.100.0/24
+            }
+            local {
+                ip 198.51.100.1
+                accept true
+            }
+        }
+        session {
+            asn { local 65000; }
+            capability { route-refresh enable; }
+        }
+        filter {
+            import {
+                filters [ bgp-filter-irr ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>Ze learns the AS of a member when it connects, so the list of that AS can be missing at first. The session of the member then comes up once the list is stored, and its first routes are judged by it. If the list takes longer than the member waits, the connection closes, and Ze keeps fetching the list for the member's next attempt.</p>
+<p>Ze remembers at most 4096 members. Past that number, a new member whose AS has no list yet waits until a place is free. Ze logs a warning, and <code>ze show doctor</code> reports <code>doctor-bgp-irr-members-full</code>. A new member whose list Ze already has is filtered by it, and is only missing from <code>show bgp irr</code>. The place of a member with no session is free 10 minutes after the member last tried to connect. The routes Ze kept for it go with it. A peer you configure by its address takes no place.</p>
+<p>Ze learns that a member left from the peers it shows to the filter. Do not narrow the <code>send &gt; to</code> of <code>bus endpoint bgp-filter-irr</code>, or a group's <code>bus receive</code>, so that it hides the members: the filter then takes a hidden member for one that left, and its kept routes are not asked for again.</p>
+<p><code>show bgp irr</code> lists a member once the filter remembers it, under its name <code>dyn-&lt;address&gt;</code> and with the AS number it connected with. <code>| limit peer</code> and <code>show bgp irr check</code> take that name or the address:</p>
+<pre><code class="language-console">$ ze cli -c 'show bgp irr | limit peer 198.51.100.9 | no-more'
+$ ze cli -c 'show bgp irr check dyn-198.51.100.9 203.0.113.0/24 | no-more'
+</code></pre>
+<p>When an address connects again with another AS number, its row changes to the new one once the member has sent a route.</p>
+<p>A listen range with no member listed has no row. If its group or its filter names an AS-SET, <code>ze show doctor</code> reports a list that is missing or cannot be read, and names the range. <code>show irr</code> shows whether each AS-SET is stored.</p>
+<h3 id="take-a-peer-out-of-irr-filtering">Take a peer out of IRR filtering</h3>
+<pre><code class="language-ze-routing-session">session {
+    irr {
+        enabled false
+    }
+}
+</code></pre>
+<p><code>bgp-filter-irr</code> then passes every route of that peer, and the rest of the chain decides. <code>show bgp irr</code> reports the peer as <code>opted-out</code>. The setting has no effect on a filter that names its AS-SET: <code>bgp-filter-irr:AS-CUSTOMER</code> still applies.</p>
+<h2 id="changing-irr-settings-on-a-running-router">Changing IRR settings on a running router</h2>
+<p>A commit that changes an AS-SET or a filter reference takes effect on the running sessions, with no session reset. It touches the sessions you changed and no other, also when another session has the same AS number.</p>
+<p>The changed session never uses its old list for the new AS-SET. If the new set is stored, the filter enforces it at once. If not, the <code>irr</code> plugin fetches it right after the commit. Until it arrives, the filter rejects and keeps the routes the peer sends, then asks the peer for them again.</p>
+<p>A route the session accepted before the commit stays until the peer sends it again, as after every change of an import policy. To have all of them judged now, ask the peer:</p>
+<pre><code class="language-console">$ ze cli -c 'request peer customer-a refresh ipv4/unicast'
+</code></pre>
+<p>If you delete the <code>as-set</code>, Ze finds the set as for a peer that never named one. It stores the answer of PeeringDB, so a restart uses the same set without asking. It asks PeeringDB again when the set is due for a refresh. <code>system irr</code> and <code>system peeringdb url</code> say where and when the <code>irr</code> plugin fetches (<a href="../command-reference/">command reference</a>, "show, update and clear irr").</p>
+<h3 id="while-a-commit-applies">While a commit applies</h3>
+<p>The IRR filter and BGP apply one commit at slightly different moments. Until both have, and until both are back after a refused commit, <code>bgp-filter-irr</code> accepts a route only when the old and the new IRR settings both accept it. A commit that opts a peer out of IRR filtering and adds a stricter filter therefore opens no gap between the two.</p>
+<p>There is one limit. An UPDATE can be waiting on a filter that runs in a separate process while the whole commit completes. The new IRR settings alone then judge it, so it can pass although neither configuration accepts it. At most one UPDATE for each session can do this, and only when one commit loosens the IRR settings and tightens the rest of the chain. To avoid it, commit the stricter chain first, then the IRR change.</p>
+<h2 id="verify-before-carrying-traffic">Verify before carrying traffic</h2>
+<p>After committing the configuration and establishing the BGP session, check the generated list:</p>
+<pre><code class="language-console">$ ze cli -c 'show bgp irr | no-more'
+$ ze cli -c 'show bgp irr | prefixes | limit peer customer-a | no-more'
+</code></pre>
+<p>The output is in the CLI's default <code>text</code> format. Select another one with <code>| yaml</code>, <code>| json</code> or <code>| table</code>.</p>
+<p>Use the peer's exact name or address with <code>| limit peer</code> and <code>show bgp irr check</code>.
+If two peers are named <code>edge</code> and <code>EDGE</code>, each spelling selects its own peer.
+Ze refuses <code>Edge</code> because it could mean either one. When only one name matches,
+Ze accepts a change of case.</p>
+<p><code>show bgp irr</code> has one row for each AS number, filter, AS-SET and way that set was chosen. Peers that share all four share a row. For the <code>london</code> and <code>paris</code> peers above it has two rows:</p>
+<table>
+<thead>
+<tr>
+<th><code>peers</code></th>
+<th><code>filter</code></th>
+<th><code>as-set</code></th>
+<th><code>selected-by</code></th>
+<th><code>status</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>london</code></td>
+<td><code>bgp-filter-irr</code></td>
+<td><code>AS-LON</code></td>
+<td><code>peer</code></td>
+<td><code>ok</code></td>
+</tr>
+<tr>
+<td><code>paris</code></td>
+<td><code>bgp-filter-irr</code></td>
+<td><code>AS-PAR</code></td>
+<td><code>peer</code></td>
+<td><code>ok</code></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>filter</code></td>
+<td>The filter as you write it in the chain. <code>none</code> when the peer sets an <code>as-set</code> and no chain names the filter</td>
+</tr>
+<tr>
+<td><code>selected-by</code></td>
+<td><code>peer</code>, <code>group</code>, <code>peeringdb</code>, <code>as-number</code>, <code>unconfirmed</code> or <code>filter</code> (<a href="#how-ze-finds-the-as-set">How Ze finds the AS-SET</a>). Absent for an opted-out peer</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>ok</code>: the list is loaded. <code>pending</code>: no list yet, so the filter rejects every route. <code>error</code>: the stored list cannot be used, and the list read before it, if any, stays in force. <code>opted-out</code>: <code>session irr enabled false</code></td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>Why the filter refuses nothing. Present on an <code>opted-out</code> row and on a <code>filter: none</code> row</td>
+</tr>
+<tr>
+<td><code>ipv4-count</code>, <code>ipv6-count</code></td>
+<td>The prefixes in the list</td>
+</tr>
+<tr>
+<td><code>server</code>, <code>generation</code>, <code>checked-at</code>, <code>refreshed-at</code></td>
+<td>Which stored copy is enforced, and how old it is</td>
+</tr>
+</tbody>
+</table>
+<p>Confirm that the status is <code>ok</code>, the AS-SET is the one you expect, and the prefix counts are plausible. <code>| limit peer</code> takes the name or the address of a configured peer, or of a <a href="#listen-ranges">listen-range member</a>.</p>
+<p><code>show bgp irr | status</code> and <code>| summary</code> count what the <code>| limit</code> selects. <code>total-asns</code> counts the AS numbers and <code>total-policies</code> the rows. <code>ok</code>, <code>pending</code>, <code>error</code> and <code>opted-out</code> count the rows in each state, beside their prefix totals. The operations apply in the order you type them. A <code>| get</code> typed before the view selects what it describes, so <code>show bgp irr | get prefixes | status</code> answers the status of the prefix rows (their <code>count</code>). The view replaces the command's answer, so what follows it works on that answer: <code>show bgp irr | status | get ok</code> answers the number of rows whose list is <code>ok</code>, and a <code>| limit</code> typed after the view is refused with the line that types it first (<code>show bgp irr | limit peer &lt;peer&gt; | status</code>).</p>
+<p>Test both a registered and an unregistered route without changing policy:</p>
+<pre><code class="language-console">$ ze cli -c 'show bgp irr check customer-a 203.0.113.0/24 | no-more'
+$ ze cli -c 'show bgp irr check customer-a 192.0.2.0/24 | no-more'
+</code></pre>
+<p>Each result is the answer of that peer's own filters: <code>accepted: true</code> with the <code>matched-entry</code>, or <code>accepted: false</code> with a <code>reason</code>. Both name the <code>filter</code>, the <code>as-set</code> and how it was <code>selected-by</code>.</p>
+<table>
+<thead>
+<tr>
+<th><code>reason</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not-in-list</code></td>
+<td>The list does not hold the prefix</td>
+</tr>
+<tr>
+<td><code>no-list-yet</code></td>
+<td>No list is stored for the AS-SET</td>
+</tr>
+<tr>
+<td><code>list-unreadable</code></td>
+<td>The stored list cannot be used, and no earlier one is loaded</td>
+</tr>
+<tr>
+<td><code>opted-out</code></td>
+<td>The prefix is accepted, because the peer is out of IRR filtering</td>
+</tr>
+</tbody>
+</table>
+<p>When several IRR filters apply to the peer, the prefix is accepted only if all of them accept it. The answer then describes the first one that refuses, or the first one when none does.</p>
+<p>You can test a list before you enforce it. Set the peer's <code>as-set</code> and name no IRR filter. Ze fetches the list, the check answers from it, and no route is refused.</p>
+<p>Use <code>show rib bgp | adj-rib-in</code> to confirm that only accepted routes entered the inbound RIB.</p>
+<h2 id="refresh-and-failure-behavior">Refresh and failure behavior</h2>
+<p>The <code>irr</code> plugin refreshes each stored list when <code>system irr refresh-interval</code> says it is due, counted from the last time the server answered. You can also fetch every set a consumer names, the set of one ASN, or one AS-SET at once; the filter enforces each stored list when the <code>irr</code> plugin announces it:</p>
+<pre><code class="language-console">$ ze cli -c 'update irr all'
+$ ze cli -c 'update irr asn 65001'
+$ ze cli -c 'update irr as-set AS-CUSTOMER'
+</code></pre>
+<p>A refresh that returns prefixes is stored by the <code>irr</code> plugin, and the filter replaces the list it enforces atomically when it reads the stored copy (see "After a restart" below). Three other outcomes keep the last known good list instead:</p>
+<ul>
+<li>
+<p>The refresh failed: the server was unreachable, refused the query, or sent a truncated reply.</p>
+</li>
+<li>
+<p>The refresh returned more than 500000 prefixes in one family. The list is refused whole rather than cut, because a cut would keep the IPv4 half and lose IPv6; the error gives the IPv4 and IPv6 counts. Narrow the AS-SET.</p>
+</li>
+<li>
+<p>The refresh succeeded and returned no prefixes at all. Ze treats "I have nothing" the same as a failure, because an empty allow-list rejects every route the peer sends. A server that answers <code>D</code> (key not found), answers with no records, or reports an error can therefore not empty a live list.</p>
+</li>
+</ul>
+<p>The prefixes an empty answer left in place are still enforced. <code>show irr</code> and <code>show firewall irr</code> mark the set <code>stale</code> and say since when, so you can see that Ze enforces data nobody has confirmed. <code>ze show doctor</code> reports <code>doctor-irr-list-stale</code> with the AS-SET and that time, whether BGP, the firewall or both use the list. The finding goes once the server answers with prefixes again.</p>
+<p>The two address families are kept separately. Ze queries IPv4 and IPv6 with two commands, and a server that returns prefixes for one and nothing for the other keeps the last known good list of the family that returned nothing. The entry is marked <code>stale</code> and reports the age of the older list. This matters most for an interface binding, where the rules accept the registered prefixes of each family and drop the rest: a family whose list was emptied would have every packet dropped.</p>
+<p>Removing prefixes is always deliberate. When an AS-SET is deregistered upstream for good, clear its cached data:</p>
+<pre><code class="language-console">$ ze cli -c 'clear irr as-set AS-CUSTOMER'
+$ ze cli -c 'clear irr asn 65001'
+</code></pre>
+<p>The <code>irr</code> plugin removes the stored copy, and BGP and the firewall stop enforcing it on its notice; the answer names every consumer that still references it. A cleared set is not fetched again until <code>update irr</code> or a reference that newly names it. Firewall configuration that still references the name fails to verify until it is fetched again with <code>update irr as-set &lt;name&gt;</code> or <code>update irr asn &lt;asn&gt;</code>.</p>
+<h3 id="after-a-restart">After a restart</h3>
+<p>The prefix lists survive a restart. The <code>irr</code> plugin stores each list in Ze's state store. At startup the BGP filter reads those lists before it judges the first UPDATE. Ze sends no IRR or PeeringDB query at startup for a stored set. <code>show bgp irr</code> reports the same AS-SETs, counts, <code>generation</code> and <code>refreshed-at</code> as before the restart.</p>
+<p>The filter waits up to half of <code>ze.plugin.stage.timeout</code> (2.5 seconds by default or when the stage timeout is disabled). If the store takes longer, Ze logs <code>doctor-bgp-irr-list-missing</code> and continues starting. Until the read finishes, the filter rejects announcements for sessions without a list and still accepts withdrawals. Run <code>ze show bgp irr</code> to check which lists have loaded.</p>
+<p>A refresh happens only when <code>system irr refresh-interval</code> says it is due, counted from the last time the server answered (<code>show irr</code> gives the next refresh), or when you run <code>update irr all</code>, <code>update irr as-set &lt;name&gt;</code> or <code>update irr asn &lt;asn&gt;</code>. When the IRR server cannot be reached, the stored list stays enforced.</p>
+<p>A configuration reload keeps the lists already enforced. Only a session whose AS-SET changed starts from no list, until the new set's stored list is read. A set that is not stored yet, on the first start or after a commit that names a new one, is fetched by the <code>irr</code> plugin at once. Until it arrives, <code>show bgp irr</code> reports <code>pending</code>, and a peer that has no session yet does not start: <code>show bgp peer</code> gives it the <code>state-reason</code> <code>filter-data-wait</code>, and <code>reason-detail</code> names the AS-SET, says what the IRR server did and gives the command that asks again. The peer starts by itself once the list is stored.</p>
+<p>A session that is already up stays up. Its announced routes are rejected at once, with no wait, and they are kept for another evaluation; its withdrawals still apply. When the list arrives, the filter asks the peer for them again by ROUTE-REFRESH, as described in the next section, so the peer needs Route Refresh negotiated and the <code>refresh</code> permission. A peer without them keeps those routes rejected until it sends them again.</p>
+<p><code>clear irr as-set &lt;name&gt;</code> removes the stored list: the filter then rejects and holds that set's announcements, as for a set not stored yet, until <code>update irr as-set &lt;name&gt;</code> stores it again. A stored list the filter cannot read, for example one that failed its integrity check, is reported by <code>ze show doctor</code> under <code>doctor-bgp-irr-stored-copy-unreadable</code>, and the filter keeps the list it read before.</p>
+<p>At first enrollment, do not place the session into service until <code>show bgp irr</code> reports <code>status: ok</code>. A peer without loaded prefix data has no list from which to make a useful allow decision.</p>
+<h3 id="a-rejected-route-is-evaluated-again-when-the-list-changes">A rejected route is evaluated again when the list changes</h3>
+<p>A route rejected because its session had no list yet, or because the list did not hold it, is kept for another evaluation. The filter checks what it kept when a list arrives, when a refresh changes it, and when a commit gives the session another AS-SET. For each peer with a route that every IRR filter of its session now accepts, it sends a ROUTE-REFRESH for that family. The peer sends its routes again and the filter decides them against the new list. The filter itself never fetches: a fetch that failed is retried every minute by the <code>irr</code> plugin, and the list it then stores reaches the filter.</p>
+<p>The ROUTE-REFRESH needs two things. Route Refresh must be negotiated with the peer: Ze advertises it only when the peer's <code>capability</code> block, or its group's, says <code>route-refresh enable</code>, and the peer must advertise it too. <code>bgp-filter-irr</code> registers <code>bgp:refresh</code> on the message bus by default, so no per-peer attachment is required unless a peer or endpoint <code>bus</code> block narrows delivery:</p>
+<pre><code class="language-ze-routing-capability">capability {
+    route-refresh enable
+}
+</code></pre>
+<p>If you write a custom <code>bus { receive { ... } }</code> override on a peer or group, ensure it still admits <code>bgp:refresh</code> from <code>/bus/endpoint/bgp-filter-irr</code> (a peer's <code>receive &gt; from</code> or <code>receive &gt; allow</code> replaces its group's). Without Route Refresh negotiated or bus permission, the route stays rejected until the peer sends it again, and the filter logs one warning for the peer that names the missing piece. The warning ends with the command that sets it, for the peer or, for a listen-range member, for its group. If your configuration has the setting already, the command shows the peer instead: check that the other router advertises Route Refresh, and the other <code>bus</code> blocks. When a configuration is applied, the filter also logs one warning for each IRR-filtered peer that lacks the permission, and one for each to which Ze does not advertise Route Refresh. If the ROUTE-REFRESH fails for another reason, for example a timeout, the filter asks again on its next pass. At most 100 000 rejected prefixes are kept; past that a rejected prefix is evaluated again only when its peer sends it again, and the filter logs one warning. A withdrawal, an accepted announcement and a session that goes down each drop what was kept for that route or peer.</p>
+<p>An UPDATE that announces some routes the list authorizes and some it does not keeps the authorized ones and drops the rest, in the IPv4 NLRI field and in a multiprotocol block of IPv4 or IPv6 unicast, multicast or labeled unicast alike. An UPDATE that withdraws routes keeps its withdrawals even when the filter rejects every route it announces, and even before the session has a list. The exception is a rejected route in a multiprotocol block of another family, a FlowSpec rule for example, which Ze cannot remove from the UPDATE: that UPDATE is rejected whole, its authorized routes and its withdrawals included. The filter then asks the peer for the authorized routes again every minute, and the peer answers with the same UPDATE, so those routes stay rejected until the peer stops announcing the refused one.</p>
+<h2 id="local-demonstration">Local demonstration</h2>
+<p>The demonstration starts Ze with a customer peer but no IRR policy. It loads the server, AS-SET and import filter sections into one SSH candidate, compares them, then commits. The IRR service is a deterministic local test server, not a public registry. Its <code>AS-TEST</code> object contains <code>10.0.0.0/24</code> but not <code>192.168.0.0/24</code>.</p>
+<p>The customer announces both routes and two control prefixes. The check commands explain decisions; they do not prove an UPDATE arrived. Before each reannouncement, the lab waits for the previous customer session to depart and its Adj-RIB-In to clear. It puts the current policy's accepted control last in the fixture's actual send order: <code>10.0.1.0/24</code> for <code>AS-TEST</code>, or <code>192.0.2.0/24</code> for <code>AS-V4ONLY</code>. Seeing that control in Adj-RIB-In proves the earlier announcements were processed. The outside prefix and the other policy's control must be absent.</p>
+<p>The failure changes the peer to <code>AS-V4ONLY</code>, which lacks the customer prefix. After the new session's final control arrives, <code>10.0.0.0/24</code> must be absent. The repair restores <code>AS-TEST</code> through SSH, refreshes it with <code>update irr as-set AS-TEST</code>, then announces again and checks the customer route and its final control. Customer establishment has a separate deadline covering Ze's existing maximum 60-second reconnect backoff plus handshake time; policy convergence still uses its shorter bound.</p>
+<p>Last, the other session of AS 65001, <code>transit</code>, gets <code>filters [ bgp-filter-irr:AS-TEST ]</code> and no <code>as-set</code>. <code>show bgp irr</code> reports its set as <code>selected-by: filter</code>, and the customer's own policy does not change. Ze stays running throughout.</p>
+<figure class="terminal-demo" data-terminal-demo="irr-filter">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Choose which customer routes to accept</h3>
+      <p>An Internet Routing Registry (IRR) lists the address blocks a network announces. We’ll use those records to build a filter, then find out why a customer route disappears when we choose the wrong group.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>irr-filter.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../../../assets/demos/irr-filter.cast?v=529ebfec6b"
+      data-cols="96"
+      data-rows="26"
+      style="--demo-aspect: 57.599999999999994 / 34.32"
+      aria-label="Choose which customer routes to accept demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../../../assets/demos/irr-filter.cast?v=529ebfec6b">Download the asciicast</a> or
+      <a href="../../../../assets/demos/irr-filter.txt?v=c619ce642f">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze dev-26.51.60</span><span>6 minutes 55 seconds</span><span>Linux namespace lab</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/irr-filter.txt?v=c619ce642f">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>Live IRR filtering
+
+01  The network topology
+Ze (AS 65000) receives routes from the customer (AS 65001).
+Its Internet Routing Registry (IRR) server is a local test fixture.
+
+02  The starting configuration
+Lab setup imports demos/terminal/showcase-lab/ze.conf before Ze starts.
+The customer is configured and will announce routes after the commit.
+$ grep -A 15 &#39;peer customer&#39; demos/terminal/showcase-lab/ze.conf
+$ ze cli -c &#39;show bgp irr | yaml | no-more&#39;
+
+03  Connect to the registry
+Review each pending change in the same SSH session.
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/irr/1-server.conf
+ze# show | compare
+
+04  Choose the customer’s AS-SET
+This session names AS-TEST. Without a name, Ze takes the AS-SET of the peer&#39;s
+group, else the one PeeringDB registers for the customer&#39;s AS number.
+ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
+
+05  Apply the import filter
+bgp-filter-irr gives each session the prefix list of its own AS-SET.
+ze# load file absolute merge topics/irr/3-import.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze&gt; exit
+
+06  Check which routes passed
+The customer announces both disputed routes and two controls. Inspect show bgp
+irr, show bgp irr | prefixes | limit peer customer and show bgp irr check customer for each prefix.
+Adj-RIB-In must contain 10.0.0.0/24 and the final accepted 10.0.1.0/24 control,
+but omit both 192.168.0.0/24 and the wrong-set 192.0.2.0/24 control.
+
+$ ze cli -c &#39;show bgp irr | yaml | no-more&#39;
+$ ze cli -c &#39;show bgp irr | prefixes | limit peer customer | yaml | no-more&#39;
+$ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
+$ ze cli -c &#39;show bgp irr check customer 192.168.0.0/24 | yaml | no-more&#39;
+$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
+
+07  Introduce a mistake
+Load 4-wrong-as-set.conf in the SSH editor and commit. The local AS-V4ONLY
+object is valid, but its 192.0.2.0/24 prefix does not authorize this customer.
+Before reannouncing, wait for the old session and its routes to clear. The new
+fixture sends AS-V4ONLY&#39;s accepted 192.0.2.0/24 control last. Only after that
+control arrives can the absence of both 10.0 routes prove refusal, not delay.
+
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/irr/4-wrong-as-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze&gt; exit
+
+08  Trace the missing route
+$ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
+$ ze cli -c &#39;show bgp irr | prefixes | limit peer customer | yaml | no-more&#39;
+$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
+
+09  Restore service
+Load 2-as-set.conf again and commit the repair. Run update irr as-set
+AS-TEST, then ze-demo run showcase-lab control customer reannounce. Inspect
+the accepted decision, 10.0.0.0/24 and its final 10.0.1.0/24 control again.
+The wrong-set control and outside route must be absent. Ze stays running.
+
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/irr/2-as-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze&gt; exit
+$ ze cli -c &#39;update irr as-set AS-TEST | yaml | no-more&#39;
+$ ze-demo run showcase-lab control customer reannounce
+$ ze cli -c &#39;show bgp irr check customer 10.0.0.0/24 | yaml | no-more&#39;
+$ ze cli -c &#39;show rib bgp | adj-rib-in | limit peer customer | no-more&#39;
+
+10  Name an AS-SET in the filter
+The transit peer, also in AS 65001, sets no session AS-SET. Attach
+bgp-filter-irr:AS-TEST directly to its import filters, compare and commit,
+then confirm selected-by: filter on transit while the customer stays untouched.
+
+$ sshpass -e ssh ze-demo
+ze&gt; configure
+ze# load file absolute merge topics/irr/5-named-set.conf
+ze# show | compare
+ze# commit now
+ze# exit
+ze&gt; exit
+$ ze cli -c &#39;show bgp irr | limit peer transit | yaml | no-more&#39;
+
+Review
+Ze accepted 10.0.0.0/24 and kept 192.168.0.0/24 out after repairing the
+customer&#39;s session AS-SET without restarting Ze, and transit enforced
+bgp-filter-irr:AS-TEST directly from its import filter.</code></pre>
+  </details>
+</figure>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Check</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show bgp irr</code> has no row for the peer</td>
+<td>The import filters of the peer, its group and <code>bgp</code></td>
+<td>Add <code>filter { import { filters [ bgp-filter-irr ]; final accept; } }</code> at one of them.</td>
+</tr>
+<tr>
+<td>A row says <code>filter: none</code></td>
+<td><code>reason</code> in the row</td>
+<td>The list is fetched and refuses nothing. Add <code>bgp-filter-irr</code> to the peer's import filters.</td>
+</tr>
+<tr>
+<td>A commit refuses the name after <code>bgp-filter-irr:</code></td>
+<td><a href="#name-the-as-set-in-the-filter">The names a filter takes</a></td>
+<td>Write <code>bgp-filter-irr</code> alone for the session's own AS-SET, or <code>bgp-filter-irr:AS-CUSTOMER</code> for one you name.</td>
+</tr>
+<tr>
+<td>A peer stays down with <code>state-reason</code> <code>filter-data-wait</code></td>
+<td><code>reason-detail</code> in <code>show bgp peer</code></td>
+<td>No list is stored for the AS-SET it names. Permit outbound TCP to the <code>system irr server</code>, then run the command it gives, such as <code>update irr as-set &lt;name&gt;</code>. To start the peer with no IRR filtering, set <code>session irr enabled false</code>.</td>
+</tr>
+<tr>
+<td>Status stays <code>pending</code></td>
+<td>IRR connectivity</td>
+<td>Permit outbound TCP to the <code>system irr server</code> and run <code>update irr as-set &lt;name&gt;</code>.</td>
+</tr>
+<tr>
+<td>Status is <code>error</code></td>
+<td><code>error</code> field in <code>show bgp irr</code></td>
+<td>Correct the AS-SET or server, then refresh. The last known good list remains active.</td>
+</tr>
+<tr>
+<td><code>selected-by</code> is <code>unconfirmed</code></td>
+<td><code>ze show doctor</code></td>
+<td>PeeringDB did not answer. Permit outbound HTTPS to the <code>system peeringdb url</code>, or set the peer's <code>as-set</code>.</td>
+</tr>
+<tr>
+<td>Status is <code>stale</code>, or <code>ze show doctor</code> reports <code>doctor-irr-list-stale</code></td>
+<td><code>stale-since</code> in <code>show irr</code>, and <code>data-age-seconds</code> in <code>show firewall irr</code></td>
+<td>The last refresh returned no prefixes. Confirm the AS-SET still exists and the server is reachable, then refresh. The previous prefixes stay enforced meanwhile.</td>
+</tr>
+<tr>
+<td>Status is <code>oversized</code>, and the rules naming the entry filter nothing</td>
+<td><code>ipv4-count</code> and <code>ipv6-count</code> in <code>show firewall irr</code></td>
+<td>One family holds more than the 500000 prefixes a firewall set takes. Ze programs none of the list, because a set holding part of it drops traffic an <code>accept</code> rule was written to pass. Narrow the AS-SET to the members you filter on, or run <code>clear irr as-set &lt;name&gt;</code>.</td>
+</tr>
+<tr>
+<td>An AS-SET no longer exists and its prefixes are still enforced</td>
+<td><code>show irr</code>, <code>show firewall irr</code></td>
+<td>Run <code>clear irr as-set &lt;name&gt;</code>. An empty answer never removes prefixes, so removal is an operator action.</td>
+</tr>
+<tr>
+<td>The wrong AS-SET is selected</td>
+<td><code>as-set</code> and <code>selected-by</code> in <code>show bgp irr</code></td>
+<td>Set the expected <code>as-set</code> under the peer's <code>session irr</code>.</td>
+</tr>
+<tr>
+<td>A valid customer route is rejected</td>
+<td><code>reason</code> in <code>show bgp irr check &lt;peer-name&gt; &lt;prefix&gt;</code></td>
+<td><code>not-in-list</code>: confirm the exact prefix is registered in the AS-SET shown, then refresh the list. <code>no-list-yet</code>: see <code>pending</code> above.</td>
+</tr>
+<tr>
+<td>A route stays after its AS-SET changed</td>
+<td><code>show bgp irr check &lt;peer-name&gt; &lt;prefix&gt;</code></td>
+<td>The peer has not sent it again. Run <code>request peer &lt;peer-name&gt; refresh &lt;family&gt;</code>.</td>
+</tr>
+<tr>
+<td>An unregistered route appears in Adj-RIB-In</td>
+<td>The peer's row in <code>show bgp irr</code></td>
+<td><code>filter</code> must not be <code>none</code> and <code>status</code> must not be <code>opted-out</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../bgp-policy/">
+                        <span class="page-sidebar-link-label">BGP policy</span>
+                        <small>Control which routes a peer sends and accepts.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../bgp-policy/#verify-policy">
+                        <span class="page-sidebar-link-label">Check policy results</span>
+                        <small>Inspect accepted and advertised routes.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../rpki/">
+                        <span class="page-sidebar-link-label">Validate origins</span>
+                        <small>Choose how to handle an invalid route.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-irr-filtering">
+                        <span class="page-sidebar-link-label">IRR Route Filtering</span>
+                        <small>Build BGP import filters from the networks a peer registers.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-irr-bgp-import-filtering">
+                        <span class="page-sidebar-link-label">IRR BGP Import Filtering</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

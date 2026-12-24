@@ -37,7 +37,7 @@ Fixed:
 
 ## 🔒 IPsec and IKEv2
 
-`show ipsec dataplane` reads the security associations (SAs) and policies installed in the kernel. A doctor check inspects that state, and a health check reports differences from the IPsec engine's record. Other IPsec commands report the engine's record, so previously they could not reveal an installation the kernel had silently refused.
+`show vpn ipsec dataplane sa` and `show vpn ipsec dataplane policy` read the security associations (SAs) and policies installed in the kernel. A doctor check inspects that state, and a health check reports differences from the IPsec engine's record. Other IPsec commands report the engine's record, so previously they could not reveal an installation the kernel had silently refused.
 
 Fixed:
 

@@ -287,6 +287,7 @@ showError(node,error.message);
 }
 function fill(scope){
 if(!scope||!window.fetch)return;
+if(/\/release\/\d{2}\.\d{2}\.\d{2}\//.test(window.location.pathname))return;
 Array.prototype.forEach.call(scope.querySelectorAll("[data-ze-rfc]"),fillValue);
 Array.prototype.forEach.call(scope.querySelectorAll("[data-ze-rfc-bar]"),fillBar);
 }

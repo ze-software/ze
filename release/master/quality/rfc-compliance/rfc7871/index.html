@@ -1,0 +1,2036 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 7871 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 7871: Client Subnet in DNS Queries. 38 mandatory requirements included in automatic checks, 26 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 7871 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 7871: Client Subnet in DNS Queries. 38 mandatory requirements included in automatic checks, 26 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 7871 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 7871: Client Subnet in DNS Queries. 38 mandatory requirements included in automatic checks, 26 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc7871/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc7871/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">EDNS0 Client Subnet</span>
+    <h1 id="rfc-detail-title">RFC 7871 - Client Subnet in DNS Queries</h1>
+    <p>Every requirement listed for RFC 7871, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>11</strong><b>of 38 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 38 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 38 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>25</strong><b>25 of 25 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>1</strong><b>of 38 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>26</strong><b>of 38 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>4</strong><b>of 38 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 38 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 38 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 38 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 38 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 38 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>38</strong><b>of 90 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 38 mandatory requirements: they add up to 38. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>EDNS0 Client Subnet</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>90</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>38</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>26</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>25</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>25</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>4</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>25</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc7871.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc7871.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc7871.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: GeoDNS serves authoritative answers. In its ECS-aware modes, it uses the client subnet to select an answer, echoes the option with the reply&#39;s scope, and replies FORMERR to a malformed option. Queries without an ECS option receive replies without one. The LAN forwarding resolver and the router&#39;s stub resolver send and relay no ECS. Resolver-side ECS and DNSSEC-tailoring obligations remain gaps.</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> EDNS0 Client Subnet</p>
+<p><strong>Test verification:</strong> 11 of 38 MUST proven</p>
+<p><strong>Evidence:</strong> unit 11</p>
+<p><strong>Unmet:</strong> RFC7871-11.1-2, RFC7871-11.2-1, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>11</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>27</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>1</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>38</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (11):</strong> <a href="#rfc7871-7.2.1-2"><code>RFC7871-7.2.1-2</code></a>, <a href="#rfc7871-7.2.1-3"><code>RFC7871-7.2.1-3</code></a>, <a href="#rfc7871-7.2.1-4"><code>RFC7871-7.2.1-4</code></a>, <a href="#rfc7871-7.2.1-5"><code>RFC7871-7.2.1-5</code></a>, <a href="#rfc7871-7.2.1-7"><code>RFC7871-7.2.1-7</code></a>, <a href="#rfc7871-7.2.1-8"><code>RFC7871-7.2.1-8</code></a>, <a href="#rfc7871-7.2.1-12"><code>RFC7871-7.2.1-12</code></a>, <a href="#rfc7871-7.3-4"><code>RFC7871-7.3-4</code></a>, <a href="#rfc7871-7.5-6"><code>RFC7871-7.5-6</code></a>, <a href="#rfc7871-12.1-4"><code>RFC7871-12.1-4</code></a>, <a href="#rfc7871-12.1-5"><code>RFC7871-12.1-5</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (27):</strong> <a href="#rfc7871-6-1"><code>RFC7871-6-1</code></a>, <a href="#rfc7871-6-2"><code>RFC7871-6-2</code></a>, <a href="#rfc7871-7.1.1-2"><code>RFC7871-7.1.1-2</code></a>, <a href="#rfc7871-7.1.1-3"><code>RFC7871-7.1.1-3</code></a>, <a href="#rfc7871-7.1.1-4"><code>RFC7871-7.1.1-4</code></a>, <a href="#rfc7871-7.1.1-7"><code>RFC7871-7.1.1-7</code></a>, <a href="#rfc7871-7.1.2-2"><code>RFC7871-7.1.2-2</code></a>, <a href="#rfc7871-7.1.2-3"><code>RFC7871-7.1.2-3</code></a>, <a href="#rfc7871-7.1.2-5"><code>RFC7871-7.1.2-5</code></a>, <a href="#rfc7871-7.1.3-1"><code>RFC7871-7.1.3-1</code></a>, <a href="#rfc7871-7.1.3-2"><code>RFC7871-7.1.3-2</code></a>, <a href="#rfc7871-7.1.3-3"><code>RFC7871-7.1.3-3</code></a>, <a href="#rfc7871-7.2.2-5"><code>RFC7871-7.2.2-5</code></a>, <a href="#rfc7871-7.2.2-6"><code>RFC7871-7.2.2-6</code></a>, <a href="#rfc7871-7.3-3"><code>RFC7871-7.3-3</code></a>, <a href="#rfc7871-7.3-6"><code>RFC7871-7.3-6</code></a>, <a href="#rfc7871-7.3.1-1"><code>RFC7871-7.3.1-1</code></a>, <a href="#rfc7871-7.3.1-3"><code>RFC7871-7.3.1-3</code></a>, <a href="#rfc7871-7.3.1-4"><code>RFC7871-7.3.1-4</code></a>, <a href="#rfc7871-7.3.2-1"><code>RFC7871-7.3.2-1</code></a>, <a href="#rfc7871-7.3.2-4"><code>RFC7871-7.3.2-4</code></a>, <a href="#rfc7871-7.5-1"><code>RFC7871-7.5-1</code></a>, <a href="#rfc7871-9-1"><code>RFC7871-9-1</code></a>, <a href="#rfc7871-11.1-2"><code>RFC7871-11.1-2</code></a>, <a href="#rfc7871-11.2-1"><code>RFC7871-11.2-1</code></a>, <a href="#rfc7871-11.3-4"><code>RFC7871-11.3-4</code></a>, <a href="#rfc7871-12.1-3"><code>RFC7871-12.1-3</code></a></p>
+<p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (1):</strong> <a href="#rfc7871-11.2-1"><code>RFC7871-11.2-1</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc7871:must">Ze verified 11, Not built 27</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc7871:overview">Ze MUST verified 11, Not assessed 52, Not built 27</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc7871:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc7871:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc7871:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc7871:must.total">38</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc7871:must.kept">38</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc7871:must.ze-proven">11</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc7871:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc7871:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc7871:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc7871:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc7871:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc7871:must.not-built">27</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc7871:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc7871:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc7871:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc7871:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc7871:should.total">52</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc7871:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc7871:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc7871:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc7871:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc7871:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc7871:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc7871:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc7871:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc7871:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc7871:should.not-assessed">52</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc7871:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-6-1">RFC7871-6-1</code></td><td colspan="3"><span class="rfc-subject">SCOPE PREFIX-LENGTH, an unsigned octet representing the leftmost number of significant bits of ADDRESS that the response covers. In queries, it MUST be set to 0. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze sends no ECS option in any query, so no query of ze sets a SCOPE PREFIX-LENGTH: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-6-2">RFC7871-6-2</code></td><td colspan="3"><span class="rfc-subject">o ADDRESS, variable number of octets, contains either an IPv4 or IPv6 address, depending on FAMILY, which MUST be truncated to the number of bits indicated by the SOURCE PREFIX-LENGTH field, padding with 0 bits to pad to the end of the last octet needed. (§6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-6-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze sends no ECS option in any query, so no query of ze truncates an ADDRESS: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-2">RFC7871-7.1.1-2</code></td><td colspan="3"><span class="rfc-subject">If the triggering query included an ECS option itself, it MUST be examined for its SOURCE PREFIX-LENGTH. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it neither examines nor relays a client ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-3">RFC7871-7.1.1-3</code></td><td colspan="3"><span class="rfc-subject">The Recursive Resolver&#39;s outgoing query MUST then set SOURCE PREFIX-LENGTH to the shorter of the incoming query&#39;s SOURCE PREFIX-LENGTH or the server&#39;s maximum cacheable prefix length. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no outgoing query sets a SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-4">RFC7871-7.1.1-4</code></td><td colspan="3"><span class="rfc-subject">The total number of octets used MUST only be enough to cover SOURCE PREFIX- LENGTH bits, rather than the full width that would normally be used by addresses in FAMILY. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no outgoing query carries ADDRESS octets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-7">RFC7871-7.1.1-7</code></td><td colspan="3"><span class="rfc-subject">Subsequent queries to refresh the data MUST, if unrestricted by an incoming SOURCE PREFIX-LENGTH, specify the longest SOURCE PREFIX- LENGTH that the Recursive Resolver is willing to cache, even if a previous response indicated that a shorter prefix length was sufficient. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no refresh query specifies a SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-2">RFC7871-7.1.2-2</code></td><td colspan="3"><span class="rfc-subject">An Intermediate Nameserver that receives such a query MUST NOT make queries that include more bits of client address than in the originating query. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder is an Intermediate Nameserver, and ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go), so it sends no client address bits at all; so the prohibition holds by construction, but no test carries this id</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-3">RFC7871-7.1.2-3</code></td><td colspan="3"><span class="rfc-subject">A SOURCE PREFIX-LENGTH value of 0 means that the Recursive Resolver MUST NOT add the client&#39;s address information to its queries. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds ze&#39;s forwarder, which acts as a resolver here; ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go), so it adds no client address to any query; so the prohibition holds by construction, but no test carries this id</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-5">RFC7871-7.1.2-5</code></td><td colspan="3"><span class="rfc-subject">A Stub Resolver MUST set SCOPE PREFIX-LENGTH to 0. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze holds a Stub Resolver that sends no ECS option, so it writes no SCOPE PREFIX-LENGTH: internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets, and the forwarder does the same (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option); resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.3-1">RFC7871-7.1.3-1</code></td><td colspan="3"><span class="rfc-subject">A Forwarding Resolver using this option MUST prepare it as described in Section 7.1.1, &#34;Recursive Resolvers&#34;. (§7.1.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s dnsresolver plugin is a Forwarding Resolver that does not use this option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.3-2">RFC7871-7.1.3-2</code></td><td colspan="3"><span class="rfc-subject">In particular, a Forwarding Resolver that implements this protocol MUST honor SOURCE PREFIX- LENGTH restrictions indicated in the incoming query from its client. (§7.1.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s dnsresolver plugin is a Forwarding Resolver that does not implement this protocol: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it honors no incoming SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.3-3">RFC7871-7.1.3-3</code></td><td colspan="3"><span class="rfc-subject">If the Forwarding Resolver receives a REFUSED response when it sends a query that includes a non-zero ADDRESS, it MUST retry with no ADDRESS. (§7.1.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.1.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s dnsresolver plugin is a Forwarding Resolver, but internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no query of it carries a non-zero ADDRESS that could draw this REFUSED; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-2">RFC7871-7.2.1-2</code></td><td colspan="3"><span class="rfc-subject">Such a server MUST NOT include an ECS option within replies to indicate lack of support for it. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L146" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoEchoWithoutECSOrInPacketMode</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L25" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoTiedToEnabledSupport</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-3">RFC7871-7.2.1-3</code></td><td colspan="3"><span class="rfc-subject">A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L290" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L308" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-4">RFC7871-7.2.1-4</code></td><td colspan="3"><span class="rfc-subject">A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected and a FORMERR response MUST be returned to the sender (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L294" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L345" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionOnTheWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L301" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-5">RFC7871-7.2.1-5</code></td><td colspan="3"><span class="rfc-subject">An Authoritative Nameserver that implements this protocol and receives an ECS option MUST include an ECS option in its response to indicate that it SHOULD be cached accordingly, regardless of whether the client information was needed to formulate an answer. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L117" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L139" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoEchoWithoutECSOrInPacketMode</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-7">RFC7871-7.2.1-7</code></td><td colspan="3"><span class="rfc-subject">(Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L67" title="internal/plugins/geodns/rfc7871_server_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoECSQueryNoECSResponse</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L118" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-8">RFC7871-7.2.1-8</code></td><td colspan="3"><span class="rfc-subject">FAMILY, SOURCE PREFIX-LENGTH, and ADDRESS in the response MUST match those in the query. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L55" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoMatchesOnlyTheThreeFields</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-12">RFC7871-7.2.1-12</code></td><td colspan="3"><span class="rfc-subject">Because it can&#39;t be guaranteed that queries for all longer prefix lengths would arrive before one that would be answered by the shorter prefix length, an Authoritative Nameserver MUST NOT overlap prefixes. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L231" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeOverlapsNoOtherPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L239" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeOverlapsNoOtherPrefix</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.2-5">RFC7871-7.2.2-5</code></td><td colspan="3"><span class="rfc-subject">Because a client that did not use an ECS option might not be able to understand it, the server MUST NOT provide one in its response. (§7.2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.2-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds an Intermediate Nameserver that uses ECS, which ze&#39;s dnsresolver forwarder is (Section 4: &#34;Any nameserver in between the Stub Resolver and the Authoritative Nameserver&#34;) once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.2-6">RFC7871-7.2.2-6</code></td><td colspan="3"><span class="rfc-subject">If the client query did include the option, the server MUST include one in its response, especially as it could be talking to a Forwarding Resolver, which would need the information for its own caching. (§7.2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.2-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds an Intermediate Nameserver that uses ECS, which ze&#39;s dnsresolver forwarder is (Section 4: &#34;Any nameserver in between the Stub Resolver and the Authoritative Nameserver&#34;) once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-3">RFC7871-7.3-3</code></td><td colspan="3"><span class="rfc-subject">If FAMILY, SOURCE PREFIX-LENGTH, and SOURCE PREFIX-LENGTH bits of ADDRESS in the response don&#39;t match the non-zero fields in the corresponding query, the full response MUST be dropped, as described in Section 11. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds a resolver that sent ECS, and ze&#39;s resolvers send none: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets, so they validate no ECS response; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-4">RFC7871-7.3-4</code></td><td colspan="3"><span class="rfc-subject">In a response to a query that specified only SOURCE PREFIX-LENGTH for privacy masking, the FAMILY and ADDRESS fields MUST contain the appropriate non-zero information that the Authoritative Nameserver used to generate the answer, so that it can be cached accordingly. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L256" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L262" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-6">RFC7871-7.3-6</code></td><td colspan="3"><span class="rfc-subject">If a REFUSED response is received from an Authoritative Nameserver, an ECS-aware resolver MUST retry the query without ECS to distinguish the response from one where the Authoritative Nameserver is not responsible for the name, which is a common convention for the REFUSED status. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder and stub resolver are resolvers but not ECS-aware: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.1-1">RFC7871-7.3.1-1</code></td><td colspan="3"><span class="rfc-subject">In the cache, all resource records in the Answer section MUST be tied to the network specified in the response. (§7.3.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder caches answers but sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), and internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.1-3">RFC7871-7.3.1-3</code></td><td colspan="3"><span class="rfc-subject">Any records from these sections MUST NOT be tied to a network. (§7.3.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.3.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder caches answers but sends no ECS option upstream (upstreamQuery in internal/plugins/dnsresolver/forward.go), and the forwarder&#39;s cache keys entries by name, type and class only (cacheKey in internal/plugins/dnsresolver/cache.go), so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.1-4">RFC7871-7.3.1-4</code></td><td colspan="3"><span class="rfc-subject">Records that are cached as /0 because of a query&#39;s SOURCE PREFIX- LENGTH of 0 MUST be distinguished from those that are cached as /0 because of a response&#39;s SCOPE PREFIX-LENGTH of 0. (§7.3.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder caches answers but sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), and internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it distinguishes no /0 entry by its cause; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.2-1">RFC7871-7.3.2-1</code></td><td colspan="3"><span class="rfc-subject">Then, the appropriate RRset MUST be chosen based on the longest prefix matching. (§7.3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only and it sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), so it chooses no RRset by network; geodns&#39;s longest-prefix match runs over operator-configured source prefixes, not a cache; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.2-4">RFC7871-7.3.2-4</code></td><td colspan="3"><span class="rfc-subject">If no matching network is found, the Intermediate Nameserver MUST perform resolution as usual. (§7.3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it has no network lookup to miss; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-1">RFC7871-7.5-1</code></td><td colspan="3"><span class="rfc-subject">Any Intermediate Nameserver that forwards ECS options received from its clients MUST fully implement the caching behavior described in Section 7.3. (§7.5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder is an Intermediate Nameserver that forwards no client ECS option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-6">RFC7871-7.5-6</code></td><td colspan="3"><span class="rfc-subject">Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L21" title="internal/plugins/dnsresolver/rfc7871_resolver_test.go" target="_blank" rel="noopener"><code>TestRFC7871ZeroPrefixClientAllowed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L41" title="internal/plugins/dnsresolver/rfc7871_resolver_test.go" target="_blank" rel="noopener"><code>TestRFC7871ZeroPrefixClientRefusedByACL</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-9-1">RFC7871-9-1</code></td><td colspan="3"><span class="rfc-subject">Most DNSSEC records SHOULD be scoped at /0, except for the RRSIG records, which MUST be tied to the RRset that they sign in a Tailored Response. (§9)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>9</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-9-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> geodns uses ECS but signs nothing and returns no SCOPE-scoped Tailored Response (internal/plugins/geodns/server.go holds no RRSIG producer), and the forwarder clears DO upstream and tailors nothing, so no RRSIG is tied to a scope; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.1-2">RFC7871-11.1-2</code></td><td colspan="3"><span class="rfc-subject">As described in previous sections, this option will be forwarded across all the Recursive Resolvers supporting ECS, which MUST NOT modify it to include the network address of the client. (§11.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>11.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s forwarder forwards no ECS option (ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)), so it modifies none; so the prohibition holds by construction, but no test carries this id</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.2-1">RFC7871-11.2-1</code></td><td colspan="3"><span class="rfc-subject">To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>11.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L123" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L59" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoMatchesOnlyTheThreeFields</code></a></span></div>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.&#34;; gap &#34;Intermediate Nameservers processing a response MUST verify that these match&#34;; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification.</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-4">RFC7871-11.3-4</code></td><td colspan="3"><span class="rfc-subject">o Recursive Resolvers MUST NOT send an ECS option with SOURCE PREFIX-LENGTH providing more bits in ADDRESS than they are willing to cache responses for. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the obligation binds a resolver sending ECS, and ze&#39;s forwarder, which prepares queries as Section 7.1.3 describes, sends no ECS option (ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)); so the prohibition holds by construction, but no test carries this id</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.1-3">RFC7871-12.1-3</code></td><td colspan="3"><span class="rfc-subject">Probing, if implemented, MUST be repeated periodically, e.g., daily. (§12.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>12.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s resolvers implement no ECS support-probing of authoritative servers: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.1-4">RFC7871-12.1-4</code></td><td colspan="3"><span class="rfc-subject">Likewise, an Authoritative Nameserver that uses ECS information for one of its zones MUST indicate support for the option in all of its responses to ECS queries. (§12.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>12.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L173" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L179" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.1-5">RFC7871-12.1-5</code></td><td colspan="3"><span class="rfc-subject">If the option is supported but not actually used for generating a response, its SCOPE PREFIX- LENGTH MUST be set to 0. (§12.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>12.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L200" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeZeroWhenTheOptionIsUnused</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L206" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeZeroWhenTheOptionIsUnused</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-6-3">RFC7871-6-3</code></td><td colspan="3"><span class="rfc-subject">A server receiving an ECS option that uses either too few or too many ADDRESS octets, or that has non-zero ADDRESS bits set beyond SOURCE PREFIX-LENGTH, SHOULD return FORMERR to reject the packet, as a signal to the software developer making the request to fix their implementation. (§6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-6-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-1">RFC7871-7.1.1-1</code></td><td colspan="3"><span class="rfc-subject">For privacy reasons, and because the whole IP address is rarely required to determine a tailored response, this length SHOULD be shorter than the full address, as described in Section 11. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-6">RFC7871-7.1.1-6</code></td><td colspan="3"><span class="rfc-subject">If the Recursive Resolver will not forward FAMILY and ADDRESS data from the incoming ECS option, it SHOULD return a REFUSED response. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-7">RFC7871-7.1.2-7</code></td><td colspan="3"><span class="rfc-subject">If there is no ADDRESS set, i.e., SOURCE PREFIX-LENGTH is set to 0, then FAMILY SHOULD be set to the transport over which the query is sent. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-6">RFC7871-7.2.1-6</code></td><td colspan="3"><span class="rfc-subject">An Authoritative Nameserver that implements this protocol and receives an ECS option MUST include an ECS option in its response to indicate that it SHOULD be cached accordingly (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-9">RFC7871-7.2.1-9</code></td><td colspan="3"><span class="rfc-subject">Future queries for the name within the specified network SHOULD use the longer SCOPE PREFIX-LENGTH. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-10">RFC7871-7.2.1-10</code></td><td colspan="3"><span class="rfc-subject">The response SHOULD therefore, include the longest relevant PREFIX-LENGTH of any RRset in the answer, which could have the unfortunate side effect of redundantly caching some data that could be cached more broadly. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-11">RFC7871-7.2.1-11</code></td><td colspan="3"><span class="rfc-subject">For the specific case of a Canonical Name (CNAME) chain, the Authoritative Nameserver SHOULD only place the initial CNAME record in the Answer section, to have it cached unambiguously and appropriately. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.2-3">RFC7871-7.2.2-3</code></td><td colspan="3"><span class="rfc-subject">If an Intermediate Nameserver receives a response that has a longer SCOPE PREFIX-LENGTH than SOURCE PREFIX-LENGTH that it provided in its query, it SHOULD still provide the result as the answer to the triggering client request even if the client is in a different address range. (§7.2.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-1">RFC7871-7.3-1</code></td><td colspan="3"><span class="rfc-subject">When an Intermediate Nameserver receives a response containing an ECS option and without the TC bit set, it SHOULD cache the result based on the data in the option. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-2">RFC7871-7.3-2</code></td><td colspan="3"><span class="rfc-subject">If the TC bit was set, the Intermediate Resolver SHOULD retry the query over TCP to get the complete Answer section for caching. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-5">RFC7871-7.3-5</code></td><td colspan="3"><span class="rfc-subject">If no ECS option is contained in the response, the Intermediate Nameserver SHOULD treat this as being equivalent to having received a SCOPE PREFIX-LENGTH of 0, which is an answer suitable for all client addresses. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3-7">RFC7871-7.3-7</code></td><td colspan="3"><span class="rfc-subject">Similarly, a client of a Recursive Resolver SHOULD retry after receiving a REFUSED response because it is not sufficiently clear whether the REFUSED response was because of the ECS option or some other reason. (§7.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.1-2">RFC7871-7.3.1-2</code></td><td colspan="3"><span class="rfc-subject">A Resource Record Signature (RRSIG) must obviously be tied to the RRset that it signs, but it is RECOMMENDED that all other DNSSEC records be scoped at /0. (§7.3.1)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>7.3.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.1-5">RFC7871-7.3.1-5</code></td><td colspan="3"><span class="rfc-subject">Therefore, implementing full caching support as described in this section is strongly RECOMMENDED. (§7.3.1)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>7.3.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.2-3">RFC7871-7.3.2-3</code></td><td colspan="3"><span class="rfc-subject">If the policy does not allow it, a REFUSED response SHOULD be sent. (§7.3.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.4-1">RFC7871-7.4-1</code></td><td colspan="3"><span class="rfc-subject">It is RECOMMENDED that no specific behavior regarding negative answers be relied upon (§7.4)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>7.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.4-2">RFC7871-7.4-2</code></td><td colspan="3"><span class="rfc-subject">but that Authoritative Nameservers should conservatively expect that Intermediate Nameservers will treat all negative answers as /0; therefore, they SHOULD set SCOPE PREFIX- LENGTH accordingly. (§7.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.4-3">RFC7871-7.4-3</code></td><td colspan="3"><span class="rfc-subject">Addresses in the Additional section SHOULD therefore ignore ECS data (§7.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.4-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.4-4">RFC7871-7.4-4</code></td><td colspan="3"><span class="rfc-subject">the Authoritative Nameserver SHOULD return a zero SCOPE PREFIX-LENGTH on delegations. (§7.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.4-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.4-5">RFC7871-7.4-5</code></td><td colspan="3"><span class="rfc-subject">A Recursive Resolver SHOULD treat a non-zero SCOPE PREFIX LENGTH in a delegation as though it were zero. (§7.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.4-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-5">RFC7871-7.5-5</code></td><td colspan="3"><span class="rfc-subject">If, for any reason, the Intermediate Nameserver does not want to use the information in an ECS option it receives (too little address information, network address from a range not authorized to use the server, private/unroutable address space, etc.), it SHOULD drop the query and return a REFUSED response. (§7.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-1">RFC7871-10-1</code></td><td colspan="3"><span class="rfc-subject">The client&#39;s network address SHOULD NOT be added, and existing ECS options, if present, SHOULD NOT be modified by NAT devices. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-2">RFC7871-10-2</code></td><td colspan="3"><span class="rfc-subject">The client&#39;s network address SHOULD NOT be added, and existing ECS options, if present, SHOULD NOT be modified by NAT devices. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-4">RFC7871-10-4</code></td><td colspan="3"><span class="rfc-subject">In other cases, if a Recursive Resolver knows that it is situated behind a NAT device, it SHOULD NOT originate ECS options with their external IP address and instead rely on downstream Intermediate Nameservers to do so. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-6">RFC7871-10-6</code></td><td colspan="3"><span class="rfc-subject">As a general guideline, if an Authoritative Nameserver on the publicly routed Internet receives a query that specifies an ADDRESS in [RFC1918] or [RFC4193] private address space, it SHOULD ignore ADDRESS and look up its answer based on the address of the Recursive Resolver. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-7">RFC7871-10-7</code></td><td colspan="3"><span class="rfc-subject">In the response, it SHOULD set SCOPE PREFIX-LENGTH to cover all of the relevant private space. (§10)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.1-1">RFC7871-11.1-1</code></td><td colspan="3"><span class="rfc-subject">In those cases, for optimal cache utilization and improved privacy, the ISP&#39;s Recursive Resolver SHOULD truncate IP addresses in this /20 to just 20 bits, instead of 24 as recommended above. (§11.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.2-2">RFC7871-11.2-2</code></td><td colspan="3"><span class="rfc-subject">Intermediate Nameservers processing a response MUST verify that these match, and they SHOULD discard the entire response if they do not. (§11.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-1">RFC7871-11.3-1</code></td><td colspan="3"><span class="rfc-subject">Due to the high cache pressure introduced by ECS, the feature SHOULD be disabled in all default configurations. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-2">RFC7871-11.3-2</code></td><td colspan="3"><span class="rfc-subject">Recursive Resolvers SHOULD limit the number of networks and answers they keep in the cache for any given query. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-3">RFC7871-11.3-3</code></td><td colspan="3"><span class="rfc-subject">Recursive Resolvers SHOULD limit the total number of different networks that they keep in cache. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-6">RFC7871-11.3-6</code></td><td colspan="3"><span class="rfc-subject">They SHOULD at least treat unroutable addresses, such as some of the address blocks defined in [RFC6890], as equivalent to the Recursive Resolver&#39;s own identity. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-7">RFC7871-11.3-7</code></td><td colspan="3"><span class="rfc-subject">They SHOULD ignore and never forward ECS options specifying other routable addresses that are known not to be served by the query source. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.1-1">RFC7871-12.1-1</code></td><td colspan="3"><span class="rfc-subject">However, it is RECOMMENDED that resolvers remember which Authoritative Nameservers did not return the option with their response and omit client address information from subsequent queries to those nameservers. (§12.1)</span></td></tr>
+<tr><td></td>
+<td>RECOMMENDED</td>
+<td>12.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.1-2">RFC7871-12.1-2</code></td><td colspan="3"><span class="rfc-subject">Additionally, Recursive Resolvers SHOULD be configured never to send the option when querying root, top-level, and effective top-level (i.e., &#34;public suffix&#34; [Public_Suffix_List]) domain servers. (§12.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>12.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.1-5">RFC7871-7.1.1-5</code></td><td colspan="3"><span class="rfc-subject">FAMILY and ADDRESS information MAY be used from the ECS option in the incoming query. (§7.1.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-1">RFC7871-7.1.2-1</code></td><td colspan="3"><span class="rfc-subject">A Stub Resolver MAY generate DNS queries with an ECS option that sets SOURCE PREFIX-LENGTH to limit how network information should be revealed. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-4">RFC7871-7.1.2-4</code></td><td colspan="3"><span class="rfc-subject">The subsequent Recursive Resolver query to the Authoritative Nameserver will then either not include an ECS option or MAY optionally include its own address information, which is what the Authoritative Nameserver will almost certainly use to generate any Tailored Response in lieu of an option. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.1.2-6">RFC7871-7.1.2-6</code></td><td colspan="3"><span class="rfc-subject">It MAY include FAMILY and ADDRESS data, but should be prepared to handle a REFUSED response if the Intermediate Nameserver that it queries has a policy that denies forwarding of ADDRESS. (§7.1.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.1.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.1.2-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.1-1">RFC7871-7.2.1-1</code></td><td colspan="3"><span class="rfc-subject">When a query containing an ECS option is received, an Authoritative Nameserver supporting ECS MAY use the address information specified in the option to generate a tailored response. (§7.2.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.2.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.2.2-4">RFC7871-7.2.2-4</code></td><td colspan="3"><span class="rfc-subject">The Intermediate Nameserver MAY instead opt to retry with a longer SOURCE PREFIX-LENGTH to get a better reply before responding to its client, as long as it does not exceed a SOURCE PREFIX-LENGTH specified in the query that triggered resolution, but this obviously has implications for the latency of the overall lookup. (§7.2.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.2.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.2.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.3.2-2">RFC7871-7.3.2-2</code></td><td colspan="3"><span class="rfc-subject">If there was an ECS option with an ADDRESS, the ADDRESS from it MAY be used if the local policy allows. (§7.3.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.3.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.3.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-2">RFC7871-7.5-2</code></td><td colspan="3"><span class="rfc-subject">An Intermediate Nameserver MAY forward ECS options with address information. (§7.5)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-3">RFC7871-7.5-3</code></td><td colspan="3"><span class="rfc-subject">This information MAY match the source IP address of the incoming query (§7.5)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-7.5-4">RFC7871-7.5-4</code></td><td colspan="3"><span class="rfc-subject">MAY have more or fewer address bits than the nameserver would normally include in a locally originated ECS option. (§7.5)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>7.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-7.5-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-3">RFC7871-10-3</code></td><td colspan="3"><span class="rfc-subject">an internal Intermediate Nameserver might have detailed network layout information, and may know which external subnets are used for egress traffic by each internal network. In such cases, the Intermediate Nameserver MAY use that information when originating ECS options. (§10)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-5">RFC7871-10-5</code></td><td colspan="3"><span class="rfc-subject">It MAY, however, choose to include the option with their internal address for the purposes of signaling its own limit for SOURCE PREFIX-LENGTH. (§10)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-10-8">RFC7871-10-8</code></td><td colspan="3"><span class="rfc-subject">The Intermediate Nameserver MAY elect to cache the answer under one entry for special-purpose addresses [RFC6890]; see Section 11.3 of this document. (§10)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>10</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-10-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.1-3">RFC7871-11.1-3</code></td><td colspan="3"><span class="rfc-subject">Recursive Resolvers or Authoritative Nameservers MAY use the source IP address of queries to return a cached entry or to generate a Tailored Response that best matches the query. (§11.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>11.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-11.3-5">RFC7871-11.3-5</code></td><td colspan="3"><span class="rfc-subject">Recursive Resolvers MAY, for example, decide to discard more- specific cache entries first. (§11.3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>11.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-11.3-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7871-12.2-1">RFC7871-12.2-1</code></td><td colspan="3"><span class="rfc-subject">Implementations MAY also allow additional configuring of this based on other criteria, such as zone or query type. (§12.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>12.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7871-12.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc7871-6-1"><code>RFC7871-6-1</code></a> SCOPE PREFIX-LENGTH, an unsigned octet representing the leftmost number of significant bits of ADDRESS that the response covers. In queries, it MUST be set to 0. (§6)</td>
+<td>{gap}, no test</td>
+<td>ze sends no ECS option in any query, so no query of ze sets a SCOPE PREFIX-LENGTH: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-6-2"><code>RFC7871-6-2</code></a> o ADDRESS, variable number of octets, contains either an IPv4 or IPv6 address, depending on FAMILY, which MUST be truncated to the number of bits indicated by the SOURCE PREFIX-LENGTH field, padding with 0 bits to pad to the end of the last octet needed. (§6)</td>
+<td>{gap}, no test</td>
+<td>ze sends no ECS option in any query, so no query of ze truncates an ADDRESS: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.1-2"><code>RFC7871-7.1.1-2</code></a> If the triggering query included an ECS option itself, it MUST be examined for its SOURCE PREFIX-LENGTH. (§7.1.1)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it neither examines nor relays a client ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.1-3"><code>RFC7871-7.1.1-3</code></a> The Recursive Resolver&#39;s outgoing query MUST then set SOURCE PREFIX-LENGTH to the shorter of the incoming query&#39;s SOURCE PREFIX-LENGTH or the server&#39;s maximum cacheable prefix length. (§7.1.1)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no outgoing query sets a SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.1-4"><code>RFC7871-7.1.1-4</code></a> The total number of octets used MUST only be enough to cover SOURCE PREFIX- LENGTH bits, rather than the full width that would normally be used by addresses in FAMILY. (§7.1.1)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no outgoing query carries ADDRESS octets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.1-7"><code>RFC7871-7.1.1-7</code></a> Subsequent queries to refresh the data MUST, if unrestricted by an incoming SOURCE PREFIX-LENGTH, specify the longest SOURCE PREFIX- LENGTH that the Recursive Resolver is willing to cache, even if a previous response indicated that a shorter prefix length was sufficient. (§7.1.1)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds the Forwarding Resolver, which ze&#39;s dnsresolver plugin is, through Section 7.1.3: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no refresh query specifies a SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.2-2"><code>RFC7871-7.1.2-2</code></a> An Intermediate Nameserver that receives such a query MUST NOT make queries that include more bits of client address than in the originating query. (§7.1.2)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder is an Intermediate Nameserver, and ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go), so it sends no client address bits at all; so the prohibition holds by construction, but no test carries this id</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.2-3"><code>RFC7871-7.1.2-3</code></a> A SOURCE PREFIX-LENGTH value of 0 means that the Recursive Resolver MUST NOT add the client&#39;s address information to its queries. (§7.1.2)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds ze&#39;s forwarder, which acts as a resolver here; ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go), so it adds no client address to any query; so the prohibition holds by construction, but no test carries this id</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.2-5"><code>RFC7871-7.1.2-5</code></a> A Stub Resolver MUST set SCOPE PREFIX-LENGTH to 0. (§7.1.2)</td>
+<td>{gap}, no test</td>
+<td>ze holds a Stub Resolver that sends no ECS option, so it writes no SCOPE PREFIX-LENGTH: internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets, and the forwarder does the same (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option); resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.3-1"><code>RFC7871-7.1.3-1</code></a> A Forwarding Resolver using this option MUST prepare it as described in Section 7.1.1, &#34;Recursive Resolvers&#34;. (§7.1.3)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s dnsresolver plugin is a Forwarding Resolver that does not use this option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.3-2"><code>RFC7871-7.1.3-2</code></a> In particular, a Forwarding Resolver that implements this protocol MUST honor SOURCE PREFIX- LENGTH restrictions indicated in the incoming query from its client. (§7.1.3)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s dnsresolver plugin is a Forwarding Resolver that does not implement this protocol: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it honors no incoming SOURCE PREFIX-LENGTH; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.1.3-3"><code>RFC7871-7.1.3-3</code></a> If the Forwarding Resolver receives a REFUSED response when it sends a query that includes a non-zero ADDRESS, it MUST retry with no ADDRESS. (§7.1.3)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s dnsresolver plugin is a Forwarding Resolver, but internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so no query of it carries a non-zero ADDRESS that could draw this REFUSED; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.2.2-5"><code>RFC7871-7.2.2-5</code></a> Because a client that did not use an ECS option might not be able to understand it, the server MUST NOT provide one in its response. (§7.2.2)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds an Intermediate Nameserver that uses ECS, which ze&#39;s dnsresolver forwarder is (Section 4: &#34;Any nameserver in between the Stub Resolver and the Authoritative Nameserver&#34;) once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.2.2-6"><code>RFC7871-7.2.2-6</code></a> If the client query did include the option, the server MUST include one in its response, especially as it could be talking to a Forwarding Resolver, which would need the information for its own caching. (§7.2.2)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds an Intermediate Nameserver that uses ECS, which ze&#39;s dnsresolver forwarder is (Section 4: &#34;Any nameserver in between the Stub Resolver and the Authoritative Nameserver&#34;) once it uses the option; internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, so it puts no ECS option in its own responses; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3-3"><code>RFC7871-7.3-3</code></a> If FAMILY, SOURCE PREFIX-LENGTH, and SOURCE PREFIX-LENGTH bits of ADDRESS in the response don&#39;t match the non-zero fields in the corresponding query, the full response MUST be dropped, as described in Section 11. (§7.3)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds a resolver that sent ECS, and ze&#39;s resolvers send none: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets, so they validate no ECS response; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3-6"><code>RFC7871-7.3-6</code></a> If a REFUSED response is received from an Authoritative Nameserver, an ECS-aware resolver MUST retry the query without ECS to distinguish the response from one where the Authoritative Nameserver is not responsible for the name, which is a common convention for the REFUSED status. (§7.3)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder and stub resolver are resolvers but not ECS-aware: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option, and internal/component/resolve/dns/resolver.go::Resolver.queryServer adds no option to the EDNS0 OPT it sets; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3.1-1"><code>RFC7871-7.3.1-1</code></a> In the cache, all resource records in the Answer section MUST be tied to the network specified in the response. (§7.3.1)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder caches answers but sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), and internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3.1-3"><code>RFC7871-7.3.1-3</code></a> Any records from these sections MUST NOT be tied to a network. (§7.3.1)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder caches answers but sends no ECS option upstream (upstreamQuery in internal/plugins/dnsresolver/forward.go), and the forwarder&#39;s cache keys entries by name, type and class only (cacheKey in internal/plugins/dnsresolver/cache.go), so it ties nothing to a network; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3.1-4"><code>RFC7871-7.3.1-4</code></a> Records that are cached as /0 because of a query&#39;s SOURCE PREFIX- LENGTH of 0 MUST be distinguished from those that are cached as /0 because of a response&#39;s SCOPE PREFIX-LENGTH of 0. (§7.3.1)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder caches answers but sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), and internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it distinguishes no /0 entry by its cause; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3.2-1"><code>RFC7871-7.3.2-1</code></a> Then, the appropriate RRset MUST be chosen based on the longest prefix matching. (§7.3.2)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only and it sends no ECS option upstream (internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option), so it chooses no RRset by network; geodns&#39;s longest-prefix match runs over operator-configured source prefixes, not a cache; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.3.2-4"><code>RFC7871-7.3.2-4</code></a> If no matching network is found, the Intermediate Nameserver MUST perform resolution as usual. (§7.3.2)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder is an Intermediate Nameserver with a cache, but internal/plugins/dnsresolver/cache.go::keyOf keys every cached entry by name, type and class only, so it has no network lookup to miss; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-7.5-1"><code>RFC7871-7.5-1</code></a> Any Intermediate Nameserver that forwards ECS options received from its clients MUST fully implement the caching behavior described in Section 7.3. (§7.5)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder is an Intermediate Nameserver that forwards no client ECS option: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-9-1"><code>RFC7871-9-1</code></a> Most DNSSEC records SHOULD be scoped at /0, except for the RRSIG records, which MUST be tied to the RRset that they sign in a Tailored Response. (§9)</td>
+<td>{gap}, no test</td>
+<td>geodns uses ECS but signs nothing and returns no SCOPE-scoped Tailored Response (internal/plugins/geodns/server.go holds no RRSIG producer), and the forwarder clears DO upstream and tailors nothing, so no RRSIG is tied to a scope; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+<tr><td><a href="#rfc7871-11.1-2"><code>RFC7871-11.1-2</code></a> As described in previous sections, this option will be forwarded across all the Recursive Resolvers supporting ECS, which MUST NOT modify it to include the network address of the client. (§11.1)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s forwarder forwards no ECS option (ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)), so it modifies none; so the prohibition holds by construction, but no test carries this id</td>
+</tr>
+<tr><td><a href="#rfc7871-11.2-1"><code>RFC7871-11.2-1</code></a> To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2)</td>
+<td>{partial}, Partial test coverage</td>
+<td>tested &#34;the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.&#34;; gap &#34;Intermediate Nameservers processing a response MUST verify that these match&#34;; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.</td>
+</tr>
+<tr><td><a href="#rfc7871-11.3-4"><code>RFC7871-11.3-4</code></a> o Recursive Resolvers MUST NOT send an ECS option with SOURCE PREFIX-LENGTH providing more bits in ADDRESS than they are willing to cache responses for. (§11.3)</td>
+<td>{gap}, no test</td>
+<td>the obligation binds a resolver sending ECS, and ze&#39;s forwarder, which prepares queries as Section 7.1.3 describes, sends no ECS option (ze&#39;s caching forwarder builds each upstream query from the question alone, with an OPT that carries no option (upstreamQuery in internal/plugins/dnsresolver/forward.go)); so the prohibition holds by construction, but no test carries this id</td>
+</tr>
+<tr><td><a href="#rfc7871-12.1-3"><code>RFC7871-12.1-3</code></a> Probing, if implemented, MUST be repeated periodically, e.g., daily. (§12.1)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s resolvers implement no ECS support-probing of authoritative servers: internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an EDNS0 OPT that sends no ECS option; resolver-side ECS is wanted after the first release (owner ruling 2026-11-20) and is not built today, so the obligation has no producer and no test</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc7871-6-1"><code>RFC7871-6-1</code></a></h3>
+<p>SCOPE PREFIX-LENGTH, an unsigned octet representing the leftmost number of significant bits of ADDRESS that the response covers. In queries, it MUST be set to 0. (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-6-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-6-2"><code>RFC7871-6-2</code></a></h3>
+<p>o ADDRESS, variable number of octets, contains either an IPv4 or IPv6 address, depending on FAMILY, which MUST be truncated to the number of bits indicated by the SOURCE PREFIX-LENGTH field, padding with 0 bits to pad to the end of the last octet needed. (§6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-6-2, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.1-2"><code>RFC7871-7.1.1-2</code></a></h3>
+<p>If the triggering query included an ECS option itself, it MUST be examined for its SOURCE PREFIX-LENGTH. (§7.1.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.1-2, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.1-3"><code>RFC7871-7.1.1-3</code></a></h3>
+<p>The Recursive Resolver&#39;s outgoing query MUST then set SOURCE PREFIX-LENGTH to the shorter of the incoming query&#39;s SOURCE PREFIX-LENGTH or the server&#39;s maximum cacheable prefix length. (§7.1.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.1-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.1-4"><code>RFC7871-7.1.1-4</code></a></h3>
+<p>The total number of octets used MUST only be enough to cover SOURCE PREFIX- LENGTH bits, rather than the full width that would normally be used by addresses in FAMILY. (§7.1.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.1-4, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.1-7"><code>RFC7871-7.1.1-7</code></a></h3>
+<p>Subsequent queries to refresh the data MUST, if unrestricted by an incoming SOURCE PREFIX-LENGTH, specify the longest SOURCE PREFIX- LENGTH that the Recursive Resolver is willing to cache, even if a previous response indicated that a shorter prefix length was sufficient. (§7.1.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.1-7, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.2-2"><code>RFC7871-7.1.2-2</code></a></h3>
+<p>An Intermediate Nameserver that receives such a query MUST NOT make queries that include more bits of client address than in the originating query. (§7.1.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.2-2, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.2-3"><code>RFC7871-7.1.2-3</code></a></h3>
+<p>A SOURCE PREFIX-LENGTH value of 0 means that the Recursive Resolver MUST NOT add the client&#39;s address information to its queries. (§7.1.2)</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-10-30 (independent judge) after the row&#39;s annotation moved from {not-applicable} to {gap}. RFC 7871 Section 7.1.2 reads &#39;A SOURCE PREFIX-LENGTH value of 0 means that the Recursive Resolver MUST NOT add the client&#39;s address information to its queries.&#39; and Section 7.1.3 reads &#39;A Forwarding Resolver using this option MUST prepare it as described in Section 7.1.1, &#34;Recursive Resolvers&#34;.&#39; The earlier not-applicable verdict said Ze sends no query on behalf of a client; that is false: the dnsresolver plugin is a caching Forwarding Resolver that sends upstream queries for its clients. The prohibition holds by construction, because internal/plugins/dnsresolver/forward.go::upstreamQuery builds each upstream query from the question alone, with an OPT that carries no option, so no client address reaches an outgoing query whatever SOURCE PREFIX-LENGTH the client sent. No test carries this requirement and Ze implements no ECS on the resolver side, so the row is a gap and the verdict is unimplemented until a test proves the prohibition on the forwarder&#39;s outgoing query.</p>
+<p>No test carries RFC7871-7.1.2-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.2-5"><code>RFC7871-7.1.2-5</code></a></h3>
+<p>A Stub Resolver MUST set SCOPE PREFIX-LENGTH to 0. (§7.1.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.2-5, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.3-1"><code>RFC7871-7.1.3-1</code></a></h3>
+<p>A Forwarding Resolver using this option MUST prepare it as described in Section 7.1.1, &#34;Recursive Resolvers&#34;. (§7.1.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.3-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.3-2"><code>RFC7871-7.1.3-2</code></a></h3>
+<p>In particular, a Forwarding Resolver that implements this protocol MUST honor SOURCE PREFIX- LENGTH restrictions indicated in the incoming query from its client. (§7.1.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.3-2, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.1.3-3"><code>RFC7871-7.1.3-3</code></a></h3>
+<p>If the Forwarding Resolver receives a REFUSED response when it sends a query that includes a non-zero ADDRESS, it MUST retry with no ADDRESS. (§7.1.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.1.3-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.2.1-2"><code>RFC7871-7.2.1-2</code></a></h3>
+<p>Such a server MUST NOT include an ECS option within replies to indicate lack of support for it. (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L25" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoTiedToEnabledSupport</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L146" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoEchoWithoutECSOrInPacketMode</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-3"><code>RFC7871-7.2.1-3</code></a></h3>
+<p>A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L308" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L290" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-4"><code>RFC7871-7.2.1-4</code></a></h3>
+<p>A query with a wrongly formatted option (e.g., an unknown FAMILY) MUST be rejected and a FORMERR response MUST be returned to the sender (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L301" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L294" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionDrawsFormErr</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L345" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_MalformedOptionOnTheWire</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-5"><code>RFC7871-7.2.1-5</code></a></h3>
+<p>An Authoritative Nameserver that implements this protocol and receives an ECS option MUST include an ECS option in its response to indicate that it SHOULD be cached accordingly, regardless of whether the client information was needed to formulate an answer. (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L139" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoEchoWithoutECSOrInPacketMode</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L117" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-7"><code>RFC7871-7.2.1-7</code></a></h3>
+<p>(Note that the requirement in [RFC6891] to reserve space for the OPT record could mean that the Answer section of the response will be truncated and fall back to TCP indicated accordingly.) If an ECS option was not included in a query, one MUST NOT be included in the response even if the server is providing a Tailored Response -- presumably based on the address from which it received the query. (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC7871_NoECSQueryNoECSResponse checks that an ECS-less query still gets its packet-source tailored A and carries no EDNS0_SUBNET. TestRFC7871_ECSQueryEchoesOption varies the guard condition with valid IPv4 and IPv6 ECS queries and checks that the replies carry ECS, so blanket omission cannot pass the pair.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L118" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_server_test.go#L67" title="internal/plugins/geodns/rfc7871_server_test.go" target="_blank" rel="noopener"><code>TestRFC7871_NoECSQueryNoECSResponse</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-8"><code>RFC7871-7.2.1-8</code></a></h3>
+<p>FAMILY, SOURCE PREFIX-LENGTH, and ADDRESS in the response MUST match those in the query. (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L55" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoMatchesOnlyTheThreeFields</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L122" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.1-12"><code>RFC7871-7.2.1-12</code></a></h3>
+<p>Because it can&#39;t be guaranteed that queries for all longer prefix lengths would arrive before one that would be answered by the shorter prefix length, an Authoritative Nameserver MUST NOT overlap prefixes. (§7.2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L239" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeOverlapsNoOtherPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L231" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeOverlapsNoOtherPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.2.2-5"><code>RFC7871-7.2.2-5</code></a></h3>
+<p>Because a client that did not use an ECS option might not be able to understand it, the server MUST NOT provide one in its response. (§7.2.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.2.2-5, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.2.2-6"><code>RFC7871-7.2.2-6</code></a></h3>
+<p>If the client query did include the option, the server MUST include one in its response, especially as it could be talking to a Forwarding Resolver, which would need the information for its own caching. (§7.2.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.2.2-6, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3-3"><code>RFC7871-7.3-3</code></a></h3>
+<p>If FAMILY, SOURCE PREFIX-LENGTH, and SOURCE PREFIX-LENGTH bits of ADDRESS in the response don&#39;t match the non-zero fields in the corresponding query, the full response MUST be dropped, as described in Section 11. (§7.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3-4"><code>RFC7871-7.3-4</code></a></h3>
+<p>In a response to a query that specified only SOURCE PREFIX-LENGTH for privacy masking, the FAMILY and ADDRESS fields MUST contain the appropriate non-zero information that the Authoritative Nameserver used to generate the answer, so that it can be cached accordingly. (§7.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L262" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L256" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_PrivacyMaskedQueryGetsTheFamilyUsed</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-7.3-6"><code>RFC7871-7.3-6</code></a></h3>
+<p>If a REFUSED response is received from an Authoritative Nameserver, an ECS-aware resolver MUST retry the query without ECS to distinguish the response from one where the Authoritative Nameserver is not responsible for the name, which is a common convention for the REFUSED status. (§7.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3-6, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3.1-1"><code>RFC7871-7.3.1-1</code></a></h3>
+<p>In the cache, all resource records in the Answer section MUST be tied to the network specified in the response. (§7.3.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3.1-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3.1-3"><code>RFC7871-7.3.1-3</code></a></h3>
+<p>Any records from these sections MUST NOT be tied to a network. (§7.3.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3.1-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3.1-4"><code>RFC7871-7.3.1-4</code></a></h3>
+<p>Records that are cached as /0 because of a query&#39;s SOURCE PREFIX- LENGTH of 0 MUST be distinguished from those that are cached as /0 because of a response&#39;s SCOPE PREFIX-LENGTH of 0. (§7.3.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3.1-4, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3.2-1"><code>RFC7871-7.3.2-1</code></a></h3>
+<p>Then, the appropriate RRset MUST be chosen based on the longest prefix matching. (§7.3.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3.2-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.3.2-4"><code>RFC7871-7.3.2-4</code></a></h3>
+<p>If no matching network is found, the Intermediate Nameserver MUST perform resolution as usual. (§7.3.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.3.2-4, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.5-1"><code>RFC7871-7.5-1</code></a></h3>
+<p>Any Intermediate Nameserver that forwards ECS options received from its clients MUST fully implement the caching behavior described in Section 7.3. (§7.5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-7.5-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-7.5-6"><code>RFC7871-7.5-6</code></a></h3>
+<p>Note again that a query MUST NOT be refused solely because it provides 0 address bits. (§7.5)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. The tests drive the LAN forwarder&#39;s recursive handler with the same valid IPv4 zero-prefix ECS query. The admitted source reaches the upstream once and receives its A record with NOERROR. The source outside allow-from receives REFUSED with no answer or upstream query, and the ACL refusal counter advances. The independent ACL condition supplies the permitted refusal contrast.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L41" title="internal/plugins/dnsresolver/rfc7871_resolver_test.go" target="_blank" rel="noopener"><code>TestRFC7871ZeroPrefixClientRefusedByACL</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/dnsresolver/rfc7871_resolver_test.go#L21" title="internal/plugins/dnsresolver/rfc7871_resolver_test.go" target="_blank" rel="noopener"><code>TestRFC7871ZeroPrefixClientAllowed</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-9-1"><code>RFC7871-9-1</code></a></h3>
+<p>Most DNSSEC records SHOULD be scoped at /0, except for the RRSIG records, which MUST be tied to the RRset that they sign in a Tailored Response. (§9)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-9-1, so there is no linked test.</p>
+<h3><a href="#rfc7871-11.1-2"><code>RFC7871-11.1-2</code></a></h3>
+<p>As described in previous sections, this option will be forwarded across all the Recursive Resolvers supporting ECS, which MUST NOT modify it to include the network address of the client. (§11.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-11.1-2, so there is no linked test.</p>
+<h3><a href="#rfc7871-11.2-1"><code>RFC7871-11.2-1</code></a></h3>
+<p>To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. Intermediate Nameservers processing a response MUST verify that these match (§11.2)</p>
+<p>Records cover only part of this requirement: tested &#34;the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.&#34;; gap &#34;Intermediate Nameservers processing a response MUST verify that these match&#34;; internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT without ECS, so the forwarder performs no ECS response verification. This is owed with post-release resolver-side ECS.; they do not verify the whole requirement.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_negative_test.go#L59" title="internal/plugins/geodns/rfc7871_echo_negative_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EchoMatchesOnlyTheThreeFields</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L123" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ECSQueryEchoesOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-11.3-4"><code>RFC7871-11.3-4</code></a></h3>
+<p>o Recursive Resolvers MUST NOT send an ECS option with SOURCE PREFIX-LENGTH providing more bits in ADDRESS than they are willing to cache responses for. (§11.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-11.3-4, so there is no linked test.</p>
+<h3><a href="#rfc7871-12.1-3"><code>RFC7871-12.1-3</code></a></h3>
+<p>Probing, if implemented, MUST be repeated periodically, e.g., daily. (§12.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC7871-12.1-3, so there is no linked test.</p>
+<h3><a href="#rfc7871-12.1-4"><code>RFC7871-12.1-4</code></a></h3>
+<p>Likewise, an Authoritative Nameserver that uses ECS information for one of its zones MUST indicate support for the option in all of its responses to ECS queries. (§12.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L179" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L173" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_EveryReplyToAnECSQueryCarriesTheOption</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc7871-12.1-5"><code>RFC7871-12.1-5</code></a></h3>
+<p>If the option is supported but not actually used for generating a response, its SCOPE PREFIX- LENGTH MUST be set to 0. (§12.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L206" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeZeroWhenTheOptionIsUnused</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc7871_echo_test.go#L200" title="internal/plugins/geodns/rfc7871_echo_test.go" target="_blank" rel="noopener"><code>TestRFC7871_ScopeZeroWhenTheOptionIsUnused</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>independent judge, spec-rfc-verdict-fix-services (session 869df689)</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-30</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc7871.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>de63f477f0265ea1</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc7871.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>37</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>3</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1.1</code></td>
+<td>not stated</td>
+<td>4</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1.2</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.1.3</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.2.1</code></td>
+<td>not stated</td>
+<td>6</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.2.2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.3</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.3.1</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.3.2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7.5</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>9</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>10</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11.1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11.2</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>11.3</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12.1</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>12.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>13</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>14</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>14.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>14.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>7.5:2</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates for any Intermediate Nameserver the obligation section 7.1.2 states for the Recursive Resolver, which this walk maps at 7.1.2:2: &#39;A SOURCE PREFIX-LENGTH value of 0 means that the Recursive Resolver MUST NOT add the client&#39;s address information to its queries.&#39; The sentence cites that section itself (&#39;see Section 7.1.2&#39;), and RFC7871-7.1.2-3 already carries both readings.</td>
+<td>If an Intermediate Nameserver receives a query with SOURCE PREFIX- LENGTH set to 0, it MUST NOT include client address information in queries made to resolve that client&#39;s request (see Section 7.1.2).</td>
+</tr>
+<tr><td><code>11.2:1</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates as an anti-spoofing measure the echo requirement section 7.2.1 states and this walk maps at 7.2.1:5: &#39;FAMILY, SOURCE PREFIX-LENGTH, and ADDRESS in the response MUST match those in the query.&#39; RFC7871-7.2.1-8 already records that section 11.2 restates it.</td>
+<td>To counter this, the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query.</td>
+</tr>
+<tr><td><code>11.2:3</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Explains the LEVEL the sentence before it uses rather than stating an obligation: &#39;The requirement to discard is categorized as &#34;SHOULD&#34; instead of &#34;MUST&#34; because it stands in opposition to the instruction in Section 7.3&#39;. The capitalised keywords are quoted words, the subject of the sentence. The obligations themselves are RFC7871-11.2-1 (MUST verify) and RFC7871-11.2-2 (SHOULD discard), both carried by the checklist.</td>
+<td>The requirement to discard is categorized as &#34;SHOULD&#34; instead of &#34;MUST&#34; because it stands in opposition to the instruction in Section 7.3, which states that a response lacking an ECS option should be treated as though it had one of SCOPE PREFIX-LENGTH of 0.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 7871, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 4 December 2026 09:37 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

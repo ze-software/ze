@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>show crashes - Command Equivalents - Ze</title>
+        <meta name="description" content="View saved crash reports, and whether kernel capture is armed." />
+        <meta property="og:title" content="show crashes - Command Equivalents - Ze" />
+        <meta property="og:description" content="View saved crash reports, and whether kernel capture is armed." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="show crashes - Command Equivalents - Ze" />
+        <meta name="twitter:description" content="View saved crash reports, and whether kernel capture is armed." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/reference/command-equivalents/show-crashes/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/reference/command-equivalents/show-crashes/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+
+<section class="md-content command-equivalents command-equivalent-detail reveal cat-operate" aria-labelledby="command-equivalent-detail-title">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Command map</span>
+    <h1 id="command-equivalent-detail-title">show crashes</h1>
+    <p>View saved crash reports, and whether kernel capture is armed.</p>
+</div><p>Vendor map last reviewed 21 December 2026.</p>
+<div class="cmd-detail-grid">
+<details class="cmd-detail-card cmd-detail-ze"><summary>Ze command usage, arguments and output</summary>
+<dl class="cmd-meta">
+<div><dt>Usage</dt><dd><code>show crashes</code></dd></div>
+<div><dt>Registry path</dt><dd><code>show crashes</code></dd></div>
+<div><dt>Mode</dt><dd>Read-only</dd></div>
+<div><dt>Wire method</dt><dd><code>ze-crashes:show-crashes</code></dd></div>
+<div><dt>Backends</dt><dd>any backend</dd></div>
+<div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
+<div><dt>Pipes, while streaming</dt><dd>log</dd></div>
+<div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>latest</code>: Read the newest stored crash report<br><code>limit name &lt;value&gt;</code>: Read one stored crash report by its file name</dd></div>
+<div><dt>Answer shape</dt><dd>doc</dd></div>
+<div><dt>Column order</dt><dd>crashes, count, dir, readiness, message, content</dd></div>
+</dl>
+<h3>Description</h3><p>Lists every stored report with its kind: &#39;panic&#39; for a Go panic this daemon<br>caught, &#39;kernel&#39; for a kernel fault recovered from the reserved region on the<br>following boot. The listing also carries a readiness block, which reports<br>configured and armed separately because the reservation is a kernel boot<br>argument and a commit alone does not arm it. Pipe through &#39;| latest&#39; to read<br>the newest report or &#39;| limit name &lt;filename&gt;&#39; to print one. Send the output<br>to support when reporting a crash.</p>
+<h3>Arguments</h3>
+<p>No command-specific arguments listed.</p>
+</details>
+<details class="cmd-detail-card cmd-detail-intents"><summary>Mapping intents and notes</summary>
+<section class="cmd-intent"><h3>List crash reports</h3>
+<p><strong>Category:</strong> Operations</p>
+<p>Ze lists its own panics and kernel faults, and prints the newest report with | latest. Junos lists core files. IOS XR shows the context of the last ten core dumps.</p>
+</section>
+</details>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
+<section class="cmd-vendor-intent"><h3>List crash reports</h3>
+<p>Ze <code>show crashes</code></p>
+<div class="cmd-vendor-line"><code>show system core-dumps</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.juniper.net/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-core-dumps.html" target="_blank" rel="noopener">show system core-dumps</a></span></div>
+</section>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Cisco IOS XR</h2>
+<section class="cmd-vendor-intent"><h3>List crash reports</h3>
+<p>Ze <code>show crashes</code></p>
+<div class="cmd-vendor-line"><code>show context</code> <span class="cmd-confidence cmd-confidence-verified">verified</span> <span class="cmd-sources">source: <a href="https://www.cisco.com/c/en/us/td/docs/routers/asr9000/software/system_management/command/reference/b-system-managment-cr-asr9000/process-and-memory-management-commands.html" target="_blank" rel="noopener">Process and memory management commands</a></span></div>
+</section>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Nokia SR OS</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+</div></section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Command detail</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>More commands</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Return to the side-by-side vendor map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../cli/">
+                        <span class="page-sidebar-link-label">CLI reference</span>
+                        <small>Open the generated Ze command catalog.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../features/cli-commands/">
+                        <span class="page-sidebar-link-label">CLI commands</span>
+                        <small>Understand CLI behavior and design.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Referenced vendors</h2>
+                    <a class="page-sidebar-link" href="https://www.juniper.net/documentation/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Juniper Junos</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://www.cisco.com/c/en/us/support/ios-nx-os-software/ios-xr-software/series.html" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Cisco IOS XR</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://documentation.nokia.com/sr/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Nokia SR OS</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://docs.vyos.io/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label">VyOS docs</span>
+                        <small>Current VyOS documentation and feature references.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -26,17 +26,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -93,10 +93,9 @@ cd ze
 </code></pre>
 <p>On a fresh checkout, the launcher builds Ze with the checkout's feature selection
 before running the command. Later invocations reuse the existing binary.
-The <a href="../../guides/quickstart/">quickstart</a> covers credentials and gets
-two BGP peers talking. For the full developer setup, including test dependencies, see
-<a href="https://github.com/ze-software/ze/blob/main/docs/guide/developer-setup.md" target="_blank" rel="noopener">developer-setup.md</a>
-in the repository.</p>
+The <a href="../../release/master/guides/quickstart/">quickstart</a> covers credentials and gets
+two BGP peers talking. The <a href="../../release/master/contribute/developer-setup/">developer setup guide</a>
+lists the tools you need to build and test Ze.</p>
 <h2 id="what-a-good-change-looks-like">What a good change looks like</h2>
 <ul>
 <li><strong>Tests come with it.</strong> Ze is test-driven; a change without tests is not
@@ -114,8 +113,8 @@ and apply to every contribution, whether written by hand or with AI help.</li>
 <h2 id="good-first-paths">Good first paths</h2>
 <p>There is no formal good-first-issue program yet. The most useful things an
 outside contributor can do right now are the ones that need real routing
-experience: run a lab peer, migrate an <a href="../../use-cases/exabgp-migration/">ExaBGP config</a>,
-stand up a looking glass, or run the <a href="../../labs/">interop labs</a> and report
+experience: run a lab peer, migrate an <a href="../../release/master/use-cases/exabgp-migration/">ExaBGP config</a>,
+stand up a looking glass, or run the <a href="../../release/master/labs/">interop labs</a> and report
 what does not match. Come and ask on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>
 where help is most valuable at the moment.</p>
 </div>
@@ -131,7 +130,7 @@ where help is most valuable at the moment.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
                 </div>
             </div>
         </footer>

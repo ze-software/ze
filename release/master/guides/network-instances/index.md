@@ -1,0 +1,331 @@
+# Network Instances
+
+A network instance, also called a VRF, is a set of interfaces with a routing table of its
+own. A packet that arrives on an interface of the instance follows the routes of that
+instance, and no others. So two customers on one router stay apart, and both can use the
+same addresses.
+
+Every router has the instance `default`. You do not configure it, and every interface that
+no instance lists is in it. Ze itself also runs there: SSH, the web interface, BGP and the
+other protocols and services.
+
+Network instances need Linux with VRF support and the `kernel` backend.
+<!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal -->
+<!-- source: internal/plugins/networkinstance/dataplane.go -- networkInstanceDataPlane -->
+
+## Separate two networks
+
+This example puts one network card in each of two instances. Use cards that do not carry
+your own connection to the router.
+
+```ze
+interface {
+    backend kernel
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+    ethernet eth2 {
+        unit 0 {
+            ipv4 {
+                address [ 198.51.100.1/24 ]
+            }
+        }
+    }
+}
+network {
+    instance red {
+        table 1001
+        interface [ eth1 ]
+    }
+    instance blue {
+        table 1002
+        interface [ eth2 ]
+    }
+}
+```
+
+| Setting | What to write |
+|---------|---------------|
+| the name, `red` | 1 to 15 characters. Not `default`, `all`, `lo` or the name of an interface, because Ze makes a Linux device with this name |
+| `table` | A number from 1000 to 1999 that no other instance uses. It is the Linux routing table of the instance |
+| `interface` | Interfaces of this configuration. Write a VLAN unit as `eth1.100`. An interface can be in one instance only. `eth1` does not include its VLAN units: list each unit that has to be in the instance |
+| `static` | The [static routes](../static-routes/index.md#routes-in-a-network-instance) of the instance |
+| `redistribute` | Nothing yet. A [redistribution rule](../redistribution/index.md#rules-in-a-network-instance) needs a routing protocol in the same instance, and this version has none, so Ze refuses each rule |
+
+After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
+`eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
+never takes a route of the default instance.
+
+If the card of an interface is missing, the commit succeeds, and the interface joins its
+instance when the card appears.
+<!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
+<!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions, UnassignedInterfaces -->
+<!-- source: internal/component/iface/instance_place.go -- placeInterfaces, instancePlacer.joinMembers -->
+<!-- source: internal/component/iface/instance_owed.go -- memberKeeper, placeArrivals -->
+
+To connect two instances inside the router, see
+[Join two network instances](../configuration-model/index.md#join-two-network-instances).
+
+## See the instances
+
+| Command | What it shows |
+|---------|---------------|
+| `show network instance` | Each instance with its table, its state and its interfaces |
+| `show network instance red` | One instance |
+| `show interface \| limit type vrf` | The Linux device of each instance |
+| `show rib connected` | The connected networks. The column `table` has the name of the instance |
+| `show rib static \| limit table red` | The static routes of the instance |
+| `show rib \| limit table red` | All the routes in the table of the instance |
+| `show doctor` | An interface that is not in its instance, and other faults, each with the command that repairs it |
+
+### Run a command in one instance
+
+Put `network instance <name>` after the first word of a command to get the answer of that
+instance alone:
+
+| Command | What it shows |
+|---------|---------------|
+| `show network instance red rib` | The routes in the table of `red` |
+| `show network instance red rib connected` | The connected networks of `red` |
+| `show network instance red rib static` | The static routes of `red`, also those Ze could not install |
+| `show network instance red rib rpf family ipv4/unicast address 192.0.2.1` | The route of `red` to that address |
+| `show network instance red route` | The routes that Linux has in the table of `red`, whoever wrote them |
+| `show network instance red route lookup 192.0.2.1` | The route that Linux uses in `red` for that address. An address with no route there is refused |
+| `show network instance red mtu host 192.0.2.1` | The path MTU from `red` to that address. It needs `host`: the tunnels belong to the default instance |
+
+The same command without the words answers as before. Each command says whether it can
+answer for one instance, and Ze refuses the others with the command to use in place. Tab
+offers the instance names, and after a name only the commands that work there. To refuse
+an instance to a user, see
+[Commands for one network instance](../authorization/index.md#commands-for-one-network-instance).
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
+<!-- source: internal/component/mtu/cmd/instance.go -- refuseTunnelsInInstance -->
+<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/sysrib/register.go -- commandDecls -->
+<!-- source: internal/plugins/static/show_rib_provider.go -- routeManager.answerShowRIB -->
+<!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->
+
+`show network instance red route` also lists the default routes with metric 4278198272.
+Ze writes them so that a packet with no other route gets "unreachable".
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- listInstanceRoutes -->
+<!-- source: internal/core/iprule/iprule.go -- UnreachableDefaultMetric -->
+
+### See the routes in other places
+
+| Place | What it shows |
+|-------|---------------|
+| The **Routes** page of the web [Workbench](../web-interface/index.md#workbench-routes-page) | The routes of the instance that you choose |
+| `ze interface network instance red routes`, in a shell of the router | The routes of `red`, also while Ze is stopped |
+| The `routes` module of the [support archive](../production-diagnostics/index.md#support-archive) | The routes of every instance |
+| `show ddos \| incidents` | `network-instance`, when the attacked address belongs to a named instance. See [an address in two instances](../ddos-mitigation/index.md#an-address-in-two-network-instances) |
+<!-- source: internal/component/web/page_ip_routes.go -- HandleRoutesPage -->
+<!-- source: internal/component/iface/cli/routes_instance.go -- cmdInstanceRoutes -->
+<!-- source: internal/component/support/support.go -- collectRoutes -->
+<!-- source: internal/plugins/ddos/observe/store.go -- incident -->
+
+### Interfaces and state
+
+The interfaces of a named instance come from the kernel, so an interface that did not join
+is not in the list. The state is `active`, or `failed` when the Linux device of the instance
+is missing or has another table.
+<!-- source: internal/plugins/networkinstance/cmd_show.go -- instanceView.rows -->
+<!-- source: internal/plugins/networkinstance/kernel.go -- newKernelInstances, kernelInstances.interfaces -->
+<!-- source: internal/plugins/connected/show_rib_provider.go -- routeObserver.ribRows -->
+<!-- source: internal/component/iface/doctor_instance.go -- checkInstances -->
+
+If somebody deletes the Linux device of an instance, its interfaces fall back to the default
+instance. Ze makes the device again and puts the interfaces back in the next commit that changes
+something under `network` or `interface`, such as a new interface address. A commit that changes
+nothing does not do it. To repair the instance without a change, use `ze request restart`.
+
+Ze refuses such a commit when it cannot read the VRF devices of Linux, or when a device that Ze
+did not make has the name of the instance. The message has the command to use.
+<!-- source: internal/component/iface/instance_validate.go -- lostInstance -->
+<!-- source: internal/component/iface/instance_place.go -- foreignInstanceDevice -->
+
+## What a commit that moves an interface does to its traffic
+
+An interface moves when a commit adds it to an instance, takes it out, puts it in another
+one, or changes the `table` of its instance.
+
+- **The interface stops for a moment.** Ze removes its addresses, moves it, and adds them
+  again. The VLAN units on the same card can stop with it. Addresses that somebody added by
+  hand are lost.
+- **A change of `table` stops every interface of the instance**, because Linux cannot change
+  the table of the device. Ze makes the device again.
+- **A [policy route](../policy-routing/index.md) on the interface drops packets during the commit.**
+  These are the packets that a rule with `table` or `next-hop` matches. The old policy would
+  send them by the wrong routes. The drop ends when the new policy is installed. If the
+  commit fails, it ends when the interface is back and the old policy works again.
+- **A policy on another interface keeps its packets, but can lose its next hop.** If the next
+  hop is behind the interface that moves, the packets follow the ordinary routes of their own
+  instance until Ze has written the route again.
+
+A policy rule that matches all traffic also drops the packets for the router itself, so an SSH
+or BFD session through that interface stops during the commit. ARP and IPv6 multicast still
+pass. Move such an interface when a short loss is acceptable.
+<!-- source: internal/component/iface/instance_operation.go -- registerInstanceRules -->
+<!-- source: internal/component/iface/instance_moves.go -- instanceMoves, instancePlacer.planMoves -->
+<!-- source: internal/component/iface/instance_place.go -- instancePlacer.plan, instancePlacer.run -->
+<!-- source: internal/plugins/policyroute/hold.go -- heldTables, holdChain -->
+<!-- source: internal/plugins/policyroute/hold_state.go -- policyState.hold, policyState.release -->
+
+[Policy routing](../policy-routing/index.md#a-commit-that-moves-an-interface) has the details, and the
+`ze show doctor` findings when a drop does not end.
+
+## Move the card you manage the router through
+
+SSH, the web interface and the APIs answer in the default instance only. When you put the
+card of your own session in an instance, that session ends, and you cannot log in through
+that card again while it is there. So first make sure that you have another way in: a second
+card in the default instance, or the console.
+
+Ze refuses a plain `commit now` that moves the interface of your own SSH, web or API session,
+and tells you to use `commit confirmed` in an SSH or web session. Ze then goes back to the old
+configuration by itself if you do not accept the new one in time:
+
+```text
+set network instance red table 1001
+set network instance red interface eth0
+commit confirmed 120
+```
+
+1. Your session through `eth0` ends.
+2. Within 120 seconds, log in as the same user by the other way.
+3. Check the result with `show network instance`, then type `commit accept`.
+
+If you do nothing, Ze restores the old configuration at the deadline. `eth0` is then back in
+the default instance with its addresses, and you can log in through it as before. See
+[Commit Confirmed](../config-editor/index.md#commit-confirmed).
+
+The check cannot find the interface of every session. It also does not judge a file that you
+apply with a reload, so use `commit confirmed` for this change every time.
+<!-- source: internal/component/iface/instance_lockout.go -- refuseSessionInterfaceMove, sessionMoveRefusal -->
+<!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout, CommitOrigin.ConfirmFix -->
+<!-- source: internal/component/config/confirm/confirm.go -- Window -->
+
+## What works in an instance
+
+- IPv4 and IPv6 addresses, and the routes to the connected networks.
+- A default route that Ze learns from an IPv6 router or from a PPPoE session. Ze does not use
+  the DNS servers it learns there.
+- [Static routes](../static-routes/index.md#routes-in-a-network-instance), in a `static` block of the
+  instance.
+- [Policy routing](../policy-routing/index.md#interfaces-of-a-network-instance). A policy names the
+  interfaces, and its next hop is on a network of the same instance.
+- A [cross-connect](../configuration-model/index.md#join-two-network-instances) to another instance.
+- A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
+  the tunnel itself runs over the default instance.
+- A [BFD session](../bfd/index.md) with `network-instance red`.
+<!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance -->
+<!-- source: internal/component/iface/instance_config.go -- instanceMembers -->
+<!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces -->
+
+## What runs in the default instance only
+
+- BGP, OSPF, IS-IS, LDP, RSVP-TE and VRRP
+- the BFD session of a static route
+- the services of the router, such as SSH, the web interface, the APIs, DNS, DHCP and TFTP
+- the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
+  syslog, RPKI, BMP and flow collectors
+- IPsec, and the outer packets of a tunnel
+- your own [`routing rule`](../policy-routing/index.md#standalone-routing-rules-routing-rule) entries.
+  Use a policy route for an interface of an instance
+- firewall rules that name an interface of the instance
+- `show ping` and `show traceroute`: both send from the default instance and have no setting
+  to choose another. Test from a host on the network of the instance
+<!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, ValidateInterfaceUses -->
+<!-- source: internal/plugins/routingtable/rule_ranges.go -- checkInputInstances -->
+<!-- source: internal/component/ping/cmd/ping.go -- openProbeConn -->
+<!-- source: internal/component/traceroute/cmd/traceroute.go -- openProbeConn -->
+
+## What Ze refuses
+
+Each refusal names the setting, the reason and the command that corrects it.
+
+| Refused | Why |
+|---------|-----|
+| An instance on a system that is not Linux | Ze makes an instance with a Linux VRF device |
+| An instance on a kernel without `CONFIG_NET_VRF` | The kernel cannot make the device. The kernel of Ze has it. On a Linux distribution it can be the module `vrf` |
+| An instance with `backend vpp` | Ze makes instances in the Linux kernel only |
+| A table outside 1000 to 1999 | Ze keeps these numbers for network instances, and other tables have other owners |
+| A table in two instances | The two instances would share their routes |
+| An interface in two instances | An interface belongs to one instance only |
+| A service, a BGP peer or a protocol that uses an interface of the instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it |
+| A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
+| `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
+| A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](../configuration-model/index.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
+| A `redistribute` rule of an instance whose destination has no block in that instance | A rule gives routes only to a protocol that runs in the same instance. See [Rules in a network instance](../redistribution/index.md#rules-in-a-network-instance) |
+| A `redistribute` rule of an instance that imports another source than `connected` or `static` | The other sources have routes in the default instance only |
+| `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |
+| A port of a bridge or a bond in an instance | Put the bridge or the bond in the instance |
+| A `policy route` with `table` or `next-hop` that names no interface, or uses a pattern that matches an interface of an instance | It would send the packets of the instance by the routes of another one. Name the interfaces |
+| A `sysctl` line that sets `net.ipv4.tcp_l3mdev_accept`, `udp_l3mdev_accept` or `raw_l3mdev_accept` to a value other than 0 | The services of the default instance would receive packets of the instance |
+| A Linux device that already has the name of the instance, unless it is a VRF device with the same table and no alias | Ze did not make it. The message has the command that removes it |
+
+A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance.
+<!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
+<!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
+<!-- source: internal/core/networkinstance/interface_use.go -- instanceDeviceRefusal, deviceInInstanceRefusal -->
+<!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
+<!-- source: internal/component/iface/register_interface_use.go -- dhcpClientUses -->
+<!-- source: internal/component/iface/instance_pairs.go -- verifyInstancePairs, refuseInstancePorts -->
+<!-- source: internal/plugins/policyroute/placement.go -- checkNamedInterfaces -->
+<!-- source: internal/component/iface/register_instance_sockets.go -- refuseOpenInstanceSockets -->
+<!-- source: internal/component/iface/instance_place.go -- foreignInstanceDevice, foreignInstanceTable -->
+
+Ze also keeps priorities and packet marks for the routing rules that it makes. Before you add
+your own rules, read [Routing rule priorities](../policy-routing/index.md#routing-rule-priorities). That
+table is the same with and without a network instance, except for the place of one rule.
+<!-- source: internal/core/iprule/priorities.go -- RuleLayout -->
+
+## A VRF device that you made by hand
+
+Ze leaves a VRF device alone when somebody made it with a Linux command and no instance has its
+name. Its interfaces count as interfaces of the default instance. A policy route or a
+`routing rule` acts on their packets only when the table of the device has no route for them.
+`ze show doctor` reports this.
+
+To let Ze run it, configure an instance with the name of the device, the same table and all its
+interfaces. Ze takes the device over if it has no alias. The features that run in the default
+instance only then stop on those interfaces.
+<!-- source: internal/component/iface/instance_place.go -- instancePlacer.plan -->
+<!-- source: internal/component/iface/doctor_instance.go -- judgePolicies, judgeRules, configureForeign -->
+
+## Check the configuration on another computer
+
+`ze config validate` on a computer that is not Linux, such as a Mac, refuses a correct
+instance too, because only a Linux router can apply it:
+
+```text
+network instance red: network instances need Linux
+```
+
+This is the last check of the `network` block. A mistake in a name, a table or a listed
+interface that another feature uses is reported first. When you see this message, the
+instance passed those checks. Some checks do not run after it, so other mistakes can remain,
+such as an interface that the configuration does not have. Run the command on the router for
+the full answer. The code of this refusal is `config-host-backend`: it is about the computer,
+and not about the file.
+<!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree, systemRefusal, codeConfigOtherSystem -->
+<!-- source: internal/component/config/validate_sections.go -- ValidateCustomSections -->
+
+
+## Feature overview
+
+- [Policy Routing](https://ze-software.net/release/master/features/#feature-policy-routing) — Choose a next hop or routing table based on packet fields.
+
+
+## Main guide
+
+- [Policy Routing guide](https://ze-software.net/release/master/guides/policy-routing/)
+
+
+## Browse
+
+- [All guides](https://ze-software.net/release/master/guides/)

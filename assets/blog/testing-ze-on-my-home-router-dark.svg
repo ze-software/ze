@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1200 675">
   <title id="title">Working internet on first boot, with bugs left to fix.</title>
-  <desc id="desc">Three-stage hardware test loop on an Intel N100 appliance showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in Go, netlink and goyang.</desc>
+  <desc id="desc">Three-stage hardware test loop on an Intel-based mini PC showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in Go, netlink and goyang.</desc>
   <defs>
     <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#0b1524"/>
@@ -41,7 +41,7 @@
     <rect x="54" y="48" width="1092" height="10" rx="5" fill="url(#rail)"/>
   </g>
 
-  <text x="90" y="98" class="eyebrow">HARDWARE TEST · INTEL N100 APPLIANCE</text>
+  <text x="90" y="98" class="eyebrow">HARDWARE TEST · INTEL-BASED MINI PC</text>
   <text x="90" y="150" class="headline">Working internet on first boot, with bugs left to fix.</text>
 
   <g transform="translate(86 196)">

@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Self-Documenting System - Ze</title>
+        <meta name="description" content="Ze documentation: features/introspection.md" />
+        <meta property="og:title" content="Self-Documenting System - Ze" />
+        <meta property="og:description" content="Ze documentation: features/introspection.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Self-Documenting System - Ze" />
+        <meta name="twitter:description" content="Ze documentation: features/introspection.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/features/introspection/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/features/introspection/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Feature</span>
+    <h1 id="self-documenting-system">Self-Documenting System</h1>
+    <p>Ze is self-documenting: every plugin, environment variable, RPC, event type, and CLI command
+is registered at startup and discoverable at runtime. Nothing exists unregistered -- the
+system enforces this with compile-time registration (<code>init()</code>) and runtime abort on
+unregistered access (<code>env.MustRegister()</code>).</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#runtime-introspection">Runtime Introspection</a></li>
+<li><a href="#build-time-verification">Build-Time Verification</a></li>
+<li><a href="#design-principle">Design Principle</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="runtime-introspection">Runtime Introspection</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze schema list</code></td>
+<td>All registered YANG modules</td>
+</tr>
+<tr>
+<td><code>ze schema show &lt;module&gt;</code></td>
+<td>Full YANG content for a module</td>
+</tr>
+<tr>
+<td><code>ze schema methods [module]</code></td>
+<td>All RPCs with parameters from YANG</td>
+</tr>
+<tr>
+<td><code>ze schema events</code></td>
+<td>All notification/event types from YANG</td>
+</tr>
+<tr>
+<td><code>ze schema handlers</code></td>
+<td>Which handler serves which YANG module</td>
+</tr>
+<tr>
+<td><code>ze schema protocol</code></td>
+<td>Protocol version and wire format info</td>
+</tr>
+<tr>
+<td><code>ze env list</code></td>
+<td>All registered environment variables with types and defaults</td>
+</tr>
+<tr>
+<td><code>ze env list -v</code></td>
+<td>Same, plus current values</td>
+</tr>
+<tr>
+<td><code>ze env get &lt;key&gt;</code></td>
+<td>Details for a single environment variable</td>
+</tr>
+<tr>
+<td><code>ze show plugin list</code></td>
+<td>All registered plugins with families, RFCs, and capability codes</td>
+</tr>
+<tr>
+<td><code>ze show plugin declarations</code></td>
+<td>One row for each plugin, with the state that says whether its declaration was read</td>
+</tr>
+<tr>
+<td><code>ze show plugin declarations config &lt;path&gt;</code></td>
+<td>The same, plus a row for each plugin that config file names</td>
+</tr>
+<tr>
+<td><code>ze help command [filter]</code></td>
+<td>Full command catalog, filterable, with descriptions</td>
+</tr>
+<tr>
+<td><code>ze help command '|' json</code></td>
+<td>Command catalog as JSON (for wiki generation, tooling)</td>
+</tr>
+<tr>
+<td><code>ze help ai</code></td>
+<td>Machine-readable command reference generated from live binary</td>
+</tr>
+<tr>
+<td><code>ze help ai api</code></td>
+<td>Daemon API endpoints (<code>ze-bgp:*</code>, <code>ze-iface:*</code>, ...) with parameters</td>
+</tr>
+</tbody>
+</table>
+<p>An in-tree plugin's declarations are in reach of both catalogs. <code>ze help command '|' json</code> and <code>./le cli list</code> read the compiled command tree in their own
+process and start no plugin, but a registered plugin puts the same declarations
+on its <code>registry.Registration</code>: <code>Commands</code> for what each answer holds and
+<code>Pipes</code> for the aliases and the operations it puts on its commands. So both
+catalogs name every plugin command and publish its <code>answer-shape</code>,
+<code>column-orders</code>, <code>address-fields</code> and <code>pipe-operations</code>: one list of what the
+command takes after a pipe, each entry naming its <code>source</code> (<code>generic</code>,
+<code>override</code>, <code>command</code> or <code>alias</code>), its <code>argument</code>, its <code>available</code> and its
+<code>description</code>, the same list <code>show command help</code> answers and Tab completion
+offers. A command the plugin marks hidden is left
+out of both, the way the daemon leaves it out of completion.</p>
+<p>One registration is still out of their reach: an EXTERNAL plugin's. It registers
+nothing in the composition root, so its declaration reaches a running daemon
+alone, through <code>show command help "&lt;name&gt;"</code> and Tab completion in the
+interactive session. That answer carries a command's two help texts under
+<code>short-help</code> (the one-line summary) and <code>description</code> (the explanation), for a
+builtin and for a plugin command alike.</p>
+<p><code>ze show plugin declarations</code> closes that last gap. One row for each plugin
+this binary carries, one for each plugin the named config file declares, and no
+plugin omitted. The plugins this binary carries are the set <code>ze show plugin list</code> answers for, so a plugin whose own <code>init()</code> recorded a setup outcome and
+never completed its registration keeps a row in both commands.</p>
+<p>The config block decides where a row's declaration comes from, because the
+block says which binary holds the plugin's code. An <code>internal</code> block names code
+this binary carries, so the row is answered from the compiled-in
+<code>registry.Registration</code> and no process is started. An <code>external</code> block names
+another program, whatever name the block gives it, so only that program can
+answer. A block reading <code>bus { endpoint mrt { external { run "/opt/vendor/my-mrt"; } } }</code>
+is a vendor program that took a name Ze also uses, and Ze's own <code>mrt</code> declaration
+is never its answer.</p>
+<p>Ze asks that program by running it in query mode (<code>ZE_PLUGIN_MODE=declare</code>), as
+the user Ze runs as, with every <code>ze.plugin.</code> variable removed from its
+environment, and reads the declaration it writes to stdout. Anything else the
+program writes is ignored, so a banner or a log line cannot corrupt the answer.
+With no daemon running, <code>ze show plugin declarations config &lt;path&gt;</code> and <code>ze cli -c</code> do this in your own process, so name only a file whose programs you trust.
+Reading the file already takes one such run, because the file may use
+configuration that only the program's own schema describes, and the row is built
+from that run. A program that is missing, fails or does not answer keeps its
+row: the reason says what happened and ends with the command that checks the
+program.</p>
+<p>The state field carries one of six values, so absence never stands in for an
+answer:</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>declared</code></td>
+<td>an answer arrived carrying declarations</td>
+</tr>
+<tr>
+<td><code>declared-none</code></td>
+<td>an answer arrived carrying an empty declaration</td>
+</tr>
+<tr>
+<td><code>no-answer</code></td>
+<td>the process ran and wrote no declaration, which is what a plugin with no query mode in it does</td>
+</tr>
+<tr>
+<td><code>unstartable</code></td>
+<td>the process could not be started, or it wrote a declaration the daemon refuses at Stage 1</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>the process started, wrote no declaration inside the budget, and was stopped</td>
+</tr>
+<tr>
+<td><code>not-judged</code></td>
+<td>an answer arrived in a binary that holds no Stage 1 checks, so nobody judged the declaration</td>
+</tr>
+</tbody>
+</table>
+<p>A declaration that was read is judged by the checks the daemon applies at
+Stage 1, so a row reads <code>declared</code> only when the daemon would start the plugin.
+<code>ze show plugin conformance run "&lt;run string&gt;"</code> judges one program against the
+same checks and writes one row for each check
+(<code>docs/plugin-development/testing.md</code>).</p>
+<p>The budget is 5 seconds, the same wait a startup stage gets, and
+<code>ze.plugin.query.timeout</code> sets it. A value of zero or less is refused rather
+than read as "wait no time". A plugin that runs out of the budget is stopped
+with everything it started: the run string is given to a shell, and a shell
+that runs more than one command holds the plugin as its own child.</p>
+<h2 id="build-time-verification">Build-Time Verification</h2>
+<table>
+<thead>
+<tr>
+<th>Native action</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>./le repo inventory</code></td>
+<td>Reports plugins, YANG modules, RPCs, families, tests, and packages</td>
+</tr>
+<tr>
+<td><code>./le cli list</code></td>
+<td>Reads every CLI command from the compiled registries</td>
+</tr>
+<tr>
+<td><code>./le doc yang-contract command-contract</code></td>
+<td>Cross-checks YANG commands and handlers</td>
+</tr>
+<tr>
+<td><code>./le doc yang-contract doc-drift</code></td>
+<td>Detects documentation drift</td>
+</tr>
+</tbody>
+</table>
+<p>The inventory reads committed <code>HEAD</code> with the declared Linux le feature set,
+independent of the host and uncommitted edits. Each plugin row carries the
+package that defines its engine function and the YANG files beside its
+registered module. If the plugin declares no module, the file list comes from
+its package's <code>yang/</code> directory. The public plugin catalog publishes both.</p>
+<p>The inventory keeps startup ordering separate from dependencies. Its JSON uses
+<code>start-after</code> (omitted when empty), and its plugin table labels the same metadata
+<strong>Start after</strong>. These names only constrain startup when both plugins are
+selected; they never activate another plugin. BFD starts after <code>interface</code> when
+both are selected, but selecting BFD alone does not load <code>interface</code>.</p>
+<h2 id="design-principle">Design Principle</h2>
+<p>The self-documenting property emerges from the registration architecture:</p>
+<ul>
+<li><strong>Plugins</strong> register via <code>registry.Register()</code> in <code>init()</code> -- name, families, capabilities,
+YANG schema, dependencies, event types, send types, features</li>
+<li><strong>Environment variables</strong> register via <code>env.MustRegister()</code> -- calling <code>env.Get()</code> with an
+unregistered key aborts the process</li>
+<li><strong>RPCs</strong> are defined in YANG schemas -- no command handler exists without a schema definition</li>
+<li><strong>CLI dispatch</strong> is auto-generated from registrations -- no hand-wired dispatch tables</li>
+<li><strong>Tab completion</strong> is driven by YANG schemas -- new config leaves appear automatically</li>
+<li><strong>Web UI</strong> is generated from YANG schemas -- no hardcoded forms</li>
+</ul>
+<p>The result: adding a plugin with a YANG schema automatically updates the CLI, web UI, tab
+completion, schema discovery, inventory, and environment variable listing. No manual wiring.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Feature doc</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related research</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Feature catalog</span>
+                        <small>Return to the generated feature cards.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Browse by learning intent.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../compare/">
+                        <span class="page-sidebar-link-label">Comparisons</span>
+                        <small>Place the feature in external context.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality</span>
+                        <small>See the evidence behind the implementation.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

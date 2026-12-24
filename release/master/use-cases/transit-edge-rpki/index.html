@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Transit Edge with RPKI - Ze</title>
+        <meta name="description" content="Build a dual-transit Internet edge with RPKI origin validation and tested failover." />
+        <meta property="og:title" content="Transit Edge with RPKI - Ze" />
+        <meta property="og:description" content="Build a dual-transit Internet edge with RPKI origin validation and tested failover." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Transit Edge with RPKI - Ze" />
+        <meta name="twitter:description" content="Build a dual-transit Internet edge with RPKI origin validation and tested failover." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/use-cases/transit-edge-rpki/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/use-cases/transit-edge-rpki/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Use case</span>
+    <h1 id="transit-edge-with-rpki">Transit Edge with RPKI</h1>
+    <p>This example uses Ze at an Internet edge with two transit sessions, origin validation, explicit import policy, and local preference to select the preferred transit and its backup.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#topology">Topology</a></li>
+<li><a href="#complete-edge-configuration">Complete edge configuration</a></li>
+<li><a href="#add-origin-validation">Add origin validation</a></li>
+<li><a href="#import-policy">Import policy</a></li>
+<li><a href="#failure-behavior">Failure behavior</a></li>
+<li><a href="#verification">Verification</a></li>
+<li><a href="#what-to-watch">What to watch</a></li>
+</ol></details></nav><div class="doc-body">
+<p><strong>RFC completion:</strong> the <a href="../../quality/rfc-compliance/profiles/rpki/">RPKI coverage page</a> shows which requirements have passed the recorded test checks for this use case.</p>
+<h2 id="topology">Topology</h2>
+<pre><code class="language-text">                 Transit A AS 64496
+                         |
+                         |
+                   Ze edge AS 64500
+                         |
+                         |
+                 Transit B AS 64497
+</code></pre>
+<p>The two sessions may carry full tables or a constrained lab table. Size prefix limits and host resources for the intended route volume.</p>
+<h2 id="complete-edge-configuration">Complete edge configuration</h2>
+<p>Save this two-transit example as <code>transit-edge.conf</code>. Transit A receives local
+preference 200 and Transit B receives 100, so Transit A wins when both paths are
+otherwise eligible. RPKI Invalid routes remain in Adj-RIB-In but cannot be selected
+or exported.</p>
+<pre><code class="language-ze">policy {
+    reject-asn NO-TRANSIT {
+        indirect [ 174 701 3356 ];
+    }
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
+    }
+    statement TRANSIT-A-PREF {
+        rule pref {
+            set { local-preference 200; }
+            action continue;
+        }
+    }
+    statement TRANSIT-B-PREF {
+        rule pref {
+            set { local-preference 100; }
+            action continue;
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.10;
+    session {
+        asn {
+            local 64500;
+        }
+    }
+
+    rpki {
+        cache-server 203.0.113.53 {
+            port 323;
+            source-address auto;
+            trusted-network true;
+        }
+        action {
+            invalid reject;
+            not-found accept;
+        }
+    }
+
+    group transit {
+        session {
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1300000;
+                    }
+                }
+            }
+        }
+        role {
+            import customer;
+            strict false;
+        }
+        filter {
+            export {
+                filters [ reject-asn-NO-TRANSIT ];
+                final accept;
+            }
+        }
+
+        peer transit-a {
+            connection {
+                local {
+                    ip 192.0.2.10;
+                }
+                remote {
+                    ip 192.0.2.1;
+                }
+            }
+            session {
+                asn {
+                    remote 64496;
+                }
+            }
+            filter {
+                import {
+                    filters [ TRANSIT-A-PREF ];
+                    final accept;
+                }
+            }
+        }
+
+        peer transit-b {
+            connection {
+                local {
+                    ip 198.51.100.10;
+                }
+                remote {
+                    ip 198.51.100.1;
+                }
+            }
+            session {
+                asn {
+                    remote 64497;
+                }
+            }
+            filter {
+                import {
+                    filters [ TRANSIT-B-PREF ];
+                    final accept;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Replace the documentation addresses, RTR cache, ASNs, limits, and transit-AS list.
+The example permits plaintext RTR on a trusted network; use TLS for a cache
+outside that boundary. Keep <code>strict false</code> until both providers advertise a
+compatible BGP Role, then test and enable strict enforcement deliberately.</p>
+<pre><code class="language-console">ze config validate transit-edge.conf
+ze start transit-edge.conf
+</code></pre>
+<p>For a full table, confirm memory and convergence evidence on the
+<a href="../../performance/">performance page</a> before treating a configuration maximum
+as a capacity claim. The example's maximum leaves room above a full IPv4 table,
+which held <a href="https://seclists.org/nanog/2026/Oct/13" target="_blank" rel="noopener">1,083,585 routes on 10 October 2026</a>.
+Ze disconnects a peer that exceeds its maximum, so check the current table size first.</p>
+<h2 id="add-origin-validation">Add origin validation</h2>
+<p>Configure one or more RTR cache servers and the validation actions under <code>bgp { rpki { } }</code>. Validation is separate from the import filter chain, so do not name it in <code>filters</code>. The deployment policy must state what happens to Valid, Invalid, and NotFound routes.</p>
+<p>A common starting policy is:</p>
+<ul>
+<li>accept Valid;</li>
+<li>reject Invalid;</li>
+<li>accept or mark NotFound while monitoring its proportion.</li>
+</ul>
+<p>The correct choice depends on the network's policy and rollback plan. See <a href="../../guides/rpki/">RPKI origin validation</a> for cache configuration, validation flow, policy actions, and operator commands.</p>
+<h2 id="import-policy">Import policy</h2>
+<p>RPKI is one input to policy, not a replacement for prefix and AS-path controls. A transit edge normally combines:</p>
+<ul>
+<li>AS loop prevention;</li>
+<li>RPKI origin validation;</li>
+<li>bogon and default-route rejection where appropriate;</li>
+<li>maximum prefix protection;</li>
+<li>local preference or another explicit primary/backup policy;</li>
+<li>community handling for operator and upstream control.</li>
+</ul>
+<p>Use <a href="../../guides/bgp-policy/">BGP policy</a> to keep these filters ordered and independently testable.</p>
+<h2 id="failure-behavior">Failure behavior</h2>
+<p>After a cache disconnects, Ze retains its last complete payload set until the
+original RTR expiration deadline. Expiry removes that set and revalidates retained
+routes against the remaining cache data. Pending validations have a separate
+fail-open timeout. Test both transitions with the deployment's Invalid and NotFound
+actions; a disconnected cache alone does not make its unexpired VRPs disappear.</p>
+<p>A transit failure and an RPKI cache failure are different events. Monitor them separately so a routing incident does not hide a validation outage.</p>
+<h2 id="verification">Verification</h2>
+<pre><code class="language-console">ze cli -c "show bgp peer"
+ze cli -c "show bgp peer | limit name transit-a | capabilities"
+ze cli -c "show bgp rpki | status"
+ze cli -c "show bgp rpki | cache"
+ze cli -c "show bgp rpki | summary"
+ze cli -c "show rib bgp | best"
+ze cli -c "show warnings"
+</code></pre>
+<p>Test at least four routes:</p>
+<ol>
+<li>A Valid route from the preferred transit.</li>
+<li>An Invalid route that must be rejected.</li>
+<li>A NotFound route with the deployment's chosen action.</li>
+<li>The same valid prefix from both transits, proving the expected best path and failover.</li>
+</ol>
+<p>Then disconnect the preferred transit. Confirm the alternate path becomes selected
+in the RIB. If the deployment also configures a forwarding backend, check its FIB
+and packet delivery separately. Restore the session and verify the intended
+preference returns without stale paths.</p>
+<h2 id="what-to-watch">What to watch</h2>
+<ul>
+<li>RTR session state and serial updates</li>
+<li>Valid, Invalid, and NotFound route counts</li>
+<li>Prefix-limit utilization per peer and family</li>
+<li>Best-path changes and installed next hops</li>
+<li>Policy timeout or fail-open warnings</li>
+<li>Session resets during large validation updates</li>
+<li>Memory and convergence time for the actual table size</li>
+</ul>
+<p>Do not treat an Established BGP session as proof that validation and failover work. Exercise the route state transitions directly.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Use case</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related usage</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All usage examples</span>
+                        <small>Return to the deployment examples.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Return to guides and references.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/bgp-protocol/">
+                        <span class="page-sidebar-link-label">BGP protocol</span>
+                        <small>Behavior used by the route examples.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../labs/">
+                        <span class="page-sidebar-link-label concept-evidence">Lab evidence</span>
+                        <small>Real-daemon interop evidence.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

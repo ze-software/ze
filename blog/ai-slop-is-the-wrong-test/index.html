@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -72,7 +72,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -88,7 +88,7 @@
 <p>One reason bugs survive is that extra tests cannot be trusted on count alone. A model can break the test suite itself. When a test fails, an agent can change the expected output to match the bug or remove the check that caught it. The next run passes even though the bug is still there. A clean-looking diff and a high test count prove very little if nobody checks what the tests verify.</p>
 <h2 id="proving-a-change-before-accepting-it">Proving a change before accepting it</h2>
 <p>In Ze, we test each change against what the router must do. For a BGP encoder, unit tests check that it writes the right bytes for the protocol. Fuzz tests then feed it broken input to see how it reacts.</p>
-<p>Unit tests alone are not enough. An encoder can return valid bytes even if the running router fails to send them to another router. Integration tests start Ze alongside other routers such as FRR, BIRD and GoBGP, and check what they exchange over a live session. Ze's <a href="../../quality/">quality model</a> lists the checks each kind of change needs. Some parts of Ze do not yet meet that bar, and a passing run says nothing about a case the tests never cover.</p>
+<p>Unit tests alone are not enough. An encoder can return valid bytes even if the running router fails to send them to another router. Integration tests start Ze alongside other routers such as FRR, BIRD and GoBGP, and check what they exchange over a live session. Ze's <a href="../../release/master/quality/">quality model</a> lists the checks each kind of change needs. Some parts of Ze do not yet meet that bar, and a passing run says nothing about a case the tests never cover.</p>
 <p>Performance changes face the same bar. A speed or memory change needs a repeatable benchmark, or it adds complexity without saving anything. It also has to stay safe. A shared buffer cuts memory allocations, yet if another message overwrites it too early, the reader gets a corrupted route. In <a href="../how-ze-manages-memory/">How Ze reuses memory for BGP UPDATEs</a>, I explain how we decide when data can be shared and when it must be copied.</p>
 <p>To stop an agent from checking its own work, Ze separates writing code from reviewing it in our <a href="../../project/ai-development/">development framework</a>. First we agree on a spec that states what the code must do and how we will test it. One agent writes the code, and a second agent reviews both the code and the tests against that spec. To prove an RFC test works, we break the code on purpose and check that the test fails. Any edit that could weaken a test also goes to a separate agent for review under our <a href="https://github.com/ze-software/ze/blob/main/ai/rules/testing.md" target="_blank" rel="noopener">testing rules</a>.</p>
 <p>I review the overall structure and design, and rely on this process to catch bugs in the details. <a href="../the-proof-is-the-expensive-part/">The proof is the expensive part</a> shows how much work it takes to match an RFC rule to what the running router sends. Even with two agents, both can make the same mistake. That is why a human still has to watch the whole system.</p>
@@ -119,7 +119,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 3 August 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 3 August 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

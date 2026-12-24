@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -60,7 +60,7 @@
                             <p>New:</p>
 <ul>
 <li>Every command renders its answer through the pipe operators, so the rendering flags are gone. <code>--json</code> is removed from <code>config dump</code>, <code>config show</code>, <code>config validate</code>, <code>config diff</code>, <code>config fix</code>, <code>config completion</code>, <code>schema list</code>, <code>schema handlers</code>, <code>schema methods</code>, <code>schema events</code>, <code>yang tree</code>, <code>yang completion</code>, <code>tacacs show</code> and <code>interface scan</code>. <code>--yaml</code> is removed from <code>interface scan</code>, and <code>--format</code> from <code>config migrate</code>. Write <code>ze show config dump | json</code> instead. There is no alias and no deprecation period.</li>
-<li><code>ze --plugins</code> is now <code>show plugins</code>. It returns one structured payload, so <code>| json</code>, <code>| yaml</code>, <code>| table</code>, <code>| count</code> and <code>| match</code> all work over it.</li>
+<li><code>ze --plugins</code> is now <code>show plugin list</code>. It returns one structured payload, so <code>| json</code>, <code>| yaml</code>, <code>| table</code>, <code>| count</code> and <code>| match</code> all work over it.</li>
 <li><code>announce</code> is three commands, one per form: <code>announce unicast</code>, <code>announce blackhole</code> and <code>announce flowspec</code>. What an operator types does not change.</li>
 <li><code>ze help &lt;path&gt;</code> prints a usage line built from the command model, naming the arguments a command actually takes. <code>ze help command "&lt;path&gt;" '|' json</code> now reports <code>usage</code>, <code>grammar</code>, <code>operators</code>, <code>answer-shape</code>, <code>address-fields</code> and <code>pipe-aliases</code>.</li>
 <li>The prompt color says what the session is doing: blue in operational mode, green in configuration mode, magenta after a command fails.</li>
@@ -160,7 +160,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

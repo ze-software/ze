@@ -2,7 +2,7 @@
   "stem": "rfc2548",
   "title": "Microsoft Vendor-specific RADIUS Attributes",
   "walked": true,
-  "requirements": 65,
+  "requirements": 67,
   "implementer": "ze",
   "implemented": false,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 34,
+    "total": 36,
     "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 32,
+    "not-assessed": 34,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

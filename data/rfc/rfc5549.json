@@ -2,13 +2,13 @@
   "stem": "rfc5549",
   "title": "Advertising IPv4 Network Layer Reachability Information with an IPv6 Next Hop",
   "walked": true,
-  "requirements": 9,
+  "requirements": 11,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 6,
-    "kept": 6,
-    "ze-proven": 6,
+    "total": 8,
+    "kept": 8,
+    "ze-proven": 8,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
@@ -31,7 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 6
+    "unit": 8
   },
   "unmet": []
 }

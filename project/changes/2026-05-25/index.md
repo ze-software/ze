@@ -16,7 +16,7 @@ Label switching across three layers, verified live in QEMU against FRR:
 - Flow export: sFlow v5, NetFlow v9 (RFC 3954), and IPFIX (RFC 7011), with per-flow records and interface counter export to external collectors
 - A new gNMI component (Capabilities, Get, Set, Subscribe over gRPC) for YANG-modeled config management
 - `show bgp peer` output enriched to NOS-grade detail, and all IANA well-known BGP community names are now recognised
-- `ze support` generates a tech-support bundle, and SMART disk health reporting moved to a pure-Go ioctl reader (no more shelling out to smartctl)
+- `ze request support archive` generates a tech-support bundle, and SMART disk health reporting moved to a pure-Go ioctl reader (no more shelling out to smartctl)
 - `ze doctor` picked up more readiness checks: BGP MD5 support detection, VPP socket path validation, NTP/RPKI/BMP checks, and a semantic validation bridge
 
 ## 🖥️ CLI

@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -60,7 +60,7 @@
                             <h2>⚠️ Changes to check</h2>
                             <ul>
 <li>Config editor: <code>commit</code> is now <code>commit now</code>, with <code>commit confirmed &lt;seconds&gt;</code>, <code>commit accept</code>, <code>commit abort</code> and <code>commit verify</code>. A bare <code>commit</code> is refused and names the form to type.</li>
-<li>API: the method names were reorganised by owner, for example <code>ze-show:ospf-neighbors</code> is now <code>ze-ospf:show-neighbors</code>. Scripts that call methods by name need updating. <code>ze help ai --json</code> lists the current set.</li>
+<li>API: the method names were reorganised by owner, for example <code>ze-show:ospf-neighbors</code> is now <code>ze-ospf:show-neighbors</code>. Scripts that call methods by name need updating. <code>ze help ai '|' json</code> lists the current set.</li>
 <li>BGP: the <code>bgp-persist</code> plugin is gone. Bind <code>bgp-rib</code> instead, as described in the plugins guide. Sent-route history no longer survives a restart.</li>
 <li>BGP: <code>route-refresh</code> and <code>extended-message</code> take <code>enable</code>, <code>disable</code>, <code>require</code> or <code>refuse</code>. The old bare and <code>{ }</code> spellings are refused, and <code>ze config validate</code> prints the new one.</li>
 <li>Commands and YANG modules are checked more strictly: an argument outside its declared length or pattern is refused, and so is a plugin module with a misspelt extension.</li>
@@ -115,7 +115,7 @@
                         <div class="md-content">
                             <h2>📚 Standards programme</h2>
                             <p>Ze is being checked against every RFC it implements, one MUST at a time. The work continues.</p>
-<p>175 RFCs are on the list. Of 6,452 requirements, 4,524 are MUST-level and 4,147 are checked. 218 still owe a test, down from 248 last week. Each test is also being read again against the RFC sentence it checks. Fixes from that second reading are finished for four of its eight areas and are being checked: https://ze-software.net/quality/rfc-compliance/</p>
+<p>175 RFCs are on the list. Of 6,452 requirements, 4,524 are MUST-level and 4,147 are checked. 218 still owe a test, down from 248 last week. Each test is also being read again against the RFC sentence it checks. Fixes from that second reading are finished for four of its eight areas and are being checked: https://ze-software.net/release/master/quality/rfc-compliance/</p>
                         </div>
                     </div>
                     <div class="blog-block" aria-label="🔭 Coming up">
@@ -172,7 +172,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

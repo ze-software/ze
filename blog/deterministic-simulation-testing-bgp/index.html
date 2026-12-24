@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -74,7 +74,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -105,7 +105,7 @@
 <h2 id="where-standard-go-stops-short">Where standard Go stops short</h2>
 <p>Controlling the clock, the network pipes, the peer PRNGs and the stream faults goes a long way in plain Go, though it still leaves goroutine scheduling to the Go runtime.</p>
 <p>Ze's reactor spawns real Go goroutines for peer loops, listeners, plugin IPC and the forward pool, and Go's scheduler chooses freely among runnable goroutines and ready <code>select</code> cases. Replaying a seed therefore verifies deterministic outcomes and settled checkpoint hashes, alongside every FSM transition observed along the way, while a race that depends on one exact goroutine interleaving between a socket read, a hold timer and a configuration reload can still fire on one run and miss on the next.</p>
-<p>Reproducing exact goroutine interleavings requires either a replay-only event queue and scheduler seam inside the reactor (tracked as a deferred engineering spec in the repository so production hot paths stay untouched until we decide on its scope) or running the unmodified Ze binary inside a deterministic hypervisor such as Antithesis. Keeping that boundary plain lets us run fast multi-seed swarm campaigns locally today, with the command syntax and flags documented in the <a href="../../guides/chaos-testing/">chaos testing guide</a>.</p>
+<p>Reproducing exact goroutine interleavings requires either a replay-only event queue and scheduler seam inside the reactor (tracked as a deferred engineering spec in the repository so production hot paths stay untouched until we decide on its scope) or running the unmodified Ze binary inside a deterministic hypervisor such as Antithesis. Keeping that boundary plain lets us run fast multi-seed swarm campaigns locally today, with the command syntax and flags documented in the <a href="../../release/master/guides/chaos-testing/">chaos testing guide</a>.</p>
 <p>We did report a bug in the Go runtime recently (<a href="https://github.com/golang/go/issues/83101" target="_blank" rel="noopener">golang/go#83101</a>), alongside a fix, though I do not believe we are ready to submit patches to bring deterministic scheduling into Go itself. That sits well beyond my skills, and if an AI can write it, the Go team can run one themselves.</p>
             </section>
                 </div>
@@ -120,7 +120,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 November 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 27 November 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

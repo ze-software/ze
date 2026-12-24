@@ -54,7 +54,7 @@
                 },
                 {
                     "module": "github.com/charmbracelet/x/ansi",
-                    "why": "Strips terminal escape codes in the CLI editor tests, so a pattern matches the text the operator sees rather than its color codes.",
+                    "why": "Measures how many columns styled text takes, so the CLI's tables fit the screen, and strips terminal escape codes in the CLI editor tests.",
                     "licence": "MIT",
                     "copyright": "Charmbracelet, Inc.",
                     "source": "https://github.com/charmbracelet/x/ansi"
@@ -79,6 +79,13 @@
                     "licence": "MIT",
                     "copyright": "Kenneth Shaw",
                     "source": "https://github.com/chromedp/chromedp"
+                },
+                {
+                    "module": "github.com/chromedp/cdproto",
+                    "why": "Chrome DevTools Protocol types that a browser test uses with chromedp to watch the homepage router lab boot.",
+                    "licence": "MIT",
+                    "copyright": "Kenneth Shaw",
+                    "source": "https://github.com/chromedp/cdproto"
                 }
             ]
         },
@@ -336,6 +343,18 @@
             ]
         },
         {
+            "name": "AI Assistant",
+            "modules": [
+                {
+                    "module": "charm.land/fantasy",
+                    "why": "LLM agent loop and OpenAI-compatible, OpenAI, and Anthropic providers (ze_ai, compile-out-able) running over the engineer's reverse SSH channel.",
+                    "licence": "Apache-2.0",
+                    "copyright": "Charmbracelet, Inc.",
+                    "source": "https://github.com/charmbracelet/fantasy"
+                }
+            ]
+        },
+        {
             "name": "Standard Library Extensions (golang.org/x)",
             "modules": [
                 {
@@ -412,6 +431,13 @@
                     "licence": "Apache-2.0",
                     "copyright": "Google LLC",
                     "source": "https://github.com/google/rpmpack"
+                },
+                {
+                    "module": "github.com/cavaliergopher/cpio",
+                    "why": "Reads the payload of the RPM packages Ze builds, in the test that checks what they install.",
+                    "licence": "BSD-3-Clause",
+                    "copyright": "Ryan Armstrong",
+                    "source": "https://github.com/cavaliergopher/cpio"
                 },
                 {
                     "module": "github.com/gofrs/flock",
@@ -526,78 +552,323 @@
     "linked": [
         {
             "module": "charm.land/log/v2",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Leveled logger that wish, the SSH server middleware, writes through.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc",
             "source": "https://github.com/charmbracelet/log"
         },
         {
+            "module": "cloud.google.com/go/auth",
+            "group": "AI Assistant",
+            "why": "Obtains Google Cloud credentials when the AI assistant reaches a model hosted on Google Cloud.",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/auth/auth.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "cloud.google.com/go/auth/oauth2adapt",
+            "group": "AI Assistant",
+            "why": "Converts between Google's two credential types, golang.org/x/oauth2 and cloud.google.com/go/auth, for the Google API transport.",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/auth/oauth2adapt/oauth2adapt.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "cloud.google.com/go/compute/metadata",
+            "group": "AI Assistant",
+            "why": "Queries the Google Cloud metadata service, one of the places the Google credential code looks for an identity.",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/cloud.google.com/go/compute/metadata/metadata.go",
+            "source": "https://github.com/googleapis/google-cloud-go"
+        },
+        {
+            "module": "github.com/anthropics/anthropic-sdk-go",
+            "group": "AI Assistant",
+            "why": "Client for Anthropic's Claude API, behind the AI assistant's Anthropic provider.",
+            "licence": "MIT",
+            "copyright": "Anthropic, PBC, The Go Authors",
+            "copyright-file": "vendor/github.com/anthropics/anthropic-sdk-go/internal/encoding/json/decode.go",
+            "source": "https://github.com/anthropics/anthropic-sdk-go",
+            "licence-note": "the files under internal/encoding/json are copied from Go's library, and their headers name a BSD-style licence whose text the module does not carry"
+        },
+        {
             "module": "github.com/antihax/optional",
+            "group": "Testing & Build Tooling",
+            "why": "Optional-parameter types for gokapi's gokrazy on-device API client.",
             "licence": "MIT",
             "copyright": "Adam Hintz",
             "source": "https://github.com/antihax/optional"
         },
         {
             "module": "github.com/atotto/clipboard",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Copy and paste for the text inputs of the Bubbles widgets.",
             "licence": "BSD-3-Clause",
             "copyright": "Ato Araki",
             "source": "https://github.com/atotto/clipboard"
         },
         {
+            "module": "github.com/aws/aws-sdk-go-v2",
+            "group": "AI Assistant",
+            "why": "Core of the AWS SDK: shared types, request signing and retries for reaching Claude models hosted on Amazon Bedrock.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "Amazon.com, Inc. or its affiliates, Stripe, Inc., The Go Authors",
+            "source": "https://github.com/aws/aws-sdk-go-v2",
+            "licence-files": [
+                "vendor/github.com/aws/aws-sdk-go-v2/internal/sync/singleflight/LICENSE"
+            ]
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream",
+            "group": "AI Assistant",
+            "why": "Decodes the AWS event-stream framing that Amazon Bedrock streams model answers in.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/config",
+            "group": "AI Assistant",
+            "why": "Loads AWS settings from the environment and the shared configuration files, for the Bedrock provider.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/credentials",
+            "group": "AI Assistant",
+            "why": "Retrieves AWS credentials from each source the AWS SDK supports, for the Bedrock provider.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/feature/ec2/imds",
+            "group": "AI Assistant",
+            "why": "Client for the EC2 instance metadata service, one of the AWS SDK's credential sources.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/configsources",
+            "group": "AI Assistant",
+            "why": "Internal AWS SDK part: resolves configuration values for the AWS sign-in and token clients.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2",
+            "group": "AI Assistant",
+            "why": "Internal AWS SDK part: resolves the service endpoints of the AWS sign-in and token clients.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/internal/v4a",
+            "group": "AI Assistant",
+            "why": "Internal AWS SDK part: Signature Version 4A request signing, used by the token service client.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding",
+            "group": "AI Assistant",
+            "why": "Internal AWS SDK part: handles the Accept-Encoding header for the token service client.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/internal/presigned-url",
+            "group": "AI Assistant",
+            "why": "Internal AWS SDK part: fills presigned URLs into requests for the token service client.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/signin",
+            "group": "AI Assistant",
+            "why": "Client for the AWS Sign-In service, one of the AWS SDK's credential sources.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/sso",
+            "group": "AI Assistant",
+            "why": "Client for AWS single sign-on, one of the AWS SDK's credential sources.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/ssooidc",
+            "group": "AI Assistant",
+            "why": "Client for the OpenID Connect side of AWS single sign-on, which issues its tokens.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/aws-sdk-go-v2/service/sts",
+            "group": "AI Assistant",
+            "why": "Client for the AWS Security Token Service, which issues temporary credentials.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/aws/aws-sdk-go-v2"
+        },
+        {
+            "module": "github.com/aws/smithy-go",
+            "group": "AI Assistant",
+            "why": "Runtime that the generated AWS SDK clients are built on.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "Amazon.com, Inc. or its affiliates, The Go Authors",
+            "source": "https://github.com/aws/smithy-go",
+            "licence-files": [
+                "vendor/github.com/aws/smithy-go/internal/sync/singleflight/LICENSE",
+                "vendor/github.com/aws/smithy-go/transport/http/protocol/internal/json/internal/stdlib/LICENSE"
+            ]
+        },
+        {
+            "module": "github.com/bahlo/generic-list-go",
+            "group": "AI Assistant",
+            "why": "Generic linked list underneath the ordered map used for JSON Schemas.",
+            "licence": "BSD-3-Clause",
+            "copyright": "The Go Authors",
+            "source": "https://github.com/bahlo/generic-list-go"
+        },
+        {
             "module": "github.com/beorn7/perks",
+            "group": "Observability",
+            "why": "Computes streaming quantiles for the Prometheus client's summaries.",
             "licence": "MIT",
             "copyright": "Blake Mizerany",
             "source": "https://github.com/beorn7/perks"
         },
         {
+            "module": "github.com/buger/jsonparser",
+            "group": "AI Assistant",
+            "why": "Parses JSON without decoding it whole, for the ordered map used for JSON Schemas.",
+            "licence": "MIT",
+            "copyright": "Leonid Bugaev",
+            "source": "https://github.com/buger/jsonparser"
+        },
+        {
             "module": "github.com/cespare/xxhash/v2",
+            "group": "Observability",
+            "why": "Fast 64-bit hash that the Prometheus and OpenTelemetry clients use.",
             "licence": "MIT",
             "copyright": "Caleb Spare",
             "source": "https://github.com/cespare/xxhash/v2"
         },
         {
             "module": "github.com/charmbracelet/keygen",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Generates SSH key pairs for wish, the SSH server middleware.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc",
             "source": "https://github.com/charmbracelet/keygen"
         },
         {
+            "module": "github.com/charmbracelet/openai-go",
+            "group": "AI Assistant",
+            "why": "Client for the OpenAI API, behind the AI assistant's OpenAI and OpenAI-compatible providers.",
+            "licence": "Apache-2.0",
+            "copyright": "OpenAI, The Go Authors",
+            "copyright-file": "vendor/github.com/charmbracelet/openai-go/internal/encoding/json/decode.go",
+            "source": "https://github.com/charmbracelet/openai-go",
+            "licence-note": "the files under internal/encoding/json are copied from Go's library, and their headers name a BSD-style licence whose text the module does not carry"
+        },
+        {
             "module": "github.com/charmbracelet/ultraviolet",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Cell-based screen rendering and keyboard input underneath Bubble Tea and Lip Gloss.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc",
             "source": "https://github.com/charmbracelet/ultraviolet"
         },
         {
+            "module": "github.com/charmbracelet/x/exp/slice",
+            "group": "AI Assistant",
+            "why": "Slice helpers for fantasy, the library that runs the AI assistant's agent loop.",
+            "licence": "MIT",
+            "copyright": "Charmbracelet, Inc.",
+            "source": "https://github.com/charmbracelet/x"
+        },
+        {
             "module": "github.com/charmbracelet/x/term",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Reads and sets terminal modes for Bubble Tea and Lip Gloss.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc.",
             "source": "https://github.com/charmbracelet/x/term"
         },
         {
             "module": "github.com/charmbracelet/x/termios",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Reads and sets Unix terminal attributes for the SSH server and the screen renderer.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc.",
             "source": "https://github.com/charmbracelet/x/termios"
         },
         {
             "module": "github.com/charmbracelet/x/windows",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Windows console calls for the screen renderer. Unused on Linux.",
             "licence": "MIT",
             "copyright": "Charmbracelet, Inc.",
             "source": "https://github.com/charmbracelet/x/windows"
         },
         {
             "module": "github.com/clipperhouse/displaywidth",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Measures how many terminal columns a string takes, for the CLI's layout.",
             "licence": "MIT",
             "copyright": "Matt Sherman",
             "source": "https://github.com/clipperhouse/displaywidth"
         },
         {
             "module": "github.com/clipperhouse/uax29/v2",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Splits text into user-visible characters by the Unicode rules, for the terminal width calculations.",
             "licence": "MIT",
             "copyright": "Matt Sherman",
             "source": "https://github.com/clipperhouse/uax29/v2"
         },
         {
+            "module": "github.com/coder/websocket",
+            "group": "AI Assistant",
+            "why": "WebSocket connections for the OpenAI client.",
+            "licence": "ISC",
+            "copyright": "Coder",
+            "source": "https://github.com/coder/websocket"
+        },
+        {
             "module": "github.com/containerd/console",
+            "group": "Linux Kernel Interfaces",
+            "why": "Handles container consoles for runc's container runtime library.",
             "licence": "Apache-2.0",
             "copyright": "The containerd Authors",
             "copyright-file": "vendor/github.com/containerd/console/console.go",
@@ -605,97 +876,231 @@
         },
         {
             "module": "github.com/coreos/go-systemd/v22",
+            "group": "Linux Kernel Interfaces",
+            "why": "Talks to systemd over D-Bus for the control-group library.",
             "licence": "Apache-2.0",
             "copyright": "CoreOS, Inc",
             "source": "https://github.com/coreos/go-systemd/v22"
         },
         {
             "module": "github.com/donovanhide/eventsource",
+            "group": "Testing & Build Tooling",
+            "why": "Reads server-sent events: the gokrazy tools stream an appliance's logs with it.",
             "licence": "Apache-2.0",
             "copyright": "eventsource authors",
             "source": "https://github.com/donovanhide/eventsource"
         },
         {
+            "module": "github.com/felixge/httpsnoop",
+            "group": "AI Assistant",
+            "why": "Captures HTTP response sizes and status codes for the OpenTelemetry HTTP instrumentation.",
+            "licence": "MIT",
+            "copyright": "Felix Geisendörfer (felix@debuggable.com)",
+            "source": "https://github.com/felixge/httpsnoop"
+        },
+        {
             "module": "github.com/fsnotify/fsnotify",
+            "group": "Routing & Dataplane",
+            "why": "File change notifications: GoVPP waits for VPP's API socket with it.",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors, fsnotify Authors",
             "source": "https://github.com/fsnotify/fsnotify"
         },
         {
             "module": "github.com/ftrvxmtrx/fd",
+            "group": "Routing & Dataplane",
+            "why": "Receives a file descriptor from another process: GoVPP opens VPP's statistics memory with it.",
             "licence": "MIT",
             "copyright": "Serge Zirukin",
             "source": "https://github.com/ftrvxmtrx/fd"
         },
         {
             "module": "github.com/go-logfmt/logfmt",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Encodes the key=value log format for the SSH middleware's logger.",
             "licence": "MIT",
             "copyright": "go-logfmt",
             "source": "https://github.com/go-logfmt/logfmt"
         },
         {
+            "module": "github.com/go-logr/logr",
+            "group": "AI Assistant",
+            "why": "Logging interface that OpenTelemetry reports its own messages through.",
+            "licence": "Apache-2.0",
+            "copyright": "The logr Authors",
+            "copyright-file": "vendor/github.com/go-logr/logr/logr.go",
+            "source": "https://github.com/go-logr/logr"
+        },
+        {
+            "module": "github.com/go-logr/stdr",
+            "group": "AI Assistant",
+            "why": "Connects that logging interface to Go's standard logger, for OpenTelemetry.",
+            "licence": "Apache-2.0",
+            "copyright": "The logr Authors",
+            "copyright-file": "vendor/github.com/go-logr/stdr/stdr.go",
+            "source": "https://github.com/go-logr/stdr"
+        },
+        {
+            "module": "github.com/go-viper/mapstructure/v2",
+            "group": "AI Assistant",
+            "why": "Decodes generic maps into Go structures for fantasy, the library that runs the AI assistant's agent loop.",
+            "licence": "MIT",
+            "copyright": "Mitchell Hashimoto",
+            "source": "https://github.com/go-viper/mapstructure"
+        },
+        {
+            "module": "github.com/goccy/go-yaml",
+            "group": "AI Assistant",
+            "why": "YAML support for the JSON Schema validator.",
+            "licence": "MIT",
+            "copyright": "Masaaki Goshima, The Go Authors",
+            "copyright-file": "vendor/github.com/goccy/go-yaml/stdlib_quote.go",
+            "source": "https://github.com/goccy/go-yaml",
+            "licence-note": "stdlib_quote.go is copied from Go's strconv package, and its header names a BSD-style licence whose text the module does not carry"
+        },
+        {
             "module": "github.com/godbus/dbus/v5",
+            "group": "Linux Kernel Interfaces",
+            "why": "D-Bus client underneath the systemd bindings.",
             "licence": "BSD-2-Clause",
             "copyright": "Georg Reinke (<guelfey at gmail dot com>), Google",
             "source": "https://github.com/godbus/dbus/v5"
         },
         {
             "module": "github.com/gokrazy/internal",
+            "group": "Testing & Build Tooling",
+            "why": "Helpers shared by the gokrazy build tools and their on-device API client.",
             "licence": "BSD-3-Clause",
             "copyright": "the gokrazy authors",
             "source": "https://github.com/gokrazy/internal"
         },
         {
             "module": "github.com/google/go-cmp",
+            "group": "Config, RPC & Telemetry",
+            "why": "Compares Go values, for goyang's YANG handling.",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors",
             "source": "https://github.com/google/go-cmp"
         },
         {
             "module": "github.com/google/renameio/v2",
+            "group": "Testing & Build Tooling",
+            "why": "Writes files atomically for the gokrazy build tools.",
             "licence": "Apache-2.0",
             "copyright": "Google Inc.",
             "copyright-file": "vendor/github.com/google/renameio/v2/doc.go",
             "source": "https://github.com/google/renameio/v2"
         },
         {
+            "module": "github.com/google/s2a-go",
+            "group": "AI Assistant",
+            "why": "Client for Google's Secure Session Agent, which can hold TLS keys for the Google Cloud connections.",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/github.com/google/s2a-go/s2a.go",
+            "source": "https://github.com/google/s2a-go"
+        },
+        {
+            "module": "github.com/google/uuid",
+            "group": "AI Assistant",
+            "why": "Generates unique identifiers for fantasy, the library that runs the AI assistant's agent loop.",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc.",
+            "source": "https://github.com/google/uuid"
+        },
+        {
+            "module": "github.com/googleapis/enterprise-certificate-proxy",
+            "group": "AI Assistant",
+            "why": "Client for Google's external certificate signer, for Google Cloud connections that need a client certificate.",
+            "licence": "Apache-2.0",
+            "copyright": "Google LLC",
+            "copyright-file": "vendor/github.com/googleapis/enterprise-certificate-proxy/client/client.go",
+            "source": "https://github.com/googleapis/enterprise-certificate-proxy"
+        },
+        {
+            "module": "github.com/googleapis/gax-go/v2",
+            "group": "AI Assistant",
+            "why": "Shared helpers for Google API clients, used by the Google credential code.",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc.",
+            "source": "https://github.com/googleapis/gax-go"
+        },
+        {
+            "module": "github.com/invopop/jsonschema",
+            "group": "AI Assistant",
+            "why": "Generates JSON Schemas from Go types for the Anthropic client.",
+            "licence": "MIT",
+            "copyright": "Alec Thomas",
+            "source": "https://github.com/invopop/jsonschema"
+        },
+        {
+            "module": "github.com/kaptinlin/jsonpointer",
+            "group": "AI Assistant",
+            "why": "Resolves JSON Pointers (RFC 6901) for the JSON Schema validator.",
+            "licence": "MIT",
+            "copyright": "kaptinlin",
+            "source": "https://github.com/kaptinlin/jsonpointer"
+        },
+        {
+            "module": "github.com/kaptinlin/jsonschema",
+            "group": "AI Assistant",
+            "why": "Validates JSON against a JSON Schema for fantasy, the library that runs the AI assistant's agent loop.",
+            "licence": "MIT",
+            "copyright": "kaptinlin",
+            "source": "https://github.com/kaptinlin/jsonschema"
+        },
+        {
             "module": "github.com/lucasb-eyer/go-colorful",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Color conversion for the terminal styling libraries.",
             "licence": "MIT",
             "copyright": "Lucas Beyer",
             "source": "https://github.com/lucasb-eyer/go-colorful"
         },
         {
             "module": "github.com/lunixbochs/struc",
+            "group": "Routing & Dataplane",
+            "why": "Packs and unpacks C-style structures for GoVPP's binary messages.",
             "licence": "MIT",
             "copyright": "Ryan Hileman",
             "source": "https://github.com/lunixbochs/struc"
         },
         {
             "module": "github.com/mattn/go-isatty",
+            "group": "Testing & Build Tooling",
+            "why": "Tells whether output goes to a terminal, for the gokrazy build tools' progress display.",
             "licence": "MIT",
             "copyright": "Yasuhiro MATSUMOTO <mattn.jp@gmail.com>",
             "source": "https://github.com/mattn/go-isatty"
         },
         {
             "module": "github.com/mattn/go-runewidth",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Measures character widths for the terminal widgets and text layout.",
             "licence": "MIT",
             "copyright": "Yasuhiro Matsumoto",
             "source": "https://github.com/mattn/go-runewidth"
         },
         {
             "module": "github.com/mdlayher/socket",
+            "group": "Linux Kernel Interfaces",
+            "why": "Low-level sockets underneath the packet capture and netlink libraries.",
             "licence": "MIT",
             "copyright": "Matt Layher",
             "source": "https://github.com/mdlayher/socket"
         },
         {
             "module": "github.com/moby/sys/capability",
+            "group": "Linux Kernel Interfaces",
+            "why": "Reads and sets Linux process capabilities for runc's container runtime library.",
             "licence": "BSD-2-Clause",
             "copyright": "The Capability Authors, Suryandaru Triandana <syndtr@gmail.com>",
             "source": "https://github.com/moby/sys/capability"
         },
         {
             "module": "github.com/moby/sys/mountinfo",
+            "group": "Linux Kernel Interfaces",
+            "why": "Reads the kernel's mount table for the container and control-group libraries.",
             "licence": "Apache-2.0",
             "copyright": "",
             "copyright-unstated": true,
@@ -703,31 +1108,53 @@
         },
         {
             "module": "github.com/moby/sys/userns",
+            "group": "Linux Kernel Interfaces",
+            "why": "Detects a Linux user namespace for the container and control-group libraries.",
             "licence": "Apache-2.0",
             "copyright": "",
             "copyright-unstated": true,
             "source": "https://github.com/moby/sys/userns"
         },
         {
+            "module": "github.com/molecule-man/go-brrr",
+            "group": "AI Assistant",
+            "why": "Brotli compression (RFC 7932) that the AI assistant's OpenAI provider can apply to its requests.",
+            "licence": "MIT",
+            "copyright": "Andrii Berezhynskyi, Brotli Authors, Arm Limited",
+            "copyright-file": "vendor/github.com/molecule-man/go-brrr/internal/encoder/log2.go",
+            "source": "https://github.com/molecule-man/go-brrr",
+            "licence-files": [
+                "vendor/github.com/molecule-man/go-brrr/README.md"
+            ]
+        },
+        {
             "module": "github.com/mrunalp/fileutils",
+            "group": "Linux Kernel Interfaces",
+            "why": "File copying helpers for runc's container runtime library.",
             "licence": "Apache-2.0",
             "copyright": "Docker, Inc.",
             "source": "https://github.com/mrunalp/fileutils"
         },
         {
             "module": "github.com/muesli/cancelreader",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Lets Bubble Tea stop waiting for keyboard input when a program ends.",
             "licence": "MIT",
             "copyright": "Erik Geiser and Christian Muehlhaeuser",
             "source": "https://github.com/muesli/cancelreader"
         },
         {
             "module": "github.com/munnerz/goautoneg",
+            "group": "Observability",
+            "why": "Reads HTTP Accept headers, so a scraper gets the Prometheus format it asked for.",
             "licence": "BSD-3-Clause",
             "copyright": "Open Knowledge Foundation Ltd",
             "source": "https://github.com/munnerz/goautoneg"
         },
         {
             "module": "github.com/opencontainers/selinux",
+            "group": "Linux Kernel Interfaces",
+            "why": "SELinux labels for runc's container runtime library.",
             "licence": "Apache-2.0",
             "copyright": "",
             "copyright-unstated": true,
@@ -735,30 +1162,57 @@
         },
         {
             "module": "github.com/pandatix/go-abnf",
+            "group": "Observability",
+            "why": "Parses grammars written in ABNF, for the OpenMetrics parser of the Prometheus common library.",
             "licence": "MIT",
             "copyright": "Lucas TESSON - PandatiX <lucastesson@protonmail.com>",
             "source": "https://github.com/pandatix/go-abnf"
         },
         {
+            "module": "github.com/pb33f/go-yaml",
+            "group": "AI Assistant",
+            "why": "YAML support for the ordered map used for JSON Schemas.",
+            "licence": "Apache-2.0 AND MIT",
+            "copyright": "Kirill Simonov, Canonical Ltd, The go-yaml Project Contributors",
+            "source": "https://github.com/pb33f/go-yaml"
+        },
+        {
+            "module": "github.com/pb33f/ordered-map/v2",
+            "group": "AI Assistant",
+            "why": "Map that keeps its keys in order, for the JSON Schemas the Anthropic client sends.",
+            "licence": "Apache-2.0",
+            "copyright": "",
+            "copyright-unstated": true,
+            "source": "https://github.com/pb33f/ordered-map"
+        },
+        {
             "module": "github.com/pierrec/lz4/v4",
+            "group": "Networking & Protocols",
+            "why": "LZ4 compression, brought in by the uio helpers of the DHCP library.",
             "licence": "BSD-3-Clause",
             "copyright": "Pierre Curto",
             "source": "https://github.com/pierrec/lz4/v4"
         },
         {
             "module": "github.com/pires/go-proxyproto",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Reads the PROXY protocol header, which carries a client's original address, for the SSH server library.",
             "licence": "Apache-2.0",
             "copyright": "Paulo Pires",
             "source": "https://github.com/pires/go-proxyproto"
         },
         {
             "module": "github.com/rivo/uniseg",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Splits text into characters and lines by the Unicode rules, for the terminal widgets.",
             "licence": "MIT",
             "copyright": "Oliver Kuederle",
             "source": "https://github.com/rivo/uniseg"
         },
         {
             "module": "github.com/spf13/cobra",
+            "group": "Testing & Build Tooling",
+            "why": "Command-line parser of the gokrazy build tool.",
             "licence": "Apache-2.0",
             "copyright": "The Cobra Authors",
             "copyright-file": "vendor/github.com/spf13/cobra/active_help.go",
@@ -766,36 +1220,179 @@
         },
         {
             "module": "github.com/spf13/pflag",
+            "group": "Testing & Build Tooling",
+            "why": "Command-line flags for the gokrazy build tool.",
             "licence": "BSD-3-Clause",
             "copyright": "Alex Ogier, The Go Authors",
             "source": "https://github.com/spf13/pflag"
         },
         {
+            "module": "github.com/standard-webhooks/standard-webhooks/libraries",
+            "group": "AI Assistant",
+            "why": "Verifies webhook signatures for the Anthropic client.",
+            "licence": "MIT",
+            "copyright": "Svix",
+            "source": "https://github.com/standard-webhooks/standard-webhooks"
+        },
+        {
+            "module": "github.com/tidwall/gjson",
+            "group": "AI Assistant",
+            "why": "Reads single values out of JSON for the Anthropic and OpenAI clients.",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/gjson"
+        },
+        {
+            "module": "github.com/tidwall/match",
+            "group": "AI Assistant",
+            "why": "Wildcard matching for gjson's JSON queries.",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/match"
+        },
+        {
+            "module": "github.com/tidwall/pretty",
+            "group": "AI Assistant",
+            "why": "Formats JSON for gjson.",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/pretty"
+        },
+        {
+            "module": "github.com/tidwall/sjson",
+            "group": "AI Assistant",
+            "why": "Sets single values in JSON for the Anthropic and OpenAI clients.",
+            "licence": "MIT",
+            "copyright": "Josh Baker",
+            "source": "https://github.com/tidwall/sjson"
+        },
+        {
             "module": "github.com/u-root/uio",
+            "group": "Networking & Protocols",
+            "why": "Binary buffer reading and random numbers for the DHCP library.",
             "licence": "BSD-3-Clause",
             "copyright": "u-root Authors",
             "source": "https://github.com/u-root/uio"
         },
         {
             "module": "github.com/xo/terminfo",
+            "group": "Terminal, Web & SSH Interfaces",
+            "why": "Reads the terminfo database, which says what each terminal can do, for color detection and screen rendering.",
             "licence": "MIT",
             "copyright": "Anmol Sethi",
             "source": "https://github.com/xo/terminfo"
         },
         {
+            "module": "github.com/yosida95/uritemplate/v3",
+            "group": "AI Assistant",
+            "why": "URI templates (RFC 6570) for the JSON Schema validator.",
+            "licence": "BSD-3-Clause",
+            "copyright": "Kohei YOSHIDA",
+            "source": "https://github.com/yosida95/uritemplate"
+        },
+        {
+            "module": "go.opentelemetry.io/auto/sdk",
+            "group": "AI Assistant",
+            "why": "Lets an external agent collect OpenTelemetry traces. Part of the OpenTelemetry API the AI client libraries bring in.",
+            "licence": "Apache-2.0",
+            "copyright": "The OpenTelemetry Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/auto/sdk/doc.go",
+            "source": "https://pkg.go.dev/go.opentelemetry.io/auto/sdk"
+        },
+        {
+            "module": "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
+            "group": "AI Assistant",
+            "why": "OpenTelemetry instrumentation of gRPC calls, brought in by the Google API transport.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/config.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go-contrib"
+        },
+        {
+            "module": "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+            "group": "AI Assistant",
+            "why": "OpenTelemetry instrumentation of HTTP calls, brought in by the Google API transport.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/handler.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go-contrib"
+        },
+        {
+            "module": "go.opentelemetry.io/otel",
+            "group": "AI Assistant",
+            "why": "OpenTelemetry API that the Anthropic and Google client libraries report their activity through.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/trace.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/log",
+            "group": "AI Assistant",
+            "why": "Logging part of the OpenTelemetry API.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/log/logger.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/metric",
+            "group": "AI Assistant",
+            "why": "Metrics part of the OpenTelemetry API, used by the Google client libraries.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/metric/meter.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
+            "module": "go.opentelemetry.io/otel/trace",
+            "group": "AI Assistant",
+            "why": "Tracing part of the OpenTelemetry API, used by the Anthropic and Google client libraries.",
+            "licence": "Apache-2.0 AND BSD-3-Clause",
+            "copyright": "The OpenTelemetry Authors, The Go Authors",
+            "copyright-file": "vendor/go.opentelemetry.io/otel/trace/trace.go",
+            "source": "https://github.com/open-telemetry/opentelemetry-go"
+        },
+        {
             "module": "golang.org/x/crypto/x509roots/fallback",
+            "group": "Testing & Build Tooling",
+            "why": "Mozilla's root certificates, which the gokrazy build tools put in an appliance image.",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors",
             "source": "https://golang.org/x/crypto/x509roots/fallback"
         },
         {
             "module": "golang.org/x/oauth2",
+            "group": "Standard Library Extensions (golang.org/x)",
+            "why": "OAuth 2.0 tokens for gRPC's credential support and the AI assistant's cloud providers.",
             "licence": "BSD-3-Clause",
             "copyright": "The Go Authors",
             "source": "https://golang.org/x/oauth2"
         },
         {
+            "module": "golang.org/x/time",
+            "group": "Standard Library Extensions (golang.org/x)",
+            "why": "Rate limiter used by Google's credential code and API transport.",
+            "licence": "BSD-3-Clause",
+            "copyright": "The Go Authors",
+            "source": "https://golang.org/x/time"
+        },
+        {
+            "module": "google.golang.org/api",
+            "group": "AI Assistant",
+            "why": "Transport and options for Google APIs, used by the Anthropic client to reach models on Google Cloud.",
+            "licence": "BSD-3-Clause",
+            "copyright": "Google Inc., LightStep Inc., Joshua Tacoma, The Go Authors",
+            "copyright-file": "vendor/google.golang.org/api/internal/third_party/uritemplates/utils.go",
+            "source": "https://github.com/googleapis/google-api-go-client",
+            "licence-files": [
+                "vendor/google.golang.org/api/internal/third_party/uritemplates/LICENSE"
+            ]
+        },
+        {
             "module": "google.golang.org/genproto/googleapis/rpc",
+            "group": "Config, RPC & Telemetry",
+            "why": "Generated types for the status and error details gRPC returns.",
             "licence": "Apache-2.0",
             "copyright": "Google LLC",
             "copyright-file": "vendor/google.golang.org/genproto/googleapis/rpc/status/status.pb.go",

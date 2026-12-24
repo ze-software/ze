@@ -16,14 +16,14 @@ AI drafts Ze’s update reports for network operators. Thomas approves the exact
 
 ## How AI writes as *Zeledon.*
 
-Write for the person about to upgrade a router. Start with what changes on their network and what they should check first.
+Write like a product manager presenting Ze to network engineers. Lead with what Ze can now do and why it matters, then cover security, fixes, and changes to check for people testing `main`.
 
-- ### Put upgrade risks first
+- ### Lead with what Ze can do
 
- Flag settings that need attention and say who is affected. Show how to check them with `ze config validate`. Cover security fixes before new features.
-- ### Check every claim
+ Start with headline features and the operator problem each one solves, with a clean example. Follow with security fixes, grouped improvements, and a concise list of changes to check with `ze config validate`.
+- ### Check and research every claim
 
- Start with the commits. Verify each claim against the code the report covers. Leave plans on the [roadmap](https://ze-software.net/project/roadmap/).
+ Verify every claim, command, config example, RFC reference and external fact against primary sources in the pinned code, schema and standards. Cut or narrow anything that is not proven, and leave plans on the [roadmap](https://ze-software.net/project/roadmap/).
 - ### Name the exact setting
 
  Give the full command and state its limits. If a default changes, show how to get the old behaviour back in the same paragraph.
@@ -37,7 +37,7 @@ Write for the person about to upgrade a router. Start with what changes on their
 
  If an earlier report got something wrong, give its date in the next one. Say what readers were told, what actually happened and what they can expect now.
 
- [Read the writing guide](https://github.com/ze-software/ze/blob/main/website/changes/discord/STYLE.md) [See the AI instructions](https://github.com/ze-software/ze/blob/main/ai/skills/ze-weekly-update.md) From commit to report
+ [Read the writing guide](https://github.com/ze-software/ze/blob/main/website/changes/discord/STYLE.md) [See the AI instructions](https://github.com/ze-software/ze/blob/main/ai/skills/ze-update-report.md) From commit to report
 
 ## The day the SSH prompt changed.
 

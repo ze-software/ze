@@ -1,0 +1,1260 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 4862 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 4862: IPv6 Stateless Address Autoconfiguration. 16 mandatory requirements included in automatic checks, 11 declared gaps (1 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 4862 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 4862: IPv6 Stateless Address Autoconfiguration. 16 mandatory requirements included in automatic checks, 11 declared gaps (1 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 4862 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 4862: IPv6 Stateless Address Autoconfiguration. 16 mandatory requirements included in automatic checks, 11 declared gaps (1 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc4862/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc4862/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">IPv6 stateless address autoconfiguration</span>
+    <h1 id="rfc-detail-title">RFC 4862 - IPv6 Stateless Address Autoconfiguration</h1>
+    <p>Every requirement listed for RFC 4862, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 16 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 16 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 16 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>0</strong><b>0 of 5 tests linked to requirements, 5 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>11</strong><b>of 16 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 16 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>5</strong><b>of 16 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 16 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 16 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>16</strong><b>of 30 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 16 mandatory requirements: they add up to 16. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>IPv6 stateless address autoconfiguration</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>30</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>16</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>11</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>1</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>5</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>5</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>0</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>0</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc4862.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc4862.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc4862.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: IPv6 Stateless Address Autoconfiguration. Ze is a router on every interface and a host where the operator enables autoconf and accept-ra (kernel backend only). Linux addrconf (linux:CONFIG_IPV6) forms the addresses and runs DAD; ze writes the autoconf, accept-ra and forwarding sysctls (internal/component/iface/config_sysctl.go), exposes any other kernel key through its sysctl setting list, and reads the results over netlink. Five MUSTs are lower-layer rows on Linux autoconfiguration and address lifetimes, which no VPP path carries. Eleven are gaps: a socket bound to an address goes on sending from it on Linux after the address has expired (5.5.4-7), the nine DAD rows hold on Linux but are unverified on the VPP interface backend, whose AddAddress runs no DAD, and the VPP interface backend runs no Router Advertisement processing (5.5-2). On Linux that processing is on by default: ze writes no accept-ra or autoconf sysctl for an unset leaf, so the kernel defaults accept_ra = 1 and autoconf = 1 stay in force, honoured only while forwarding is off</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> IPv6 stateless address autoconfiguration</p>
+<p><strong>Test verification:</strong> 5 of 16 MUST proven</p>
+<p><strong>Evidence:</strong> os 5</p>
+<p><strong>Unmet:</strong> RFC4862-5.1-1, RFC4862-5.4-1, RFC4862-5.4-2, RFC4862-5.4-5, RFC4862-5.4.1-1, RFC4862-5.4.2-1, RFC4862-5.4.2-4, RFC4862-5.4.3-1, RFC4862-5.4.5-1, RFC4862-5.5-2, RFC4862-5.5.4-7</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>16</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>16</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (16):</strong> <a href="#rfc4862-5.1-1"><code>RFC4862-5.1-1</code></a>, <a href="#rfc4862-5.4-1"><code>RFC4862-5.4-1</code></a>, <a href="#rfc4862-5.4-2"><code>RFC4862-5.4-2</code></a>, <a href="#rfc4862-5.4-5"><code>RFC4862-5.4-5</code></a>, <a href="#rfc4862-5.4.1-1"><code>RFC4862-5.4.1-1</code></a>, <a href="#rfc4862-5.4.2-1"><code>RFC4862-5.4.2-1</code></a>, <a href="#rfc4862-5.4.2-4"><code>RFC4862-5.4.2-4</code></a>, <a href="#rfc4862-5.4.3-1"><code>RFC4862-5.4.3-1</code></a>, <a href="#rfc4862-5.4.5-1"><code>RFC4862-5.4.5-1</code></a>, <a href="#rfc4862-5.5-2"><code>RFC4862-5.5-2</code></a>, <a href="#rfc4862-5.5.3-2"><code>RFC4862-5.5.3-2</code></a>, <a href="#rfc4862-5.5.4-3"><code>RFC4862-5.5.4-3</code></a>, <a href="#rfc4862-5.5.4-5"><code>RFC4862-5.5.4-5</code></a>, <a href="#rfc4862-5.5.4-6"><code>RFC4862-5.5.4-6</code></a>, <a href="#rfc4862-5.5.4-7"><code>RFC4862-5.5.4-7</code></a>, <a href="#rfc4862-5.5.4-8"><code>RFC4862-5.5.4-8</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc4862:must">OS verified 5, Not built 11</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc4862:overview">OS verified 5, Not assessed 14, Not built 11</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc4862:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc4862:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc4862:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc4862:must.total">16</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc4862:must.kept">16</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc4862:must.ze-proven">0</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc4862:must.os-verified">5</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4862:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc4862:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4862:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc4862:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc4862:must.not-built">11</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc4862:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4862:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4862:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4862:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc4862:should.total">14</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc4862:should.proven">0</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc4862:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc4862:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc4862:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc4862:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc4862:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc4862:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc4862:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc4862:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc4862:should.not-assessed">14</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc4862:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.1-1">RFC4862-5.1-1</code></td><td colspan="3"><span class="rfc-subject">A node MUST allow the following autoconfiguration-related variable to be configured by system management for each multicast-capable interface: DupAddrDetectTransmits The number of consecutive Neighbor Solicitation messages sent while performing Duplicate Address Detection on a tentative address. (§5.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel keeps DupAddrDetectTransmits per interface as net.ipv6.conf.&lt;if&gt;.dad_transmits (net/ipv6/addrconf.c, linux:CONFIG_IPV6), and an operator sets it through ze&#39;s sysctl setting list (internal/component/sysctl), which writes any kernel key; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend that offers no such variable, since its internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses with no DAD step and VPP&#39;s address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses)</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4-1">RFC4862-5.4-1</code></td><td colspan="3"><span class="rfc-subject">Duplicate Address Detection MUST be performed on all unicast addresses prior to assigning them to an interface, regardless of whether they are obtained through stateless autoconfiguration, DHCPv6, or manual configuration (§5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel runs DAD (net/ipv6/addrconf.c addrconf_dad_begin and addrconf_dad_work, linux:CONFIG_IPV6) on every unicast address it forms and on every address ze adds through netlink, because ze sets no IFA_F_NODAD (the DHCPv6 client relies on this, internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go); no test covers the manual and autoconfigured cases. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend whose internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses through sw_interface_add_del_address with no DAD step, VPP&#39;s address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses), and no test shows VPP performs DAD; the DHCPv6 leased-address half is owned by plan/post-release/features/spec-dhcpv6-dad-on-vpp.md</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4-2">RFC4862-5.4-2</code></td><td colspan="3"><span class="rfc-subject">Duplicate Address Detection MUST NOT be performed on anycast addresses (§5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel holds anycast addresses apart from unicast ones (net/ipv6/anycast.c) and starts DAD only for a unicast inet6_ifaddr (linux:CONFIG_IPV6), and ze adds addresses through netlink as unicast only; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress, and no test shows what VPP does for an anycast address</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4-5">RFC4862-5.4-5</code></td><td colspan="3"><span class="rfc-subject">Note that there are implementations deployed that only perform Duplicate Address Detection for the link-local address and skip the test for the global address that uses the same interface identifier as that of the link-local address. Whereas this document does not invalidate such implementations, this kind of &#34;optimization&#34; is NOT RECOMMENDED, and new implementations MUST NOT do that optimization. (§5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel starts DAD for each address it creates, a global address that shares the link-local interface identifier included (net/ipv6/addrconf.c addrconf_dad_begin, linux:CONFIG_IPV6), with no link-local-only shortcut; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, and no test shows VPP tests any address</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.1-1">RFC4862-5.4.1-1</code></td><td colspan="3"><span class="rfc-subject">A node MUST silently discard any Neighbor Solicitation or Advertisement message that does not pass the validity checks specified in [RFC4861] (§5.4.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.4.1</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c, linux:CONFIG_IPV6) drop a Neighbor Solicitation or Advertisement that fails the RFC 4861 validity checks before it can affect a tentative address; no test covers it. The VPP half is unverified: on iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) VPP&#39;s own neighbor discovery receives these messages, and no test shows it discards an invalid one</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.2-1">RFC4862-5.4.2-1</code></td><td colspan="3"><span class="rfc-subject">Before sending a Neighbor Solicitation, an interface MUST join the all-nodes multicast address and the solicited-node multicast address of the tentative address (§5.4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel joins the all-nodes group when it brings IPv6 up on the device, and addrconf_dad_begin joins the tentative address&#39;s solicited-node group (addrconf_join_solict, net/ipv6/addrconf.c, linux:CONFIG_IPV6) before addrconf_dad_work sends the first solicitation; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so nothing shows VPP joins these groups before any solicitation</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.2-4">RFC4862-5.4.2-4</code></td><td colspan="3"><span class="rfc-subject">In order to improve the robustness of the Duplicate Address Detection algorithm, an interface MUST receive and process datagrams sent to the all-nodes multicast address or solicited-node multicast address of the tentative address during the delay period. (§5.4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: once addrconf_dad_begin has joined the groups (net/ipv6/addrconf.c, linux:CONFIG_IPV6), the kernel&#39;s ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c) process datagrams to them during the delay and check them against the tentative address; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) runs no DAD for the addresses internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs, and no test shows VPP processes these datagrams for a tentative address</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.3-1">RFC4862-5.4.3-1</code></td><td colspan="3"><span class="rfc-subject">In all cases, a node MUST NOT respond to a Neighbor Solicitation for a tentative address (§5.4.3)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.4.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s ndisc_recv_ns (net/ipv6/ndisc.c, linux:CONFIG_IPV6) never answers a solicitation for a tentative address; it runs addrconf_dad_failure or drops the solicitation instead; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no tentative state, so VPP answers a solicitation for an address that was never tested, and no test covers it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.5-1">RFC4862-5.4.5-1</code></td><td colspan="3"><span class="rfc-subject">A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface (§5.4.5)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.4.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s addrconf_dad_failure (net/ipv6/addrconf.c, linux:CONFIG_IPV6) marks a duplicate tentative address IFA_F_DADFAILED and never makes it usable, and ze reads that state through netlink (internal/plugins/iface/netlink/show_linux.go); no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so a duplicate address is assigned, and no test covers it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5-2">RFC4862-5.5-2</code></td><td colspan="3"><span class="rfc-subject">However, the processing described below MUST be enabled by default. (§5.5)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> unmet on the VPP interface backend, where no Router Advertisement processing runs: the autoconf and accept-ra leaves carry ze:backend kernel (internal/component/iface/yang/ze-iface-conf.yang), internal/plugins/iface/vpp configures no address autoconfiguration, and no advertisement reaches the Linux Control Plane tap. On Linux the requirement is met by the kernel defaults when ze writes nothing: internal/component/iface/config.go::parseIPv6Settings sets AcceptRA and Autoconf only when their leaves are present, internal/component/iface/config_sysctl.go::applySysctl writes net.ipv6.conf.&lt;if&gt;.accept_ra and autoconf only when they are set, and no code applies the YANG default 0 of accept-ra to unit ipv6 (docs/architecture/config/syntax.md, &#34;YANG Defaults Do Not Reach a Config On Their Own&#34;), so the kernel defaults accept_ra = 1 and autoconf = 1 (net/ipv6/addrconf.c, ipv6_devconf and ipv6_devconf_dflt, linux:CONFIG_IPV6) stay in force. The kernel honours accept_ra = 1 only while forwarding is off (include/net/ipv6.h::ipv6_accept_ra), and internal/plugins/fib/kernel/fibkernel.go::emitForwardingDefaults sets net.ipv6.conf.all.forwarding to 1, so with fib-kernel loaded the processing runs only where the operator writes accept-ra 2. A test is owed that ze writes no accept_ra for an unset leaf</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.3-2">RFC4862-5.5.3-2</code></td><td colspan="3"><span class="rfc-subject">If the sum of the prefix length and interface identifier length does not equal 128 bits, the Prefix Information option MUST be ignored (§5.5.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.5.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L57" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862PrefixLengthMustFitIdentifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 addrconf (net/ipv6/addrconf.c, addrconf_prefix_rcv), linux:CONFIG_IPV6; internal/component/iface/config_sysctl.go::applySysctl writes the autoconf and accept-ra leaves into net.ipv6.conf.&lt;if&gt;.autoconf and accept_ra, and when they let the kernel process a Prefix Information option it forms an address only for a 64-bit prefix, the length of its interface identifier, and ignores any other length for autoconfiguration; those two values decide whether the kernel processes the option at all, so a test over them is owed. Both leaves are kernel-only (ze:backend kernel), so VPP processes no advertisement on ze&#39;s behalf</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-3">RFC4862-5.5.4-3</code></td><td colspan="3"><span class="rfc-subject">IP and higher layers (e.g., TCP, UDP) MUST continue to accept and process datagrams destined to a deprecated address as normal (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L81" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 stack (net/ipv6/addrconf.c and net/ipv6/ip6_input.c), linux:CONFIG_IPV6; internal/component/iface/config_sysctl.go::applySysctl writes the autoconf and accept-ra leaves that let the kernel form addresses with lifetimes, and internal/plugins/iface/netlink/manage_linux.go::AddAddress installs the other addresses; a deprecated address stays on the device, and the kernel keeps accepting and delivering datagrams sent to it until its valid lifetime ends, with no value ze writes changing the acceptance. VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address deprecates there</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-5">RFC4862-5.5.4-5</code></td><td colspan="3"><span class="rfc-subject">An implementation MAY prevent any new communication from using a deprecated address, but system management MUST have the ability to disable such a facility (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L82" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 source address selection (net/ipv6/addrconf.c, ipv6_dev_get_saddr), linux:CONFIG_IPV6; internal/component/iface/config_sysctl.go::applySysctl installs the IPv6 autoconfiguration sysctls (autoconf, accept-ra and forwarding only), and the kernel offers no facility that prevents new communication from a deprecated address: its rule 3 only prefers a preferred address and still selects a deprecated one when nothing better exists, so there is no facility for system management to disable, and ze adds none. VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address deprecates there</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-6">RFC4862-5.5.4-6</code></td><td colspan="3"><span class="rfc-subject">An implementation MAY prevent any new communication from using a deprecated address, but system management MUST have the ability to disable such a facility, and the facility MUST be disabled by default. (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L83" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 source address selection (net/ipv6/addrconf.c, ipv6_dev_get_saddr), linux:CONFIG_IPV6; internal/component/iface/config_sysctl.go::applySysctl installs the IPv6 autoconfiguration sysctls and nothing else for this, and the kernel carries no facility that blocks new communication from a deprecated address, so none is ever enabled by default, and ze adds none. VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address deprecates there</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-7">RFC4862-5.5.4-7</code></td><td colspan="3"><span class="rfc-subject">An invalid address MUST NOT be used as a source address in outgoing communications (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Linux never chooses an expired address for a new flow and refuses to bind a new socket to it, but a socket bound while the address was valid goes on sending from it, because udpv6_sendmsg (net/ipv6/udp.c) takes the bound source without checking that the interface still holds it (docs/architecture/linux-limitations.md, LL-IPV6-BOUND-SOURCE-OUTLIVES-ADDRESS); internal/component/iface/config_sysctl.go::applySysctl writes the autoconf and accept-ra leaves under which the kernel forms addresses with lifetimes, and nothing in Ze stops the send; Ze would have to drop locally generated IPv6 packets whose source is no local address, except the unspecified address and the sources a transparent socket sets on purpose, owned by plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md. VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address becomes invalid there</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-8">RFC4862-5.5.4-8</code></td><td colspan="3"><span class="rfc-subject">An invalid address MUST NOT be used as a source address in outgoing communications and MUST NOT be recognized as a destination on a receiving interface. (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L174" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862ExpiredAddress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux IPv6 addrconf (net/ipv6/addrconf.c, addrconf_verify_rtnl), linux:CONFIG_IPV6; internal/component/iface/config_sysctl.go::applySysctl writes the autoconf and accept-ra leaves under which the kernel forms addresses with lifetimes, and the kernel deletes an address whose valid lifetime has expired (ipv6_del_addr), so it neither sources from it nor recognises it as a destination on input; ze writes no value that keeps an expired address (internal/plugins/iface/netlink/slaac_linux.go reads the lifetimes). VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address becomes invalid there</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4-3">RFC4862-5.4-3</code></td><td colspan="3"><span class="rfc-subject">Each individual unicast address SHOULD be tested for uniqueness (§5.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4-4">RFC4862-5.4-4</code></td><td colspan="3"><span class="rfc-subject">Note that there are implementations deployed that only perform Duplicate Address Detection for the link-local address and skip the test for the global address that uses the same interface identifier as that of the link-local address. Whereas this document does not invalidate such implementations, this kind of &#34;optimization&#34; is NOT RECOMMENDED (§5.4)</span></td></tr>
+<tr><td></td>
+<td>NOT RECOMMENDED</td>
+<td>5.4</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.2-2">RFC4862-5.4.2-2</code></td><td colspan="3"><span class="rfc-subject">If the Neighbor Solicitation is going to be the first message sent from an interface after interface (re)initialization, the node SHOULD delay joining the solicited-node multicast address by a random delay between 0 and MAX_RTR_SOLICITATION_DELAY as specified in [RFC4861]. (§5.4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.2-3">RFC4862-5.4.2-3</code></td><td colspan="3"><span class="rfc-subject">Even if the Neighbor Solicitation is not going to be the first message sent, the node SHOULD delay joining the solicited-node multicast address by a random delay between 0 and MAX_RTR_SOLICITATION_DELAY if the address being checked is configured by a router advertisement message sent to a multicast address. (§5.4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.4.2</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.5-2">RFC4862-5.4.5-2</code></td><td colspan="3"><span class="rfc-subject">A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface, and the node SHOULD log a system management error. (§5.4.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.4.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.5-3">RFC4862-5.4.5-3</code></td><td colspan="3"><span class="rfc-subject">If the address is a link-local address formed from an interface identifier based on the hardware address, which is supposed to be uniquely assigned (e.g., EUI-64 for an Ethernet interface), IP operation on the interface SHOULD be disabled. (§5.4.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.4.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.5-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5-1">RFC4862-5.5-1</code></td><td colspan="3"><span class="rfc-subject">Creation of global addresses as described in this section SHOULD be locally configurable (§5.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-1">RFC4862-5.5.4-1</code></td><td colspan="3"><span class="rfc-subject">A deprecated address SHOULD continue to be used as a source address in existing communications (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-2">RFC4862-5.5.4-2</code></td><td colspan="3"><span class="rfc-subject">A deprecated address SHOULD continue to be used as a source address in existing communications, but SHOULD NOT be used to initiate new communications if an alternate (non-deprecated) address of sufficient scope can easily be used instead. (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.6-1">RFC4862-5.6-1</code></td><td colspan="3"><span class="rfc-subject">In any case, if there is no security difference, the most recently obtained values SHOULD have precedence over information learned earlier. (§5.6)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>5.6</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.4.5-4">RFC4862-5.4.5-4</code></td><td colspan="3"><span class="rfc-subject">On the other hand, if the duplicate link-local address is not formed from an interface identifier based on the hardware address, which is supposed to be uniquely assigned, IP operation on the interface MAY be continued. (§5.4.5)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>5.4.5</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.4.5-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.3-1">RFC4862-5.5.3-1</code></td><td colspan="3"><span class="rfc-subject">If the preferred lifetime is greater than the valid lifetime, silently ignore the Prefix Information option. A node MAY wish to log a system management error in this case. (§5.5.3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>5.5.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.3-3">RFC4862-5.5.3-3</code></td><td colspan="3"><span class="rfc-subject">If the sum of the prefix length and interface identifier length does not equal 128 bits, the Prefix Information option MUST be ignored. An implementation MAY wish to log a system management error in this case. (§5.5.3)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>5.5.3</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4862-5.5.4-4">RFC4862-5.5.4-4</code></td><td colspan="3"><span class="rfc-subject">An implementation MAY prevent any new communication from using a deprecated address (§5.5.4)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>5.5.4 - Four sites</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4862-5.5.4-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc4862-5.1-1"><code>RFC4862-5.1-1</code></a> A node MUST allow the following autoconfiguration-related variable to be configured by system management for each multicast-capable interface: DupAddrDetectTransmits The number of consecutive Neighbor Solicitation messages sent while performing Duplicate Address Detection on a tentative address. (§5.1)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel keeps DupAddrDetectTransmits per interface as net.ipv6.conf.&lt;if&gt;.dad_transmits (net/ipv6/addrconf.c, linux:CONFIG_IPV6), and an operator sets it through ze&#39;s sysctl setting list (internal/component/sysctl), which writes any kernel key; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend that offers no such variable, since its internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses with no DAD step and VPP&#39;s address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses)</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4-1"><code>RFC4862-5.4-1</code></a> Duplicate Address Detection MUST be performed on all unicast addresses prior to assigning them to an interface, regardless of whether they are obtained through stateless autoconfiguration, DHCPv6, or manual configuration (§5.4)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel runs DAD (net/ipv6/addrconf.c addrconf_dad_begin and addrconf_dad_work, linux:CONFIG_IPV6) on every unicast address it forms and on every address ze adds through netlink, because ze sets no IFA_F_NODAD (the DHCPv6 client relies on this, internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go); no test covers the manual and autoconfigured cases. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) is a shipped interface backend whose internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs addresses through sw_interface_add_del_address with no DAD step, VPP&#39;s address dump reports no DAD outcome (internal/plugins/iface/vpp/query.go::fillAddresses), and no test shows VPP performs DAD; the DHCPv6 leased-address half is owned by plan/post-release/features/spec-dhcpv6-dad-on-vpp.md</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4-2"><code>RFC4862-5.4-2</code></a> Duplicate Address Detection MUST NOT be performed on anycast addresses (§5.4)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel holds anycast addresses apart from unicast ones (net/ipv6/anycast.c) and starts DAD only for a unicast inet6_ifaddr (linux:CONFIG_IPV6), and ze adds addresses through netlink as unicast only; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress, and no test shows what VPP does for an anycast address</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4-5"><code>RFC4862-5.4-5</code></a> Note that there are implementations deployed that only perform Duplicate Address Detection for the link-local address and skip the test for the global address that uses the same interface identifier as that of the link-local address. Whereas this document does not invalidate such implementations, this kind of &#34;optimization&#34; is NOT RECOMMENDED, and new implementations MUST NOT do that optimization. (§5.4)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel starts DAD for each address it creates, a global address that shares the link-local interface identifier included (net/ipv6/addrconf.c addrconf_dad_begin, linux:CONFIG_IPV6), with no link-local-only shortcut; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, and no test shows VPP tests any address</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4.1-1"><code>RFC4862-5.4.1-1</code></a> A node MUST silently discard any Neighbor Solicitation or Advertisement message that does not pass the validity checks specified in [RFC4861] (§5.4.1)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c, linux:CONFIG_IPV6) drop a Neighbor Solicitation or Advertisement that fails the RFC 4861 validity checks before it can affect a tentative address; no test covers it. The VPP half is unverified: on iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) VPP&#39;s own neighbor discovery receives these messages, and no test shows it discards an invalid one</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4.2-1"><code>RFC4862-5.4.2-1</code></a> Before sending a Neighbor Solicitation, an interface MUST join the all-nodes multicast address and the solicited-node multicast address of the tentative address (§5.4.2)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel joins the all-nodes group when it brings IPv6 up on the device, and addrconf_dad_begin joins the tentative address&#39;s solicited-node group (addrconf_join_solict, net/ipv6/addrconf.c, linux:CONFIG_IPV6) before addrconf_dad_work sends the first solicitation; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so nothing shows VPP joins these groups before any solicitation</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4.2-4"><code>RFC4862-5.4.2-4</code></a> In order to improve the robustness of the Duplicate Address Detection algorithm, an interface MUST receive and process datagrams sent to the all-nodes multicast address or solicited-node multicast address of the tentative address during the delay period. (§5.4.2)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: once addrconf_dad_begin has joined the groups (net/ipv6/addrconf.c, linux:CONFIG_IPV6), the kernel&#39;s ndisc_recv_ns and ndisc_recv_na (net/ipv6/ndisc.c) process datagrams to them during the delay and check them against the tentative address; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) runs no DAD for the addresses internal/plugins/iface/vpp/ifacevpp.go::AddAddress installs, and no test shows VPP processes these datagrams for a tentative address</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4.3-1"><code>RFC4862-5.4.3-1</code></a> In all cases, a node MUST NOT respond to a Neighbor Solicitation for a tentative address (§5.4.3)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s ndisc_recv_ns (net/ipv6/ndisc.c, linux:CONFIG_IPV6) never answers a solicitation for a tentative address; it runs addrconf_dad_failure or drops the solicitation instead; no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no tentative state, so VPP answers a solicitation for an address that was never tested, and no test covers it</td>
+</tr>
+<tr><td><a href="#rfc4862-5.4.5-1"><code>RFC4862-5.4.5-1</code></a> A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface (§5.4.5)</td>
+<td>{gap}, no test</td>
+<td>a gap in proof on one of the two interface backends. The Linux path is the verified half: the kernel&#39;s addrconf_dad_failure (net/ipv6/addrconf.c, linux:CONFIG_IPV6) marks a duplicate tentative address IFA_F_DADFAILED and never makes it usable, and ze reads that state through netlink (internal/plugins/iface/netlink/show_linux.go); no test covers it. The VPP half is unverified: iface-vpp (internal/plugins/iface/vpp/register.go, ze_vpp feature gate) installs addresses through internal/plugins/iface/vpp/ifacevpp.go::AddAddress with no DAD step, so a duplicate address is assigned, and no test covers it</td>
+</tr>
+<tr><td><a href="#rfc4862-5.5-2"><code>RFC4862-5.5-2</code></a> However, the processing described below MUST be enabled by default. (§5.5)</td>
+<td>{gap}, no test</td>
+<td>unmet on the VPP interface backend, where no Router Advertisement processing runs: the autoconf and accept-ra leaves carry ze:backend kernel (internal/component/iface/yang/ze-iface-conf.yang), internal/plugins/iface/vpp configures no address autoconfiguration, and no advertisement reaches the Linux Control Plane tap. On Linux the requirement is met by the kernel defaults when ze writes nothing: internal/component/iface/config.go::parseIPv6Settings sets AcceptRA and Autoconf only when their leaves are present, internal/component/iface/config_sysctl.go::applySysctl writes net.ipv6.conf.&lt;if&gt;.accept_ra and autoconf only when they are set, and no code applies the YANG default 0 of accept-ra to unit ipv6 (docs/architecture/config/syntax.md, &#34;YANG Defaults Do Not Reach a Config On Their Own&#34;), so the kernel defaults accept_ra = 1 and autoconf = 1 (net/ipv6/addrconf.c, ipv6_devconf and ipv6_devconf_dflt, linux:CONFIG_IPV6) stay in force. The kernel honours accept_ra = 1 only while forwarding is off (include/net/ipv6.h::ipv6_accept_ra), and internal/plugins/fib/kernel/fibkernel.go::emitForwardingDefaults sets net.ipv6.conf.all.forwarding to 1, so with fib-kernel loaded the processing runs only where the operator writes accept-ra 2. A test is owed that ze writes no accept_ra for an unset leaf</td>
+</tr>
+<tr><td><a href="#rfc4862-5.5.4-7"><code>RFC4862-5.5.4-7</code></a> An invalid address MUST NOT be used as a source address in outgoing communications (§5.5.4)</td>
+<td>{gap}, demonstrated by internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go::TestRFC4862ExpiredAddressAsSource</td>
+<td>Linux never chooses an expired address for a new flow and refuses to bind a new socket to it, but a socket bound while the address was valid goes on sending from it, because udpv6_sendmsg (net/ipv6/udp.c) takes the bound source without checking that the interface still holds it (docs/architecture/linux-limitations.md, LL-IPV6-BOUND-SOURCE-OUTLIVES-ADDRESS); internal/component/iface/config_sysctl.go::applySysctl writes the autoconf and accept-ra leaves under which the kernel forms addresses with lifetimes, and nothing in Ze stops the send; Ze would have to drop locally generated IPv6 packets whose source is no local address, except the unspecified address and the sources a transparent socket sets on purpose, owned by plan/post-release/features/spec-iface-ipv6-expired-source-and-p2p-return.md. VPP holds no address lifetime (internal/plugins/iface/vpp/ifacevpp.go::AddAddress carries none), so no address becomes invalid there</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc4862-5.1-1"><code>RFC4862-5.1-1</code></a></h3>
+<p>A node MUST allow the following autoconfiguration-related variable to be configured by system management for each multicast-capable interface: DupAddrDetectTransmits The number of consecutive Neighbor Solicitation messages sent while performing Duplicate Address Detection on a tentative address. (§5.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.1-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4-1"><code>RFC4862-5.4-1</code></a></h3>
+<p>Duplicate Address Detection MUST be performed on all unicast addresses prior to assigning them to an interface, regardless of whether they are obtained through stateless autoconfiguration, DHCPv6, or manual configuration (§5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4-2"><code>RFC4862-5.4-2</code></a></h3>
+<p>Duplicate Address Detection MUST NOT be performed on anycast addresses (§5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4-2, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4-5"><code>RFC4862-5.4-5</code></a></h3>
+<p>Note that there are implementations deployed that only perform Duplicate Address Detection for the link-local address and skip the test for the global address that uses the same interface identifier as that of the link-local address. Whereas this document does not invalidate such implementations, this kind of &#34;optimization&#34; is NOT RECOMMENDED, and new implementations MUST NOT do that optimization. (§5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4-5, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4.1-1"><code>RFC4862-5.4.1-1</code></a></h3>
+<p>A node MUST silently discard any Neighbor Solicitation or Advertisement message that does not pass the validity checks specified in [RFC4861] (§5.4.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4.1-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4.2-1"><code>RFC4862-5.4.2-1</code></a></h3>
+<p>Before sending a Neighbor Solicitation, an interface MUST join the all-nodes multicast address and the solicited-node multicast address of the tentative address (§5.4.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4.2-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4.2-4"><code>RFC4862-5.4.2-4</code></a></h3>
+<p>In order to improve the robustness of the Duplicate Address Detection algorithm, an interface MUST receive and process datagrams sent to the all-nodes multicast address or solicited-node multicast address of the tentative address during the delay period. (§5.4.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4.2-4, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4.3-1"><code>RFC4862-5.4.3-1</code></a></h3>
+<p>In all cases, a node MUST NOT respond to a Neighbor Solicitation for a tentative address (§5.4.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4.3-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.4.5-1"><code>RFC4862-5.4.5-1</code></a></h3>
+<p>A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface (§5.4.5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.4.5-1, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.5-2"><code>RFC4862-5.5-2</code></a></h3>
+<p>However, the processing described below MUST be enabled by default. (§5.5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.5-2, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.5.3-2"><code>RFC4862-5.5.3-2</code></a></h3>
+<p>If the sum of the prefix length and interface identifier length does not equal 128 bits, the Prefix Information option MUST be ignored (§5.5.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L57" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862PrefixLengthMustFitIdentifier</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4862-5.5.4-3"><code>RFC4862-5.5.4-3</code></a></h3>
+<p>IP and higher layers (e.g., TCP, UDP) MUST continue to accept and process datagrams destined to a deprecated address as normal (§5.5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L81" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4862-5.5.4-5"><code>RFC4862-5.5.4-5</code></a></h3>
+<p>An implementation MAY prevent any new communication from using a deprecated address, but system management MUST have the ability to disable such a facility (§5.5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L82" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4862-5.5.4-6"><code>RFC4862-5.5.4-6</code></a></h3>
+<p>An implementation MAY prevent any new communication from using a deprecated address, but system management MUST have the ability to disable such a facility, and the facility MUST be disabled by default. (§5.5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L83" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862DeprecatedAddressStillWorks</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc4862-5.5.4-7"><code>RFC4862-5.5.4-7</code></a></h3>
+<p>An invalid address MUST NOT be used as a source address in outgoing communications (§5.5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC4862-5.5.4-7, so there is no linked test.</p>
+<h3><a href="#rfc4862-5.5.4-8"><code>RFC4862-5.5.4-8</code></a></h3>
+<p>An invalid address MUST NOT be used as a source address in outgoing communications and MUST NOT be recognized as a destination on a receiving interface. (§5.5.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go#L174" title="internal/component/iface/rfc4862_address_lifetime_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4862ExpiredAddress</code></a></td>
+<td>unit/verify</td>
+<td>not verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-21</td>
+</tr>
+<tr><td>Register</td>
+<td>prose</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc4862.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>d3b85654e334cbd7</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc4862.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>14</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>18</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>2.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>4.1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.3</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4</code></td>
+<td>not stated</td>
+<td>5</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4.1</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4.2</code></td>
+<td>not stated</td>
+<td>3</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4.3</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4.4</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.4.5</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.5</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.5.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.5.2</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.5.3</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.5.4</code></td>
+<td>Four sites</td>
+<td>4</td>
+<td>reviewed</td>
+<td>Four sites. Two of them carry two independent obligations each and a site maps to one id. Site 5.5.4:3 maps to RFC4862-5.5.4-5 (management MUST be able to disable the facility) and its second clause, &#34;and the facility MUST be disabled by default&#34;, is RFC4862-5.5.4-6. Site 5.5.4:4 maps to RFC4862-5.5.4-7 (MUST NOT be used as a source address) and its second clause, &#34;and MUST NOT be recognized as a destination on a receiving interface&#34;, is RFC4862-5.5.4-8.</td>
+</tr>
+<tr><td><code>5.6</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>5.7</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>7</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>8.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>A</code></td>
+<td>not stated</td>
+<td>2</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>B</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+<tr><td><code>C</code></td>
+<td>not stated</td>
+<td>1</td>
+<td>reviewed</td>
+<td>not stated</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>2:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 2 is Terminology; the sentence is part of the definition of an address lifetime and carries no RFC 2119 keyword.</td>
+<td>The valid lifetime must be greater than or equal to the preferred lifetime.</td>
+</tr>
+<tr><td><code>2:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Terminology note reconciling this document&#39;s definitions with RFC 4291; descriptive, no RFC 2119 keyword.</td>
+<td>Note that the address architecture [RFC4291] also defines the length of the interface identifiers for some set of addresses, but the two sets of definitions must be consistent.</td>
+</tr>
+<tr><td><code>3:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 3 is Design Goals; the bullet states a goal for the mechanism, not an obligation on an implementation.</td>
+<td>o Manual configuration of individual machines before connecting them to the network should not be required.</td>
+</tr>
+<tr><td><code>3:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 3 Design Goals; the sentence motivates the need for router advertisements and states no implementation obligation.</td>
+<td>In order to generate global addresses, hosts must determine the prefixes that identify the subnets to which they attach.</td>
+</tr>
+<tr><td><code>4:1</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Section 4 is the Protocol Overview; this sentence restates the Duplicate Address Detection obligation Section 5.4 states normatively.</td>
+<td>Before the link-local address can be assigned to an interface and used, however, a node must attempt to verify that this &#34;tentative&#34; address is not already in use by another node on the link.</td>
+</tr>
+<tr><td><code>4:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 4 Protocol Overview; indicative prose describing the outcome of a link-local DAD failure, with no RFC 2119 keyword.</td>
+<td>If a node determines that its tentative link-local address is not unique, autoconfiguration stops and manual configuration of the interface is required.</td>
+</tr>
+<tr><td><code>4.1:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 4.1 discusses site renumbering; the sentence explains why addresses stay stable during a packet exchange and binds no implementation.</td>
+<td>Even when applications use UDP as a transport protocol, addresses must generally remain the same during a packet exchange.</td>
+</tr>
+<tr><td><code>5.3:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Indicative outcome prose with no RFC 2119 keyword: it states that autoconfiguration fails, and Section 2.1 confines this document&#39;s keywords to the normative statements.</td>
+<td>If the sum of the link-local prefix length and N is larger than 128, autoconfiguration fails and manual configuration is required.</td>
+</tr>
+<tr><td><code>5.4:4</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>The sentence explains tentative-address packet handling that Section 5.4.2 states normatively as the MUST receive-and-process obligation.</td>
+<td>That is, the interface must accept Neighbor Solicitation and Advertisement messages containing the tentative address in the Target Address field, but processes such packets differently from those whose Target Address matches an address assigned to the interface.</td>
+</tr>
+<tr><td><code>5.4:5</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>&#34;It should also be noted that&#34; reintroduces the Section 5.4 DAD-before-assignment MUST already mapped.</td>
+<td>It should also be noted that Duplicate Address Detection must be performed prior to assigning an address to an interface in order to prevent multiple nodes from using the same address simultaneously.</td>
+</tr>
+<tr><td><code>5.4.2:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Explanatory note about why an MLD report is sent; it describes the purpose of a message RFC 4861 and RFC 2710 require, not an obligation of this document.</td>
+<td>In the case of Duplicate Address Detection, the MLD report message is required in order to inform MLD- snooping switches, rather than routers, to forward multicast packets.</td>
+</tr>
+<tr><td><code>5.5.2:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 5.5.2 explains the consequence of having no Router Advertisement; descriptive prose about operator action, no RFC 2119 keyword.</td>
+<td>In this case, the forwarding node&#39;s address must be manually configured in hosts to be able to send packets off-link, since the only mechanism to configure the default router&#39;s address automatically is the one using Router Advertisements.</td>
+</tr>
+<tr><td><code>5.5.4:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>An example illustrating the preceding SHOULD about deprecated source addresses; the sentence gives the reason for the SHOULD and states no separate obligation.</td>
+<td>For example, if an application explicitly specifies that the protocol stack use a deprecated address as a source address, the protocol stack must accept that; the application might request it because that IP address is used in higher-level communication and there might be a requirement that the multiple connections in such a grouping use the same pair of IP addresses.</td>
+</tr>
+<tr><td><code>5.7:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Section 5.7 describes an optional stable-storage extension (&#34;An implementation that has stable storage may want to retain addresses in the storage&#34;) and the sentence opens &#34;it should also be noted that&#34;; it is advisory, and the section closes &#34;Further details on this kind of extension are beyond the scope of this document.&#34;</td>
+<td>When this technique is used, it should also be noted that the expiration times of the preferred and valid lifetimes must be retained, in order to prevent the use of an address after it has become deprecated or invalid.</td>
+</tr>
+<tr><td><code>A:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Appendix A is informational: it discusses loopback suppression and DAD interaction and states no obligation.</td>
+<td>o If a node performing Duplicate Address Detection discards received packets that have the same source link-layer address as the receiving interface, it will also discard packets from other nodes that also use the same link-layer address, including Neighbor Advertisement and Neighbor Solicitation messages required to make Duplicate Address Detection work correctly.</td>
+</tr>
+<tr><td><code>A:2</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Appendix A informational discussion of multicast loopback semantics; no RFC 2119 keyword and no obligation of this document.</td>
+<td>Thus, to perform Duplicate Address Detection correctly in the case where two interfaces are using the same link-layer address, an implementation must have a good understanding of the interface&#39;s multicast loopback semantics, and the interface cannot discard received packets simply because the source link-layer address is the same as the interface&#39;s.</td>
+</tr>
+<tr><td><code>B:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>Appendix B is the change log against RFC 2462; it describes an editorial clarification, not an obligation.</td>
+<td>o Clarified wording in Section 5.5.4 to make clear that all upper layer protocols must process (i.e., send and receive) packets sent to deprecated addresses.</td>
+</tr>
+<tr><td><code>C:1</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>IETF IPR boilerplate.</td>
+<td>The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights that may cover technology that may be required to implement this standard.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 4862, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 22 December 2026 05:39 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -82,7 +82,7 @@ A missing check and an implementation gap leave different kinds of uncertainty f
 
 Leaving a known gap undisclosed moves the risk to the operator, who may discover the limitation only when trying to use the feature. Naming the missing behaviour gives them a chance to assess it before depending on Ze in their network.
 
-Ze's [public RFC reports](../../quality/rfc-compliance/rfc4271/) publish requirement rows alongside stored reviews and fault-detection records. Someone considering Ze can examine what has been claimed, which tests are cited and what evidence accompanies them. These remain Ze's own records, with no IETF certification, and publishing them does not turn incomplete verification into a guarantee.
+Ze's [public RFC reports](../../release/master/quality/rfc-compliance/rfc4271/) publish requirement rows alongside stored reviews and fault-detection records. Someone considering Ze can examine what has been claimed, which tests are cited and what evidence accompanies them. These remain Ze's own records, with no IETF certification, and publishing them does not turn incomplete verification into a guarantee.
 
 Where a test is listed without a recorded fault-detection result, we have not yet established that it catches the mistake it is meant to detect. Where the requirement list has not been checked against the RFC, we may also have missed obligations entirely. Publishing those gaps makes clear what still needs checking before we can claim coverage.
 

@@ -1,0 +1,2007 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>RFC 3579 requirements and tests - Ze</title>
+        <meta name="description" content="RFC 3579: RADIUS (Remote Authentication Dial In User Service) Support For Extensible Authentication Protocol (EAP). 31 mandatory requirements included in automatic checks, 14 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:title" content="RFC 3579 requirements and tests - Ze" />
+        <meta property="og:description" content="RFC 3579: RADIUS (Remote Authentication Dial In User Service) Support For Extensible Authentication Protocol (EAP). 31 mandatory requirements included in automatic checks, 14 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="RFC 3579 requirements and tests - Ze" />
+        <meta name="twitter:description" content="RFC 3579: RADIUS (Remote Authentication Dial In User Service) Support For Extensible Authentication Protocol (EAP). 31 mandatory requirements included in automatic checks, 14 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/quality/rfc-compliance/rfc3579/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/quality/rfc-compliance/rfc3579/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labeledby="rfc-detail-title" class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">RADIUS/EAP</span>
+    <h1 id="rfc-detail-title">RFC 3579 - RADIUS (Remote Authentication Dial In User Service) Support For Extensible Authentication Protocol (EAP)</h1>
+    <p>Every requirement listed for RFC 3579, the tests linked to it, and their recorded reviews. This summary is included in the automatic compliance check, ./le rfc check.</p>
+</div>
+<style>
+.rfc-table-wrap { overflow-x: auto; }
+.rfc-id-list { margin: .6rem 0; line-height: 1.9; }
+.rfc-verdict { margin: 1rem 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-verdict p { margin: 0 0 .4rem; color: var(--muted); }
+.rfc-verdict p:last-child { margin-bottom: 0; }
+.rfc-verdict span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-verdict strong { display: block; margin: .2rem 0 .5rem; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1; color: var(--text); }
+.rfc-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0 .8rem; }
+.rfc-card { display: block; border-radius: 18px; padding: 1rem 1.1rem; background: var(--panel-strong); border: 1px solid var(--line); box-shadow: 0 1rem 2rem -1.6rem var(--shadow); }
+.rfc-card span { display: block; color: var(--muted); font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rfc-card strong { display: block; margin: .3rem 0 .15rem; font-size: clamp(1.75rem, 4vw, 2.55rem); line-height: 1; color: var(--text); }
+.rfc-card b { display: block; margin: 0; color: var(--text); font-size: .9rem; font-weight: 700; }
+.rfc-card p { margin: .5rem 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.rfc-card.rfc-total-card { grid-column: 1 / -1; display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+.rfc-card.rfc-total-card span, .rfc-card.rfc-total-card strong, .rfc-card.rfc-total-card b { grid-column: 1; }
+.rfc-card.rfc-total-card p { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+@media (max-width: 760px) {
+  .rfc-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .rfc-card.rfc-total-card { display: block; }
+  .rfc-card.rfc-total-card p { margin: .5rem 0 0; }
+}
+.rfc-ok { border-left: 7px solid var(--green); }
+.rfc-neutral { border-left: 7px solid var(--line-strong); }
+.rfc-warn { border-left: 7px solid var(--amber); }
+.rfc-bad { border-left: 7px solid var(--danger-deep); }
+.rfc-card.rfc-total-card { background: var(--bg-soft); border: 1px solid var(--line-strong); box-shadow: none; }
+.rfc-tape { display: flex; height: 1.5rem; margin: 1rem 0 .8rem; overflow: hidden; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); box-shadow: inset 0 0 0 1px rgba(255,255,255,.75); }
+.rfc-tape span { width: var(--w); min-width: 0; display: block; }
+.rfc-tape-key { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 1.4rem; padding: 0; list-style: none; font-size: .92rem; }
+.rfc-tape-key li { display: flex; align-items: center; gap: .45rem; }
+.rfc-swatch { display: inline-block; width: .85rem; height: .85rem; border-radius: .25rem; border: 1px solid var(--line-strong); vertical-align: -.1rem; }
+.rfc-tape-both_polarities { background: var(--teal-chip); }
+.rfc-tape-single_polarity { background: var(--sky-chip); }
+.rfc-tape-not_applicable { background: var(--grape-chip); }
+.rfc-tape-feature_declined { background: var(--pink-chip); }
+.rfc-tape-lower_layer { background: var(--mint-chip); }
+.rfc-tape-linux_limit { background: var(--muted); }
+.rfc-tape-rollup { background: var(--tangerine-chip); }
+.rfc-tape-gap { background: var(--gold-chip); }
+.rfc-tape-partial-scope { background: var(--danger-deep); }
+.rfc-tape-one_polarity_unexcused { background: var(--amber); }
+.rfc-tape-missing_unexcused { background: var(--danger-deep); }
+.rfc-swatch.rfc-ok { background: var(--green); }
+.rfc-swatch.rfc-neutral { background: var(--line-strong); }
+.rfc-swatch.rfc-warn { background: var(--amber); }
+.rfc-swatch.rfc-bad { background: var(--danger-deep); }
+.rfc-swatch.rfc-total-card { background: var(--bg-soft); }
+.rfc-total td { border-top: 2px solid var(--line-strong); }
+.rfc-prose { max-width: 46rem; }
+ul.rfc-prose { margin: .5rem 0 1rem; padding-left: 1.2rem; }
+ul.rfc-prose li { margin: .35rem 0; line-height: 1.6; }
+p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
+.rfc-fold { margin: .6rem 0; }
+.rfc-fold > summary { cursor: pointer; font-weight: 700; }
+.rfc-span > td { padding-bottom: .2rem; border-bottom: 0; }
+.rfc-table td:first-child { font-weight: 400; }
+.rfc-table .rfc-span > td { padding-top: .9rem; }
+.rfc-subject-id { white-space: nowrap; vertical-align: top; }
+.rfc-subject { display: block; max-width: 52rem; }
+.rfc-tests { display: grid; gap: .15rem .8rem; }
+.rfc-tests-row { display: grid; grid-template-columns: 5rem 9.5rem minmax(0, 1fr); gap: .8rem; align-items: baseline; }
+.rfc-tests-row > span:first-child { color: var(--muted); font-size: .88rem; }
+.rfc-mark { margin: .45rem 0 0; color: var(--muted); max-width: 52rem; }
+@media (max-width: 760px) {
+  .rfc-tests-row { grid-template-columns: 1fr; gap: 0; padding-bottom: .35rem; }
+}
+.rfc-text > summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.rfc-text > p { margin: .35rem 0 0; max-width: 44rem; }
+.rfc-note-box { margin: 1rem 0; padding: 1rem 1.2rem; border-radius: 16px; background: var(--gold-tint); border: 1px solid var(--gold-chip); }
+.rfc-note-box h3 { margin-top: 0; }
+.rfc-note-box ul { margin-bottom: 0; }
+.rfc-check-ok strong { color: var(--green); }
+.rfc-check-bad strong { color: var(--danger-deep); }
+</style>
+<section><h2>Overview</h2>
+<h3>Positive</h3>
+<p>what Ze has</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>17</strong><b>of 31 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 31 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 31 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
+<article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 31 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>46</strong><b>46 of 48 tests linked to requirements, 0 with no fault record, 2 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test, its stated claim, and the relevant code are checked against the saved record for changes; the deliberate fault is not run again. Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault, unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+</div>
+<h3>Negative</h3>
+<p>what Ze owes</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>14</strong><b>of 31 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>18</strong><b>of 31 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+</div>
+<h3>Neutral</h3>
+<p>measures that are neither good news nor bad</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 31 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
+<article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 31 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 31 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 31 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
+<article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 31 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
+</div>
+<h3>Totals</h3>
+<p>what the cards above are counted against</p>
+<div class="rfc-card-grid reveal">
+<article class="rfc-card rfc-total-card"><span>Mandatory requirements (MUST level)</span><strong>31</strong><b>of 61 requirements this summary lists, at all levels</b><p>The RFC&#39;s MUST, MUST NOT, SHALL, SHALL NOT and REQUIRED requirements included in the automatic checks: the compliance check (./le rfc check) holds Ze to each of them. This is the total being assessed; the counts above show the recorded status of those requirements.</p></article>
+</div>
+<p>The 9 counts marked as a part above are the whole of the 31 mandatory requirements: they add up to 31. Tests shown to detect a fault counts individual tests rather than requirements, so its count is separate.</p>
+<details class="rfc-fold"><summary>How to read the colors</summary>
+<p>A color names what the measure MEANS, not how well Ze scores on it. Green is a good outcome at any value, red is a bad one, and neither a population nor a scope count is an outcome, so both take no color. The number under the label is what says how far Ze has got. An outlined card with no colored edge, under Totals, is a total the other cards are counted against, not a measure.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Card</th><th>Tone here</th><th>Why that color</th></tr></thead>
+<tbody>
+<tr><td>Out of scope</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Tested both ways</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: a test pair is the outcome this gate exists to produce, and the count under the label is what says how far Ze has got</td>
+</tr>
+<tr><td>One polarity plus reason</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: where no counter-case exists, one polarity IS the complete answer, and a recorded reason is what the gate demands beside it</td>
+</tr>
+<tr><td>One polarity, unexcused</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: one test direction is missing without a recorded reason</td>
+</tr>
+<tr><td>Partial test coverage</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at zero, RED above it: testing one clause does not verify the whole requirement</td>
+</tr>
+<tr><td>Declared gap or no test</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>green at zero, RED above it: a binding obligation that nothing shows Ze meets is owed, whether or not a reason is stated</td>
+</tr>
+<tr><td>Not applicable</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation that never bound Ze is neither an achievement nor a failure, and counting it either way would be a claim</td>
+</tr>
+<tr><td>Met below Ze</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation met below Ze is neither a test Ze wrote nor work Ze owes, and the two green counts above are what says how much Ze&#39;s own tests verify</td>
+</tr>
+<tr><td>Optional feature declined</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC&#39;s own status row, as an implementation gap a later scope decision can revisit</td>
+</tr>
+<tr><td>Linux cannot do this</td>
+<td><span class="rfc-swatch rfc-neutral"></span> neutral</td>
+<td>neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption</td>
+</tr>
+<tr><td>Tests shown to detect a fault</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
+<td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
+</tr>
+<tr><td>Audit verdicts</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td><span class="rfc-swatch rfc-total-card"></span> outlined</td>
+<td>outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad</td>
+</tr>
+</tbody>
+</table>
+</div>
+</details>
+</section>
+<section><h2>At a glance</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Public row</td>
+<td>RADIUS/EAP</td>
+</tr>
+<tr><td>Automatic checks</td>
+<td>Included</td>
+</tr>
+<tr><td>Requirements</td>
+<td>61</td>
+</tr>
+<tr><td>Mandatory requirements (MUST level)</td>
+<td>31</td>
+</tr>
+<tr><td>Not applicable, so out of scope</td>
+<td>0</td>
+</tr>
+<tr><td>Declared gaps</td>
+<td>14</td>
+</tr>
+<tr><td>Declared gaps a test demonstrates</td>
+<td>0</td>
+</tr>
+<tr><td>Mandatory requirements with no test and no annotation</td>
+<td>0</td>
+</tr>
+<tr><td>Nightly-only evidence</td>
+<td>0</td>
+</tr>
+<tr><td>Test tags</td>
+<td>48</td>
+</tr>
+<tr><td>Tests linked to requirements</td>
+<td>48</td>
+</tr>
+<tr><td>Recorded audit verdicts</td>
+<td>18</td>
+</tr>
+<tr><td>Fault test records</td>
+<td>48</td>
+</tr>
+<tr><td>Summary</td>
+<td><code>standards/rfc/short/rfc3579.md</code></td>
+</tr>
+<tr><td>Requirement table</td>
+<td><code>standards/rfc/requirements/rfc3579.md</code></td>
+</tr>
+<tr><td>RFC text</td>
+<td><code>standards/rfc/full/rfc3579.txt</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Automatic checks</h2>
+<p>Included in automatic checks: RADIUS/EAP, ze in the NAS (RADIUS client) role: 31 MUST-level requirements. Ze runs the conversation this document describes, for operator login. `internal/component/radius/dict.go` declares EAP-Message at 79, `encodeRequest` (`internal/component/radius/client.go`) puts a Message-Authenticator first in every Access-Request and signs it with `SignMessageAuthenticator` (`internal/component/radius/packet.go`), and the EAP login loop in `internal/component/radius/authenticator_eap.go` answers each Access-Challenge instead of rejecting it. The obligations addressed to the RADIUS authentication server, to a RADIUS proxy and to a security server are excluded in `standards/rfc/extraction/rfc3579.json` as `binds-another-role`: ze binds an ephemeral UDP socket in `NewClient` and `(*Client).readLoop` dispatches a datagram only against a waiter `(*Client).Exchange` registered for its own outstanding request, so no Access-Request receive path exists anywhere in the tree.</p>
+</section>
+<section><h2>Published support status</h2>
+<p><strong>Area:</strong> RADIUS/EAP</p>
+<p><strong>Test verification:</strong> 17 of 31 MUST proven</p>
+<p><strong>Evidence:</strong> unit 17</p>
+<p><strong>Unmet:</strong> RFC3579-1-2, RFC3579-1.2-2, RFC3579-2.1-2, RFC3579-2.2-2, RFC3579-2.6.3-3, RFC3579-2.6.5-1, RFC3579-4.2-1, RFC3579-4.2-2, RFC3579-4.2-3, RFC3579-4.3.4-1, RFC3579-4.3.6-1, RFC3579-4.3.6-3, RFC3579-4.3.6-4, RFC3579-4.3.6-5</p>
+
+</section>
+<section><h2>Coverage</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
+<tbody>
+<tr><td>Positive and negative tests</td>
+<td><strong>17</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Annotated (including scoped evidence)</td>
+<td><strong>14</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Only a positive or negative test</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>No test and no annotation</td>
+<td><strong>0</strong></td>
+<td>one part of the mandatory requirements</td>
+</tr>
+<tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Evidence that runs nightly only</td>
+<td><strong>0</strong></td>
+<td>also counted in one of the groups above</td>
+</tr>
+<tr><td>Derived from other rows</td>
+<td><strong>0</strong></td>
+<td>excluded from the total: each summarizes the status of other requirements, which are already counted above</td>
+</tr>
+<tr class="rfc-total"><td><strong>Mandatory requirements (MUST level)</strong></td><td><strong>31</strong></td><td>every mandatory requirement appears in exactly one group above</td></tr>
+</tbody>
+</table>
+</div>
+<p class="rfc-id-list"><strong>Positive and negative tests (17):</strong> <a href="#rfc3579-1-1"><code>RFC3579-1-1</code></a>, <a href="#rfc3579-1.2-1"><code>RFC3579-1.2-1</code></a>, <a href="#rfc3579-2.1-1"><code>RFC3579-2.1-1</code></a>, <a href="#rfc3579-2.1-3"><code>RFC3579-2.1-3</code></a>, <a href="#rfc3579-2.2-1"><code>RFC3579-2.2-1</code></a>, <a href="#rfc3579-2.6.3-1"><code>RFC3579-2.6.3-1</code></a>, <a href="#rfc3579-2.6.3-2"><code>RFC3579-2.6.3-2</code></a>, <a href="#rfc3579-2.6.4-1"><code>RFC3579-2.6.4-1</code></a>, <a href="#rfc3579-3-1"><code>RFC3579-3-1</code></a>, <a href="#rfc3579-3.1-1"><code>RFC3579-3.1-1</code></a>, <a href="#rfc3579-3.1-2"><code>RFC3579-3.1-2</code></a>, <a href="#rfc3579-3.1-3"><code>RFC3579-3.1-3</code></a>, <a href="#rfc3579-3.1-4"><code>RFC3579-3.1-4</code></a>, <a href="#rfc3579-3.2-1"><code>RFC3579-3.2-1</code></a>, <a href="#rfc3579-3.3-1"><code>RFC3579-3.3-1</code></a>, <a href="#rfc3579-3.3-2"><code>RFC3579-3.3-2</code></a>, <a href="#rfc3579-4.3.6-2"><code>RFC3579-4.3.6-2</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (14):</strong> <a href="#rfc3579-1-2"><code>RFC3579-1-2</code></a>, <a href="#rfc3579-1.2-2"><code>RFC3579-1.2-2</code></a>, <a href="#rfc3579-2.1-2"><code>RFC3579-2.1-2</code></a>, <a href="#rfc3579-2.2-2"><code>RFC3579-2.2-2</code></a>, <a href="#rfc3579-2.6.3-3"><code>RFC3579-2.6.3-3</code></a>, <a href="#rfc3579-2.6.5-1"><code>RFC3579-2.6.5-1</code></a>, <a href="#rfc3579-4.2-1"><code>RFC3579-4.2-1</code></a>, <a href="#rfc3579-4.2-2"><code>RFC3579-4.2-2</code></a>, <a href="#rfc3579-4.2-3"><code>RFC3579-4.2-3</code></a>, <a href="#rfc3579-4.3.4-1"><code>RFC3579-4.3.4-1</code></a>, <a href="#rfc3579-4.3.6-1"><code>RFC3579-4.3.6-1</code></a>, <a href="#rfc3579-4.3.6-3"><code>RFC3579-4.3.6-3</code></a>, <a href="#rfc3579-4.3.6-4"><code>RFC3579-4.3.6-4</code></a>, <a href="#rfc3579-4.3.6-5"><code>RFC3579-4.3.6-5</code></a></p>
+</section>
+<section><h2>Figures</h2>
+<p><strong>MUST bar</strong></p>
+<div data-ze-rfc-bar="rfc3579:must">Ze verified 17, Not built 14</div>
+<p><strong>Overview bar</strong></p>
+<div data-ze-rfc-bar="rfc3579:overview">Ze MUST verified 17, SHOULD verified 2, Not assessed 28, Not built 14</div>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Figure</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>RFCs</td>
+<td><span data-ze-rfc="rfc3579:rfcs">1</span></td>
+</tr>
+<tr><td>Requirements not reviewed</td>
+<td><span data-ze-rfc="rfc3579:not-walked">0</span></td>
+</tr>
+<tr><td>Mandatory requirements complete</td>
+<td><span data-ze-rfc="rfc3579:register">not complete</span></td>
+</tr>
+<tr><td>MUST rows</td>
+<td><span data-ze-rfc="rfc3579:must.total">31</span></td>
+</tr>
+<tr><td>MUST rows kept (the MUST bar)</td>
+<td><span data-ze-rfc="rfc3579:must.kept">31</span></td>
+</tr>
+<tr><td>Ze verified</td>
+<td><span data-ze-rfc="rfc3579:must.ze-proven">17</span></td>
+</tr>
+<tr><td>OS verified</td>
+<td><span data-ze-rfc="rfc3579:must.os-verified">0</span></td>
+</tr>
+<tr><td>Tests awaiting verification</td>
+<td><span data-ze-rfc="rfc3579:must.proof-pending">0</span></td>
+</tr>
+<tr><td>OS testing gap</td>
+<td><span data-ze-rfc="rfc3579:must.os-gap">0</span></td>
+</tr>
+<tr><td>Exclusion unchecked</td>
+<td><span data-ze-rfc="rfc3579:must.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>Not assessed</td>
+<td><span data-ze-rfc="rfc3579:must.not-assessed">0</span></td>
+</tr>
+<tr><td>Not built</td>
+<td><span data-ze-rfc="rfc3579:must.not-built">14</span></td>
+</tr>
+<tr><td>MUST rows not owed</td>
+<td><span data-ze-rfc="rfc3579:must.not-owed">0</span></td>
+</tr>
+<tr><td>MUST not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc3579:must.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>MUST not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc3579:must.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>MUST not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc3579:must.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD / MAY rows</td>
+<td><span data-ze-rfc="rfc3579:should.total">30</span></td>
+</tr>
+<tr><td>SHOULD verified</td>
+<td><span data-ze-rfc="rfc3579:should.proven">2</span></td>
+</tr>
+<tr><td>SHOULD OS verified</td>
+<td><span data-ze-rfc="rfc3579:should.os-verified">0</span></td>
+</tr>
+<tr><td>SHOULD OS testing gap</td>
+<td><span data-ze-rfc="rfc3579:should.os-gap">0</span></td>
+</tr>
+<tr><td>SHOULD not owed</td>
+<td><span data-ze-rfc="rfc3579:should.not-owed">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: feature-declined</td>
+<td><span data-ze-rfc="rfc3579:should.not-owed-by-kind.feature-declined">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: linux-limit</td>
+<td><span data-ze-rfc="rfc3579:should.not-owed-by-kind.linux-limit">0</span></td>
+</tr>
+<tr><td>SHOULD not owed: not-applicable</td>
+<td><span data-ze-rfc="rfc3579:should.not-owed-by-kind.not-applicable">0</span></td>
+</tr>
+<tr><td>SHOULD tests awaiting verification</td>
+<td><span data-ze-rfc="rfc3579:should.proof-pending">0</span></td>
+</tr>
+<tr><td>SHOULD exclusion unchecked</td>
+<td><span data-ze-rfc="rfc3579:should.exclusion-unchecked">0</span></td>
+</tr>
+<tr><td>SHOULD not assessed</td>
+<td><span data-ze-rfc="rfc3579:should.not-assessed">28</span></td>
+</tr>
+<tr><td>SHOULD not built</td>
+<td><span data-ze-rfc="rfc3579:should.not-built">0</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze&#39;s own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.</p>
+
+</section>
+<section><h2>Requirements</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>Level</th><th>Section</th><th>Tests</th></tr></thead>
+<tbody>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-1-1">RFC3579-1-1</code></td><td colspan="3"><span class="rfc-subject">This implies that a NAS that is unable to offer EAP service MUST NOT implement the RADIUS attributes for EAP. (§1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>1 - Introduction</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L110" title="internal/component/radius/rfc2869_unoffered_service_attributes_test.go" target="_blank" rel="noopener"><code>TestRFC2869DictionaryCoversTheServicesZeOffers</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L558" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC3579EAPAttributesServeALiveEAPMethod</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L150" title="internal/component/radius/rfc2869_unoffered_service_attributes_test.go" target="_blank" rel="noopener"><code>TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go#L105" title="internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go" target="_blank" rel="noopener"><code>TestRFC3579SubscriberNASRefusesEAPMessage</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-1-2">RFC3579-1-2</code></td><td colspan="3"><span class="rfc-subject">A NAS MUST treat a RADIUS Access-Accept requesting an unavailable service as an Access-Reject instead. (§1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>1 - Introduction</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> `(*radiusAuthenticator).result` rejects an Access-Accept whose Service-Type is not Login-User (`AcceptedServiceType`, internal/component/radius/attr.go), which is the RFC 2865 form of this rule and covers the EAP path too, because authenticateEAPWith returns through that same function. What stays untested is this document&#39;s own form of the rule, an Accept concluding an EAP conversation ze could not run: `parseAuthMethod` refuses an unknown auth-method at config load, so ze only ever runs a method it offers and the branch has no input</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-1.2-1">RFC3579-1.2-1</code></td><td colspan="3"><span class="rfc-subject">This is interpreted to be a human readable string of characters, and MUST NOT affect operation of the protocol. (§1.2)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>1.2 - Terminology</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-1.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L367" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNotificationIsAnsweredAndLogged</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L404" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNotificationDoesNotSteerTheLogin</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-1.2-2">RFC3579-1.2-2</code></td><td colspan="3"><span class="rfc-subject">The message encoding MUST follow the UTF-8 transformation format [RFC2279]. (§1.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>1.2 - Terminology</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-1.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze now DECODES a displayable message -- `(*PeerSession).notificationResponse` (internal/core/eap/peer.go) carries the Type-2 Request&#39;s text out and `processEAPMessage` (internal/component/radius/authenticator_eap.go) logs it -- and encodes none. This sentence binds whoever encodes the message, and ze writes no Reply-Message and sends no Notification Request, so nothing here chooses an encoding to assert</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-1">RFC3579-2.1-1</code></td><td colspan="3"><span class="rfc-subject">Reception of a RADIUS Access-Reject packet MUST result in the NAS denying access to the authenticating peer. (§2.1, restated later in §2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L438" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRejectDeniesAccess</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L463" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-2">RFC3579-2.1-2</code></td><td colspan="3"><span class="rfc-subject">The NAS MUST NOT &#34;manufacture&#34; a Success or Failure packet as the result of a timeout. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> every EAP packet ze puts on the RADIUS wire came out of `(*eap.PeerSession).Process` (internal/core/eap/peer.go), and when no server answers in time the RADIUS client returns an error that ends the EAP login loop (internal/component/radius/authenticator_eap.go), so no branch manufactures a Success or Failure. The behaviour holds and no test tags it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-3">RFC3579-2.1-3</code></td><td colspan="3"><span class="rfc-subject">In order to permit non-EAP aware RADIUS proxies to forward the Access-Request packet, if the NAS initially sends an EAP-Request/Identity message to the peer, the NAS MUST copy the contents of the Type-Data field of the EAP-Response/Identity received from the peer into the User-Name attribute and MUST include the Type-Data field of the EAP-Response/Identity in the User-Name attribute in every subsequent Access-Request. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L76" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapUserNameIsThePeerIdentity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L111" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapUserNameRidesEverySubsequentRequest</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.2-1">RFC3579-2.2-1</code></td><td colspan="3"><span class="rfc-subject">While acting as a pass-through, the NAS MUST validate the EAP header fields (Code, Identifier, Length) prior to forwarding an EAP packet to or from the RADIUS server. (§2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.2 - Invalid Packets</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L36" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASForwardsTheCurrentIdentifierBothWays</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L154" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapReadsTheServerEAPHeaderFields</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L82" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASRefusesANonRequestCodeInAChallenge</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L112" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASRefusesAResponseOffTheCurrentIdentifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L192" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapRefusesAMalformedServerEAPHeader</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.2-2">RFC3579-2.2-2</code></td><td colspan="3"><span class="rfc-subject">If so, a new EAP-Response packet, if available, MUST be sent to the RADIUS server within an Access-Request, and the EAP-Message attribute(s) included within the Access-Challenge are silently discarded. (§2.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.2 - Invalid Packets</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze reads no Error-Cause attribute, so an Access-Challenge carrying 202 is answered like any other. The MUST is conditional -- &#34;If so&#34; refers to additional EAP-Response packets received matching the current Identifier -- and ze holds no such queue: it is its own peer, and `(*eap.PeerSession).Process` (internal/core/eap/peer.go) returns exactly one Response per Request. So the antecedent never holds and there is no second Response to send</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.3-1">RFC3579-2.6.3-1</code></td><td colspan="3"><span class="rfc-subject">The NAS MUST make its access control decision based solely on the RADIUS Packet Type (Access-Accept/Access-Reject). (§2.6.3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.6.3 - Conflicting Messages</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L622" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDecisionFollowsTheRadiusCode</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L900" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.3-2">RFC3579-2.6.3-2</code></td><td colspan="3"><span class="rfc-subject">The access control decision MUST NOT be based on the contents of the EAP packet encapsulated in one or more EAP-Message attributes, if present. (§2.6.3)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>2.6.3 - Conflicting Messages</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L904" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L625" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDecisionFollowsTheRadiusCode</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.3-3">RFC3579-2.6.3-3</code></td><td colspan="3"><span class="rfc-subject">Since the responsibility for avoiding conflicts lies with the RADIUS server, the NAS MUST NOT &#34;manufacture&#34; EAP packets in order to correct contradictory messages that it receives. (§2.6.3)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>2.6.3 - Conflicting Messages</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the EAP login loop (internal/component/radius/authenticator_eap.go) sends only what `(*eap.PeerSession).Process` returned, and on a contradictory reply it logs the peer&#39;s objection and drops it rather than correcting it. The behaviour holds and no test tags it</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.4-1">RFC3579-2.6.4-1</code></td><td colspan="3"><span class="rfc-subject">In order to ensure the correct processing of RADIUS packets, the NAS MUST first process the attributes, including the EAP-Message attribute(s), prior to processing the Accept/Reject indication. (§2.6.4)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>2.6.4 - Priority</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L232" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapProcessesTheEAPMessageBeforeTheCode</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L262" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapProcessesAnUnparseableEAPMessageBeforeTheCode</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.5-1">RFC3579-2.6.5-1</code></td><td colspan="3"><span class="rfc-subject">Reply-Message attribute(s) MUST NOT be included in any RADIUS message containing an EAP-Message attribute. (§2.6.5)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>2.6.5 - Displayable Messages</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.5-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> `eapCredential` (internal/component/radius/authenticator_eap.go) builds the EAP-Message run and the server&#39;s State; the Access-Request builder every admin login shares (internal/component/radius/authenticator.go) adds Service-Type, NAS-Identifier, User-Name, NAS-IP-Address and NAS-Port-Id; `encodeRequest` (internal/component/radius/client.go) adds the Message-Authenticator. None is Reply-Message, and no test tags the exclusion</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3-1">RFC3579-3-1</code></td><td colspan="3"><span class="rfc-subject">either NAS-Identifier, NAS-IP-Address or NAS-IPv6-Address attributes MUST be included. (§3)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3 - Attributes</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L294" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesTheNAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L335" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNamesTheNASWithoutASourceAddress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L588" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapWithNoNASIdentityIsNotSent</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-1">RFC3579-3.1-1</code></td><td colspan="3"><span class="rfc-subject">If multiple EAP-Message attributes are contained within an Access-Request or Access-Challenge packet, they MUST be in order and they MUST be consecutive attributes in the Access-Request or Access-Challenge packet. (§3.1)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L135" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageConcatenatesOnTheWayIn</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L51" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageSplitsAtTheAttributeLimit</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L95" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageKeepsTheRunConsecutive</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-2">RFC3579-3.1-2</code></td><td colspan="3"><span class="rfc-subject">Multiple EAP packets MUST NOT be encoded within EAP-Message attributes contained within a single Access-Challenge, Access-Accept, Access-Reject or Access-Request packet. (§3.1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L584" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapOneEAPPacketPerRadiusPacket</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L166" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageRefusesASecondRun</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-3">RFC3579-3.1-3</code></td><td colspan="3"><span class="rfc-subject">Therefore the Message-Authenticator attribute MUST be used to protect all Access-Request, Access-Challenge, Access-Accept, and Access-Reject packets containing an EAP-Message attribute. (§3.1, restated §3.2, §3.3 Note 1 and §4.3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L403" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L768" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestEAPRequestWithoutMessageAuthenticatorIsSigned</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-4">RFC3579-3.1-4</code></td><td colspan="3"><span class="rfc-subject">A NAS supporting the EAP-Message attribute MUST calculate the correct value of the Message-Authenticator and MUST silently discard the packet if it does not match the value sent. (§3.1, restated for any RADIUS client receiving an Access-Accept, Access-Reject or Access-Challenge at §3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L935" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapVerifiedChallengeIsAccepted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L512" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDiscardsUnauthenticatedChallenge</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.2-1">RFC3579-3.2-1</code></td><td colspan="3"><span class="rfc-subject">When present in an Access-Request packet, Message-Authenticator is an HMAC-MD5 [RFC2104] hash of the entire Access-Request packet, including Type, ID, Length and Authenticator, using the shared secret as the key, as follows. Message-Authenticator = HMAC-MD5 (Type, Identifier, Length, Request Authenticator, Attributes) When the message integrity check is calculated the signature string should be considered to be sixteen octets of zero. (§3.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>3.2 - Message-Authenticator</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L438" title="internal/component/radius/packet_test.go" target="_blank" rel="noopener"><code>TestSignMessageAuthenticatorMatchesRFC3579</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L472" title="internal/component/radius/packet_test.go" target="_blank" rel="noopener"><code>TestSignMessageAuthenticatorZeroesTheSignatureField</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.3-1">RFC3579-3.3-1</code></td><td colspan="3"><span class="rfc-subject">The EAP-Message and Message-Authenticator attributes specified in this document MUST NOT be present in an Accounting-Request. (§3.3)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.3 - Table of Attributes</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.3-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L727" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccountingRequestRefusesEAPAttributes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L724" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccountingRequestRefusesEAPAttributes</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.3-2">RFC3579-3.3-2</code></td><td colspan="3"><span class="rfc-subject">An Access-Request that contains either a User-Password or CHAP-Password or ARAP-Password or one or more EAP-Message attributes MUST NOT contain more than one type of those four attributes. (§3.3 Note 1)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>3.3 - Table of Attributes</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L1044" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRFC3579EachCredentialTypeAloneEncodes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L407" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L978" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccessRequestRefusesTwoCredentialTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_credential_types_test.go#L25" title="internal/component/radius/rfc3579_credential_types_test.go" target="_blank" rel="noopener"><code>TestRFC3579ARAPBesideEAPIsRefusedAtExchange</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-1">RFC3579-4.2-1</code></td><td colspan="3"><span class="rfc-subject">Where RADIUS is run over IPsec ESP with a non-null transform, the secret shared between the NAS and the RADIUS server MAY NOT be configured. In this case, a shared secret of zero length MUST be assumed. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> `ExtractConfig` (internal/component/radius/config.go) and `(*Client).exchange` (internal/component/radius/client.go) refuse an empty secret, so the zero-length case cannot be configured, even when an IPsec peer covers the RADIUS traffic</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-2">RFC3579-4.2-2</code></td><td colspan="3"><span class="rfc-subject">When IPsec ESP is used with RADIUS, per-packet authentication, integrity and replay protection MUST be used. 3DES-CBC MUST be supported as an encryption transform (§4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s IPsec supports 3DES-CBC for ESP and an operator can select RADIUS traffic with a traffic selector (internal/component/ike/ipsec/yang/ze-ipsec-conf.yang). The RADIUS client does not require or check such an SA, and no test covers RADIUS over IPsec</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-3">RFC3579-4.2-3</code></td><td colspan="3"><span class="rfc-subject">HMAC-SHA1-96 MUST be supported as an authentication transform. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> Ze&#39;s IPsec supports HMAC-SHA1-96 for ESP (`sha1`, internal/component/ike/crypto/transform.go). No test ties it to RADIUS traffic</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.4-1">RFC3579-4.3.4-1</code></td><td colspan="3"><span class="rfc-subject">Where RADIUS shared secrets are configured, the RADIUS shared secret used by a NAS supporting EAP MUST NOT be reused by a NAS utilizing the User-Password attribute, since improper shared secret hygiene could lead to compromise of hidden attributes. (§4.3.4)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>4.3.4 - Known Plaintext Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.4-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze holds both the admin backend&#39;s secret and the subscriber backend&#39;s secret and compares neither, so a configuration reusing one secret across an EAP NAS and a PAP NAS is accepted in silence</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.6-1">RFC3579-4.3.6-1</code></td><td colspan="3"><span class="rfc-subject">Should the NAS not be able to negotiate EAP, or should the EAP-Request sent by the NAS be of a different EAP type than what is expected, the authenticating peer MUST disconnect. (§4.3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.3.6 - Negotiation Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.6-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> `(*eap.PeerSession).Process` (internal/core/eap/peer.go) NAKs toward its one configured method rather than answering a Request of another type, and a server that keeps challenging with another type ends the exchange with an error, which ends the RADIUS attempt; the AAA chain then tries the next login method. No test reads that ending as this section&#39;s disconnect</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.6-2">RFC3579-4.3.6-2</code></td><td colspan="3"><span class="rfc-subject">An authenticating peer expecting EAP to be negotiated for a session MUST NOT negotiate a weaker method, such as CHAP or PAP. (§4.3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST NOT</td>
+<td>4.3.6 - Negotiation Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.6-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L491" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNeverSendsAPasswordCredential</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L523" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDoesNotDowngradeAfterARejection</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.6-3">RFC3579-4.3.6-3</code></td><td colspan="3"><span class="rfc-subject">In such cases, if any peers of the NAS MUST do EAP, then the NAS MUST attempt to negotiate EAP for every session. (§4.3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.3.6 - Negotiation Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.6-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s PPP NAS offers PAP, CHAP-MD5 and MS-CHAPv2 and never EAP (`internal/component/l2tp/ppp`), so it cannot attempt to negotiate EAP for any session</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.6-4">RFC3579-4.3.6-4</code></td><td colspan="3"><span class="rfc-subject">The authenticating peer MUST refuse to renegotiate authentication, even if the renegotiation is from CHAP to EAP. (§4.3.6, restated in the same section for an EAP-capable peer)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.3.6 - Negotiation Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.6-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s admin login has no renegotiation path, and its PPP NAS never negotiates EAP, so nothing refuses a renegotiation. The PPPoE client (PAP and CHAP-MD5 only) returns to LCP as RFC 1661 Section 3.4 requires and authenticates again</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.6-5">RFC3579-4.3.6-5</code></td><td colspan="3"><span class="rfc-subject">If EAP is negotiated but is not supported by the RADIUS proxy or server, then the server or proxy MUST respond with an Access-Reject. In these cases, a PPP NAS MUST send an LCP-Terminate and disconnect the peer. (§4.3.6)</span></td></tr>
+<tr><td></td>
+<td>MUST</td>
+<td>4.3.6 - Negotiation Attacks</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.6-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze&#39;s PPP NAS never negotiates EAP, so the branch that would send LCP-Terminate on an EAP-incapable server does not exist</p></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-1.2-3">RFC3579-1.2-3</code></td><td colspan="3"><span class="rfc-subject">The implementation SHOULD provide the capability of logging the error, including the contents of the silently discarded packet, and SHOULD record the event in a statistics counter. (§1.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>1.2 - Terminology</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-1.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-4">RFC3579-2.1-4</code></td><td colspan="3"><span class="rfc-subject">Once EAP has been negotiated, the NAS SHOULD send an initial EAP-Request message to the authenticating peer. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-7">RFC3579-2.1-7</code></td><td colspan="3"><span class="rfc-subject">After a suitable number of timeouts have elapsed, the NAS SHOULD instead end the EAP conversation. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-8">RFC3579-2.1-8</code></td><td colspan="3"><span class="rfc-subject">Where the initial EAP-Request sent by the NAS is for an authentication Type (4 or greater), the peer MAY respond with a Nak indicating that it would prefer another authentication method that is not implemented locally. In this case, the NAS SHOULD send Access-Request encapsulating the received EAP-Response/Nak. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-9">RFC3579-2.1-9</code></td><td colspan="3"><span class="rfc-subject">If the NAS initially sends an EAP-Request for an authentication method, and the peer identity cannot be determined from the EAP-Response, then the User-Name attribute SHOULD be determined by another means. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-11">RFC3579-2.1-11</code></td><td colspan="3"><span class="rfc-subject">Since this technique can result in a large number of uncompleted RADIUS conversations, in situations where EAP unaware peers are common, or where peer support for EAP cannot be determined on initial contact (e.g. [IEEE8021X] Supplicants not initiating the conversation with an EAPOL-Start) it SHOULD NOT be employed by default. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-12">RFC3579-2.1-12</code></td><td colspan="3"><span class="rfc-subject">The Calling-Station-Id SHOULD be included in the User-Name attribute. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.2-3">RFC3579-2.2-3</code></td><td colspan="3"><span class="rfc-subject">A NAS compliant with this specification, on receiving an Access-Challenge with an Error-Cause attribute of value 202 (decimal) SHOULD discard the EAP-Response packet most recently transmitted to the RADIUS server and check whether additional EAP-Response packets have been received matching the current Identifier value. (§2.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.2 - Invalid Packets</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.6.5-2">RFC3579-2.6.5-2</code></td><td colspan="3"><span class="rfc-subject">To avoid these problems, a NAS receiving a Reply-Message attribute from the RADIUS server SHOULD silently discard the attribute, rather than attempting to translate it to an EAP Notification Request. (§2.6.5)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>2.6.5 - Displayable Messages</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.6.5-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3-2">RFC3579-3-2</code></td><td colspan="3"><span class="rfc-subject">The NAS-Port or NAS-Port-Id attributes SHOULD be included by the NAS in Access-Request packets (§3)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3 - Attributes</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L625" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesThePort</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L664" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminPapAccessRequestNamesThePort</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L629" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesThePort</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/aaa-radius-admin.ci#L5" title="test/plugin/aaa-radius-admin.ci" target="_blank" rel="noopener"><code>aaa-radius-admin.ci</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-5">RFC3579-3.1-5</code></td><td colspan="3"><span class="rfc-subject">When RADIUS is used to enable EAP authentication, Access-Request, Access-Challenge, Access-Accept, and Access-Reject packets SHOULD contain one or more EAP-Message attributes. (§3.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.1-6">RFC3579-3.1-6</code></td><td colspan="3"><span class="rfc-subject">Access-Challenge, Access-Accept, or Access-Reject packets including EAP-Message attribute(s) without a Message-Authenticator attribute SHOULD be silently discarded by the NAS. (§3.1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.1 - EAP-Message</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_client_test.go#L78" title="internal/component/radius/rfc3579_client_test.go" target="_blank" rel="noopener"><code>TestRadiusDiscardsEAPAnswerWithoutMessageAuthenticator</code></a></span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.3-3">RFC3579-3.3-3</code></td><td colspan="3"><span class="rfc-subject">If it does not contain any of those four attributes, it SHOULD contain a Message-Authenticator. (§3.3 Note 1)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>3.3 - Table of Attributes</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.3-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-4">RFC3579-4.2-4</code></td><td colspan="3"><span class="rfc-subject">To address the security vulnerabilities of RADIUS/EAP, implementations of this specification SHOULD support IPsec [RFC2401] along with IKE [RFC2409] for key management. IPsec ESP [RFC2406] with non-null transform SHOULD be supported, and IPsec ESP with a non-null encryption transform and authentication support SHOULD be used to provide per-packet confidentiality, authentication, integrity and replay protection. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-4">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-5">RFC3579-4.2-5</code></td><td colspan="3"><span class="rfc-subject">AES-CBC SHOULD be supported. AES-CBC SHOULD be offered as a preferred encryption transform if supported. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-6">RFC3579-4.2-6</code></td><td colspan="3"><span class="rfc-subject">DES-CBC SHOULD NOT be used as the encryption transform. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-7">RFC3579-4.2-7</code></td><td colspan="3"><span class="rfc-subject">IKE SHOULD be used for key management. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-7">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-8">RFC3579-4.2-8</code></td><td colspan="3"><span class="rfc-subject">Similarly, before enabling a host to act as a RADIUS server, the RADIUS client SHOULD check whether the host is authorized for that role. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-8">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-9">RFC3579-4.2-9</code></td><td colspan="3"><span class="rfc-subject">Where RADIUS clients may obtain their IP address dynamically (such as an Access Point supporting DHCP), IKE Main Mode with pre-shared keys [RFC2409] SHOULD NOT be used, since this requires use of a group pre-shared key; instead, Aggressive Mode SHOULD be used. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD NOT</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-9">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-10">RFC3579-4.2-10</code></td><td colspan="3"><span class="rfc-subject">Where RADIUS clients may obtain their IP address dynamically (such as an Access Point supporting DHCP), IKE Main Mode with pre-shared keys [RFC2409] SHOULD NOT be used, since this requires use of a group pre-shared key; instead, Aggressive Mode SHOULD be used. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-11">RFC3579-4.2-11</code></td><td colspan="3"><span class="rfc-subject">With certificate authentication, Main Mode SHOULD be used. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-11">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-12">RFC3579-4.2-12</code></td><td colspan="3"><span class="rfc-subject">As a result, the ID_FQDN identity payload SHOULD be employed in situations where Aggressive mode is utilized along with pre-shared keys and IP addresses are dynamically assigned. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-12">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.3.2-1">RFC3579-4.3.2-1</code></td><td colspan="3"><span class="rfc-subject">As a result, the Message-Authenticator attribute SHOULD be used in Access-Request packets that do not have a User-Password attribute, in order to establish the identity of the NAS sending the request. (§4.3.2)</span></td></tr>
+<tr><td></td>
+<td>SHOULD</td>
+<td>4.3.2 - Spoofing and Hijacking</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.3.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2-1">RFC3579-2-1</code></td><td colspan="3"><span class="rfc-subject">A NAS MAY authenticate local peers while at the same time acting as a pass-through for non-local peers and authentication methods it does not implement locally. (§2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2 - RADIUS Support for EAP</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-5">RFC3579-2.1-5</code></td><td colspan="3"><span class="rfc-subject">A NAS MAY be configured to initiate with a default authentication method. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-5">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-6">RFC3579-2.1-6</code></td><td colspan="3"><span class="rfc-subject">Alternatively, the NAS MAY act as a pass-through, encapsulating the EAP-Response within EAP-Message attribute(s) sent to the RADIUS server within a RADIUS Access-Request packet. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-10">RFC3579-2.1-10</code></td><td colspan="3"><span class="rfc-subject">Rather than sending an initial EAP-Request packet to the authenticating peer, on detecting the presence of the peer, the NAS MAY send an Access-Request packet to the RADIUS server containing an EAP-Message attribute signifying EAP-Start. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-10">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-2.1-13">RFC3579-2.1-13</code></td><td colspan="3"><span class="rfc-subject">The NAS MAY determine from the Response that it should proceed with local authentication. (§2.1)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>2.1 - Protocol Overview</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-2.1-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-3.2-2">RFC3579-3.2-2</code></td><td colspan="3"><span class="rfc-subject">This attribute MAY be used to authenticate and integrity-protect Access-Requests in order to prevent spoofing. It MAY be used in any Access-Request. (§3.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>3.2 - Message-Authenticator</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-3.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc3579-4.2-13">RFC3579-4.2-13</code></td><td colspan="3"><span class="rfc-subject">Where RADIUS client addresses are statically assigned, either Aggressive Mode or Main Mode MAY be used. (§4.2)</span></td></tr>
+<tr><td></td>
+<td>MAY</td>
+<td>4.2 - Security Protocol</td>
+<td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3579-4.2-13">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
+</div></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Gaps and untested MUSTs</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><a href="#rfc3579-1-2"><code>RFC3579-1-2</code></a> A NAS MUST treat a RADIUS Access-Accept requesting an unavailable service as an Access-Reject instead. (§1)</td>
+<td>{gap}, no test</td>
+<td>`(*radiusAuthenticator).result` rejects an Access-Accept whose Service-Type is not Login-User (`AcceptedServiceType`, internal/component/radius/attr.go), which is the RFC 2865 form of this rule and covers the EAP path too, because authenticateEAPWith returns through that same function. What stays untested is this document&#39;s own form of the rule, an Accept concluding an EAP conversation ze could not run: `parseAuthMethod` refuses an unknown auth-method at config load, so ze only ever runs a method it offers and the branch has no input</td>
+</tr>
+<tr><td><a href="#rfc3579-1.2-2"><code>RFC3579-1.2-2</code></a> The message encoding MUST follow the UTF-8 transformation format [RFC2279]. (§1.2)</td>
+<td>{gap}, no test</td>
+<td>ze now DECODES a displayable message -- `(*PeerSession).notificationResponse` (internal/core/eap/peer.go) carries the Type-2 Request&#39;s text out and `processEAPMessage` (internal/component/radius/authenticator_eap.go) logs it -- and encodes none. This sentence binds whoever encodes the message, and ze writes no Reply-Message and sends no Notification Request, so nothing here chooses an encoding to assert</td>
+</tr>
+<tr><td><a href="#rfc3579-2.1-2"><code>RFC3579-2.1-2</code></a> The NAS MUST NOT &#34;manufacture&#34; a Success or Failure packet as the result of a timeout. (§2.1)</td>
+<td>{gap}, no test</td>
+<td>every EAP packet ze puts on the RADIUS wire came out of `(*eap.PeerSession).Process` (internal/core/eap/peer.go), and when no server answers in time the RADIUS client returns an error that ends the EAP login loop (internal/component/radius/authenticator_eap.go), so no branch manufactures a Success or Failure. The behaviour holds and no test tags it</td>
+</tr>
+<tr><td><a href="#rfc3579-2.2-2"><code>RFC3579-2.2-2</code></a> If so, a new EAP-Response packet, if available, MUST be sent to the RADIUS server within an Access-Request, and the EAP-Message attribute(s) included within the Access-Challenge are silently discarded. (§2.2)</td>
+<td>{gap}, no test</td>
+<td>ze reads no Error-Cause attribute, so an Access-Challenge carrying 202 is answered like any other. The MUST is conditional -- &#34;If so&#34; refers to additional EAP-Response packets received matching the current Identifier -- and ze holds no such queue: it is its own peer, and `(*eap.PeerSession).Process` (internal/core/eap/peer.go) returns exactly one Response per Request. So the antecedent never holds and there is no second Response to send</td>
+</tr>
+<tr><td><a href="#rfc3579-2.6.3-3"><code>RFC3579-2.6.3-3</code></a> Since the responsibility for avoiding conflicts lies with the RADIUS server, the NAS MUST NOT &#34;manufacture&#34; EAP packets in order to correct contradictory messages that it receives. (§2.6.3)</td>
+<td>{gap}, no test</td>
+<td>the EAP login loop (internal/component/radius/authenticator_eap.go) sends only what `(*eap.PeerSession).Process` returned, and on a contradictory reply it logs the peer&#39;s objection and drops it rather than correcting it. The behaviour holds and no test tags it</td>
+</tr>
+<tr><td><a href="#rfc3579-2.6.5-1"><code>RFC3579-2.6.5-1</code></a> Reply-Message attribute(s) MUST NOT be included in any RADIUS message containing an EAP-Message attribute. (§2.6.5)</td>
+<td>{gap}, no test</td>
+<td>`eapCredential` (internal/component/radius/authenticator_eap.go) builds the EAP-Message run and the server&#39;s State; the Access-Request builder every admin login shares (internal/component/radius/authenticator.go) adds Service-Type, NAS-Identifier, User-Name, NAS-IP-Address and NAS-Port-Id; `encodeRequest` (internal/component/radius/client.go) adds the Message-Authenticator. None is Reply-Message, and no test tags the exclusion</td>
+</tr>
+<tr><td><a href="#rfc3579-4.2-1"><code>RFC3579-4.2-1</code></a> Where RADIUS is run over IPsec ESP with a non-null transform, the secret shared between the NAS and the RADIUS server MAY NOT be configured. In this case, a shared secret of zero length MUST be assumed. (§4.2)</td>
+<td>{gap}, no test</td>
+<td>`ExtractConfig` (internal/component/radius/config.go) and `(*Client).exchange` (internal/component/radius/client.go) refuse an empty secret, so the zero-length case cannot be configured, even when an IPsec peer covers the RADIUS traffic</td>
+</tr>
+<tr><td><a href="#rfc3579-4.2-2"><code>RFC3579-4.2-2</code></a> When IPsec ESP is used with RADIUS, per-packet authentication, integrity and replay protection MUST be used. 3DES-CBC MUST be supported as an encryption transform (§4.2)</td>
+<td>{gap}, no test</td>
+<td>Ze&#39;s IPsec supports 3DES-CBC for ESP and an operator can select RADIUS traffic with a traffic selector (internal/component/ike/ipsec/yang/ze-ipsec-conf.yang). The RADIUS client does not require or check such an SA, and no test covers RADIUS over IPsec</td>
+</tr>
+<tr><td><a href="#rfc3579-4.2-3"><code>RFC3579-4.2-3</code></a> HMAC-SHA1-96 MUST be supported as an authentication transform. (§4.2)</td>
+<td>{gap}, no test</td>
+<td>Ze&#39;s IPsec supports HMAC-SHA1-96 for ESP (`sha1`, internal/component/ike/crypto/transform.go). No test ties it to RADIUS traffic</td>
+</tr>
+<tr><td><a href="#rfc3579-4.3.4-1"><code>RFC3579-4.3.4-1</code></a> Where RADIUS shared secrets are configured, the RADIUS shared secret used by a NAS supporting EAP MUST NOT be reused by a NAS utilizing the User-Password attribute, since improper shared secret hygiene could lead to compromise of hidden attributes. (§4.3.4)</td>
+<td>{gap}, no test</td>
+<td>ze holds both the admin backend&#39;s secret and the subscriber backend&#39;s secret and compares neither, so a configuration reusing one secret across an EAP NAS and a PAP NAS is accepted in silence</td>
+</tr>
+<tr><td><a href="#rfc3579-4.3.6-1"><code>RFC3579-4.3.6-1</code></a> Should the NAS not be able to negotiate EAP, or should the EAP-Request sent by the NAS be of a different EAP type than what is expected, the authenticating peer MUST disconnect. (§4.3.6)</td>
+<td>{gap}, no test</td>
+<td>`(*eap.PeerSession).Process` (internal/core/eap/peer.go) NAKs toward its one configured method rather than answering a Request of another type, and a server that keeps challenging with another type ends the exchange with an error, which ends the RADIUS attempt; the AAA chain then tries the next login method. No test reads that ending as this section&#39;s disconnect</td>
+</tr>
+<tr><td><a href="#rfc3579-4.3.6-3"><code>RFC3579-4.3.6-3</code></a> In such cases, if any peers of the NAS MUST do EAP, then the NAS MUST attempt to negotiate EAP for every session. (§4.3.6)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s PPP NAS offers PAP, CHAP-MD5 and MS-CHAPv2 and never EAP (`internal/component/l2tp/ppp`), so it cannot attempt to negotiate EAP for any session</td>
+</tr>
+<tr><td><a href="#rfc3579-4.3.6-4"><code>RFC3579-4.3.6-4</code></a> The authenticating peer MUST refuse to renegotiate authentication, even if the renegotiation is from CHAP to EAP. (§4.3.6, restated in the same section for an EAP-capable peer)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s admin login has no renegotiation path, and its PPP NAS never negotiates EAP, so nothing refuses a renegotiation. The PPPoE client (PAP and CHAP-MD5 only) returns to LCP as RFC 1661 Section 3.4 requires and authenticates again</td>
+</tr>
+<tr><td><a href="#rfc3579-4.3.6-5"><code>RFC3579-4.3.6-5</code></a> If EAP is negotiated but is not supported by the RADIUS proxy or server, then the server or proxy MUST respond with an Access-Reject. In these cases, a PPP NAS MUST send an LCP-Terminate and disconnect the peer. (§4.3.6)</td>
+<td>{gap}, no test</td>
+<td>ze&#39;s PPP NAS never negotiates EAP, so the branch that would send LCP-Terminate on an EAP-incapable server does not exist</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Test status</h2>
+<p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
+<h3><a href="#rfc3579-1-1"><code>RFC3579-1-1</code></a></h3>
+<p>This implies that a NAS that is unable to offer EAP service MUST NOT implement the RADIUS attributes for EAP. (§1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRFC3579EAPAttributesServeALiveEAPMethod completes an eap-mschapv2 login with EAP-Message on every request, so keeping the attribute after the service is gone goes red. TestRFC3579SubscriberNASRefusesEAPMessage sends EAP-Message to the subscriber NAS, which offers no EAP, and requires a NAK with Error-Cause 401, no event and no teardown for CoA and Disconnect; adding the attribute to either supported set goes red. Limits: TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService lists only ARAP types, so it cannot fail for EAP and is no evidence for this row; TestRFC2869DictionaryCoversTheServicesZeOffers checks a declaration only. Commit 2140d2b7f8 also makes the subscriber login refuse an Accept with an empty EAP-Message; that is the Section 5 length rule of RFC 2865, not EAP service.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go#L105" title="internal/component/l2tp/plugins/authradius/rfc5176_proxy_state_opaque_test.go" target="_blank" rel="noopener"><code>TestRFC3579SubscriberNASRefusesEAPMessage</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L150" title="internal/component/radius/rfc2869_unoffered_service_attributes_test.go" target="_blank" rel="noopener"><code>TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService</code></a></td>
+<td>unit/verify</td>
+<td>no-break without a fault test (declaration-only), so fault detection has not been verified, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L110" title="internal/component/radius/rfc2869_unoffered_service_attributes_test.go" target="_blank" rel="noopener"><code>TestRFC2869DictionaryCoversTheServicesZeOffers</code></a></td>
+<td>unit/verify</td>
+<td>no-break without a fault test (declaration-only), so fault detection has not been verified, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L558" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC3579EAPAttributesServeALiveEAPMethod</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-1-2"><code>RFC3579-1-2</code></a></h3>
+<p>A NAS MUST treat a RADIUS Access-Accept requesting an unavailable service as an Access-Reject instead. (§1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-1-2, so there is no linked test.</p>
+<h3><a href="#rfc3579-1.2-1"><code>RFC3579-1.2-1</code></a></h3>
+<p>This is interpreted to be a human readable string of characters, and MUST NOT affect operation of the protocol. (§1.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. negative compares verdict, profiles and source with and without a Notification carrying text; positive shows the message is delivered (logged, Notification Response sent) and not acted on</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L404" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNotificationDoesNotSteerTheLogin</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L367" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNotificationIsAnsweredAndLogged</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-1.2-2"><code>RFC3579-1.2-2</code></a></h3>
+<p>The message encoding MUST follow the UTF-8 transformation format [RFC2279]. (§1.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-1.2-2, so there is no linked test.</p>
+<h3><a href="#rfc3579-2.1-1"><code>RFC3579-2.1-1</code></a></h3>
+<p>Reception of a RADIUS Access-Reject packet MUST result in the NAS denying access to the authenticating peer. (§2.1, restated later in §2.1)</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. Both tagged tests are masked by the no-profile rule. The Access-Reject they receive has no Filter-Id (reply is nil, and the mock adds reply attributes only to a concluded code) and no default-profile is set. If result() handled CodeAccessReject like CodeAccessAccept, mapProfiles would return none and the login would still end in ErrAuthRejected, not authenticated, with no profiles: every assertion holds. The same masks a NAS that follows the EAP-Success in the negative test. They do go red if a Reject becomes an infrastructure error or returns success directly. The code complies: the CodeAccessReject branch denies. TestRadiusAdminEapDecisionFollowsTheRadiusCode, tagged 2.6.3 only, sends a Reject with Filter-Id and is not masked. Repair: set DefaultProfiles in both tests, so that a Reject treated as an Accept would log in.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L463" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRejectDeniesEvenCarryingEAPSuccess</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L438" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRejectDeniesAccess</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.1-2"><code>RFC3579-2.1-2</code></a></h3>
+<p>The NAS MUST NOT &#34;manufacture&#34; a Success or Failure packet as the result of a timeout. (§2.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-2.1-2, so there is no linked test.</p>
+<h3><a href="#rfc3579-2.1-3"><code>RFC3579-2.1-3</code></a></h3>
+<p>In order to permit non-EAP aware RADIUS proxies to forward the Access-Request packet, if the NAS initially sends an EAP-Request/Identity message to the peer, the NAS MUST copy the contents of the Type-Data field of the EAP-Response/Identity received from the peer into the User-Name attribute and MUST include the Type-Data field of the EAP-Response/Identity in the User-Name attribute in every subsequent Access-Request. (§2.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor; only a claim comment moved (exchange is now request). The positive decodes the first Access-Request off the wire and compares User-Name with the Type-Data of the EAP-Response/Identity it carries, octet for octet, so a missing or different User-Name goes red. The negative requires more than one request, checks that each later one carries a method Response and no identity, and that its User-Name is still the first one, so a loop that names the user on the first request alone goes red. Both clauses of the sentence are covered. The peer returns the typed name unchanged here, so a producer that copied the login name instead of the Type-Data would send the same octets and is not told apart.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L111" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapUserNameRidesEverySubsequentRequest</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L76" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapUserNameIsThePeerIdentity</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.2-1"><code>RFC3579-2.2-1</code></a></h3>
+<p>While acting as a pass-through, the NAS MUST validate the EAP header fields (Code, Identifier, Length) prior to forwarding an EAP packet to or from the RADIUS server. (§2.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30 (cont 5). The prior weak (Code and Identifier unproven) is closed and was a real defect: an Access-Challenge carrying EAP Code 0 was handed to the peer and answered. Fix in processEAPMessage pins Code 1 for an Access-Challenge only (Accept/Reject may carry Success/Failure), and new checkEAPResponseHeader requires Code 2 and the current Request&#39;s Identifier before forwarding; RFC 3579 Section 2.2 quotes above both, text checked. Length: the existing corruptEAPFrom pair. Code, server side: negative TestRFC3579NASRefusesANonRequestCodeInAChallenge rewrites only the Code octet (0,2,3,4,5,255) and asserts the infrastructure error naming the server&#39;s EAP header, not ErrAuthRejected, and exactly one Access-Request (nothing forwarded). Code+Identifier, peer side: positive TestRFC3579NASForwardsTheCurrentIdentifierBothWays pairs every Challenge&#39;s Request with the next Access-Request&#39;s Response (Code 2, same Identifier) over a full EAP-MSCHAPv2 login and the check admits a matching pair; negative TestRFC3579NASRefusesAResponseOffTheCurrentIdentifier drives checkEAPResponseHeader directly (Identifier 6/8 vs 7, Code 1, Code 4), since the in-process peer echoes the Identifier and cannot be driven off it. Ze ends the login on a mismatched Response rather than silently discarding it; with an in-process peer no other Response can arrive, so nothing is forwarded either way. Valid EAP-TLS/MSCHAPv2 flows stay green (race run 2026-09-30). All units recorded red.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L82" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASRefusesANonRequestCodeInAChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L112" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASRefusesAResponseOffTheCurrentIdentifier</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L192" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapRefusesAMalformedServerEAPHeader</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_header_fields_test.go#L36" title="internal/component/radius/rfc3579_eap_header_fields_test.go" target="_blank" rel="noopener"><code>TestRFC3579NASForwardsTheCurrentIdentifierBothWays</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L154" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapReadsTheServerEAPHeaderFields</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.2-2"><code>RFC3579-2.2-2</code></a></h3>
+<p>If so, a new EAP-Response packet, if available, MUST be sent to the RADIUS server within an Access-Request, and the EAP-Message attribute(s) included within the Access-Challenge are silently discarded. (§2.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-2.2-2, so there is no linked test.</p>
+<h3><a href="#rfc3579-2.6.3-1"><code>RFC3579-2.6.3-1</code></a></h3>
+<p>The NAS MUST make its access control decision based solely on the RADIUS Packet Type (Access-Accept/Access-Reject). (§2.6.3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRadiusAdminEapDecisionFollowsTheRadiusCode completes EAP-MD5, then sends an Access-Reject with EAP-Success, a valid Filter-Id and Service-Type, and requires ErrAuthRejected; a decision taken from EAP would log in, so the no-profile rule does not mask it. TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes sends an Access-Accept with EAP-Failure at the identity round, where the peer returns ErrEAPFailure, and requires a login with profile admin; returning eapErr goes red. The new &#39;followed&#39; flag in authenticateEAPWith only controls the mismatch warning. The new refusal of a wrong attribute length is the separate duty of RFC 2865 Section 5 and reads no EAP content. Commit 2140d2b7f8 changed comments only in these units.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L900" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L622" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDecisionFollowsTheRadiusCode</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.6.3-2"><code>RFC3579-2.6.3-2</code></a></h3>
+<p>The access control decision MUST NOT be based on the contents of the EAP packet encapsulated in one or more EAP-Message attributes, if present. (§2.6.3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. Same two tests as 2.6.3-1, read as the prohibition. EAP-Failure inside an Access-Accept must still log in with profile admin, and EAP-Success inside an Access-Reject that also carries a usable Filter-Id must still be refused, so EAP content deciding in either direction goes red. The two fixtures contradict the packet code in opposite directions, so they are a real pair. result() switches on resp.Code and never reads the encapsulated packet. The attribute length check added by 2140d2b7f8 refuses an empty EAP-Message by its length, which RFC 2865 Section 5 requires, and does not read the EAP packet.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L625" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDecisionFollowsTheRadiusCode</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L904" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAcceptWithEapFailureStillAuthorizes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.6.3-3"><code>RFC3579-2.6.3-3</code></a></h3>
+<p>Since the responsibility for avoiding conflicts lies with the RADIUS server, the NAS MUST NOT &#34;manufacture&#34; EAP packets in order to correct contradictory messages that it receives. (§2.6.3)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-2.6.3-3, so there is no linked test.</p>
+<h3><a href="#rfc3579-2.6.4-1"><code>RFC3579-2.6.4-1</code></a></h3>
+<p>In order to ensure the correct processing of RADIUS packets, the NAS MUST first process the attributes, including the EAP-Message attribute(s), prior to processing the Accept/Reject indication. (§2.6.4)</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. The clause is an order: attributes first, then the Accept/Reject indication. Both tests assert that the login succeeds and that the log contains the notification text or the EAP decode error. They prove that a concluding EAP-Message is processed, and go red for a loop that returns on resp.Code without reading it. They do not prove the order: code that called result() first, then processEAPMessage, then returned that verdict would write the same lines and stay green, although the claims and failure messages say &#39;before&#39;. The code complies: authenticateEAPWith calls processEAPMessage before it reads resp.Code. Repair: in both tests, assert that the notification or decode error appears in the log before &#39;RADIUS admin auth accepted&#39;, which result() writes.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L262" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapProcessesAnUnparseableEAPMessageBeforeTheCode</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L232" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapProcessesTheEAPMessageBeforeTheCode</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-2.6.5-1"><code>RFC3579-2.6.5-1</code></a></h3>
+<p>Reply-Message attribute(s) MUST NOT be included in any RADIUS message containing an EAP-Message attribute. (§2.6.5)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-2.6.5-1, so there is no linked test.</p>
+<h3><a href="#rfc3579-3-1"><code>RFC3579-3-1</code></a></h3>
+<p>either NAS-Identifier, NAS-IP-Address or NAS-IPv6-Address attributes MUST be included. (§3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-24 after commit be76d27791 moved NAS-IP-Address binding from ExtractedConfig.SourceAddress to per-server Server.SourceAddress (client.go::packetForServer) and updated TestRadiusAdminEapAccessRequestNamesTheNAS to bind 127.0.0.1 via Server.SourceAddress. RFC 3579 Section 3: &#34;either NAS-Identifier, NAS-IP-Address or NAS-IPv6-Address attributes MUST be included.&#34; Positives read every Access-Request of a multi-round EAP-MSCHAPv2 exchange off the loopback wire: TestRadiusAdminEapAccessRequestNamesTheNAS pins both NAS-Identifier and NAS-IP-Address (127.0.0.1) on every packet; TestRadiusAdminEapNamesTheNASWithoutASourceAddress pins absent NAS-IP-Address and present NAS-Identifier on every packet when Server.SourceAddress is unset. Negative TestRadiusAdminEapWithNoNASIdentityIsNotSent constructs an authenticator with empty nasID and no source address and asserts Authenticate fails naming &#34;no NAS identity&#34; with zero packets received. Caveats noted: (1) hasConcreteIPv4Server in authenticator.go checks whether any configured server has a concrete IPv4 source rather than the selected target server (latent bug if a direct caller ever passes empty nasID with mixed auto and concrete servers; unreachable via aaa.go, which always sets nasID to hostname or &#34;radius&#34;); (2) TestRadiusAdminEapNamesTheNASWithoutASourceAddress leaves SourceAddress unset rather than explicit &#34;auto&#34; (source_per_server_test.go checks auto untagged); (3) existing discrimination records for this ID are panic reverts on radiusAuthenticator.request rather than targeted assertion breaks.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L588" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapWithNoNASIdentityIsNotSent</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L294" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesTheNAS</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L335" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNamesTheNASWithoutASourceAddress</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.1-1"><code>RFC3579-3.1-1</code></a></h3>
+<p>If multiple EAP-Message attributes are contained within an Access-Request or Access-Challenge packet, they MUST be in order and they MUST be consecutive attributes in the Access-Request or Access-Challenge packet. (§3.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-10-28 after BlastRADIUS moved the Message-Authenticator out of eapCredential into encodeRequest (insertMessageAuthenticatorFirst, placed before every other attribute, so it can never land inside the run). TestEAPMessageKeepsTheRunConsecutive: eapMessageValues requires each EAP-Message index to be first+count (red on any interleaving), three values for 600 octets, State the only other attribute and after the run. Split at 253 in order (join reproduces the packet) and receive-side concatenation around foreign attributes unchanged. Discrimination record re-taken on appendEAPMessage.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L95" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageKeepsTheRunConsecutive</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L135" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageConcatenatesOnTheWayIn</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L51" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageSplitsAtTheAttributeLimit</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.1-2"><code>RFC3579-3.1-2</code></a></h3>
+<p>Multiple EAP packets MUST NOT be encoded within EAP-Message attributes contained within a single Access-Challenge, Access-Accept, Access-Reject or Access-Request packet. (§3.1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. every sent Access-Request&#39;s EAP Length equals the whole run&#39;s octets, so a second packet riding along goes red; decoder refuses two separated runs in an Access-Challenge</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_eap_test.go#L166" title="internal/component/radius/rfc3579_eap_test.go" target="_blank" rel="noopener"><code>TestEAPMessageRefusesASecondRun</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L584" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapOneEAPPacketPerRadiusPacket</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.1-3"><code>RFC3579-3.1-3</code></a></h3>
+<p>Therefore the Message-Authenticator attribute MUST be used to protect all Access-Request, Access-Challenge, Access-Accept, and Access-Reject packets containing an EAP-Message attribute. (§3.1, restated §3.2, §3.3 Note 1 and §4.3.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-10-28; negative renamed TestEAPRequestWithoutMessageAuthenticatorIsSigned. Forbidden: an EAP-bearing Access-Request on the wire without Message-Authenticator. encodeRequest now inserts it itself: the test builds an EAP request with none and requires it at offset HeaderLen+2 with a non-zero HMAC (red if insertMessageAuthenticatorFirst is skipped; revert recorded), and refuses a caller-supplied second one. Positive TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage has the mock server verify the HMAC. Ze sends only Access-Requests, so the Challenge/Accept/Reject clauses bind the server; Ze&#39;s receive side discards an unsigned EAP answer (RFC3579 3.1 verdict path).</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L768" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestEAPRequestWithoutMessageAuthenticatorIsSigned</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L403" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.1-4"><code>RFC3579-3.1-4</code></a></h3>
+<p>A NAS supporting the EAP-Message attribute MUST calculate the correct value of the Message-Authenticator and MUST silently discard the packet if it does not match the value sent. (§3.1, restated for any RADIUS client receiving an Access-Accept, Access-Reject or Access-Challenge at §3.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. a forged challenge is discarded (retransmission observed, error is not a rejection); a verified challenge advances the conversation to a different second request</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L512" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDiscardsUnauthenticatedChallenge</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L935" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapVerifiedChallengeIsAccepted</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.2-1"><code>RFC3579-3.2-1</code></a></h3>
+<p>When present in an Access-Request packet, Message-Authenticator is an HMAC-MD5 [RFC2104] hash of the entire Access-Request packet, including Type, ID, Length and Authenticator, using the shared secret as the key, as follows. Message-Authenticator = HMAC-MD5 (Type, Identifier, Length, Request Authenticator, Attributes) When the message integrity check is calculated the signature string should be considered to be sixteen octets of zero. (§3.2)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. SignMessageAuthenticator matches an openssl HMAC-MD5 vector over the Access-Request, and a 0xff placeholder yields the same digest, so the field hashes as sixteen zero octets</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L472" title="internal/component/radius/packet_test.go" target="_blank" rel="noopener"><code>TestSignMessageAuthenticatorZeroesTheSignatureField</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L438" title="internal/component/radius/packet_test.go" target="_blank" rel="noopener"><code>TestSignMessageAuthenticatorMatchesRFC3579</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.3-1"><code>RFC3579-3.3-1</code></a></h3>
+<p>The EAP-Message and Message-Authenticator attributes specified in this document MUST NOT be present in an Accounting-Request. (§3.3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. encodeRequest refuses an Accounting-Request carrying EAP-Message or Message-Authenticator, and the control without either encodes</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L724" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccountingRequestRefusesEAPAttributes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L727" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccountingRequestRefusesEAPAttributes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.3-2"><code>RFC3579-3.3-2</code></a></h3>
+<p>An Access-Request that contains either a User-Password or CHAP-Password or ARAP-Password or one or more EAP-Message attributes MUST NOT contain more than one type of those four attributes. (§3.3 Note 1)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-10-28 after BlastRADIUS: the two encodeRequest tests no longer pass a Message-Authenticator placeholder because encodeRequest adds one to every Access-Request. TestAccessRequestRefusesTwoCredentialTypes still drives all six pairs of User-Password, CHAP-Password, ARAP-Password, EAP-Message and requires an error naming both types and zero octets; TestRFC3579EachCredentialTypeAloneEncodes encodes each alone, so the refusal is the pair&#39;s; TestRFC3579ARAPBesideEAPIsRefusedAtExchange shows no datagram reaches the server. Producer client.go oneCredentialType via encodeRequest.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L978" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestAccessRequestRefusesTwoCredentialTypes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_credential_types_test.go#L25" title="internal/component/radius/rfc3579_credential_types_test.go" target="_blank" rel="noopener"><code>TestRFC3579ARAPBesideEAPIsRefusedAtExchange</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L1044" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRFC3579EachCredentialTypeAloneEncodes</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L407" title="internal/component/radius/authenticator_eap_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestIsSignedAndCarriesEAPMessage</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-4.2-1"><code>RFC3579-4.2-1</code></a></h3>
+<p>Where RADIUS is run over IPsec ESP with a non-null transform, the secret shared between the NAS and the RADIUS server MAY NOT be configured. In this case, a shared secret of zero length MUST be assumed. (§4.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.2-1, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.2-2"><code>RFC3579-4.2-2</code></a></h3>
+<p>When IPsec ESP is used with RADIUS, per-packet authentication, integrity and replay protection MUST be used. 3DES-CBC MUST be supported as an encryption transform (§4.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.2-2, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.2-3"><code>RFC3579-4.2-3</code></a></h3>
+<p>HMAC-SHA1-96 MUST be supported as an authentication transform. (§4.2)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.2-3, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.3.4-1"><code>RFC3579-4.3.4-1</code></a></h3>
+<p>Where RADIUS shared secrets are configured, the RADIUS shared secret used by a NAS supporting EAP MUST NOT be reused by a NAS utilizing the User-Password attribute, since improper shared secret hygiene could lead to compromise of hidden attributes. (§4.3.4)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.3.4-1, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.3.6-1"><code>RFC3579-4.3.6-1</code></a></h3>
+<p>Should the NAS not be able to negotiate EAP, or should the EAP-Request sent by the NAS be of a different EAP type than what is expected, the authenticating peer MUST disconnect. (§4.3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.3.6-1, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.3.6-2"><code>RFC3579-4.3.6-2</code></a></h3>
+<p>An authenticating peer expecting EAP to be negotiated for a session MUST NOT negotiate a weaker method, such as CHAP or PAP. (§4.3.6)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. TestRadiusAdminEapNeverSendsAPasswordCredential requires EAP-Message and neither User-Password nor CHAP-Password on every request of a successful eap-mschapv2 login. TestRadiusAdminEapDoesNotDowngradeAfterARejection requires the same on every request the server received after an Access-Reject, which is also what Section 4.3.6 makes a server without EAP answer, so a PAP or CHAP retry is captured and goes red. AuthenticateWith returns the result of authenticateEAPWith with no fallback. Limit: a retry with a weaker method after an EAP error that is not a rejection, such as a server offering another EAP type, has no tagged case; by reading there is no such retry in the RADIUS client. The next AAA method after such an error is recorded under the gap RFC3579-4.3.6-1.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L523" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapDoesNotDowngradeAfterARejection</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L491" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapNeverSendsAPasswordCredential</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-4.3.6-3"><code>RFC3579-4.3.6-3</code></a></h3>
+<p>In such cases, if any peers of the NAS MUST do EAP, then the NAS MUST attempt to negotiate EAP for every session. (§4.3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.3.6-3, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.3.6-4"><code>RFC3579-4.3.6-4</code></a></h3>
+<p>The authenticating peer MUST refuse to renegotiate authentication, even if the renegotiation is from CHAP to EAP. (§4.3.6, restated in the same section for an EAP-capable peer)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.3.6-4, so there is no linked test.</p>
+<h3><a href="#rfc3579-4.3.6-5"><code>RFC3579-4.3.6-5</code></a></h3>
+<p>If EAP is negotiated but is not supported by the RADIUS proxy or server, then the server or proxy MUST respond with an Access-Reject. In these cases, a PPP NAS MUST send an LCP-Terminate and disconnect the peer. (§4.3.6)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<p>No test carries RFC3579-4.3.6-5, so there is no linked test.</p>
+<h3><a href="#rfc3579-3-2"><code>RFC3579-3-2</code></a></h3>
+<p>The NAS-Port or NAS-Port-Id attributes SHOULD be included by the NAS in Access-Request packets (§3)</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. RFC 3579 Section 3: &#34;The NAS-Port or NAS-Port-Id attributes SHOULD be included by the NAS in Access-Request packets&#34;. (*radiusAuthenticator).request, named exchange until now, appends NAS-Port-Id from AuthRequest.Service for PAP, CHAP and EAP. The test bodies and the .ci are unchanged; two tag claims and the code now name request. TestRadiusAdminEapAccessRequestNamesThePort reads every Access-Request of an ssh and a web EAP login off the wire and compares the text, so a dropped append or a fixed port goes red; the PAP test does the same for ssh, and aaa-radius-admin.ci shows the mock server reading nas-port-id=ssh from a real SSH login. The four login services that reach RADIUS each pass a name: ssh, web, gnmi and looking-glass. The negative (no channel, no attribute) tests RFC 2865 Section 5 more than this SHOULD; its value is catching a fixed port. Outside this verdict: checkServer (silent_server.go) sends a PAP Access-Request with neither attribute to a server that is down; it carries no EAP-Message, so this document&#39;s scope does not reach it, and no test covers it. The recorded breaks replace the whole function body, so they fail the login and do not isolate the attribute.</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L629" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesThePort</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L625" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminEapAccessRequestNamesThePort</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_nas_obligations_test.go#L664" title="internal/component/radius/rfc3579_nas_obligations_test.go" target="_blank" rel="noopener"><code>TestRadiusAdminPapAccessRequestNamesThePort</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/aaa-radius-admin.ci#L5" title="test/plugin/aaa-radius-admin.ci" target="_blank" rel="noopener"><code>aaa-radius-admin.ci</code></a></td>
+<td>functional/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3><a href="#rfc3579-3.1-6"><code>RFC3579-3.1-6</code></a></h3>
+<p>Access-Challenge, Access-Accept, or Access-Reject packets including EAP-Message attribute(s) without a Message-Authenticator attribute SHOULD be silently discarded by the NAS. (§3.1)</p>
+<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc3579_client_test.go#L78" title="internal/component/radius/rfc3579_client_test.go" target="_blank" rel="noopener"><code>TestRadiusDiscardsEAPAnswerWithoutMessageAuthenticator</code></a></td>
+<td>unit/verify</td>
+<td>revert, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Requirement list review</h2>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Field</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Reviewer</td>
+<td>claude</td>
+</tr>
+<tr><td>Signed off</td>
+<td>2026-09-27</td>
+</tr>
+<tr><td>Register</td>
+<td>rfc2119</td>
+</tr>
+<tr><td>Source</td>
+<td>standards/rfc/full/rfc3579.txt</td>
+</tr>
+<tr><td>Source fingerprint</td>
+<td>af4e5a944b99ad93</td>
+</tr>
+<tr><td>Record</td>
+<td>standards/rfc/extraction/rfc3579.json</td>
+</tr>
+<tr><td>Mapped sentences</td>
+<td>30</td>
+</tr>
+<tr><td>Declined as scope</td>
+<td>26</td>
+</tr>
+<tr><td>Relocated to a spec, which Ze OWES</td>
+<td>0</td>
+</tr>
+<tr><td>Unclassified</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Sections</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Section</th><th>Name</th><th>Sites</th><th>Disposition</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>front</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>skipped (front-matter)</td>
+<td>Title block, Status of this Memo, copyright notice, Abstract and table of contents. The Abstract says what the memo adds to RADIUS and binds no speaker.</td>
+</tr>
+<tr><td><code>1</code></td>
+<td>Introduction</td>
+<td>3</td>
+<td>reviewed</td>
+<td>Introduction. States what RADIUS and EAP are, and carries the RFC 2865 rule that a NAS must not implement the attributes for a service it cannot offer, in its EAP form.</td>
+</tr>
+<tr><td><code>1.1</code></td>
+<td>Specification of Requirements</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Specification of Requirements. The RFC 2119 key-words paragraph. No obligation of its own.</td>
+</tr>
+<tr><td><code>1.2</code></td>
+<td>Terminology</td>
+<td>2</td>
+<td>reviewed</td>
+<td>Terminology. Defines authenticator, peer, authentication server, silently discard, displayable message, NAS, service and session. Two of those definitions carry obligations, sites 1.2:1 and 1.2:2; &#39;silently discard&#39; carries two SHOULDs captured as RFC3579-1.2-3.</td>
+</tr>
+<tr><td><code>2</code></td>
+<td>RADIUS Support for EAP</td>
+<td>0</td>
+<td>reviewed</td>
+<td>RADIUS Support for EAP. Says why the pass-through architecture exists and that a NAS may mix local authentication with pass-through, which is the MAY captured as RFC3579-2-1.</td>
+</tr>
+<tr><td><code>2.1</code></td>
+<td>Protocol Overview</td>
+<td>8</td>
+<td>reviewed</td>
+<td>Protocol Overview. The conversation itself: who sends the first EAP-Request, how the NAS encapsulates a Response, what ends the conversation, EAP-Start, and the User-Name copying rule that lets a non-EAP-aware proxy forward the request.</td>
+</tr>
+<tr><td><code>2.2</code></td>
+<td>Invalid Packets</td>
+<td>3</td>
+<td>reviewed</td>
+<td>Invalid Packets. The NAS header validation, the Error-Cause 202 branch, and the RADIUS server&#39;s fatal and non-fatal error handling. The DoS advice at the end is written as &#39;it is advisable&#39; and &#39;is recommended&#39; in lower case, and binds nobody.</td>
+</tr>
+<tr><td><code>2.3</code></td>
+<td>Retransmission</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Retransmission. Describes how Session-Timeout in an Access-Challenge sets the EAP retransmission timer for that one EAP-Request. Indicative prose, no obligation.</td>
+</tr>
+<tr><td><code>2.4</code></td>
+<td>Fragmentation</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Fragmentation. One obligation, on the RADIUS server, not to exceed a Framed-MTU the NAS supplied. The NAS half is written as &#39;may be included&#39;.</td>
+</tr>
+<tr><td><code>2.5</code></td>
+<td>Alternative Uses</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Alternative Uses. RADIUS-encapsulated EAP between a RADIUS server and a security server. One obligation, on the RADIUS server.</td>
+</tr>
+<tr><td><code>2.6</code></td>
+<td>Usage Guidelines</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Usage Guidelines. A heading over 2.6.1 to 2.6.5 with no body text of its own.</td>
+</tr>
+<tr><td><code>2.6.1</code></td>
+<td>Identifier Space</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Identifier Space. One obligation, on RADIUS server implementations, to keep the EAP Identifier spaces of distinct sessions apart.</td>
+</tr>
+<tr><td><code>2.6.2</code></td>
+<td>Role Reversal</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Role Reversal. Says role reversal is not supported, with the obligation on the RADIUS server to reject an Access-Request encapsulating an EAP-Request, and a SHOULD on the same actor about the Nak it includes.</td>
+</tr>
+<tr><td><code>2.6.3</code></td>
+<td>Conflicting Messages</td>
+<td>3</td>
+<td>reviewed</td>
+<td>Conflicting Messages. Three NAS obligations, all captured, plus the SHOULD list of combinations a RADIUS server is told not to send.</td>
+</tr>
+<tr><td><code>2.6.4</code></td>
+<td>Priority</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Priority. One NAS obligation about the order in which attributes and the Accept/Reject indication are processed.</td>
+</tr>
+<tr><td><code>2.6.5</code></td>
+<td>Displayable Messages</td>
+<td>2</td>
+<td>reviewed</td>
+<td>Displayable Messages. The RADIUS server&#39;s encapsulation obligation, the exclusion of Reply-Message from any EAP-bearing message, and the NAS SHOULD to discard a Reply-Message rather than translate it.</td>
+</tr>
+<tr><td><code>3</code></td>
+<td>Attributes</td>
+<td>2</td>
+<td>reviewed</td>
+<td>Attributes. The NAS identification attributes an Access-Request carries, and the RADIUS server&#39;s obligation to echo User-Name.</td>
+</tr>
+<tr><td><code>3.1</code></td>
+<td>EAP-Message</td>
+<td>6</td>
+<td>reviewed</td>
+<td>EAP-Message. The attribute format, the ordering and single-EAP-packet rules, the Message-Authenticator protection rule, and the calculate-and-discard obligations on each of the two roles.</td>
+</tr>
+<tr><td><code>3.2</code></td>
+<td>Message-Authenticator</td>
+<td>3</td>
+<td>reviewed</td>
+<td>Message-Authenticator. The attribute format and the HMAC-MD5 construction. The construction itself is written without an RFC 2119 keyword, so the site scan does not see it, and it is declared here as an unsourced id: &#39;MUST calculate the correct value&#39; at sites 3.1:4 and 3.1:6 has no meaning without the formula this section states. The response-side paragraph, &#39;For Access-Challenge, Access-Accept, and Access-Reject packets, the Message-Authenticator is calculated as follows&#39; through &#39;The Message-Authenticator is calculated and inserted in the packet before the Response Authenticator is calculated.&#39;, binds whoever writes those three packets, the RADIUS server: ze writes none of them (the admin and L2TP paths only send Access-Requests, and the CoA listener&#39;s reply, (*coaListener).sendResponse in internal/component/l2tp/plugins/authradius/coa.go, carries no Message-Authenticator). The client&#39;s side of that formula, recomputing it over a received reply with the Request Authenticator in place, is RFC3579-3.1-4. The narrowing audit of 2026-09-28 called the ordering sentence dropped from RFC3579-3.2-1; it is recorded here and not added to that row, because no Ze producer performs it.</td>
+</tr>
+<tr><td><code>3.3</code></td>
+<td>Table of Attributes</td>
+<td>4</td>
+<td>reviewed</td>
+<td>Table of Attributes. One obligation in the body, that neither attribute appears in an Accounting-Request. The table rows, its three notes and its legend follow in this section: Note 1 carries two obligations and the legend carries none.</td>
+</tr>
+<tr><td><code>4</code></td>
+<td>Security Considerations</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Security Considerations. A heading over 4.1 to 4.3 with no body text of its own.</td>
+</tr>
+<tr><td><code>4.1</code></td>
+<td>Security Requirements</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Security Requirements. The ten-item threat list and the statement that confidentiality, data origin authentication, integrity and replay protection are needed. Written in indicative prose with no keyword.</td>
+</tr>
+<tr><td><code>4.2</code></td>
+<td>Security Protocol</td>
+<td>4</td>
+<td>reviewed</td>
+<td>Security Protocol. The IPsec profile for RADIUS: the transforms that must be supported, the zero-length shared secret where ESP with a non-null transform carries the traffic, and the IKE mode and identity payload advice.</td>
+</tr>
+<tr><td><code>4.3</code></td>
+<td>Security Issues</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Security Issues. A heading and the list of the ten vulnerabilities 4.3.1 to 4.3.10 expand.</td>
+</tr>
+<tr><td><code>4.3.1</code></td>
+<td>Privacy Issues</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Privacy Issues. One SHOULD, to protect RADIUS with IPsec ESP, restating Section 4.2&#39;s advice.</td>
+</tr>
+<tr><td><code>4.3.2</code></td>
+<td>Spoofing and Hijacking</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Spoofing and Hijacking. The SHOULD to use Message-Authenticator in an Access-Request with no User-Password, captured as RFC3579-4.3.2-1, and the restatement of the Section 3.1 protection rule.</td>
+</tr>
+<tr><td><code>4.3.3</code></td>
+<td>Dictionary Attacks</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Dictionary Attacks. Quotes RFC 2865&#39;s shared-secret advice and recommends IPsec ESP. The quoted SHOULD belongs to RFC 2865.</td>
+</tr>
+<tr><td><code>4.3.4</code></td>
+<td>Known Plaintext Attacks</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Known Plaintext Attacks. Explains the User-Password keystream reuse problem and states one obligation, that an EAP NAS&#39;s shared secret is not reused by a NAS using User-Password.</td>
+</tr>
+<tr><td><code>4.3.5</code></td>
+<td>Replay Attacks</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Replay Attacks. Describes what RADIUS does and does not give for replay protection. Indicative prose, no obligation.</td>
+</tr>
+<tr><td><code>4.3.6</code></td>
+<td>Negotiation Attacks</td>
+<td>8</td>
+<td>reviewed</td>
+<td>Negotiation Attacks. The downgrade rules: what the authenticating peer must do when EAP was expected, what the NAS must attempt, and what the RADIUS server or proxy must answer.</td>
+</tr>
+<tr><td><code>4.3.7</code></td>
+<td>Impersonation</td>
+<td>1</td>
+<td>reviewed</td>
+<td>Impersonation. Quotes RFC 2865 Section 3 on choosing the shared secret by source address, and states SHOULDs on RADIUS proxies. Ze is neither the RADIUS server nor a proxy.</td>
+</tr>
+<tr><td><code>4.3.8</code></td>
+<td>Man in the Middle Attacks</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Man in the Middle Attacks. One SHOULD, that EAP methods incorporate their own per-packet integrity protection. That obligation is on the EAP method, which RFC 3748 and the method&#39;s own RFC govern.</td>
+</tr>
+<tr><td><code>4.3.9</code></td>
+<td>Separation of Authenticator and Authentication Server</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Separation of Authenticator and Authentication Server. Explains what mutual authentication means when the two are on different hosts, and that the MSK must reach the authenticator. The key transport mechanism is stated to be out of scope for this document.</td>
+</tr>
+<tr><td><code>4.3.10</code></td>
+<td>Multiple Databases</td>
+<td>0</td>
+<td>reviewed</td>
+<td>Multiple Databases. Recommends consolidating the security server&#39;s and the RADIUS server&#39;s user stores. No obligation, and the actor is the deployment.</td>
+</tr>
+<tr><td><code>5</code></td>
+<td>IANA Considerations</td>
+<td>0</td>
+<td>skipped (iana)</td>
+<td>IANA Considerations. &#39;This specification does not create any new registries, or define any new RADIUS attributes or values.&#39;</td>
+</tr>
+<tr><td><code>6</code></td>
+<td>References</td>
+<td>0</td>
+<td>skipped (references)</td>
+<td>References. A heading over 6.1 and 6.2.</td>
+</tr>
+<tr><td><code>6.1</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>skipped (references)</td>
+<td>Normative References: RFC 1321, 2104, 2119, 2279, 2284, 2401, 2406, 2409, 2486, 2865, 2988, 3162, 3280 and 3576.</td>
+</tr>
+<tr><td><code>6.2</code></td>
+<td>not stated</td>
+<td>0</td>
+<td>skipped (references)</td>
+<td>Informative References, and the non-RFC citations IEEE802, IEEE8021X, MD5Attack, Masters and NASREQ.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3>Excluded sentences</h3>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Site</th><th>Excluded kind</th><th>Reason</th><th>Quote</th></tr></thead>
+<tbody>
+<tr><td><code>1:1</code></td>
+<td><code>cross-document</code><br /><strong>never bound Ze</strong><br />the obligation belongs to another document that this one only cites</td>
+<td>The sentence opens &#39;As noted in [RFC2865]&#39; and restates RFC 2865 Section 1.1. The obligation belongs to RFC 2865, whose summary carries it as RFC2865-1.1-1.</td>
+<td>As noted in [RFC2865], a Network Access Server (NAS) that does not implement a given service MUST NOT implement the RADIUS attributes for that service.</td>
+</tr>
+<tr><td><code>2.1:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The sentence names &#39;a RADIUS server compliant with this specification and wishing to authenticate with EAP&#39; as the actor.</td>
+<td>On receiving a valid Access-Request packet containing EAP-Message attribute(s), a RADIUS server compliant with this specification and wishing to authenticate with EAP MUST respond with an Access-Challenge packet containing EAP-Message attribute(s).</td>
+</tr>
+<tr><td><code>2.1:2</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is the RADIUS server that does not support EAP.</td>
+<td>If the RADIUS server does not support EAP or does not wish to authenticate with EAP, it MUST respond with an Access-Reject.</td>
+</tr>
+<tr><td><code>2.1:6</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;the local RADIUS server&#39; deciding a realm from the peer identity.</td>
+<td>If the realm is determined based on the peer identity, the local RADIUS server MUST respond with a RADIUS Access-Challenge including an EAP-Message attribute encapsulating an EAP-Request/Identity packet.</td>
+</tr>
+<tr><td><code>2.1:7</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The Access-Reject is sent by the RADIUS server that does not support the EAP-Message attribute. The NAS half of the same paragraph, denying access on that reject, is site 2.1:8.</td>
+<td>If an Access-Request is sent to a RADIUS server which does not support the EAP-Message attribute, then an Access-Reject MUST be sent in response.</td>
+</tr>
+<tr><td><code>2.1:8</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates site 2.1:3, &#39;Reception of a RADIUS Access-Reject packet MUST result in the NAS denying access to the authenticating peer&#39;, for the particular reject an EAP-incapable server sends. It adds no obligation RFC3579-2.1-1 does not already carry.</td>
+<td>On receiving an Access-Reject, the NAS MUST deny access to the authenticating peer.</td>
+</tr>
+<tr><td><code>2.2:2</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;A RADIUS server determining that a fatal error has occurred&#39;.</td>
+<td>A RADIUS server determining that a fatal error has occurred MUST send an Access-Reject containing an EAP-Message attribute encapsulating EAP-Failure.</td>
+</tr>
+<tr><td><code>2.4:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;A RADIUS server having received a Framed-MTU attribute&#39;. The NAS half of Section 2.4, supplying Framed-MTU, is written as &#39;may be included&#39; and states no obligation.</td>
+<td>A RADIUS server having received a Framed-MTU attribute in an Access-Request packet MUST NOT send any subsequent packet in this EAP conversation containing EAP-Message attributes whose values, when concatenated, exceed the length specified by the Framed-MTU value, taking the link type (specified by the NAS-Port-Type attribute) into account.</td>
+</tr>
+<tr><td><code>2.5:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. Section 2.5 describes a RADIUS server talking to a security server, and the actor is the RADIUS server adding the missing Access-Accept attributes.</td>
+<td>This means that the RADIUS server MUST add these attributes prior to sending an Access-Accept message to the NAS.</td>
+</tr>
+<tr><td><code>2.6.1:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;RADIUS server implementations&#39; keeping EAP Identifier spaces apart per session.</td>
+<td>RADIUS server implementations MUST be able to distinguish between EAP packets with the same Identifier existing within distinct sessions, originating on the same NAS.</td>
+</tr>
+<tr><td><code>2.6.2:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is the RADIUS server refusing a role-reversed Access-Request that encapsulates an EAP-Request.</td>
+<td>A RADIUS server MUST respond to an Access-Request encapsulating an EAP-Request with an Access-Reject.</td>
+</tr>
+<tr><td><code>2.6.5:1</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is the RADIUS server sending a displayable message to a NAS.</td>
+<td>When sending a displayable message to a NAS during an EAP conversation, the RADIUS server MUST encapsulate displayable messages within EAP-Message/EAP-Request/Notification attribute(s).</td>
+</tr>
+<tr><td><code>3:2</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is the RADIUS server echoing User-Name into its Access-Accept.</td>
+<td>In order to permit forwarding of the Access-Reply by EAP-unaware proxies, if a User-Name attribute was included in an Access-Request, the RADIUS server MUST include the User-Name attribute in subsequent Access-Accept packets.</td>
+</tr>
+<tr><td><code>3.1:4</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;A RADIUS server supporting the EAP-Message attribute&#39;. The NAS form of the same check is site 3.1:6.</td>
+<td>A RADIUS server supporting the EAP-Message attribute MUST calculate the correct value of the Message-Authenticator and MUST silently discard the packet if it does not match the value sent.</td>
+</tr>
+<tr><td><code>3.1:5</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;A RADIUS server not supporting the EAP-Message attribute&#39;.</td>
+<td>A RADIUS server not supporting the EAP-Message attribute MUST return an Access-Reject if it receives an Access-Request containing an EAP-Message attribute.</td>
+</tr>
+<tr><td><code>3.2:1</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates site 3.1:3 from the Message-Authenticator side: the attribute is mandatory in any of the four packet types that includes an EAP-Message. It adds no obligation RFC3579-3.1-3 does not already carry.</td>
+<td>It MUST be used in any Access-Request, Access-Accept, Access-Reject or Access-Challenge that includes an EAP-Message attribute.</td>
+</tr>
+<tr><td><code>3.2:2</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;A RADIUS server receiving an Access-Request with a Message-Authenticator attribute present&#39;.</td>
+<td>A RADIUS server receiving an Access-Request with a Message-Authenticator attribute present MUST calculate the correct value of the Message-Authenticator and silently discard the packet if it does not match the value sent.</td>
+</tr>
+<tr><td><code>3.2:3</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates site 3.1:6 for a RADIUS client rather than for a NAS supporting EAP-Message: recompute the Message-Authenticator of a received Access-Accept, Access-Reject or Access-Challenge and silently discard on a mismatch. One behaviour, one code path in ze (verifyResponseMessageAuthenticator), so it maps to the same requirement.</td>
+<td>A RADIUS client receiving an Access-Accept, Access-Reject or Access-Challenge with a Message-Authenticator attribute present MUST calculate the correct value of the Message-Authenticator and silently discard the packet if it does not match the value sent.</td>
+</tr>
+<tr><td><code>3.3:3</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Note 1 restates site 3.1:3, &#39;If any packet type contains an EAP-Message attribute it MUST also contain a Message-Authenticator&#39;. It adds no obligation RFC3579-3.1-3 does not already carry.</td>
+<td>If any packet type contains an EAP-Message attribute it MUST also contain a Message-Authenticator.</td>
+</tr>
+<tr><td><code>3.3:4</code></td>
+<td><code>not-a-requirement</code><br /><strong>never bound Ze</strong><br />the sentence states a fact or describes another document, and directs no implementation</td>
+<td>The legend of the Section 3.3 table, defining what the cells 0, 0+, 0-1, 1 and 1+ mean. The keywords describe the notation, not a speaker&#39;s behaviour; the obligations the table expresses are carried by Note 1 and by the attribute sections.</td>
+<td>0 This attribute MUST NOT be present. 0+ Zero or more instances of this attribute MAY be present. 0-1 Zero or one instance of this attribute MAY be present. 1 Exactly one instance of this attribute MUST be present. 1+ One or more of these attributes MUST be present.</td>
+</tr>
+<tr><td><code>4.2:2</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;a RADIUS server that cannot know whether incoming traffic is IPsec-protected&#39;. The client-side half of the same paragraph is site 4.2:1.</td>
+<td>However, a RADIUS server that cannot know whether incoming traffic is IPsec-protected MUST be configured with a non-null RADIUS shared secret.</td>
+</tr>
+<tr><td><code>4.3.2:1</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>The Security Issues restatement of site 3.1:3, &#39;the Message-Authenticator attribute MUST be used in all RADIUS packets containing an EAP-Message attribute&#39;. It adds no obligation RFC3579-3.1-3 does not already carry.</td>
+<td>To provide stronger security, the Message-Authenticator attribute MUST be used in all RADIUS packets containing an EAP-Message attribute.</td>
+</tr>
+<tr><td><code>4.3.6:4</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is the RADIUS server answering a CHAP Access-Request where EAP is required.</td>
+<td>However, if CHAP has been negotiated but EAP is required, the RADIUS server MUST respond with an Access-Reject, rather than an Access-Challenge/EAP-Message/EAP-Request packet.</td>
+</tr>
+<tr><td><code>4.3.6:6</code></td>
+<td><code>binds-another-role</code><br /><strong>never bound Ze</strong><br />the obligation is addressed to a role Ze never acts as<br /><strong>Presumed wrong until justified: Ze rarely implements one side of a protocol, so the reason beside this row must name the role, show Ze never acts as it, and cite the producer that would.</strong></td>
+<td>Binds the RADIUS authentication server. Ze never acts as one: NewClient (internal/component/radius/client.go) binds an ephemeral UDP socket with no service port, and (*Client).readLoop dispatches a datagram only against a waiter that (*Client).Exchange registered for one of ze&#39;s own outstanding requests, so no Access-Request receive path exists in the tree. If ze ran a RADIUS server the listener would live beside that producer. The actor is &#39;the server or proxy&#39; that does not support EAP. Ze is neither a RADIUS server nor a RADIUS proxy: it forwards no other party&#39;s RADIUS packet.</td>
+<td>If EAP is negotiated but is not supported by the RADIUS proxy or server, then the server or proxy MUST respond with an Access-Reject.</td>
+</tr>
+<tr><td><code>4.3.6:8</code></td>
+<td><code>duplicate-of</code><br /><strong>never bound Ze</strong><br />the same obligation is already captured under another requirement id</td>
+<td>Restates site 4.3.6:5 one paragraph later, for an EAP-capable peer rather than for the peer generally. It adds no obligation RFC3579-4.3.6-4 does not already carry.</td>
+<td>An EAP-capable authenticating peer MUST refuse to renegotiate the authentication protocol if EAP had initially been negotiated.</td>
+</tr>
+<tr><td><code>4.3.7:1</code></td>
+<td><code>cross-document</code><br /><strong>never bound Ze</strong><br />the obligation belongs to another document that this one only cites</td>
+<td>The sentence is the body of a block quotation introduced by &#39;[RFC2865] Section 3 states:&#39;. The obligation belongs to RFC 2865, whose summary is rfc/short/rfc2865.md, and it binds the RADIUS server in any case.</td>
+<td>A RADIUS server MUST use the source IP address of the RADIUS UDP packet to decide which shared secret to use, so that RADIUS requests can be proxied.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section><h2>Superseded</h2>
+<p>No document obsoletes RFC 3579, so its obligations are stated where they were written.</p>
+</section>
+<script src="../../../../../assets/rfc-figures.js" defer></script>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Debugging</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Quality hub</h2>
+                    <a class="page-sidebar-link" href="../../">
+                        <span class="page-sidebar-link-label">Quality overview</span>
+                        <small>Return to the verification map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../rfc-map/">
+                        <span class="page-sidebar-link-label">RFC dependency map</span>
+                        <small>Explore standards, release layers, and associated specifications.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../verify-debugging/">
+                        <span class="page-sidebar-link-label">Verify debugging</span>
+                        <small>How to investigate failed checks using their logs.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Symptom-led debugging for running systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 24 December 2026 22:20 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

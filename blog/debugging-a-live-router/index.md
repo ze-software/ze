@@ -4,7 +4,7 @@
 
 Three short commands for a tired engineer, and structured drill-down tools so an AI assistant can help narrow an outage down before anyone reboots the box.
 
-![Three-stage live debugging flow showing three human entry commands (show system triage, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data.](../../assets/blog/debugging-a-live-router.svg)
+![Three-stage live debugging flow showing three human entry commands (show system diagnostics, show doctor, request support archive), a read-only AI elimination pass over CLI or MCP, and deterministic diagnosis or redacted support archiving without guessing on missing data.](../../assets/blog/debugging-a-live-router.svg)
 
 When a production router misbehaves and causes an outage, the hardest part is rarely typing the fix. It also rarely happens at eleven in the morning after a good night's sleep. Outages tend to arrive at two in the morning when you are tired, may have been out earlier and are far from your sharpest. Under that pressure, four hundred other BGP sessions are still carrying traffic and colleagues are understandably asking for an ETA before you even know which protocol is unhappy.
 
@@ -17,20 +17,20 @@ Once you have debugged a router that stays up and tells you what broke, going ba
 Nobody wants to memorise fifteen debugging commands during an outage. On Ze, you only need to know three.
 
 ```sh
-show system triage
+show system diagnostics
 show doctor
 request support archive
 ```
 
-`show system triage` prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a `fix` line naming the next command to run. `show doctor` checks configuration, runtime health and kernel drift, then prints clear next steps. `request support archive` is Ze's structured equivalent of `show tech-support`, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.
+`show system diagnostics` prints one summary of what is wrong right now: health, errors, crashes, unhealthy plugins, recent reloads, watchdog alerts and bad packets. Every finding includes a `fix` line naming the next command to run. `show doctor` checks configuration, runtime health and kernel drift, then prints clear next steps. `request support archive` is Ze's structured equivalent of `show tech-support`, gathering host details, configuration, logs and live runtime state into one archive with no flags needed.
 
 Behind those three commands sit deeper tools for crash traces, bad wire packets, plugin goroutines, reload timelines, kernel drift and firewall decisions. You never have to memorise them. Tab completion and `fix` hints lead you there if you dig in by hand, and an AI assistant uses them automatically on your behalf.
 
-The `ze create agent skill` command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at `ze show skill ze` and `ze show skill ze-diagnostics`. When an assistant connects over the Model Context Protocol (MCP), Ze steers it straight to the same two places: read `ze://triage` (the live MCP resource for `show system triage`) and load `show skill ze-diagnostics`. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add `| json` or call it over MCP.
+The `ze create agent skill` command installs a short entry guide (called a skill in tools such as Claude Code or Codex) that points the assistant at `ze cli -c 'show skill | limit name ze'` and `ze cli -c 'show skill | limit name ze-diagnostics'`. When an assistant connects over the Model Context Protocol (MCP), Ze tells it to read `ze://diagnostics` and run `show skill | limit name ze-diagnostics`. The resource returns the same snapshot as `show system diagnostics`. Every CLI command below prints readable text in a terminal and returns the same data as JSON when you add `| json` or call it over MCP.
 
-## Starting with one triage screen
+## Start with a diagnostic snapshot
 
-Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with `show system triage` (abridged JSON below).
+Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. Instead of opening six terminals, you or your AI assistant start with `show system diagnostics` (abridged JSON below).
 
 ```json
 {
@@ -41,7 +41,7 @@ Say a peer (`198.51.100.7`) keeps bouncing, or an alert fires after a change. In
       {
         "code": "doctor-internal-defect",
         "severity": "error",
-        "fix": "ze show crashes name crash-20261127-221403.112000000-recovered.log"
+        "fix": "ze show crashes | limit name crash-20261127-221403.112000000-recovered.log"
       }
     ]
   },
@@ -70,8 +70,8 @@ The recent logs come from a dedicated warning-and-error ring that routine `info`
 Two short commands then pull the crash stack and the exact BGP packet that triggered it, without waiting on `tcpdump`:
 
 ```sh
-show crashes name crash-20261127-221403.112000000-recovered.log
-show system bad-packets | protocol bgp
+show crashes | limit name crash-20261127-221403.112000000-recovered.log
+show system bad-packets | limit protocol bgp
 ```
 
 The second command prints the peer IP, message type, capture time, what Ze did with the packet, the reason and the raw hex bytes.
@@ -103,16 +103,16 @@ Every operator knows the familiar dread of committing a change on a remote route
 
 Even when the prompt returns, a failed or slow reload on an ordinary router leaves clues scattered across syslog, audit logs and error messages. Lining up timestamps by eye while live routing chatter scrolls past wastes time.
 
-Ze tags every command and reload with a short ID, such as `op-42`, and writes that ID into its logs, events, errors, audit trail and reload history. `show system reload history` lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its `operation-id`. Say `firewall` rejected the reload under `op-42`. Adding `| operation op-42` filters every other view to that one reload.
+Ze tags every command and reload with a short ID, such as `op-42`, and writes that ID into its logs, events, errors, audit trail and reload history. `show system reload history` lists the last 32 reloads, whether each one succeeded or rolled back, how long each plugin took and its `operation-id`. Say `firewall` rejected the reload under `op-42`. Adding `| limit operation op-42` filters every other view to that one reload.
 
 ```sh
-show log recent | operation op-42
-show event recent | operation op-42
-show errors | operation op-42
-show audit | operation op-42
+show log recent | limit operation op-42
+show event recent | limit operation op-42
+show errors | limit operation op-42
+show audit | limit operation op-42
 ```
 
-Over MCP, the assistant sends the same filter as structured data (`pipe: [{"name": "operation", "args": ["op-42"]}]`). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.
+Over MCP, the assistant sends the same filter as structured data (`pipe: [{"name": "limit", "args": ["operation", "op-42"]}]`). Every unrelated peer event disappears, leaving one clean timeline from commit to rollback.
 
 ## Checking silent drift and blocked traffic
 
@@ -123,7 +123,7 @@ Ze gives you two read-only checks over CLI and MCP.
 First, [`show system drift`](https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/production-diagnostics.md) asks the firewall, kernel route (`fib-kernel`) and interface plugins to compare what Ze intends against what is programmed in the kernel, without changing a rule or route. `show doctor` runs the same check under `doctor-dataplane-drift`. If someone flushed one of Ze's `ze_`-prefixed nftables tables by hand, one command spots it.
 
 ```sh
-show system drift | subsystem firewall
+show system drift | limit subsystem firewall
 ```
 
 ```json
@@ -166,7 +166,7 @@ When you cannot spot the cause, the default move is to dump everything the route
 
 What you wanted in that moment was a senior colleague with experience sitting beside you. Someone to narrow the problem down by dichotomy, halving the search space step by step until you find the cause. First rule out config versus kernel, then the core daemon versus one plugin, then a missing table versus a shadowed rule.
 
-Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system triage`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show rib bgp | best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
+Ze's diagnostic commands and built-in `ze-diagnostics` skill let an AI assistant run that read-only elimination pass. It starts from `show system diagnostics`, rules out healthy subsystems and drills down only along the branch that failed. When the cause is a silly misconfiguration, `show firewall trace`, `show rib bgp | best | reason`, `show policy test` or `show config validation` with `ze config fix --plan` points straight at the shadowed rule, inverted prefix or bad config line. The deterministic commands prove what went wrong, and you review and apply the fix in minutes with no TAC ticket opened.
 
 Sometimes that elimination shows a real bug in Ze or a failure nobody recognises. In that case, the router keeps enough evidence so you can restore service first and help us fix the bug afterwards. Once service is stable, `request support archive` ([`internal/core/supportreg`](https://github.com/ze-software/ze/blob/main/internal/core/supportreg/registry.go)) packages everything we need in one command with no arguments.
 
@@ -174,7 +174,7 @@ Sometimes that elimination shows a real bug in Ze or a failure nobody recognises
 request support archive
 ```
 
-It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under `support/archive/<name>` and returns an `archive-key` you can fetch with `show data cat <key>`.
+It produces redacted JSON covering host details, configuration and live runtime state. That includes recent error logs, active warnings, health, watchdog records, bad packets, kernel drift, goroutine stacks, events, plugin state and reload history. Remote callers over MCP, SSH, REST or gRPC have no local path the daemon can write to. Ze saves the archive in its internal store under `support/archive/<name>` and returns an `archive-key` you can fetch with `show data cat | limit key <key>`.
 
 ## Designing for real operations
 

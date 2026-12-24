@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>How Ze exposes commands through MCP - Ze</title>
+        <meta name="description" content="Ze documentation: features/mcp-integration.md" />
+        <meta property="og:title" content="How Ze exposes commands through MCP - Ze" />
+        <meta property="og:description" content="Ze documentation: features/mcp-integration.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="How Ze exposes commands through MCP - Ze" />
+        <meta name="twitter:description" content="Ze documentation: features/mcp-integration.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/features/mcp-integration/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/features/mcp-integration/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Feature</span>
+    <h1 id="how-ze-exposes-commands-through-mcp">How Ze exposes commands through MCP</h1>
+    <p>An AI assistant can use the Model Context Protocol (MCP) to ask Ze which
+routes it advertised to a BGP peer. Ze answers from its own routing
+table. To find out which routes the peer accepted, the assistant needs
+evidence from that peer.<a id="mcp-integration"></a></p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#discoverable-command-tools">Discoverable command tools</a></li>
+<li><a href="#where-read-access-ends">Where read access ends</a></li>
+<li><a href="#protocol-2026-07-28">Protocol (2026-07-28)</a>
+<ol>
+<li><a href="#client-compatibility">Client compatibility</a></li>
+<li><a href="#cacheable-results">Cacheable results</a></li>
+<li><a href="#mcp-apps">MCP Apps</a></li>
+<li><a href="#resources">Resources</a></li>
+</ol></li>
+<li><a href="#testing">Testing</a></li>
+</ol></details></nav><div class="doc-body">
+<p><a href="../../guides/mcp/overview/">Connect an MCP client to Ze</a> starts with a
+read-only request on loopback. For a client on another machine, see
+<a href="../../guides/mcp/remote-access/">MCP remote access</a>.<a id="starting-the-mcp-server"></a></p>
+<h2 id="discoverable-command-tools">Discoverable command tools</h2>
+<p>A client needs to answer three different questions before it acts.</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>What Ze provides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What does this build support?</td>
+<td><code>ze_reference</code> returns the commands, plugins, address families and schemas in this binary.</td>
+</tr>
+<tr>
+<td>What can I call on this daemon?</td>
+<td><code>tools/list</code> returns the current tool names and input schemas. A group can offer several actions.</td>
+</tr>
+<tr>
+<td>Can I run this command?</td>
+<td>Ze checks the caller's permissions when the client calls a tool. A tool can be visible to a caller who cannot run it.</td>
+</tr>
+</tbody>
+</table>
+<p>The daemon supplies two fixed tools.<a id="ai-command-reference"></a> <code>ze_reference</code> describes the binary.
+<code>ze_execute</code> accepts a daemon command string. Ze builds the other tools
+from registered commands. A client can use named inputs where the schema
+provides them and apply the same pipe operations an operator uses to
+filter the answer.</p>
+<p>The command list leaves out hidden commands and streaming operations that
+cannot give a single answer over MCP. An interactive terminal view can
+also have a different daemon command. A notification in the reference
+describes its fields. It does not subscribe the client to events.</p>
+<h2 id="where-read-access-ends">Where read access ends</h2>
+<p>An assistant with only <code>mcp.read</code> in a secret list can inspect a BGP session
+and its advertised routes. If the operator asks it to announce a missing
+route, Ze refuses the change.<a id="example-ai-driven-route-announcement"></a>
+The command needs <code>mcp.write</code>. An assistant that must also check the
+result needs both scopes.</p>
+<p>For example, this policy separates a monitoring assistant from an
+automation client that only sends changes. The two clients have different
+secrets. The monitor cannot send an update. The sender cannot read the
+route table to check it.</p>
+<pre><code class="language-ze">environment {
+    mcp {
+        enabled true
+        auth-mode secret-list
+        identity monitor {
+            secret replace-with-monitor-secret
+            scope [ mcp.read ]
+        }
+        identity sender {
+            secret replace-with-sender-secret
+            scope [ mcp.write ]
+        }
+    }
+}
+</code></pre>
+<p>This distinction also applies to a command that starts with <code>show</code>. For
+example, a pipe that saves the answer to a file changes the router's
+filesystem. Ze checks the complete command before it runs, even when
+the client supplied the command as a set of typed arguments.</p>
+<p>The guide shows <a href="../../guides/mcp/overview/#announce-and-withdraw-a-lab-route">how to announce and withdraw a route in a lab</a>
+and <a href="../../guides/mcp/overview/#authentication">how to limit each identity</a>.</p>
+<h2 id="protocol-2026-07-28">Protocol (2026-07-28)</h2>
+<p>Ze accepts one revision of MCP over Streamable HTTP. Each request carries
+its own credentials and client capabilities. A client can send a single
+request without opening a session. Ze checks every request, but it
+validates OAuth tokens locally. Revoking a token at its issuer does not
+immediately stop its use on the router.</p>
+<p>A client can still hold a conversation with the operator. If a command is
+missing, a client that supports <a href="../../guides/mcp/elicitation/">form input</a>
+can receive a question in the result and retry with the answer. For a
+<a href="../../guides/mcp/tasks/">background task</a>, the client receives a handle and
+polls for the result. In both cases the client sends the next request.</p>
+<h3 id="client-compatibility">Client compatibility</h3>
+<p>A client that requires the older <code>initialize</code> handshake cannot connect.
+The <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/mcp-client-verification.md#results" target="_blank" rel="noopener">client verification record</a>
+lists the versions tried. On 2026-11-11, Claude Code 2.1.322 called
+<code>ze_reference</code>. Codex 0.167.1 used the earlier handshake.</p>
+<h3 id="cacheable-results">Cacheable results</h3>
+<p>A client can reuse the tool list for one minute. A configuration reload
+can remove a tool during that minute. Refresh the list if a call fails
+after a reload. Cache entries are private to the caller. The
+<a href="../../guides/mcp/overview/#result-caching">cache lifetimes</a> distinguish
+live data from embedded files.</p>
+<h3 id="mcp-apps">MCP Apps</h3>
+<p>A host that supports MCP Apps can display an embedded panel alongside
+a tool. Ze includes a panel link when the host declares support for
+the panel's HTML format. Other hosts can call the same tool without
+displaying the panel.</p>
+<h3 id="resources">Resources</h3>
+<p>A resource lets a client read data by URI. For example, <code>ze://diagnostics</code>
+returns the same live JSON snapshot as <code>show system diagnostics</code> and requires
+the same command scope. A <code>ui://</code> resource contains an embedded file.
+Reading these resources does not require MCP Apps support.</p>
+<h2 id="testing">Testing</h2>
+<p>The <a href="../../guides/mcp/overview/#testing">MCP test client</a> can compare the
+result of a generated tool with the same command sent as text. It can
+also measure the tool list and exercise protocol errors without an AI
+assistant.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Feature doc</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related research</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Feature catalog</span>
+                        <small>Return to the generated feature cards.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Browse by learning intent.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../compare/">
+                        <span class="page-sidebar-link-label">Comparisons</span>
+                        <small>Place the feature in external context.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality</span>
+                        <small>See the evidence behind the implementation.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

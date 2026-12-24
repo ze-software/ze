@@ -2,7 +2,7 @@
   "stem": "rfc7311",
   "title": "The Accumulated IGP Metric Attribute for BGP",
   "walked": true,
-  "requirements": 26,
+  "requirements": 37,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,19 +19,23 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 4,
-    "proven": 0,
+    "total": 15,
+    "proven": 1,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 4,
-    "not-built": 0,
+    "not-assessed": 11,
+    "not-built": 3,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
     "unit": 22
   },
-  "unmet": []
+  "unmet": [
+    "RFC7311-3.3-5",
+    "RFC7311-3.4.1-5",
+    "RFC7311-3.4.2-1"
+  ]
 }

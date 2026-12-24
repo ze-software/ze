@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -72,8 +72,8 @@
 <ul>
 <li>A report-only detector builds a per-source baseline (fan-out, out/in ratio, destination-port entropy, new-peer and rare-port activity, coarse beaconing), scores deviation and cohort rarity, and correlates weak signals into a single incident with a confirm/clear lifecycle. Visible under <code>show anomaly</code>.</li>
 <li>Freeze-learn keeps a sustained attack from quietly training the baseline to accept it, and a never-seen source cannot trip a first-sight false positive.</li>
-<li>The response service reports proposed firewall actions by default. When enabled, it limits each source independently, removes its rules after a timeout and caps how many sources it can affect at once. An emergency control removes all its rules, and an allowlist protects exempt sources. Its state is visible under <code>show anomaly-shape</code>.</li>
-<li>DDoS and anomaly detection now use shared traffic measurements, also available through <code>show traffic-feature</code>.</li>
+<li>The response service reports proposed firewall actions by default. When enabled, it limits each source independently, removes its rules after a timeout and caps how many sources it can affect at once. An emergency control removes all its rules, and an allowlist protects exempt sources. Its state is visible under <code>show anomaly shape</code>.</li>
+<li>DDoS and anomaly detection now use shared traffic measurements, also available through <code>show traffic feature</code>.</li>
 </ul>
                         </div>
                     </div>
@@ -162,7 +162,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

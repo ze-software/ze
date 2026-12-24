@@ -28,13 +28,16 @@
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 3,
-    "not-built": 0,
+    "not-assessed": 1,
+    "not-built": 2,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
     "interop": 2,
     "unit": 9
   },
-  "unmet": []
+  "unmet": [
+    "RFC8654-4-4",
+    "RFC8654-4-5"
+  ]
 }

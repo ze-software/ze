@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Environment Variables - Ze</title>
+        <meta name="description" content="Ze documentation: guide/environment-variables.md" />
+        <meta property="og:title" content="Environment Variables - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/environment-variables.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Environment Variables - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/environment-variables.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/environment-variables/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/environment-variables/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="environment-variables">Environment Variables</h1>
+    <p>Ze reads environment variables for daemon-wide settings and BGP protocol
+tuning. Config-backed keys have matching paths under <code>environment { }</code>.
+Bootstrap, safety, and test keys can be environment-only.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#priority-for-config-backed-keys">Priority for Config-Backed Keys</a></li>
+<li><a href="#common-variables">Common Variables</a></li>
+<li><a href="#config-block-syntax">Config Block Syntax</a></li>
+<li><a href="#vpp-reply-timeouts">VPP Reply Timeouts</a></li>
+<li><a href="#discoverability">Discoverability</a></li>
+<li><a href="#changes-in-2026-04">Changes in 2026-04</a></li>
+</ol></details></nav><div class="doc-body">
+<p>See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/environment.md" target="_blank" rel="noopener">environment.md</a> for the
+authoritative list.</p>
+<h2 id="priority-for-config-backed-keys">Priority for Config-Backed Keys</h2>
+<ol>
+<li>OS environment variable (shell, systemd <code>EnvironmentFile</code>, container runtime)</li>
+<li>Config file <code>environment { ... }</code> block</li>
+<li>Built-in default</li>
+</ol>
+<p>An OS env var is never overwritten by a config value.</p>
+<h2 id="common-variables">Common Variables</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.user</code></td>
+<td>User to drop to after binding privileged ports</td>
+</tr>
+<tr>
+<td><code>ze.pid.file</code></td>
+<td>Path to PID file written at startup, removed at clean shutdown</td>
+</tr>
+<tr>
+<td><code>ze.pprof</code></td>
+<td>Bind pprof HTTP server (e.g.). The host must be a loopback address. Empty disables. <span class="ev-src"><span class="ev-ref"><code>127.0.0.1:6060</code></span></span></td>
+</tr>
+<tr>
+<td><code>ze.hide-version</code></td>
+<td>Keep the <code>X-Ze-Version</code> build banner off every HTTP response. Default false</td>
+</tr>
+<tr>
+<td><code>ze.bgp.openwait</code></td>
+<td>Seconds to wait for peer OPEN after TCP connect</td>
+</tr>
+<tr>
+<td><code>ze.bgp.announce.delay</code></td>
+<td>Duration to block between reactor Ready and first UPDATE</td>
+</tr>
+<tr>
+<td><code>exabgp.api.ack</code></td>
+<td>ExaBGP bridge: emit <code>done</code>/<code>error</code> ack lines on plugin stdin</td>
+</tr>
+<tr>
+<td><code>ze.web.certificate</code></td>
+<td>PKI store entry the web HTTPS listener serves. Empty means self-signed</td>
+</tr>
+<tr>
+<td><code>ze.gnmi.auth-mode</code></td>
+<td>gNMI authentication mode: <code>user</code> (default) or <code>secret</code></td>
+</tr>
+<tr>
+<td><code>ze.gnmi.secret</code></td>
+<td>gNMI shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.gnmi.token</code>, no alias)</td>
+</tr>
+<tr>
+<td><code>ze.looking-glass.auth-mode</code></td>
+<td>Looking glass authentication mode: <code>open</code>, <code>secret</code>, or <code>user</code> (required when enabled)</td>
+</tr>
+<tr>
+<td><code>ze.looking-glass.secret</code></td>
+<td>Looking glass shared secret when <code>auth-mode</code> is <code>secret</code> (replaces <code>ze.looking-glass.token</code>, no alias)</td>
+</tr>
+<tr>
+<td><code>ze.looking-glass.certificate</code></td>
+<td>PKI store entry the looking glass serves. Empty means self-signed</td>
+</tr>
+<tr>
+<td><code>ze.mcp.secret</code></td>
+<td>MCP shared secret for <code>auth-mode=secret</code> (replaces <code>ze.mcp.token</code>, no alias)</td>
+</tr>
+<tr>
+<td><code>ze.api-server.token</code></td>
+<td>Token of the REST and gRPC API, used when the config sets none</td>
+</tr>
+<tr>
+<td><code>ze.chaos.mcp.token</code></td>
+<td>Token of the MCP servers that <code>./le chaos run</code> starts. Empty means a random one, printed at start</td>
+</tr>
+</tbody>
+</table>
+<h2 id="config-block-syntax">Config Block Syntax</h2>
+<p>The same knobs can be expressed in the config file:</p>
+<pre><code class="language-ze">environment {
+    daemon {
+        pid "/run/ze.pid"
+        user "zeuser"
+    }
+    bgp {
+        openwait 60
+        announce-delay 5s
+    }
+    pprof "127.0.0.1:6060"
+    hide-version true
+    exabgp {
+        api {
+            ack false
+        }
+    }
+    chaos {
+        seed 0
+        rate "0.1"
+    }
+    reactor {
+        cache-ttl 60
+    }
+    log {
+        level INFO
+        bgp.routes debug
+    }
+}
+</code></pre>
+<h2 id="vpp-reply-timeouts">VPP Reply Timeouts</h2>
+<p>Each of these variables limits how long Ze waits for one answer from VPP. A VPP
+that goes silent makes the call fail and does not stop Ze.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Used by</th>
+<th>Default</th>
+<th>Range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.vpp.reply-timeout</code></td>
+<td>Every other request to VPP: interfaces, static routes in a named table, IPsec (<a href="../vpp/">VPP</a>)</td>
+<td><code>10s</code></td>
+<td><code>1s</code> to <code>60s</code></td>
+</tr>
+<tr>
+<td><code>ze.fib.vpp.reply-timeout</code></td>
+<td><code>fib vpp</code>, for each route change (<a href="../vpp/">VPP</a>)</td>
+<td><code>10s</code></td>
+<td><code>1s</code> to <code>60s</code></td>
+</tr>
+<tr>
+<td><code>ze.firewall.vpp.reply-timeout</code></td>
+<td>The firewall on VPP (<a href="../firewall/">Firewall</a>)</td>
+<td><code>10s</code></td>
+<td><code>1s</code> to <code>60s</code></td>
+</tr>
+<tr>
+<td><code>ze.traffic.vpp.reply-timeout</code></td>
+<td>Traffic control on VPP (<a href="../traffic-control/">Traffic control</a>)</td>
+<td><code>10s</code></td>
+<td><code>1s</code> to <code>60s</code></td>
+</tr>
+</tbody>
+</table>
+<p>A value above about 6 seconds seldom helps a slow VPP
+(<a href="../vpp/#when-vpp-does-not-answer">When VPP does not answer</a>).</p>
+<h2 id="discoverability">Discoverability</h2>
+<p>Shell completion offers env-key suggestions after <code>ze env get</code> and
+<code>ze env registered</code> using canonical dot-form keys. Concrete
+<code>ze.log.&lt;subsystem&gt;</code> keys (visible in <code>ze env list</code>) are completable
+and inspectable via <code>ze env get</code>.</p>
+<p>In the interactive CLI operational mode, <code>show env get</code> and
+<code>show env registered</code> also offer env-key completion through the
+shared command tree. <code>wireEnvHints</code> spells the <code>show</code> in those two paths
+as <code>command.VerbShow</code>, the verb registry's own constant, so renaming the
+read verb moves the completion paths with it.</p>
+<h2 id="changes-in-2026-04">Changes in 2026-04</h2>
+<p>The ExaBGP compatibility surface was trimmed. Every
+<code>ze.bgp.daemon.*</code>, <code>ze.bgp.log.*</code>, <code>ze.bgp.tcp.*</code>, <code>ze.bgp.api.*</code>, and
+<code>ze.bgp.debug.*</code> variable was either renamed, dropped, or plumbed from
+a YANG leaf to a new env key:</p>
+<table>
+<thead>
+<tr>
+<th>Old</th>
+<th>New / Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.bgp.daemon.pid</code></td>
+<td>Plumbed to <code>ze.pid.file</code> (YANG leaf kept)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.daemon.user</code></td>
+<td>Plumbed to <code>ze.user</code> (YANG leaf kept)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.daemon.daemonize</code>, <code>drop</code>, <code>umask</code></td>
+<td>Dropped (use systemd unit file)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.log.level</code>, <code>destination</code>, <code>short</code></td>
+<td>Dropped (slogutil owns <code>ze.log.*</code>)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.tcp.attempts</code></td>
+<td>Dropped (test harness sends SIGTERM)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.tcp.delay</code></td>
+<td>Dropped; new <code>ze.bgp.announce.delay</code> duration</td>
+</tr>
+<tr>
+<td><code>ze.bgp.tcp.port</code></td>
+<td>Renamed <code>ze.test.bgp.port</code> (test infrastructure only)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.tcp.acl</code></td>
+<td>Dropped (experimental, unimplemented)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.bgp.openwait</code></td>
+<td>Renamed <code>ze.bgp.openwait</code></td>
+</tr>
+<tr>
+<td><code>ze.bgp.cache.attributes</code></td>
+<td>Dropped (caching is architectural)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.debug.pprof</code></td>
+<td>Renamed <code>ze.pprof</code> (process-wide)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.debug.*</code> (pdb/memory/rotate/etc.)</td>
+<td>Dropped (use <code>go tool pprof</code>, <code>ze.log</code>)</td>
+</tr>
+<tr>
+<td><code>ze.bgp.api.ack</code></td>
+<td>Dropped; <code>exabgp.api.ack</code> handles bridge ack</td>
+</tr>
+<tr>
+<td><code>ze.bgp.api.chunk</code>, <code>encoder</code>, <code>respawn</code>, ...</td>
+<td>Dropped (Ze manages plugins)</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>ze exabgp migrate --env</code> tool converts surviving keys to Ze YANG
+blocks and emits <code># &lt;key&gt; -- no longer supported</code> comments for dropped
+ones so an operator can audit an ExaBGP env file before commit.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/">
+                        <span class="page-sidebar-link-label">Configuration model</span>
+                        <small>Find the settings for a subsystem.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../cli/">
+                        <span class="page-sidebar-link-label">Open the CLI</span>
+                        <small>Connect to Ze and explore commands.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../system-readiness/#offline-ze-doctor">
+                        <span class="page-sidebar-link-label">Check before startup</span>
+                        <small>Run the offline checks with ze doctor.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-environment">
+                        <span class="page-sidebar-link-label">Environment Variables</span>
+                        <small>Change selected runtime defaults for a Ze process.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-environment-variables">
+                        <span class="page-sidebar-link-label">Environment Variables</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

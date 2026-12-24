@@ -26,17 +26,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -69,12 +69,12 @@
 <li>Existing ExaBGP configuration can be converted into Ze's configuration model.</li>
 <li>Existing process scripts can continue through the compatibility bridge before being ported to the native plugin SDK.</li>
 </ul>
-<p>This allows a routing-engine migration and an application rewrite to happen separately. The <a href="https://ze-software.net/use-cases/exabgp-migration/">ExaBGP migration example</a> documents that path.</p>
+<p>This allows a routing-engine migration and an application rewrite to happen separately. The <a href="../../release/master/use-cases/exabgp-migration/">ExaBGP migration example</a> documents that path.</p>
 <h2 id="why-the-architecture-changed">Why the architecture changed</h2>
 <p>Ze needs to support both a small programmable speaker and a more complete Linux network system. Plugins provide that boundary. BGP, policy, RIB storage, interfaces, FIB backends, routing protocols, services, and operator features register what they own. A deployment loads only the components selected by configuration and build tags.</p>
 <p>The shared registration model also keeps operator surfaces aligned. A command registered by a component can be discovered and dispatched through the CLI, web interface, REST, gRPC, and MCP without each surface building a separate implementation.</p>
 <h2 id="current-state">Current state</h2>
-<p>Ze remains pre-release. Capability and maturity claims are generated from current source and evidence where possible. Use the <a href="https://ze-software.net/features/">feature inventory</a>, <a href="../../reference/rfcs/">RFC status</a>, <a href="https://ze-software.net/quality/">quality evidence</a>, and <a href="https://ze-software.net/project/roadmap/">roadmap</a> for current decisions rather than treating this history as a readiness statement.</p>
+<p>Ze remains pre-release. Capability and maturity claims are generated from current source and evidence where possible. Use the <a href="../../release/master/features/">feature inventory</a>, <a href="../../release/master/reference/rfcs/">RFC status</a>, <a href="../../release/master/quality/">quality evidence</a>, and <a href="https://ze-software.net/project/roadmap/">roadmap</a> for current decisions rather than treating this history as a readiness statement.</p>
 </div>
 </div>
             </section>
@@ -88,7 +88,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
                 </div>
             </div>
         </footer>

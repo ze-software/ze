@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -74,7 +74,7 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
@@ -93,7 +93,7 @@
 </code></pre>
 <p>Three execution modes serve different stages of debugging. By default, the orchestrator forks <code>ze</code> as a child process over real sockets, and <code>--pipe</code> writes the generated configuration to standard output so it can be fed straight into <code>ze -</code>. Both exercise the full binary, operating system sockets and signal handling.</p>
 <p>Passing <code>--in-process</code> connects the simulated peers directly to Ze's BGP reactor over in-memory <code>net.Pipe()</code> connections and replaces wall-clock timers with a virtual clock starting at a fixed epoch (<code>2025-01-01T00:00:00Z</code>). Simulated time can run at <code>1x</code>, <code>10x</code>, <code>100x</code> or <code>1000x</code>, so a session hold-timer expiry or a multi-minute churn run completes in seconds without slowing down on real sleeps.</p>
-<p>Because the scenario generator also writes configurations for FRR (<code>--application frr</code>) and BIRD (<code>--application bird</code>), the same seeded chaos run can be pointed at another BGP implementation. When Ze behaves differently under a fault, running the same seed against FRR or BIRD shows how established daemons react to the same sequence. The orchestrator can also write standard BGP4MP MRT dumps (<code>--mrt-file</code>) for inspection with <code>bgpdump</code> or <code>./le mrt</code>, and its scenario package includes a standalone topology model used to test Ze's <a href="../../labs/looking-glass-graph/">Looking Glass</a> against computed multi-router route sets.</p>
+<p>Because the scenario generator also writes configurations for FRR (<code>--application frr</code>) and BIRD (<code>--application bird</code>), the same seeded chaos run can be pointed at another BGP implementation. When Ze behaves differently under a fault, running the same seed against FRR or BIRD shows how established daemons react to the same sequence. The orchestrator can also write standard BGP4MP MRT dumps (<code>--mrt-file</code>) for inspection with <code>bgpdump</code> or <code>./le mrt</code>, and its scenario package includes a standalone topology model used to test Ze's <a href="../../release/master/labs/looking-glass-graph/">Looking Glass</a> against computed multi-router route sets.</p>
 <h2 id="seventeen-faults-from-bgp-frames-to-linux-netlink">Seventeen faults, from BGP frames to Linux netlink</h2>
 <p>The chaos scheduler supports seventeen fault types spanning TCP transport, BGP protocol handling, route churn and the Linux kernel. The default automatic set covers abrupt TCP disconnects, clean NOTIFICATION Cease teardowns, hold-timer expiry by silencing keepalives, disconnects mid-burst, reconnect storms, RFC 4271 connection collisions, RFC 7606 malformed UPDATEs, SIGHUP configuration reloads and slow readers that push TCP backpressure onto Ze's write path.</p>
 <p>Opt-in parameterised actions add finer disturbances through <code>--chaos-actions</code>, the web dashboard or MCP: keepalive clock drift, route bursts, withdrawal bursts, cyclic route flaps, artificially delayed peers and TCP zero-window stalls. Each action accepts explicit parameters such as route counts, cycle counts, intervals and durations.</p>
@@ -134,8 +134,9 @@
 <p>Watching a dashboard is helpful when a person is debugging; during Ze development, coding agents investigate many of these failures themselves. Passing <code>--mcp :8001</code> alongside <code>--web</code> starts a JSON-RPC 2.0 server over Ze's shared Streamable HTTP MCP layer, exposing six tools (<code>chaos_status</code>, <code>chaos_problems</code>, <code>chaos_peers</code>, <code>chaos_scenario</code>, <code>chaos_control</code> and <code>chaos_execute</code>). Adding <code>--ze-mcp 9718</code> exposes the target Ze daemon's own MCP server at the same time, so an agent can inspect both the simulator and the router under test.</p>
 <pre><code class="language-bash">./le chaos run --in-process --web :8000 --mcp :8001 --ze-mcp 9718 --seed 42 --peers 8 --properties all
 </code></pre>
+<p>Both servers refuse a request without a bearer token, even on loopback. The run prints a random token at start for the agent to send as <code>Authorization: Bearer &lt;token&gt;</code>. Should you want to choose the token yourself, pass it with <code>--mcp-token</code>.</p>
 <p><code>chaos_control</code> is synchronous in both fork and <code>--in-process</code> modes and draws its allowed action list directly from <code>engine.AllActionNames()</code>. When an agent triggers a <code>route-flap</code> on peer 0 or adjusts the chaos rate, the call waits for the scheduler's verdict and returns exactly which peers were <code>dispatched</code>, <code>blocked</code> (with reasons) or <code>dropped</code>, while syncing the state back into the web dashboard so a human watching in the browser sees the same run.</p>
-<p>An agent investigating a convergence regression can start a seeded run, poll <code>chaos_status</code> for per-family p99 latencies, read <code>chaos_problems</code> to isolate the affected peer, inject a targeted fault to reproduce the issue, inspect Ze's RIB through <code>--ze-mcp</code>, and leave behind a shrunk event log that turns into a permanent regression test. The full flag reference and MCP payloads live in the <a href="../../guides/chaos-testing/">chaos testing guide</a> and the <a href="../../use-cases/chaos-tested-peering/">chaos-tested peering use case</a>.</p>
+<p>An agent investigating a convergence regression can start a seeded run, poll <code>chaos_status</code> for per-family p99 latencies, read <code>chaos_problems</code> to isolate the affected peer, inject a targeted fault to reproduce the issue, inspect Ze's RIB through <code>--ze-mcp</code>, and leave behind a shrunk event log that turns into a permanent regression test. The full flag reference and MCP payloads live in the <a href="../../release/master/guides/chaos-testing/">chaos testing guide</a> and the <a href="../../release/master/use-cases/chaos-tested-peering/">chaos-tested peering use case</a>.</p>
             </section>
                 </div>
             </div>
@@ -149,7 +150,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 November 2026 · Updated 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 27 November 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

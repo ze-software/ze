@@ -52,7 +52,7 @@ Of 5,472 requirements, 3,599 are MUST-level and 3,322 are checked. 228 still owe
 
 The find worth naming is a requirement recorded as met against an encoder with no caller outside its own tests. Nothing it produced ever reached the wire, so nothing was proving the code that really carries the rule. That code was conformant, which is the good news, and the proof now sits on it.
 
-A green run proves everything on the list. It does not yet prove the list is complete, which is what reading each document end to end is for: https://ze-software.net/quality/rfc-compliance/
+A green run proves everything on the list. It does not yet prove the list is complete, which is what reading each document end to end is for: https://ze-software.net/release/master/quality/rfc-compliance/
 
 ## 🔭 Coming up
 

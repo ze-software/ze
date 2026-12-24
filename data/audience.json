@@ -7,11 +7,11 @@
             "success_label": "Success check",
             "success": "Check your sessions and routes. If migrating from ExaBGP, verify your process scripts before switching.",
             "link": {
-                "href": "guides/ubuntu-build-install/",
+                "href": "release/master/guides/ubuntu-build-install/",
                 "label": "Install on Linux"
             },
             "secondary_link": {
-                "href": "use-cases/exabgp-migration/",
+                "href": "release/master/use-cases/exabgp-migration/",
                 "label": "Replace ExaBGP"
             }
         },
@@ -22,11 +22,11 @@
             "success_label": "Success check",
             "success": "Check your sessions and routes, then verify that your configuration survives container recreation.",
             "link": {
-                "href": "guides/docker/",
+                "href": "release/master/guides/docker/",
                 "label": "Run with Docker"
             },
             "secondary_link": {
-                "href": "use-cases/exabgp-migration/",
+                "href": "release/master/use-cases/exabgp-migration/",
                 "label": "Replace ExaBGP"
             }
         },
@@ -38,7 +38,7 @@
             "success_label": "Availability",
             "success": "Source builds produce disk images and installer ISOs. No public image release is available yet.",
             "link": {
-                "href": "guides/appliance/",
+                "href": "release/master/guides/appliance/",
                 "label": "Build an appliance"
             }
         },
@@ -49,11 +49,11 @@
             "success_label": "Success check",
             "success": "Check BGP sessions, kernel routes and traffic between the lab nodes.",
             "link": {
-                "href": "guides/netlab/",
+                "href": "release/master/guides/netlab/",
                 "label": "Start a test network"
             },
             "secondary_link": {
-                "href": "labs/netlab/",
+                "href": "release/master/labs/netlab/",
                 "label": "Explore the topology"
             }
         }
@@ -69,7 +69,7 @@
             ],
             "body": "Network builders can bring up two BGP peers, inspect routes, and check whether Ze's operator tools fit their workflow.",
             "link": {
-                "href": "guides/quickstart/",
+                "href": "release/master/guides/quickstart/",
                 "label": "Quickstart",
                 "sublabel": "two peer lab"
             }
@@ -84,7 +84,7 @@
             ],
             "body": "Use Claude Code or Codex to check a lab configuration and explore Ze's commands. ze create agent skill installs instructions that match your installed version.",
             "link": {
-                "href": "guides/ai-agent/",
+                "href": "release/master/guides/ai-agent/",
                 "label": "Use Ze with an AI agent",
                 "sublabel": "ze create agent skill"
             }
@@ -99,7 +99,7 @@
             ],
             "body": "ExaBGP users can try the migrator against an existing config and see which process scripts still translate cleanly.",
             "link": {
-                "href": "use-cases/exabgp-migration/",
+                "href": "release/master/use-cases/exabgp-migration/",
                 "label": "Migration path",
                 "sublabel": "config and process scripts"
             }
@@ -115,7 +115,7 @@
             ],
             "body": "People with spare x86 hardware can boot the appliance image and test the same configuration model without a general-purpose shell.",
             "link": {
-                "href": "guides/appliance/",
+                "href": "release/master/guides/appliance/",
                 "label": "Appliance guide",
                 "sublabel": "spare hardware"
             }
@@ -130,7 +130,7 @@
             ],
             "body": "Operators who need read-only BGP visibility can publish a looking glass and inspect routes without giving shell access.",
             "link": {
-                "href": "guides/public-looking-glass/",
+                "href": "release/master/guides/public-looking-glass/",
                 "label": "Looking glass",
                 "sublabel": "read-only BGP"
             }
@@ -143,9 +143,9 @@
                 "Interop",
                 "Docker"
             ],
-            "body": "Protocol implementers can run Docker interop scenarios against FRR, BIRD, and GoBGP, then turn a failure into a test case.",
+            "body": "Protocol implementers can run Docker interop scenarios against FRR, BIRD, GoBGP, and Teraplane, then turn a failure into a test case.",
             "link": {
-                "href": "labs/bgp-interop/",
+                "href": "release/master/labs/bgp-interop/",
                 "label": "Interop lab",
                 "sublabel": "real peer daemons"
             }
@@ -160,7 +160,7 @@
             ],
             "body": "MCP exposes Ze commands and structured output to AI tools without a separate command set.",
             "link": {
-                "href": "features/ai-first/",
+                "href": "release/master/features/ai-first/",
                 "label": "AI via MCP",
                 "sublabel": "same command catalog"
             }

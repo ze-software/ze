@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Write a plugin - Ze</title>
+        <meta name="description" content="Ze documentation: plugin-development.md" />
+        <meta property="og:title" content="Write a plugin - Ze" />
+        <meta property="og:description" content="Ze documentation: plugin-development.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Write a plugin - Ze" />
+        <meta name="twitter:description" content="Ze documentation: plugin-development.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/developers/plugins/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/developers/plugins/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Documentation</span>
+    <h1 id="write-a-plugin">Write a plugin</h1>
+    <p>Add a configuration section and a CLI command to Ze. Run the Python
+plugin, change its output and check the result from a second terminal.
+You can also <a href="#use-the-go-sdk">run the command in Go</a>. In the BGP lab,
+use either language to <a href="#watch-a-bgp-session">watch a session</a> and
+<a href="handlers/#route-filters">change a route's local preference</a>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#run-the-python-example">Run the Python example</a>
+<ol>
+<li><a href="#change-the-command-output">Change the command output</a></li>
+</ol></li>
+<li><a href="#use-the-go-sdk">Use the Go SDK</a></li>
+<li><a href="#watch-a-bgp-session">Watch a BGP session</a>
+<ol>
+<li><a href="#go-event-and-filter-callbacks">Go event and filter callbacks</a></li>
+<li><a href="#python-event-and-filter-callbacks">Python event and filter callbacks</a></li>
+<li><a href="#start-the-peers">Start the peers</a></li>
+</ol></li>
+<li><a href="#guide-set">Guide set</a></li>
+<li><a href="#security-model">Security model</a></li>
+<li><a href="#development-workflow">Development workflow</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="run-the-python-example">Run the Python example</h2>
+<p>For the <a href="https://github.com/ze-software/ze/blob/main/examples/plugin/python/acme_monitor.py" target="_blank" rel="noopener">Python example</a>, you need Python 3.9 or later,
+two terminals and a free TCP port 2223 on an isolated Linux lab host.
+Follow <a href="../../guides/quickstart/#build-from-source">Build from source</a> first.
+Start both terminals in the root of the Ze checkout. Use a path without
+spaces for this example.</p>
+<p>In the first terminal, copy the plugin and its Python library to a private
+lab directory and start Ze. Keep this terminal open for the next step.
+The shell puts the full path to the plugin in the configuration. The
+SSH listener binds to loopback. Use these public credentials only in the lab.</p>
+<pre><code class="language-bash">lab=$(mktemp -d /tmp/ze-plugin.XXXXXXXX) &amp;&amp; (
+    set -e
+    umask 077
+    cp examples/plugin/python/acme_monitor.py examples/plugin/python/ze_plugin.py "$lab/"
+    printf 'Plugin lab directory: %s\n' "$lab"
+    cat &gt; "$lab/ze.conf" &lt;&lt;EOF
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1
+            port 2223
+        }
+    }
+}
+system {
+    dns {
+        resolv-conf-path ""
+    }
+    authentication {
+        user lab {
+            plaintext-password lab
+        }
+    }
+}
+bus {
+    endpoint acme-monitor {
+        external {
+            run "python3 $lab/acme_monitor.py";
+        }
+        encoding json;
+    }
+}
+acme-monitor {
+    target web.example.net
+    interval 3
+}
+EOF
+    ./ze start "$lab/ze.conf"
+)
+</code></pre>
+<p>Wait for <code>Ze running.</code> in the first terminal. In the second, ask the plugin
+for its current settings.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab -c "show acme-monitor status"
+</code></pre>
+<p>Look for target <code>web.example.net</code> and interval <code>3</code>. The answer confirms
+that Ze loaded the plugin's schema, applied the configuration and dispatched
+your command to Python. It does not test connectivity to the target.</p>
+<p>If the connection fails, check the startup log for a busy port or a missing
+Python executable. If you get an unknown command, check that you connected
+to this instance and look for <code>acme-monitor: applied</code> in the log.
+Press Ctrl+C in the first terminal to stop Ze.</p>
+<h3 id="change-the-command-output">Change the command output</h3>
+<p>In the first terminal, open <code>"$lab/acme_monitor.py"</code> in your editor.
+The <code>@plugin.command("show acme-monitor status")</code> decorator connects the
+CLI command to the <code>status</code> function. Replace only the return line in that
+function, keeping the check for an unconfigured target.</p>
+<pre><code class="language-python">    return {"target": state["target"], "interval": _interval_text(), "lab": "local"}
+</code></pre>
+<p>Save the file and restart Ze in the same terminal.</p>
+<pre><code class="language-bash">./ze start "$lab/ze.conf"
+</code></pre>
+<p>Repeat the remote CLI command in the second terminal. Look for <code>local</code>
+alongside the target and interval.
+Press Ctrl+C to stop Ze. Keep the private directory for the Go example.</p>
+<h2 id="use-the-go-sdk">Use the Go SDK</h2>
+<p>The <a href="https://github.com/ze-software/ze/blob/main/examples/plugin/go/main.go" target="_blank" rel="noopener">Go monitor</a> defines the same commands
+and configuration as the Python monitor. Its <code>declaration</code> lists the YANG
+modules and commands. In <code>start</code>, <code>OnExecuteCommand</code> connects both commands
+to <code>monitor.command</code>.</p>
+<p>To start directly with Go, use the <a href="#run-the-python-example">first terminal block</a>
+with two changes. Replace <code>cp</code> with the build command below, omitting
+the trailing <code>&amp;&amp;</code>. Set the endpoint's run line to <code>run "$lab/acme-monitor";</code>.</p>
+<p>If you ran the Python example, stop it first. In terminal one, run the
+whole block below from the checkout root. This reuses the <code>lab</code> directory
+and changes only the program that Ze starts.</p>
+<pre><code class="language-bash">CGO_ENABLED=0 go build -mod=vendor -o "$lab/acme-monitor" examples/plugin/go/main.go &amp;&amp;
+sed "s|python3 $lab/acme_monitor.py|$lab/acme-monitor|" "$lab/ze.conf" &gt; "$lab/go.conf" &amp;&amp;
+./ze start "$lab/go.conf"
+</code></pre>
+<p>When Ze is running, use the second terminal to look up the configured target.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab -c "show acme-monitor target web.example.net"
+</code></pre>
+<p>Expect <code>web.example.net</code> and interval <code>3</code>. Try <code>nosuch</code> as the last word.
+The plugin reports the unknown target and suggests <code>show acme-monitor status</code>.
+See <a href="commands/#what-the-operator-gets">Adding commands</a>
+to compare this error with an argument that Ze refuses before dispatch.
+Stop Ze with Ctrl+C. You can now remove the monitor lab directory.</p>
+<h2 id="watch-a-bgp-session">Watch a BGP session</h2>
+<p>Use this lab independently of the monitor. The <code>watch</code> plugin logs peer
+state changes and UPDATEs. Its <code>prefer</code> import filter changes local preference
+from 100 to 200 and accepts other values unchanged. First, leave the filter
+out of the policy to observe the original route.</p>
+<p>Use three terminals at the checkout root on an isolated Linux host.
+<a href="../../guides/quickstart/#build-from-source">Build Ze</a> first. The
+<a href="../../guides/quickstart/#local-two-peer-lab">two-peer lab</a> uses loopback ports
+1179, 2179, 2221 and 2222. Use the public credentials <code>lab</code> / <code>lab</code> only in this lab.
+In terminal one, create a private directory and choose <strong>one</strong> implementation.</p>
+<pre><code class="language-bash">lab=$(mktemp -d /tmp/ze-watch.XXXXXXXX)
+printf 'Save the plugin in %s\n' "$lab"
+</code></pre>
+<h3 id="go-event-and-filter-callbacks">Go event and filter callbacks</h3>
+<p>Save this program as <code>"$lab/watch.go"</code>. The SDK uses <code>Receives</code> to
+subscribe and <code>OnEvent</code> to handle each message. <code>RunOrDeclare</code> answers
+a declaration query without opening a connection. On a live start,
+<code>NewFromEnv</code> reads the token from <code>ZE_PLUGIN_HUB_TOKEN</code> and the certificate
+authority root from <code>ZE_PLUGIN_CA_PEM</code>. Let Ze start the plugin so that
+it supplies both values.</p>
+<pre><code class="language-go">package main
+
+import (
+    "context"
+    "encoding/json"
+    "fmt"
+    "os"
+
+    "github.com/ze-software/ze/pkg/plugin/rpc"
+    "github.com/ze-software/ze/pkg/plugin/sdk"
+)
+
+func main() {
+    reg := &amp;sdk.Registration{
+        Receives: []sdk.MessageReceiveDecl{
+            {Message: "bgp:state"},
+            {Message: "bgp:update"},
+        },
+        Filters: []sdk.FilterDecl{{
+            Name: "prefer", Direction: sdk.FilterImport,
+            Reads: []string{"local-preference"},
+            Sets: []string{"local-preference"},
+        }},
+    }
+    os.Exit(sdk.RunOrDeclare(reg, func() int {
+        if err := start(reg); err != nil {
+            fmt.Fprintln(os.Stderr, "watch:", err)
+            return 1
+        }
+        return 0
+    }))
+}
+
+func start(reg *sdk.Registration) error {
+    p, err := sdk.NewFromEnv("watch")
+    if err != nil {
+        return err
+    }
+    defer p.Close()
+
+    p.OnEvent(func(event string) error {
+        _, err := fmt.Fprintln(os.Stderr, "watch:", event)
+        return err
+    })
+    p.OnFilter(func(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+        fields, err := route.Fields()
+        if err != nil {
+            return nil, err
+        }
+        var attrs struct {
+            Preference uint32 `json:"local-preference"`
+        }
+        if err := json.Unmarshal(fields, &amp;attrs); err != nil {
+            return nil, err
+        }
+        if attrs.Preference != 100 {
+            return &amp;sdk.FilterUpdateOutput{Action: sdk.FilterAccept}, nil
+        }
+        return &amp;sdk.FilterUpdateOutput{
+            Action: sdk.FilterModify,
+            Sets: []rpc.FilterSet{{
+                Field: "local-preference", Action: rpc.FilterSetActionSet,
+                Value: json.RawMessage("200"),
+            }},
+        }, nil
+    })
+    return p.Run(context.Background(), reg)
+}
+</code></pre>
+<p>Build the file and continue at <a href="#start-the-peers">Start the peers</a>.</p>
+<pre><code class="language-bash">CGO_ENABLED=0 go build -mod=vendor -o "$lab/watch" "$lab/watch.go" &amp;&amp;
+run="$lab/watch"
+</code></pre>
+<h3 id="python-event-and-filter-callbacks">Python event and filter callbacks</h3>
+<p>Save this program as <code>"$lab/watch.py"</code>. The Python example library handles
+startup and command dispatch. This lab extends its internal <code>_callbacks</code>
+table to handle single events, batches and filter requests. Use the
+library from the same checkout.</p>
+<pre><code class="language-python">from ze_plugin import Plugin
+
+
+class Watch(Plugin):
+    def __init__(self):
+        super().__init__("watch")
+        self._callbacks["ze-plugin-callback:deliver-event"] = self.event
+        self._callbacks["ze-plugin-callback:deliver-batch"] = self.batch
+        self._callbacks["ze-plugin-callback:filter-update"] = self.prefer
+
+    def registration(self):
+        reg = super().registration()
+        reg["receives"] = [{"message": "bgp:state"}, {"message": "bgp:update"}]
+        reg["filters"] = [{"name": "prefer", "direction": "import",
+                           "reads": ["local-preference"],
+                           "sets": ["local-preference"]}]
+        return reg
+
+    def event(self, request_id, params):
+        self.log("watch: " + params["event"])
+
+    def batch(self, request_id, params):
+        for event in params["events"]:
+            self.log("watch: " + event)
+
+    def prefer(self, request_id, params):
+        return {"verdicts": [self.verdict(route) for route in params["routes"]]}
+
+    def verdict(self, route):
+        if route["fields"].get("local-preference") != 100:
+            return {"action": "accept"}
+        change = {"field": "local-preference", "action": "set", "value": 200}
+        return {"action": "modify", "sets": [change]}
+
+
+Watch().run()
+</code></pre>
+<p>Copy the library beside the program. Use Python 3.9 or later.</p>
+<pre><code class="language-bash">cp examples/plugin/python/ze_plugin.py "$lab/" &amp;&amp;
+run="python3 $lab/watch.py"
+</code></pre>
+<h3 id="start-the-peers">Start the peers</h3>
+<p>In terminal one, add the chosen program to a copy of r1's bus configuration.
+Keep the existing <code>bgp-rib</code> endpoint for the route check.</p>
+<pre><code class="language-bash">awk -v run="${run:?Choose and prepare a plugin first}" '
+    { print }
+    /^bus \{/ {
+        print "    endpoint watch {"
+        print "        external {"
+        print "            run \"" run "\";"
+        print "        }"
+        print "        encoding json;"
+        print "    }"
+    }
+' examples/quickstart/r1.conf &gt; "$lab/r1.conf" &amp;&amp;
+./ze start "$lab/r1.conf"
+</code></pre>
+<p>When r1 reports <code>Ze running.</code>, start r2 in terminal two. Give r2 a
+separate directory for its store. Set its advertised local preference
+to 100 so you can measure the effect of the filter.</p>
+<pre><code class="language-bash">peer=$(mktemp -d /tmp/ze-peer.XXXXXXXX) &amp;&amp;
+sed '/next-hop 192\.0\.2\.2/a\                local-preference 100' examples/quickstart/r2.conf &gt; "$peer/r2.conf" &amp;&amp;
+./ze start "$peer/r2.conf"
+</code></pre>
+<p>In terminal one, look for <code>watch:</code> followed by a state event with
+<code>"state":"up"</code>. Look for <code>198.51.100.0/24</code> in the UPDATE from r2.
+Ze relays the plugin's standard error to its log.</p>
+<p>If the log stays quiet, run this command in terminal three. If the session
+is down, check both terminals for port conflicts. If it is established,
+check the <code>watch</code> endpoint's run path and the two <code>receives</code> names.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
+</code></pre>
+<p>Keep both peers running to <a href="handlers/#route-filters">compare the route before and after filtering</a>.
+To finish here, press Ctrl+C in terminals two and one. You can then
+remove the two private lab directories.</p>
+<h2 id="guide-set">Guide set</h2>
+<table>
+<thead>
+<tr>
+<th>Guide</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="protocol/">Protocol</a></td>
+<td>Five-stage registration, runtime framing, requests, responses, and shutdown</td>
+</tr>
+<tr>
+<td><a href="schema/">Schemas</a></td>
+<td>Register YANG configuration and constraints</td>
+</tr>
+<tr>
+<td><a href="handlers/">Handlers</a></td>
+<td>Configure, verify, apply, event, and codec callbacks</td>
+</tr>
+<tr>
+<td><a href="commands/">Commands</a></td>
+<td>Declare commands and return structured results</td>
+</tr>
+<tr>
+<td><a href="testing/">Testing</a></td>
+<td>SDK harness, functional scenarios, and failure cases</td>
+</tr>
+<tr>
+<td><a href="metrics/">Metrics</a></td>
+<td>Register and expose plugin metrics without a second telemetry path</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="../../guides/plugins/">plugin operator guide</a> covers loading, dependencies, process bindings, subscriptions, filters, and the built-in catalog.</p>
+<h2 id="security-model">Security model</h2>
+<ul>
+<li>Each external process receives a token bound to its configured plugin name.</li>
+<li>The SDK validates the engine certificate chain against the supplied authority root, and refuses to dial without one.</li>
+<li>Configuration verification must fail closed on invalid candidate state.</li>
+<li>Commands remain subject to the shared dispatcher and authorization path.</li>
+<li>Plugin output must be structured and bounded because it crosses process and operator boundaries.</li>
+</ul>
+<h2 id="development-workflow">Development workflow</h2>
+<ol>
+<li>Implement one registration or callback surface.</li>
+<li>Test the callback with the SDK harness.</li>
+<li>Add a functional scenario through the normal plugin process manager.</li>
+<li>Verify malformed requests and unavailable dependencies.</li>
+<li>Run the plugin against a minimal Ze configuration.</li>
+<li>Check command discovery, YANG registration, events, shutdown, and reload.</li>
+</ol>
+<p>Do not invent a private configuration parser, command transport, or metrics server. Register with the shared engine so the same surface remains available through CLI, web, REST, gRPC, and MCP.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

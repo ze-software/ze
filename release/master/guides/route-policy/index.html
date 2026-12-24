@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Route Policy at the Loc-RIB - Ze</title>
+        <meta name="description" content="Ze documentation: guide/route-policy.md" />
+        <meta property="og:title" content="Route Policy at the Loc-RIB - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/route-policy.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Route Policy at the Loc-RIB - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/route-policy.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/route-policy/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/route-policy/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="route-policy-at-the-loc-rib">Route Policy at the Loc-RIB</h1>
+    <p>Ze holds one Loc-RIB for every route source. An import chain judges each route
+as it enters that Loc-RIB. This page shows where you attach a chain, how the
+chain decides, and what happens to a route it rejects. BGP sessions keep their
+own import and export chains: <a href="../bgp-policy/">BGP Policy</a> covers them.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#the-shared-policy-root">The shared policy root</a>
+<ol>
+<li><a href="#composable-statement-rules-and-when-conditions">Composable statement rules and when conditions</a>
+<ol>
+<li><a href="#address-groups-in-when-prefix-and-when-next-hop">Address groups in when prefix and when next-hop</a></li>
+</ol></li>
+<li><a href="#the-fields-each-attachment-carries">The fields each attachment carries</a></li>
+</ol></li>
+<li><a href="#where-you-attach-a-chain">Where you attach a chain</a>
+<ol>
+<li><a href="#members-a-plugin-inserts-for-you">Members a plugin inserts for you</a></li>
+</ol></li>
+<li><a href="#how-a-chain-decides">How a chain decides</a></li>
+<li><a href="#what-a-rejected-route-becomes">What a rejected route becomes</a></li>
+<li><a href="#seeing-the-hidden-paths">Seeing the hidden paths</a></li>
+<li><a href="#internal-and-external-system-rib">Internal and external system RIB</a></li>
+<li><a href="#when-an-igp-filter-blackholes-transit-traffic">When an IGP filter blackholes transit traffic</a></li>
+<li><a href="#metrics">Metrics</a></li>
+<li><a href="#decision-lines-on-a-bgp-chain">Decision lines on a BGP chain</a></li>
+<li><a href="#what-ze-refuses">What Ze refuses</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="the-shared-policy-root">The shared <code>policy</code> root</h2>
+<p>Every filter instance is defined once, under the top-level <code>policy {}</code> root.
+Each filter type is a list there, and an entry of that list is a named
+instance. A chain names instances. One name belongs to one filter type only.</p>
+<p>The same root holds <a href="../configuration-model/#address-groups">address groups</a>.
+An address group supplies data to an address match. Its name cannot
+serve as a filter in a chain.</p>
+<p>Two filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:</p>
+<table>
+<thead>
+<tr>
+<th>Filter type</th>
+<th>What it does to a route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>statement</code></td>
+<td>Ordered <code>rule &lt;name&gt;</code> entries with optional <code>when</code> conditions, optional <code>set</code> edits (<code>distance</code>, <code>tag</code>, <code>metric</code>, <code>metric-type</code> depending on attachment), mandatory <code>action</code> (<code>accept</code>, <code>deny</code>, <code>next</code>, <code>continue</code>), and optional <code>default</code> (<code>continue</code> by default, or <code>accept</code>/<code>deny</code>). <code>accept</code> and <code>deny</code> end the chain immediately; <code>next</code> steps to the next rule (or <code>default</code> after the last rule); <code>continue</code> exits the statement past <code>default</code> to the next filter in the chain</td>
+</tr>
+<tr>
+<td><code>family-filter</code></td>
+<td><code>action remove</code> rejects a route of the instance's family and passes every other route on. <code>action tear-down</code> closes a BGP session, so it is refused at a Loc-RIB attachment</td>
+</tr>
+</tbody>
+</table>
+<p><code>statement</code> belongs to the policy component and is in every build,
+so a build without the <code>ze_bgp</code> tag still supports full Loc-RIB, IGP export,
+and redistribution statements (including inline <code>when { prefix &lt;cidr&gt; { ge; le; } }</code>,
+<code>family</code>, <code>protocol</code>, <code>next-hop</code>, <code>interface</code>, <code>metric</code>, <code>tag</code>, <code>level</code>,
+<code>route-type</code>, and <code>set</code> for <code>distance</code>, <code>tag</code>, <code>metric</code>, and <code>metric-type</code>).
+Pure-data match lists (<code>prefix-list</code>, <code>as-path-list</code>, <code>community-match</code>) carry
+no <code>action</code> and are referenced inside a statement's <code>when</code> block rather than
+placed directly in <code>filters [ ... ]</code>. Their evaluators and conditions link into
+the daemon and run inside the policy plugin, so a Loc-RIB chain needs no BGP
+plugin process and no <code>bgp { }</code> block: a config with only <code>policy</code> and an
+IS-IS, OSPF, static or connected import chain starts without BGP. The BGP
+filter plugins themselves load only when the config holds a <code>bgp { }</code> block.</p>
+<h3 id="composable-statement-rules-and-when-conditions">Composable <code>statement</code> rules and <code>when</code> conditions</h3>
+<p>A <code>statement</code> holds ordered <code>rule &lt;name&gt;</code> entries evaluated top to bottom, and
+an optional <code>default</code> (<code>continue</code> when omitted, or <code>accept</code> / <code>deny</code>). Within
+one rule:</p>
+<ul>
+<li><code>when</code> names one or more conditions. Every named condition must hold; within
+one condition, multiple values or entries are alternatives. An omitted <code>when</code>
+block matches every route.</li>
+<li><code>set</code> applies route edits (<code>distance</code> 0..255 on Loc-RIB import, <code>tag</code> uint32,
+<code>metric</code> 0..16777215 on IGP export and redistribution, <code>metric-type</code>
+<code>type-1</code>/<code>type-2</code> on OSPF export). Later rules in the same statement (after
+<code>action next</code>) and later statements in the chain (after <code>action continue</code>)
+see any <code>tag</code> or <code>metric</code> already written.</li>
+<li><code>action</code> is mandatory on every rule and chooses what happens when the rule
+matches:
+<ul>
+<li><code>accept</code>: applies edits and accepts the route immediately across the whole
+chain, bypassing remaining statements and <code>final</code>.</li>
+<li><code>deny</code>: drops the route immediately across the whole chain.</li>
+<li><code>next</code>: applies edits and advances to the next rule in the same statement.
+On the last rule, <code>next</code> walks into the statement's <code>default</code>.</li>
+<li><code>continue</code>: applies edits, exits the statement past <code>default</code>, and moves to
+the next filter in <code>filters [ ... ]</code>.</li>
+</ul>
+</li>
+</ul>
+<p>An unmatched rule advances to the next rule, or to the statement's <code>default</code>
+after the last rule. If a statement has <code>default deny</code> and its final rule (in
+configured order) uses <code>action next</code>, routes matching that rule apply their
+edits and are then dropped by <code>default deny</code>. Both <code>ze doctor</code> and
+<code>ze config validate</code> warn under <code>doctor-policy-next-into-default-deny</code> with the
+exact command to switch that rule to <code>action continue</code> (or <code>action accept</code>).</p>
+<p>Each condition is registered by the package that owns what it reads, and
+<code>statement</code> itself names none: the policy component registers
+inline <code>prefix</code> and the conditions over the fields every route carries,
+<code>filter_prefix</code> registers <code>prefix-list</code>, <code>filter_community_match</code> registers
+<code>community-match</code>, <code>filter_path_asn</code> registers
+<code>reject-asn</code>, the AS-path filters register <code>as-path</code> and <code>as-path-length</code>, and
+BGP registers inline <code>community</code>, <code>large-community</code>, and <code>extended-community</code>.
+A build without the <code>ze_bgp</code> tag therefore keeps inline <code>prefix</code> and every
+non-BGP condition, while BGP-only conditions and sets compile out cleanly. A
+condition is a pure function of the route and the instance's config: it runs
+inside the chain with zero per-route allocation, never in a plugin process.</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Met when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prefix &lt;member&gt; { ge; le; }</code></td>
+<td>Inline prefix match (available in every build without a <code>prefix-list</code> wrapper). <code>&lt;member&gt;</code> is a canonical CIDR prefix, a bare host address (normalized to <code>/32</code> or <code>/128</code>), or <code>@&lt;address-group&gt;</code>. Matches when the route's prefix lies inside a resolved prefix and its length falls in <code>[ge, le]</code>. When neither <code>ge</code> nor <code>le</code> is set, each prefix matches its exact length only. <code>ge</code> alone matches <code>ge..32</code> (IPv4) or <code>ge..128</code> (IPv6). <code>le</code> alone matches <code>len..le</code></td>
+</tr>
+<tr>
+<td><code>prefix-list &lt;name&gt;</code></td>
+<td>The route's prefix matches any named entry in the pure-data <code>prefix-list</code> instance (exact-match default when neither <code>ge</code> nor <code>le</code> is set). The editor completes the configured prefix-lists, and a commit naming any other is refused</td>
+</tr>
+<tr>
+<td><code>reject-asn &lt;name&gt;</code></td>
+<td>The named <code>reject-asn</code> instance rejects the route on neither arm: no listed ASN at a listed position of its AS path, and no pattern matching the whole path. The sender is known on import only. A BGP chain only. The editor completes the configured lists, and a commit naming any other is refused</td>
+</tr>
+<tr>
+<td><code>community-match &lt;name&gt;</code></td>
+<td>The route carries any standard, large, or extended community listed in the pure-data <code>community-match</code> instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused</td>
+</tr>
+<tr>
+<td><code>as-path &lt;name&gt;</code></td>
+<td>The UPDATE's AS path, read as its space-separated decimal ASNs, matches any regex entry in the pure-data <code>as-path-list</code> instance. Only a BGP chain judges it. The editor completes the configured lists, and a commit naming any other is refused</td>
+</tr>
+<tr>
+<td><code>as-path-length &lt;name&gt;</code></td>
+<td>The UPDATE's AS path hop count, every ASN of the path, lies within the named <code>as-path-length</code> instance's <code>min</code> and <code>max</code>. Only a BGP chain judges it. The editor completes the configured instances, and a commit naming any other is refused</td>
+</tr>
+<tr>
+<td><code>family [ ... ]</code></td>
+<td>The route's address family is listed, such as <code>ipv4/unicast</code></td>
+</tr>
+<tr>
+<td><code>protocol [ ... ]</code></td>
+<td>The route's source is listed: a registered source such as <code>static</code>, or <code>ebgp</code> or <code>ibgp</code> for a BGP path</td>
+</tr>
+<tr>
+<td><code>next-hop [ ... ]</code></td>
+<td>The next hop lies in a listed canonical prefix, bare host (normalized to <code>/32</code> or <code>/128</code>), or <code>@&lt;address-group&gt;</code>. A connected route has no next hop</td>
+</tr>
+<tr>
+<td><code>interface [ ... ]</code></td>
+<td>The outgoing interface is listed</td>
+</tr>
+<tr>
+<td><code>metric { minimum; maximum; }</code></td>
+<td>The metric lies in the range. Either bound may be left out</td>
+</tr>
+<tr>
+<td><code>tag [ ... ]</code></td>
+<td>The route carries one of the tags</td>
+</tr>
+<tr>
+<td><code>level [ ... ]</code></td>
+<td>The IS-IS level is listed, 1 or 2</td>
+</tr>
+<tr>
+<td><code>route-type [ ... ]</code></td>
+<td>The OSPF path type is listed: <code>intra-area</code>, <code>inter-area</code>, <code>external-1</code>, <code>external-2</code>, <code>nssa-1</code>, <code>nssa-2</code></td>
+</tr>
+</tbody>
+</table>
+<h4 id="address-groups-in-when-prefix-and-when-next-hop">Address groups in <code>when prefix</code> and <code>when next-hop</code></h4>
+<p>Both <code>when prefix</code> keys and <code>when next-hop</code> entries accept static CIDR address
+groups (<code>@&lt;name&gt;</code>) defined under <code>policy address-group</code>. Under the same
+<code>policy</code> root, an address group can instead declare a live <code>url</code>, <code>dns</code>, or
+<code>country</code> member source (with system-wide refresh and retry defaults under
+<code>system address-group</code>). Route-policy leaves (<code>when prefix</code>, <code>when next-hop</code>,
+and <code>policy prefix-list</code>) read commit-only groups and refuse <code>url</code>-, <code>dns</code>-, or
+<code>country</code>-sourced groups at commit and in <code>ze config validate</code>, naming the
+group, leaf, reason, and fix. Firewall terms follow sourced groups live without
+a commit (see
+<a href="../firewall/#sourced-address-groups-url-dns-and-country">Sourced Address Groups</a>).</p>
+<pre><code class="language-ze">policy {
+    address-group customers {
+        cidr [ 203.0.113.0/24 2001:d00::/24 ];
+    }
+    address-group transit {
+        cidr [ 192.0.2.0/28 ];
+    }
+    statement FILTER-CUSTOMERS {
+        rule allow-customers {
+            when {
+                prefix @customers {
+                    le 26;
+                }
+                next-hop [ @transit ];
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+</code></pre>
+<p>When a <code>when prefix</code> key names <code>@&lt;group&gt;</code>, Ze expands every resolved member in
+both address families (including every complement prefix produced by
+<code>invert yes</code>) and checks each prefix against that key's own <code>ge</code> and <code>le</code>
+bounds. Adjacent keys keep their own bounds. If any member or complement prefix
+fails the key's bounds (for example <code>le 26</code> against a <code>/48</code>, or <code>le 24</code> against
+an inverted <code>/32</code> whose complement contains longer prefixes), Ze refuses the
+whole candidate even when no chain attaches the statement. Reversed bounds
+(<code>ge &gt; le</code>) are refused even when the key yields zero prefixes.</p>
+<p>Literal prefixes with host bits set (such as <code>198.51.100.7/24</code> or
+<code>2001:db8::7/64</code>) are refused in both <code>when prefix</code> and <code>when next-hop</code>. For
+<code>when prefix</code> keys, the error suggests <code>rename</code> to the canonical network prefix
+so child <code>ge</code> and <code>le</code> leaves stay intact. Bare host addresses normalize to
+<code>/32</code> or <code>/128</code>.</p>
+<p>An explicit <code>none</code> in <code>when next-hop</code>, a group holding <code>cidr [ none ]</code>, or an
+inverted group covering its whole represented family
+(<code>Resolution.EmptyComplements</code>) contributes zero prefixes and keeps the
+positive condition present as false so the rule never widens. Literal <code>none</code> is
+refused as a <code>when prefix</code> list key, while <code>@&lt;group&gt;</code> holding <code>none</code> or an
+empty complement is permitted. An empty placeholder group can sit beside a
+populated key or literal member, while a list holding only empty groups is
+refused. Live-source groups (<code>dns</code>, <code>url</code>, <code>country</code>, <code>dynamic</code>) are refused at commit.</p>
+<p>The role plugin inserts <code>bgp-role:upstream-asn</code> where the declared role needs
+the upstream check. You do not need a <code>reject-asn</code> match for this check.
+The check compares provider ASNs from the config and any <code>role transit-asns</code>
+set. Unlike the required OTC members, this member can be disabled.
+See <a href="../bgp-role/#the-upstream-check-a-role-inserts">BGP Role</a>.</p>
+<p>This hides every route tagged 4242, raises the administrative distance of routes
+tagged 100 to 90, and keeps the others:</p>
+<pre><code class="language-ze">policy {
+    statement RIB-IMPORT {
+        rule drop-4242 {
+            when { tag [ 4242 ]; }
+            action deny;
+        }
+        rule prefer-100 {
+            when { tag [ 100 ]; }
+            set { distance 90; }
+            action accept;
+        }
+        default continue;
+    }
+}
+rib {
+    filter {
+        import {
+            filters [ RIB-IMPORT ];
+            final accept;
+        }
+    }
+}
+</code></pre>
+<h3 id="the-fields-each-attachment-carries">The fields each attachment carries</h3>
+<p>Ze checks each instance against the fields it reads and sets. A route carries
+only what its source knows, so a filter reading a field the source never sets
+is refused rather than matching nothing.</p>
+<table>
+<thead>
+<tr>
+<th>Attachment</th>
+<th>Routes carry</th>
+<th>A filter may set</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connected filter import</code></td>
+<td>prefix, family, protocol, interface</td>
+<td>distance, tag</td>
+</tr>
+<tr>
+<td><code>static filter import</code></td>
+<td>prefix, family, protocol, next-hop, interface, metric, tag</td>
+<td>distance, tag</td>
+</tr>
+<tr>
+<td><code>ospf filter import</code></td>
+<td>prefix, family, protocol, next-hop, interface, metric, tag, route-type</td>
+<td>distance, tag</td>
+</tr>
+<tr>
+<td><code>isis filter import</code></td>
+<td>prefix, family, protocol, next-hop, interface, metric, level</td>
+<td>distance, tag</td>
+</tr>
+<tr>
+<td><code>rib filter import</code></td>
+<td>prefix, family, protocol, next-hop, interface, metric, tag, level, route-type</td>
+<td>distance, tag</td>
+</tr>
+<tr>
+<td><code>isis filter export</code></td>
+<td>prefix, family, protocol, next-hop, metric, tag</td>
+<td>metric</td>
+</tr>
+<tr>
+<td><code>ospf filter export</code></td>
+<td>prefix, family, protocol, next-hop, metric, tag</td>
+<td>tag, metric, metric-type</td>
+</tr>
+<tr>
+<td><code>redistribute destination D import S</code></td>
+<td>prefix, family, protocol, next-hop, metric, tag</td>
+<td>tag, metric</td>
+</tr>
+<tr>
+<td><code>bgp filter import</code>, <code>bgp filter export</code> (bgp, group and peer)</td>
+<td>prefix, withdrawn, family, protocol, next-hop, origin-as, community, large-community, extended-community, as-path, local-preference, origin, aigp, med, atomic-aggregate, aggregator, originator-id, cluster-list</td>
+<td>as-path, local-preference, community, large-community, extended-community, med, origin, next-hop, aigp</td>
+</tr>
+</tbody>
+</table>
+<p>BGP names a route's metric <code>med</code> and carries no <code>metric</code> field, so each fact
+has one name. A <code>statement</code> rule with a <code>metric</code> condition is refused on a BGP
+chain, and the refusal names <code>med</code> as the BGP field; the same statement still
+loads at every other attachment that carries <code>metric</code>.</p>
+<p>IS-IS routes carry no tag, because Ze does not implement the IS-IS
+administrative tag (RFC 5130). A static route carries a tag only when its <code>tag</code>
+leaf is set, and <code>tag 0</code> is a real tag. An OSPF external route carries the tag
+of its LSA. A redistributed route always carries a tag, 0 when its source set
+none, so <code>tag [ 0 ]</code> on a redistribute import selects the untagged routes.</p>
+<h2 id="where-you-attach-a-chain">Where you attach a chain</h2>
+<p>Five config roots carry <code>filter { import { ... } }</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Root</th>
+<th>Chain</th>
+<th>Routes it judges</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>isis</code></td>
+<td>source</td>
+<td>Routes IS-IS installs</td>
+</tr>
+<tr>
+<td><code>ospf</code></td>
+<td>source</td>
+<td>Routes OSPF installs</td>
+</tr>
+<tr>
+<td><code>static</code></td>
+<td>source</td>
+<td>Static routes</td>
+</tr>
+<tr>
+<td><code>connected</code></td>
+<td>source</td>
+<td>Connected routes</td>
+</tr>
+<tr>
+<td><code>rib</code></td>
+<td>central</td>
+<td>Routes from every source, BGP included</td>
+</tr>
+</tbody>
+</table>
+<p>A route meets its source's chain first, then the <code>rib</code> chain. A route is
+selected only when both accept it.</p>
+<p>Three more chains judge the routes one protocol hands another, never the
+routes the Loc-RIB selects:</p>
+<table>
+<thead>
+<tr>
+<th>Config</th>
+<th>Chain</th>
+<th>Routes it judges</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>redistribute { destination &lt;protocol&gt; { import &lt;source&gt; { ... } } }</code></td>
+<td>redistribute import</td>
+<td>Each route a source offers that destination</td>
+</tr>
+<tr>
+<td><code>isis filter export</code></td>
+<td>IS-IS export</td>
+<td>Each redistributed route before it enters the LSP</td>
+</tr>
+<tr>
+<td><code>ospf filter export</code></td>
+<td>OSPF export</td>
+<td>Each redistributed route before its AS-external LSA is originated</td>
+</tr>
+</tbody>
+</table>
+<p>A redistributed route meets the redistribute import chain first, then the
+destination's export chain, and a <code>set metric</code> or <code>set tag</code> in the export chain
+replaces the one the import chain set. <a href="../redistribution/">Route Filters and
+Redistribution</a> covers both.</p>
+<p>Every one of these chains, and the five above, judges the same typed route, so
+each attachment registers with <code>MustRegisterRouteAttachment</code>, naming the fields
+its routes carry and the fields a filter there may set ("The fields each
+attachment carries", above).</p>
+<h3 id="members-a-plugin-inserts-for-you">Members a plugin inserts for you</h3>
+<p>A BGP peer's <code>import</code> and <code>export</code> lists can hold members you did not write.
+A plugin declares an insertion: a filter it serves, a direction, a priority and
+one condition on the peer's config. When the peer's resolved config (<code>bgp</code>,
+then its group, then the peer) meets the condition, config load places the
+member ahead of your own members, in ascending priority. A peer whose config
+does not meet it carries no member, and the plugin is never called for its
+routes. An inserted member leaves the list's end disposition yours: a list
+holding only inserted members is still unconfigured for RFC 8212, so an eBGP
+peer with no <code>final</code> of your own still rejects at the end.</p>
+<p>A plugin compiled into Ze conditions an insertion only on config its own YANG
+module adds, so the member appears exactly where you configured that plugin.
+Naming an inserted member yourself places it where you wrote it, or switches it
+off with <code>inactive:</code>, unless the plugin marked it required: a required member
+named in a chain is refused at load with the reason the plugin declared.
+<code>bgp-role:otc-ingress</code> and <code>bgp-role:otc-egress</code>, which <code>bgp-role</code> inserts
+where <code>role import</code> is set, are required, because RFC 9234 Section 5 forbids
+the operator to modify those procedures (<code>docs/guide/bgp-role.md</code>).
+<code>bgp-filter-community:blackhole-agreement</code>, which <code>bgp-filter-community</code>
+inserts on export to every eBGP session that is not a route-server client, is
+required too: RFC 7999 Section 3.1 says the BLACKHOLE community "MUST be agreed
+upon by the two networks before advertising it" (<code>docs/guide/bgp-policy.md</code>).
+The community settings themselves (<code>filter ingress community</code>, <code>filter egress community</code>, <code>relation-tag</code>) run only where you name their member, as any
+other member: <code>bgp-filter-community:ingress</code> and <code>bgp-filter-community:relation</code>
+in <code>import</code>, <code>bgp-filter-community:egress</code> in <code>export</code>. A peer whose settings
+no member of its chain (bgp, group or peer level) runs is refused at load with
+the line to add; a deactivated member counts as absent. Because inserted
+members come first, a procedure such as <code>bgp-gr:llgr-ingress</code> judges the
+route as the peer sent it, before your community strip or tag changes it.</p>
+<h2 id="how-a-chain-decides">How a chain decides</h2>
+<p>A chain is an ordered <code>filters</code> list and a mandatory <code>final</code>. Each filter in a
+chain returns one of three chain verdicts (<code>RouteVerdict</code>):</p>
+<ul>
+<li><code>Accept</code> (a statement rule's <code>action accept</code> or <code>default accept</code>): applies
+the accumulated edits and accepts the route immediately across the chain,
+bypassing remaining filters and <code>final</code>.</li>
+<li><code>Deny</code> (a statement rule's <code>action deny</code>, <code>default deny</code>, or a rejecting
+filter): stops the chain immediately and rejects the route.</li>
+<li><code>Continue</code> (a statement rule's <code>action continue</code>, <code>default continue</code>, or a
+passing non-terminal filter): applies accumulated edits to the route view the
+next filter reads and advances to the next member in <code>filters [ ... ]</code>.</li>
+</ul>
+<p>After the last filter continues, <code>final</code> decides (<code>final accept</code> accepts with
+the accumulated edits; <code>final deny</code> rejects).</p>
+<p>This example installs <code>10.0.0.0/24</code> from IS-IS and hides <code>10.1.0.0/24</code> using a
+pure-data <code>prefix-list</code> and a <code>statement</code> with <code>final deny</code>:</p>
+<pre><code class="language-ze">policy {
+    prefix-list ISIS-IN {
+        entry allowed { prefix 10.0.0.0/24; }
+    }
+    statement ISIS-IN-PREFIXES {
+        rule allow-listed {
+            when { prefix-list ISIS-IN; }
+            action accept;
+        }
+        default continue;
+    }
+}
+isis {
+    net 49.0001.0000.0000.0001.00;
+    filter {
+        import {
+            filters [ ISIS-IN-PREFIXES ];
+            final deny;
+        }
+    }
+}
+</code></pre>
+<p><code>10.0.0.0/24</code> matches <code>ISIS-IN</code>, so <code>allow-listed</code> takes <code>action accept</code> and
+installs the route immediately (bypassing <code>final deny</code>). <code>10.1.0.0/24</code> misses
+<code>allow-listed</code>, walks into <code>default continue</code>, and hits <code>final deny</code>. For a
+single prefix or range, write <code>when { prefix 10.0.0.0/24; }</code> directly inside
+the rule with no <code>prefix-list</code> wrapper.</p>
+<h2 id="what-a-rejected-route-becomes">What a rejected route becomes</h2>
+<p><strong>The protocol's own database is never filtered.</strong> The chain judges the route
+as it enters the Loc-RIB. IS-IS keeps the prefix in its LSDB and floods it to
+its neighbors, and OSPF keeps its LSDB the same way.</p>
+<p><strong>A rejected route stays in the Loc-RIB as a hidden path.</strong> A hidden path is
+never selected, so it is not the best path and it does not reach the FIB. When
+every path for a prefix is hidden, the prefix has no best path and Ze removes
+its FIB entry.</p>
+<p><strong>A reload re-judges every stored path.</strong> When you commit a changed chain, Ze
+judges each path again from the values its protocol offered, hidden paths
+included. Relax the filter and the hidden path is installed, with no IS-IS or
+OSPF event and no SPF run. Tighten it and the path is withdrawn.</p>
+<h2 id="seeing-the-hidden-paths">Seeing the hidden paths</h2>
+<p><code>show rib</code> lists every path each protocol offered in the main route table, hidden
+ones included, one row per path. <code>other-tables-total</code> in the answer counts the
+other tables that hold a route, and <code>show rib | limit table-id &lt;number&gt;</code> lists
+one of them. <code>show rib | best</code> keeps only the selected rows, so a hidden path
+never appears there, and <code>show rib | hidden</code> keeps only the hidden ones. Type
+a prefix after <code>show rib</code> to see that prefix alone (it runs as
+<code>show rib | limit exact 192.0.2.0/24</code>):</p>
+<pre><code>show rib 192.0.2.0/24 | hidden
+</code></pre>
+<p>Each row carries its <code>protocol</code>, <code>next-hop</code>, <code>interface</code>, <code>distance</code>,
+<code>metric</code> and the OSPF <code>route-type</code>, and under <code>attributes</code> the instance, tag
+and IS-IS level its protocol states. <code>selected</code> marks the rows the Loc-RIB
+chose to forward over. A hidden row has <code>hidden</code> true and <code>hidden-reason</code>
+naming the attachment whose chain hid it, such as <code>isis import</code> or
+<code>rib import</code>, and <code>attributes</code> carries <code>hidden-by</code>, set to <code>source</code> (its own
+protocol's chain) or <code>central</code> (the <code>rib</code> chain). The chain shown is the one
+whose verdict the Loc-RIB acted on, not a fresh evaluation, so a reload in
+flight cannot make the answer disagree with what was installed. The answer is
+structured, so <code>| json</code>, <code>| table</code> and <code>| where</code> apply.</p>
+<h2 id="internal-and-external-system-rib">Internal and external system RIB</h2>
+<p>The system RIB can run inside the daemon or as a subprocess. Both placements
+use the daemon's Loc-RIB for import policy, distance and selection. The
+subprocess receives selected routes, then resolves next hops and builds FIB
+output with the same forwarding worker as the internal plugin.</p>
+<p>Choose one of these <code>bus</code> endpoint blocks. <code>rib</code> names the system RIB
+implementation, while <code>bgp-rib</code> names BGP route storage.</p>
+<pre><code class="language-ze">bus {
+    endpoint system-rib {
+        internal rib;
+    }
+}
+</code></pre>
+<pre><code class="language-ze">bus {
+    endpoint system-rib {
+        internal rib;
+        process separate;
+    }
+}
+</code></pre>
+<p>Use the same <code>rib</code>, source import chains and <code>policy</code> instances with either
+block. <code>show rib</code> reads the daemon's full candidates, including hidden
+paths, and <code>show rib | best</code> and <code>show rib | ecmp</code> mark the configured
+worker's selected and equal-cost forwarding state on them. <code>show rib nexthop</code>
+reads the worker's resolved next hops. Changing placement does not change these
+commands or their selectors.</p>
+<p>At startup and after a distance change, the worker waits for the daemon to
+acknowledge the complete distance table. A reset stops publication until a
+fresh selected snapshot completes. Process loss withdraws that generation's
+published output. A replacement reconstructs current state before publishing.</p>
+<p>Use <code>show doctor</code> to diagnose an unavailable routing view. The runtime check
+reports initialization, reconstruction or failure and gives the configured
+instance's restart command, such as <code>ze request plugin restart system-rib</code>.
+Readiness means the view and emitted output are synchronized. It does not
+confirm a backend's kernel installation.</p>
+<h2 id="when-an-igp-filter-blackholes-transit-traffic">When an IGP filter blackholes transit traffic</h2>
+<p>Filtering an IS-IS or OSPF prefix locally does not stop the IGP from flooding
+it, so the routers around you keep sending its traffic here. When the hidden
+prefix is the route a selected next hop resolves through, this router resolves
+that next hop through a shorter prefix, or not at all, and the traffic is
+blackholed or loops. <code>show doctor</code> warns with
+<code>doctor-policy-igp-import-hides-nexthop</code> when a hidden IS-IS or OSPF path is
+longer than the cover a selected route's next hop resolves through now. The
+warning names the chain, the hidden prefix, the next hop and the route, and
+points at <code>show rib &lt;prefix&gt;</code>. Let the chain accept that
+prefix, or stop originating it in the IGP. The check reads the running
+daemon's Loc-RIB, so <code>ze doctor</code> before a start does not report it.</p>
+<h2 id="metrics">Metrics</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Labels</th>
+<th>Counts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_rib_policy_hidden_paths</code></td>
+<td><code>source</code></td>
+<td>Paths of that source the Loc-RIB holds hidden now</td>
+</tr>
+<tr>
+<td><code>ze_rib_policy_rejected_total</code></td>
+<td><code>source</code>, <code>chain</code> (<code>source</code> or <code>central</code>)</td>
+<td>Rejections. Every route a protocol offers that a chain rejects counts once. A reload counts a stored path again only when its verdict changes, so recommitting the same chain adds nothing</td>
+</tr>
+</tbody>
+</table>
+<h2 id="decision-lines-on-a-bgp-chain">Decision lines on a BGP chain</h2>
+<p>A <code>statement</code> on a BGP peer chain writes, for each UPDATE it judges, the line its
+condition's filter writes, on the same logger and at the same level. Turn a
+logger on with its <code>ze.log.&lt;subsystem&gt;</code> variable, for example
+<code>ze.log.bgp.filter.prefix=info</code>. <code>show policy test</code> writes none of them,
+because it refuses no route.</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Logger</th>
+<th>Line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prefix-list</code></td>
+<td><code>bgp.filter.prefix</code></td>
+<td>Info <code>prefix-list accept</code>, <code>reject</code> or <code>modify</code>, with <code>filter=&lt;list&gt;</code>, <code>peer</code>, <code>nlri</code> (the judged prefixes), and <code>accepted</code> and <code>rejected</code> counts for a modify</td>
+</tr>
+<tr>
+<td><code>as-path</code></td>
+<td><code>bgp.filter.aspath</code></td>
+<td>Info <code>as-path-list accept</code>, <code>reject</code> or <code>modify</code>, with <code>filter=&lt;list&gt;</code>, <code>peer</code>, <code>as-path</code></td>
+</tr>
+<tr>
+<td><code>as-path-length</code></td>
+<td><code>bgp.filter.aspath-length</code></td>
+<td>Info <code>as-path-length reject</code> only, with <code>filter=&lt;instance&gt;</code>, <code>peer</code>, <code>length</code>, <code>max</code>, <code>min</code> (-1 for a bound not set)</td>
+</tr>
+<tr>
+<td><code>community-match</code></td>
+<td><code>bgp.filter.community.match</code></td>
+<td>Info <code>community-match accept</code>, <code>reject</code> or <code>modify</code>, with <code>filter=&lt;list&gt;</code>, <code>peer</code></td>
+</tr>
+<tr>
+<td><code>reject-asn</code></td>
+<td><code>bgp.filter.path.asn</code></td>
+<td>Info <code>reject-asn reject</code> with <code>filter=&lt;list&gt;</code>, <code>direction</code>, <code>peer</code>, then <code>asn</code> and <code>position</code> (and <code>index</code> for nth), or <code>pattern</code>, then <code>as-path</code>; Debug <code>reject-asn accept</code> with <code>as-path</code></td>
+</tr>
+</tbody>
+</table>
+<p>A statement writes one line per UPDATE however the chain judges it. When an
+UPDATE announces two or more prefixes and a statement on the chain reads
+<code>prefix</code>, Ze judges each announced prefix through the whole chain and splits
+the UPDATE by outcome. Each statement's line then counts and lists the
+prefixes that reached it, in the order the UPDATE carries them, and the lines
+come in chain order. However the chain judges the UPDATE, the prefixes it
+withdraws pass through unjudged: no line counts or lists them, and no
+statement drops them. A line that prints the AS path prints the received one,
+because a prepend by an earlier member is applied when the UPDATE is rebuilt,
+after the chain. The one exception is a statement that reads
+<code>rpki-validation-state</code> on an export chain: Ze runs it on the rebuilt UPDATE
+(RFC 8893 Section 1), so its line prints the path the chain rewrote. An inline
+<code>when { prefix &lt;cidr&gt; { ... } }</code> condition writes no line: only a named list
+writes its list's line.</p>
+<h2 id="what-ze-refuses">What Ze refuses</h2>
+<p>Ze checks every chain when it verifies the config. These are refused, and the
+message names the chain and the fix:</p>
+<table>
+<thead>
+<tr>
+<th>Refused</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An <code>import</code> with no <code>final</code></td>
+<td>Every import chain needs <code>final accept</code> or <code>final deny</code>, even with no filters</td>
+</tr>
+<tr>
+<td>A <code>&lt;plugin&gt;:&lt;filter&gt;</code> reference</td>
+<td>The Loc-RIB gate runs in the engine and never calls a plugin process. Name an instance from the <code>policy</code> root instead</td>
+</tr>
+<tr>
+<td>A name that is not a filter instance</td>
+<td>The name must be an entry of a filter type list under <code>policy</code> (<code>statement</code> or <code>family-filter</code> on Loc-RIB/IGP/redistribute chains; pure-data <code>prefix-list</code>, <code>as-path-list</code>, and <code>community-match</code> are referenced inside <code>statement</code> <code>when</code> blocks rather than placed directly in <code>filters [ ... ]</code>)</td>
+</tr>
+<tr>
+<td>A filter that reads a field the routes do not carry</td>
+<td>For example, a community match on IS-IS routes</td>
+</tr>
+<tr>
+<td>A filter type with no Loc-RIB route evaluator</td>
+<td>The message lists the filter types that have one</td>
+</tr>
+<tr>
+<td>A <code>family-filter</code> with <code>action tear-down</code></td>
+<td>A Loc-RIB route has no session to close</td>
+</tr>
+<tr>
+<td>A <code>statement</code> rule on a BGP peer chain that reads or sets a non-BGP field</td>
+<td>A <code>statement</code> runs at a BGP chain over BGP-carried conditions (<code>prefix</code>, <code>prefix-list</code>, <code>community</code>, <code>large-community</code>, <code>extended-community</code>, <code>community-match</code>, <code>as-path</code>, <code>as-path-list</code>, <code>as-path-length</code>, <code>reject-asn</code>, <code>rpki-validation-state</code>, <code>next-hop</code>, <code>family</code>, <code>protocol</code>) and BGP-settable fields; one that reads <code>tag</code>, <code>metric</code>, or <code>level</code> or sets <code>distance</code>, <code>tag</code>, <code>metric</code>, or <code>metric-type</code> is refused naming the field</td>
+</tr>
+</tbody>
+</table>
+<p>Tab on <code>filters</code> offers the filter references this chain accepts, and only
+those: every entry of a filter type list under <code>policy</code> whose fields fit the
+attachment (so <code>isis filter import filters [ </code> offers a <code>statement</code> reading
+prefixes and not one reading <code>community-match</code>), plus any built-in references
+the attachment owner registers with <code>policy.MustRegisterChainBuiltins</code> (BGP
+export registers <code>next-hop:self</code>, <code>next-hop:unchanged</code>, and <code>next-hop:auto</code>;
+BGP import does not offer them and refuses them at commit) and any names the
+owner computes when Tab is pressed (<code>policy.MustRegisterChainNames</code>; BGP answers
+the compiled-in plugins a chain may name alone,
+<a href="../bgp-policy/#a-chain-that-names-a-plugin-filter">BGP Policy</a>). A
+<code>policy route</code>
+entry or pure-data match list is never offered. Commit asks the same question of
+every name, member by member, with the refusals in the table above, so a name
+the editor did not offer still commits when the attachment accepts it: a
+qualified <code>statement:NAME</code>, or an external plugin's <code>&lt;plugin&gt;:&lt;filter&gt;</code> on a BGP
+chain. A redistribute import chain is checked the same way, through the path its
+plugin registers (<code>policy.MustRegisterRouteChainPath</code>).</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../redistribution/">
+                        <span class="page-sidebar-link-label">Redistribute routes</span>
+                        <small>Choose which sources feed another protocol.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../cli/#system-rib-commands">
+                        <span class="page-sidebar-link-label">Inspect the system RIB</span>
+                        <small>Check which path Ze selected.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#fib-programming">
+                        <span class="page-sidebar-link-label">Control the FIB</span>
+                        <small>Select protocols to withhold from forwarding.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-route-policy">
+                        <span class="page-sidebar-link-label">Route Policy</span>
+                        <small>Choose which learned routes enter the system routing table.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-route-policy">
+                        <span class="page-sidebar-link-label">Route Policy</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

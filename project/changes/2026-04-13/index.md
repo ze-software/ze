@@ -18,7 +18,7 @@ Ze gained a full L2TPv2 implementation for broadband access.
 
 ## 🧱 Firewall, traffic control & VPP
 
-- New nftables firewall backend and tc-netlink traffic-control backend, sharing one YANG data model, plus `show firewall`/`show traffic-control` CLI commands
+- New nftables firewall backend and tc-netlink traffic-control backend, sharing one YANG data model, plus `show firewall ruleset`/`show traffic control` CLI commands
 - VPP dataplane support: connection management, startup.conf generation, DPDK binding, FIB programming via GoVPP, and a VPP interface backend with MAC/monitor support
 - VPP-backed traffic control now rejects unsupported configuration at commit time instead of failing later
 

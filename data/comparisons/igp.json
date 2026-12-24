@@ -1,0 +1,383 @@
+{
+  "reviewed": "2026-12-22",
+  "products": {
+    "ze": {
+      "name": "Ze",
+      "version": "35f84e060",
+      "reference": "ze-tree"
+    },
+    "frr": {
+      "name": "FRR",
+      "version": "10.7.1",
+      "reference": "frr-tree"
+    },
+    "bird": {
+      "name": "BIRD",
+      "version": "2.20.1 / 3.4.1",
+      "reference": "bird2"
+    }
+  },
+  "sources": {
+    "bird2": "https://bird.nic.cz/doc/bird-2.20.1.html",
+    "bird3": "https://bird.nic.cz/doc/bird-3.4.1.html",
+    "isisfr": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst",
+    "leak": "https://github.com/FRRouting/frr/commit/27aedeb76eeacb1bb756bbbb02542224461be769",
+    "ospf4": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst",
+    "ospf6": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospf6d.rst",
+    "ze-isis": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md",
+    "ze-ospf": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md",
+    "ze-tree": "https://github.com/ze-software/ze/tree/35f84e060",
+    "frr-tree": "https://github.com/FRRouting/frr/tree/frr-10.7.1",
+    "ze-ospf-md-l330-l338": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L330-L338",
+    "frr-ospfd-rst-l965-l1008": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L965-L1008",
+    "bird-bird-2-20-1-html-ospf-graceful-restart": "https://bird.nic.cz/doc/bird-2.20.1.html#ospf-graceful-restart",
+    "ze-te-ted-go-l256-l264": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/ospf/te_ted.go#L256-L264",
+    "frr-ospfd-rst-l1148-l1167": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1148-L1167",
+    "bird-bird-2-20-1-tar-gz": "https://bird.nic.cz/download/bird-2.20.1.tar.gz",
+    "ze-spec-ospf-ext-0-umbrella-md-l105-l113": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/plan/post-release/features/spec-ospf-ext-0-umbrella.md#L105-L113",
+    "ze-ospf-md-l162-l170": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L162-L170",
+    "frr-ospfd-rst-l1091-l1115": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1091-L1115",
+    "ze-backup-report-go-l6-l12": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/fib/kernel/backup_report.go#L6-L12",
+    "frr-ospfd-rst-l1313-l1321": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1313-L1321",
+    "ze-ldp-sync-go-l628-l636": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/internal/plugins/ospf/ldp_sync.go#L628-L636",
+    "frr-ospf-ldp-sync-c-l742-l794": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ldp_sync.c#L742-L794",
+    "ze-ospf-md-l557-l565": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/docs/guide/ospf.md#L557-L565",
+    "frr-ospf-ext-c-l1086-l1164": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ext.c#L1086-L1164",
+    "ze-sr-install-go-l63-l71": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/internal/plugins/ospf/sr_install.go#L63-L71",
+    "frr-ospf-ri-c-l1-l7": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_ri.c#L1-L7",
+    "ze-sr-origination-v6-go-l1-l11": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/internal/plugins/ospf/sr_origination_v6.go#L1-L11",
+    "ze-rfc8665-md-l488-l529": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/standards/rfc/short/rfc8665.md#L488-L529",
+    "frr-ospfd-rst-l1241-l1252": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospfd.rst#L1241-L1252",
+    "ze-rfc8666-md-l418-l442": "https://github.com/ze-software/ze/blob/11481de3ead5bf0d12d189f5d66b172c16a80d39/standards/rfc/short/rfc8666.md#L418-L442",
+    "ze-spec-ospf-isis-bfd-vrrp-one-off-defects-md-l148-l149": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/plan/post-release/features/spec-ospf-isis-bfd-vrrp-one-off-defects.md#L148-L149",
+    "frr-isisd-rst-l59-l76": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L59-L76",
+    "ze-leak-go-l93-l117": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/leak.go#L93-L117",
+    "frr-isis-cli-c-l1309-l1346": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L1309-L1346",
+    "ze-ze-isis-conf-yang-l88-l108": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/yang/ze-isis-conf.yang#L88-L108",
+    "frr-isisd-rst-l95-l103": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L95-L103",
+    "ze-isis-md-l510-l517": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L510-L517",
+    "frr-isis-cli-c-l1463-l1525": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L1463-L1525",
+    "ze-isis-md-l128-l143": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L128-L143",
+    "frr-isisd-rst-l47-l50": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L47-L50",
+    "ze-fsm-go-l251-l290": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/adjacency/fsm.go#L251-L290",
+    "frr-isisd-rst-l279-l283": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L279-L283",
+    "ze-isis-md-l276-l324": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L276-L324",
+    "frr-isisd-rst-l51-l58": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L51-L58",
+    "ze-isis-md-l75-l90": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L75-L90",
+    "frr-isisd-rst-l78-l88": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L78-L88",
+    "frr-isisd-rst-l368-l382": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L368-L382",
+    "frr-isis-cli-c-l3276-l3295": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L3276-L3295",
+    "frr-isisd-rst-l104-l110": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L104-L110",
+    "frr-isisd-rst-l414-l431": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L414-L431",
+    "ze-isis-4-component-config-md-l248-l255": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/architecture/isis/isis-4-component-config.md#L248-L255",
+    "frr-isisd-rst-l522-l538": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L522-L538",
+    "ze-locator-origin-go-l271-l291": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/locator_origin.go#L271-L291",
+    "frr-isisd-rst-l622-l639": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L622-L639",
+    "ze-is-is-md-l21-l23": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/is-is.md#L21-L23",
+    "frr-isisd-rst-l191-l258": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L191-L258",
+    "ze-computer-go-l30-l39": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L30-L39",
+    "frr-isis-cli-c-l920-l972": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L920-L972",
+    "frr-isis-cli-c-l211-l241": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_cli.c#L211-L241",
+    "frr-isisd-rst-l284-l306": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/isisd.rst#L284-L306",
+    "ze-isis-md-l350-l385": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md#L350-L385",
+    "ze-ze-bgp-ls-export-conf-yang-l15-l68": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bgp/plugins/ls_export/yang/ze-bgp-ls-export-conf.yang#L15-L68",
+    "frr-bgp-ls-c-l934-l963": "https://github.com/FRRouting/frr/blob/frr-10.7.1/bgpd/bgp_ls.c#L934-L963",
+    "bird-bird-3-4-1-tar-gz": "https://bird.nic.cz/download/bird-3.4.1.tar.gz",
+    "frr-ospf6-lsa-h-l51-l62": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.h#L51-L62",
+    "frr-ospf6-lsa-c-l175-l201": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospf6d/ospf6_lsa.c#L175-L201",
+    "ze-encode-go-l112-l124": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L112-L124",
+    "ze-bgpls-export-go-l393-l416": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L393-L416",
+    "ze-bgpls-export-go-l450-l465": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L450-L465",
+    "ze-lsdb-wiring-go-l470-l531": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L470-L531",
+    "ze-lsdb-wiring-go-l972-l983": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb_wiring.go#L972-L983",
+    "ze-register-go-l59-l63": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/register.go#L59-L63",
+    "ze-origination-go-l502-l520": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/origination.go#L502-L520",
+    "ze-auth-verify-go-l53-l58": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/packet/auth_verify.go#L53-L58",
+    "ze-bgpls-export-go-l757-l796": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L757-L796",
+    "ze-bgpls-export-go-l802-l857": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/bgpls_export.go#L802-L857",
+    "ze-encode-go-l167-l182": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/lsdb/encode.go#L167-L182",
+    "frr-isis-tlvs-c-l6820-l6860": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.c#L6820-L6860",
+    "frr-isis-tlvs-h-l450-l488": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.h#L450-L488",
+    "ze-computer-go-l373-l405": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/computer.go#L373-L405",
+    "ze-bfd-md-l1-l9": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/bfd.md#L1-L9",
+    "ze-register-go-l232-l255": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/register.go#L232-L255",
+    "ze-install-go-l221-l264": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/isis/spf/install.go#L221-L264",
+    "ze-backup-report-go-l6-l12-bd12367c": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/fib/kernel/backup_report.go#L6-L12",
+    "frr-ospf-lsa-c-l1266-l1276": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276",
+    "frr-ospf-lsa-c-l1788-l1798": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798",
+    "frr-ospfd-h-l687-l688": "https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospfd.h#L687-L688",
+    "frr-rfc4577-html-section-4-2-5-1": "https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1",
+    "frr-isis-lsp-c-l880-l965": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_lsp.c#L880-L965",
+    "frr-isis-snmp-c-l1464-l1466": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_snmp.c#L1464-L1466",
+    "frr-isis-common-h-l16-l19": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_common.h#L16-L19",
+    "frr-isis-tlvs-c-l5371-l5450": "https://github.com/FRRouting/frr/blob/frr-10.7.1/isisd/isis_tlvs.c#L5371-L5450",
+    "frr-fb43e8e1f8": "https://github.com/FRRouting/frr/commit/fb43e8e1f8"
+  },
+  "tables": [
+    {
+      "id": "ospf",
+      "title": "OSPF standards",
+      "heading": "RFC",
+      "products": [
+        "ze",
+        "frr",
+        "bird"
+      ],
+      "rows": [
+        {
+          "feature": "3623 and 5187 Graceful Restart",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes Grace-LSAs for both versions. Ze retains forwarding state and suppresses installation during restart. An inconsistent pre-restart Router-LSA can fail to trigger early exit.", "source": "ze-ospf-md-l330-l338", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "Both versions: `graceful-restart`, `graceful-restart helper enable`, `ospfd/ospf_gr.c` and `ospf6d/ospf6_gr.c`", "source": "frr-ospfd-rst-l965-l1008", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Both versions: `graceful restart on | aware`. The default is `aware`, which is helper only", "source": "bird-bird-2-20-1-html-ospf-graceful-restart", "reviewed": "2026-12-22"}
+          }
+        },
+        {
+          "feature": "3630 and 5392 Traffic Engineering",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates both. The TE database feeds commands and metrics. We found no path computation or admission control using the TE database’s `LookupLink`.", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-te-ted-go-l256-l264"},
+            "frr": {"status": "Detail", "qualification": "`mpls-te on`, `mpls-te router-address`, `mpls-te inter-as area | as`, `ospfd/ospf_te.c`", "source": "frr-ospfd-rst-l1148-l1167", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Traffic Engineering LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "Both versions decode opaque types for graceful restart and router information. Their validator accepts other opaque LSAs without decoding Traffic Engineering data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "4577 OSPF as PE/CE",
+          "cells": {
+            "ze": {"status": "No", "qualification": "No DN-bit originator, no VRF, no sham link", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-spec-ospf-ext-0-umbrella-md-l105-l113"},
+            "frr": {"status": "No", "qualification": "The Type 3 and Type 5 builders omit the required DN bit.", "source": "frr-ospf-lsa-c-l1266-l1276", "reviewed": "2026-12-21", "explanation": "RFC 4577 requires the DN bit when a PE sends Type 3 or Type 5 LSAs to a CE. The header builders supply only the external-routing bit or zero.", "references": ["frr-ospf-lsa-c-l1788-l1798", "frr-ospfd-h-l687-l688", "frr-rfc4577-html-section-4-2-5-1"]},
+            "bird": {"status": "Detail", "qualification": "The `vpn pe` setting enables DN-bit checks and marking on export. Full PE/CE operation remains unclear.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
+          }
+        },
+        {
+          "feature": "5250 Opaque LSAs",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes, with a registry other features register consumers into", "source": "ze-ospf-md-l162-l170", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`ospf opaque-lsa`, `capability opaque`, `ospfd/ospf_opaque.c`", "source": "frr-ospfd-rst-l1091-l1115", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Floods opaque LSAs and originates OSPFv2 Grace-LSAs. See `ospf_originate_gr_lsa` in [2.20.1](https://bird.nic.cz/download/bird-2.20.1.tar.gz) and [3.4.1](https://bird.nic.cz/download/bird-3.4.1.tar.gz).", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
+          }
+        },
+        {
+          "feature": "5286 Loop-Free Alternate",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates nothing on the wire, correctly. Computes LFA and TI-LFA and shows them in `show rib ospf | fast-reroute`. Gap: the Linux kernel gets the primary path only, so the backup is not used when the primary link fails", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-backup-report-go-l6-l12"},
+            "frr": {"status": "Detail", "qualification": "Experimental `fast-reroute ti-lfa` requires Segment Routing. Classic RFC 5286 LFA remains unclear for OSPF.", "source": "frr-ospfd-rst-l1313-l1321", "reviewed": "2026-12-21"},
+            "bird": {"status": "No", "qualification": "The OSPF route calculation installs active next hops only.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The SPF calculation discards longer candidates, merges equal-cost next hops and installs the resulting active list. It supplies no separate loop-free repair next hop. See proto/ospf/rt.c in 2.20.1 L1910–1970 and L2067–2115, in 3.4.1 L1885–1940 and L2046–2106.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "5443 LDP-IGP Synchronization",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes: an LDP session event substitutes the advertised metric, and the Router-LSA is re-originated", "source": "ze-ldp-sync-go-l628-l636", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`mpls ldp-sync` with a holddown, default VRF only", "source": "frr-ospf-ldp-sync-c-l742-l794", "reviewed": "2026-12-21"},
+            "bird": {"status": "No", "qualification": "OSPF link metrics are independent of LDP readiness.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "OSPF derives link cost from interface configuration or stub-router mode. The metric calculation has no LDP readiness input and the built-in protocol list has no LDP module. See proto/ospf/topology.c in 2.20.1 L783–828 and in 3.4.1 L759–804, proto/ospf/iface.c L581–582 and L885–889, configure.ac all_protocols.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "7684 Extended Prefix and Link",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes: Segment Routing reads the prefix SIDs. A received Adj-SID is read only to compute TI-LFA repair paths, which the kernel does not carry (see RFC 5286)", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-ospf-md-l557-l565"},
+            "frr": {"status": "Detail", "qualification": "`ospfd/ospf_ext.c` handles Extended Prefix and Extended Link LSAs.", "source": "frr-ospf-ext-c-l1086-l1164", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Extended Prefix and Link LSAs accepted as unknown opaque LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv2 decoder recognises graceful restart and router information. Its generic opaque LSA handler accepts these extensions without interpreting the prefix or link data. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "7770 Router Information",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes: a remote SRGB read from these LSAs drives label computation", "source": "ze-sr-install-go-l63-l71", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`router-info [as | area]` enables Router Information. The source cites RFC 4970. Coverage of RFC 7770 remains unclear.", "source": "frr-ospf-ri-c-l1-l7", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Listed as supported, but dormant: `ospf_originate_ri_lsa()` is commented out at its only call site, and `lsa_validate_ri` says \"we do not really process RI LSAs\"", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
+          }
+        },
+        {
+          "feature": "8362 OSPFv3 Extended LSAs",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates 3 of the 7 LSA types, and only under segment routing. On receipt, read for Prefix-SIDs and for BGP-LS export. Route calculation (SPF) does not use them. See the note below", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-sr-origination-v6-go-l1-l11"},
+            "frr": {"status": "Detail", "qualification": "Extended LSAs use the unknown-type handler", "source": "frr-ospf6-lsa-h-l51-l62", "reviewed": "2026-12-21", "explanation": "The handler table ends at function code 11. The RFC 8362 extended function codes fall outside the table and use the unknown handler.", "references": ["frr-ospf6-lsa-c-l175-l201"]},
+            "bird": {"status": "Detail", "qualification": "Extended LSAs accepted as unknown types", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 dispatcher recognises the base LSA types. Extended LSAs reach the generic acceptance case without type-specific decoding. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "8665 OSPFv2 Segment Routing",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes: installs labels. 14 MUST-level gaps declared", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-rfc8665-md-l488-l529"},
+            "frr": {"status": "Detail", "qualification": "`segment-routing on`, `ospfd/ospf_sr.c`. Upstream marks it EXPERIMENTAL", "source": "frr-ospfd-rst-l1241-l1252", "reviewed": "2026-12-21"},
+            "bird": {"status": "Detail", "qualification": "Generic opaque LSA handling for Extended Prefix and Link", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The validator accepts unknown opaque LSAs. It does not decode the segment identifiers carried by Extended Prefix and Link LSAs. See proto/ospf/lsalib.c L149–176 and L698–725.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        },
+        {
+          "feature": "8666 OSPFv3 Segment Routing",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Originates and consumes: installs labels to the MPLS FIB. 6 MUST-level gaps declared", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-rfc8666-md-l418-l442"},
+            "frr": {"status": "Detail", "qualification": "Required Extended LSAs use the unknown-type handler", "source": "frr-ospf6-lsa-h-l51-l62", "reviewed": "2026-12-21", "explanation": "The OSPFv3 registry maps the Extended LSAs carrying segment identifiers to its unknown handler. It cannot register their higher function codes.", "references": ["frr-ospf6-lsa-c-l175-l201"]},
+            "bird": {"status": "Detail", "qualification": "Generic handling for OSPFv3 Extended LSAs", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22", "explanation": "The OSPFv3 validator accepts unknown Extended LSAs without interpreting their segment routing data. See proto/ospf/lsalib.c L121–140 and L729–756.", "references": ["bird-bird-3-4-1-tar-gz"]}
+          }
+        }
+      ]
+    },
+    {
+      "id": "isis",
+      "title": "IS-IS",
+      "heading": "RFC or feature",
+      "products": [
+        "ze",
+        "frr"
+      ],
+      "rows": [
+        {
+          "feature": "1195 Attached bit",
+          "cells": {
+            "ze": {"status": "No", "qualification": "A Level 1 router gets no default route toward an attached Level 2 router, and Ze does not set the bit", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-spec-ospf-isis-bfd-vrrp-one-off-defects-md-l148-l149", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`attached-bit send`, `attached-bit receive ignore`", "source": "frr-isisd-rst-l59-l76", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "2966 Route leaking between levels",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Automatic in both directions for IPv4 and IPv6, with the up/down bit set on routes sent down", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-leak-go-l93-l117", "reviewed": "2026-12-21"},
+            "frr": {"status": "No", "qualification": "No prefixes pass between levels in 10.7.1.", "source": "frr-isis-lsp-c-l880-l965", "references": ["frr-isis-snmp-c-l1464-l1466", "leak"], "reviewed": "2026-12-21", "explanation": "The LSP builder adds only circuit prefixes and redistributed prefixes. In October 2026, after 10.7.1, the development branch gained an option that leaks Level 1 prefixes into Level 2."}
+          }
+        },
+        {
+          "feature": "3787 Overload bit",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "`overload`, and an optional drain when Ze stops", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-ze-isis-conf-yang-l88-l108", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`set-overload-bit`, also for a set time after startup", "source": "frr-isisd-rst-l95-l103", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5120 Multi-Topology",
+          "cells": {
+            "ze": {"status": "No", "qualification": "Where some links carry only one address family, IPv6 traffic can be lost", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l510-l517", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`topology ipv6-unicast` and others, `isisd/isis_mt.c`", "source": "frr-isis-cli-c-l1463-l1525", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5301 Dynamic hostname",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Sent and read", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l128-l143", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`hostname dynamic`", "source": "frr-isisd-rst-l47-l50", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5303 Three-way handshake",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Used on point-to-point links. Some requirements of the RFC are still open", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-fsm-go-l251-l290", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`isis three-way-handshake`", "source": "frr-isisd-rst-l279-l283", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5304 and 5310 Authentication",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Cleartext, HMAC-MD5 and HMAC-SHA-1 to SHA-512, from key chains with send and accept times", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l276-l324", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "Cleartext and HMAC-MD5 with `area-password`, `domain-password` and `isis password`. RFC 5310 is not supported in 10.7.1.", "source": "frr-isis-common-h-l16-l19", "references": ["frr-isisd-rst-l51-l58", "frr-isis-tlvs-c-l5371-l5450", "frr-fb43e8e1f8"], "reviewed": "2026-12-21", "explanation": "Release 10.7.1 defines the cleartext and HMAC-MD5 types and a private type. The development branch gained HMAC-SHA with key chains in November 2026."}
+          }
+        },
+        {
+          "feature": "5305 Metrics",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Wide by default, with `narrow` and `transition`", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l75-l90", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "Wide by default, with `narrow` and `transition`", "source": "frr-isisd-rst-l78-l88", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5305 Traffic Engineering",
+          "cells": {
+            "ze": {"status": "Partial", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-encode-go-l112-l124", "reviewed": "2026-12-21", "qualification": "(Wide metrics and BGP-LS export of received TE attributes)", "explanation": "Ze originates wide link metrics with an empty sub-TLV block. It can export received bandwidth and TE metric sub-TLVs through BGP-LS.", "references": ["ze-bgpls-export-go-l393-l416", "ze-bgpls-export-go-l450-l465"]},
+            "frr": {"status": "Detail", "qualification": "`mpls-te on`, `isisd/isis_te.c`", "source": "frr-isisd-rst-l368-l382", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5308 IPv6",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "IPv4 and IPv6 share one topology", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l510-l517", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "One shared topology, or a separate one (RFC 5120)", "source": "frr-isis-cli-c-l1463-l1525", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "5443 LDP synchronization",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-lsdb-wiring-go-l470-l531", "reviewed": "2026-12-21", "qualification": "IS-IS advertises the configured metric independently of LDP.", "explanation": "The advertised metric comes from the circuit or its level override. IS-IS subscribes to locator requests without receiving LDP session changes.", "references": ["ze-lsdb-wiring-go-l972-l983", "ze-register-go-l59-l63"]},
+            "frr": {"status": "Detail", "qualification": "`mpls ldp-sync`", "source": "frr-isis-cli-c-l3276-l3295", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "6232 Purge originator",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-origination-go-l502-l520", "reviewed": "2026-12-21", "qualification": "Local purges omit the originator TLV.", "explanation": "Ze strips the LSP body when originating a purge. An authenticated purge can carry only the authentication TLV.", "references": ["ze-auth-verify-go-l53-l58"]},
+            "frr": {"status": "Detail", "qualification": "`purge-originator`", "source": "frr-isisd-rst-l104-l110", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "8667 Segment Routing over MPLS",
+          "cells": {
+            "ze": {"status": "Partial", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-bgpls-export-go-l757-l796", "reviewed": "2026-12-21", "qualification": "(BGP-LS export of received SR-MPLS information)", "explanation": "Ze translates received segment routing label ranges and Prefix-SIDs for BGP-LS. Its own extended IPv4 reachability entries omit Prefix-SID sub-TLVs.", "references": ["ze-bgpls-export-go-l802-l857", "ze-encode-go-l167-l182"]},
+            "frr": {"status": "Detail", "qualification": "`segment-routing on`. Its manual calls it EXPERIMENTAL", "source": "frr-isisd-rst-l414-l431", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "8706 Graceful restart",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-4-component-config-md-l248-l255", "reviewed": "2026-12-21"},
+            "frr": {"status": "No", "qualification": "The IS-IS registry omits Restart Signaling TLV 211.", "source": "frr-isis-tlvs-c-l6820-l6860", "reviewed": "2026-12-21", "explanation": "The IS-IS registry includes three-way adjacency and router capabilities but lacks the Restart Signaling TLV 211 required for the restart exchange.", "references": ["frr-isis-tlvs-h-l450-l488"]}
+          }
+        },
+        {
+          "feature": "9350 Flexible Algorithm",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-computer-go-l373-l405", "reviewed": "2026-12-21", "qualification": "Ze uses one SPF tree per level.", "explanation": "IS-IS computes one shortest-path tree for each level and shares it across IPv4 and IPv6. It does not calculate separate paths per Flexible Algorithm."},
+            "frr": {"status": "Detail", "qualification": "`flex-algo`, over Segment Routing", "source": "frr-isisd-rst-l522-l538", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "9352 SRv6",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Reads the locators other routers advertise, and advertises none", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-locator-origin-go-l271-l291", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`segment-routing srv6`", "source": "frr-isisd-rst-l622-l639", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "Levels and circuits",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Level 1, Level 2 or both, on LAN and point-to-point links, with DIS election on a LAN", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-is-is-md-l21-l23", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`is-type`, `isis circuit-type`, `isis network point-to-point`", "source": "frr-isisd-rst-l191-l258", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "SPF and LSP timers",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "SPF waits a fixed 200 ms. LSP lifetime and refresh can be set, and the interval between new LSPs can not", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-computer-go-l30-l39", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`spf-interval`, `spf-delay-ietf`, `lsp-gen-interval`", "source": "frr-isis-cli-c-l920-l972", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "BFD",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-bfd-md-l1-l9", "reviewed": "2026-12-21", "qualification": "IS-IS does not register as a BFD client.", "explanation": "The BFD session clients are BGP, OSPF and static-route monitors. IS-IS does not register a BFD dependency.", "references": ["ze-register-go-l232-l255", "ze-register-go-l59-l63"]},
+            "frr": {"status": "Detail", "qualification": "`isis bfd`", "source": "frr-isis-cli-c-l211-l241", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "Fast reroute",
+          "cells": {
+            "ze": {"status": "No", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-install-go-l221-l264", "reviewed": "2026-12-21", "qualification": "IS-IS installs active equal-cost paths only.", "explanation": "IS-IS installs equal-cost next hops as active paths. The Linux forwarding backend also leaves any protocol-supplied standby next hop out of the kernel.", "references": ["ze-backup-report-go-l6-l12-bd12367c"]},
+            "frr": {"status": "Detail", "qualification": "Local, remote and TI-LFA: `isis fast-reroute`", "source": "frr-isisd-rst-l284-l306", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "Redistribution",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "Connected, static and BGP routes into IS-IS, and IS-IS routes into BGP", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-isis-md-l350-l385", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`redistribute`, with route-maps", "source": "frr-isis-cli-c-l1309-l1346", "reviewed": "2026-12-21"}
+          }
+        },
+        {
+          "feature": "Topology export to BGP-LS",
+          "cells": {
+            "ze": {"status": "Detail", "qualification": "`bgp ls-export`", "version": "34519134359a71a8b4d85c478826937d778cc93b", "source": "ze-ze-bgp-ls-export-conf-yang-l15-l68", "reviewed": "2026-12-21"},
+            "frr": {"status": "Detail", "qualification": "`mpls-te export`, sent by `bgpd` in `address-family link-state`", "source": "frr-bgp-ls-c-l934-l963", "reviewed": "2026-12-21"}
+          }
+        }
+      ]
+    }
+  ]
+}

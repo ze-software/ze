@@ -2,7 +2,7 @@
   "stem": "rfc2328",
   "title": "OSPF Version 2",
   "walked": true,
-  "requirements": 82,
+  "requirements": 83,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,8 +19,8 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 15,
-    "proven": 2,
+    "total": 16,
+    "proven": 3,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,

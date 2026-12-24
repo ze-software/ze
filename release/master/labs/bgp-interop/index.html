@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>BGP Protocol Interop - Ze</title>
+        <meta name="description" content="Ze&#39;s BGP engine tested against real FRR, BIRD, GoBGP, and Teraplane in Docker, with scenarios covering protocol behavior." />
+        <meta property="og:title" content="BGP Protocol Interop - Ze" />
+        <meta property="og:description" content="Ze&#39;s BGP engine tested against real FRR, BIRD, GoBGP, and Teraplane in Docker, with scenarios covering protocol behavior." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="BGP Protocol Interop - Ze" />
+        <meta name="twitter:description" content="Ze&#39;s BGP engine tested against real FRR, BIRD, GoBGP, and Teraplane in Docker, with scenarios covering protocol behavior." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/labs/bgp-interop/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/labs/bgp-interop/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section aria-labelledby="lab-title">
+                <div class="section-head journey-hero reveal cat-routing">
+                    <span class="journey-eyebrow">Protocol lab</span>
+                    <h1 id="lab-title">BGP Protocol Interop</h1>
+                    <p>
+                        These scenarios test Ze's BGP engine by exchanging
+                        routes with FRR, BIRD, GoBGP, and Teraplane.
+                    </p>
+                </div>
+                <section class="lab-methods" aria-labelledby="lab-methods-title">
+                    <div class="section-head reveal">
+                        <h2 id="lab-methods-title">Two ways to test Ze.</h2>
+                        <p>
+                            Use the Ze interop harness for protocol assertions,
+                            or netlab for reusable multi-node topologies.
+                        </p>
+                    </div>
+                    <div class="cards lab-method-grid reveal">
+                        <article class="card audience-card cat-operate">
+                            <span class="cat">Ze harness</span>
+                            <h3>
+                                <a href="../../architecture/testing/interop/"
+                                    >Protocol interop scenarios</a
+                                >
+                            </h3>
+                            <p>
+                                The shared routing and network-service suite has
+                                <span data-ze-stat="interop.suites.interop">304</span> scenarios, including
+                                <span data-ze-stat="interop.protocols.bgp">190</span> primary BGP cases. BGP external-peer scenarios start only
+                                the required FRR, BIRD, GoBGP, or Teraplane daemons and check
+                                behavior through each peer's own CLI.
+                            </p>
+                            <div class="chips">
+                                <span class="chip"><span data-ze-stat="interop.suites.interop">304</span> shared-suite scenarios</span>
+                                <span class="chip concept-software">FRR</span>
+                                <span class="chip concept-software">BIRD</span>
+                                <span class="chip concept-software">GoBGP</span>
+                                <span class="chip concept-software">Teraplane</span>
+                            </div>
+                            <span class="audience-card-cta"
+                                >Use the Ze harness
+                                <small>scenario assertions</small></span
+                            >
+                        </article>
+                        <article class="card audience-card cat-platform">
+                            <span class="cat concept-software">netlab</span>
+                            <h3>
+                                <a href="../../labs/netlab/"
+                                    >Reusable topology lab</a
+                                >
+                            </h3>
+                            <p>
+                                Describe a three-node topology in YAML. netlab
+                                renders Ze configuration and starts each daemon
+                                node under containerlab.
+                            </p>
+                            <div class="chips">
+                                <span class="chip">YAML</span>
+                                <span class="chip concept-software">containerlab</span>
+                                <span class="chip">BGP</span>
+                                <span class="chip">OSPF</span>
+                                <span class="chip">IS-IS</span>
+                                <span class="chip">BFD</span>
+                            </div>
+                            <span class="audience-card-cta"
+                                >Use netlab
+                                <small>three-node topology</small></span
+                            >
+                        </article>
+                    </div>
+                </section>
+                <div class="status-panel reveal">
+                    <div class="status-copy">
+                        <span class="tag">Daemon</span>
+                        <p>
+                            A Docker orchestrator launches Ze and one or more
+                            peer daemons on an isolated network, establishes
+                            real BGP sessions, and asserts correct behavior
+                            through each daemon's own CLI (<code>vtysh</code>,
+                            <code>birdc</code>, <code>gobgp</code>, <code>teractl</code>). Daemons
+                            start conditionally per scenario, so each run
+                            only spins up what it needs.
+                        </p>
+                        <!-- source: internal/le/interoplab/bgp/run.go -- RunAt, suiteFor -->
+                        <p>
+                            The shared suite’s <span data-ze-stat="interop.suites.interop">304</span> routing and
+                            network-service scenarios include eBGP/iBGP, 4-byte ASN, IPv6, Add-Path,
+                            Route Refresh, Graceful Restart, Route Server,
+                            standard and extended communities, MD5 auth, BGP
+                            Roles, EVPN, VPN, FlowSpec, multihop, BFD and BFD
+                            strict mode, update delay, ECMP, SRv6, RPKI, BMP,
+                            max-prefix, GTSM, AS112, VRRP against keepalived,
+                            and OSPF/IS-IS interop with FRR.
+                        </p>
+                        <!-- source: internal/le/interoplab/bgp/register_catalog.go -- init -->
+                        <!-- source: internal/le/test/integration/actions.go -- runGeneralInterop -->
+                    </div>
+                    <div class="status-table" aria-label="Lab facts">
+                        <div class="status-row">
+                            <strong>What this lab tests</strong>
+                            <span>BGP session and route behavior observed through the peer daemons' own commands</span>
+                        </div>
+                        <div class="status-row">
+                            <strong>Peers</strong>
+                            <span>Real FRR, BIRD, GoBGP, and Teraplane, in Docker containers</span>
+                        </div>
+                        <div class="status-row">
+                            <strong>Requires</strong>
+                            <span>Docker on a kernel with Ze's required features; see the kernel setup in the interop guide</span>
+                        </div>
+                        <div class="status-row">
+                            <strong>Source</strong>
+                            <span
+                                ><a href="../../architecture/testing/interop/"
+                                    >docs/architecture/testing/interop.md</a
+                                ></span
+                            >
+                        </div>
+                    </div>
+                </div>
+                <div class="terminal-panel reveal">
+                    <div class="terminal" aria-label="Run commands">
+                        <div class="terminal-dots">
+                            <span></span><span></span><span></span>
+                            <span class="terminal-title">bgp-interop</span>
+                        </div>
+                        <div class="terminal-body">
+                            <pre><span class="term-comment"># all BGP interop scenarios</span>
+<span class="term-prompt">$</span> <span class="term-cmd">./le</span> test integration interop
+
+<span class="term-comment"># single scenario, verbose</span>
+<span class="term-prompt">$</span> INTEROP_SCENARIO=bgp-ebgp-ipv4-frr <span class="term-cmd">./le</span> test integration interop</pre>
+                        </div>
+                    </div>
+                    <div class="terminal-note">
+                        <span class="tag">Prerequisites</span>
+                        <p>
+                            Docker runs the peer containers. On Linux, the harness
+                            checks the daemon kernel before starting Ze. On macOS,
+                            it uses Ze's Colima profile. The
+                            <a href="../../architecture/testing/interop/">interop guide</a>
+                            explains these prerequisites and the QEMU Docker guest.
+                            Set <code>FRR_IMAGE</code>
+                            to pin a different FRR version, or
+                            <code>NO_BUILD=1</code> to skip rebuilding images
+                            on repeat runs.
+                        </p>
+                        <!-- source: internal/le/interoplab/kernelcheck.go -- DockerKernelFor, DockerKernelRoute -->
+                        <!-- source: internal/le/interoplab/discover.go -- FRRImage, ReadEnvironment -->
+                        <div class="link-list">
+                            <a
+                                href="https://github.com/ze-software/ze/tree/main/test/interop" target="_blank" rel="noopener"
+                                >test/interop/
+                                <span>lab source</span></a
+                            >
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow concept-evidence">Lab evidence</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related lab work</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All labs</span>
+                        <small>Return to the lab index.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../netlab/">
+                        <span class="page-sidebar-link-label">netlab topology</span>
+                        <small>Build reusable Ze topologies under containerlab.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/qemu-interop-release/">
+                        <span class="page-sidebar-link-label concept-evidence">Release evidence</span>
+                        <small>How lab runs feed release checks.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../guides/production-diagnostics/">
+                        <span class="page-sidebar-link-label">Production diagnostics</span>
+                        <small>Use lab findings to debug systems.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

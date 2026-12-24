@@ -41,22 +41,22 @@ Separate processes create a well-known debugging gap. When a daemon hangs or lea
 In Ze, you can inspect any plugin directly from the CLI or MCP without a shell or `go tool pprof`.
 
 ```sh
-show system goroutines mode blocked | plugin bgp-ext
-show system profile type heap | plugin bgp-ext | summary
-show log recent level err | plugin bgp-ext
+show system goroutines | limit mode blocked | limit plugin bgp-ext
+show system profile type heap | limit plugin bgp-ext | summary
+show log recent | limit level err | limit plugin bgp-ext
 ```
 
-The `| summary` pipe turns a Go profile into a short JSON list of top functions, while bare `show system profile` still returns raw pprof data for `go tool pprof`. The `| plugin <name>` pipe works identically whether the plugin runs inside the daemon or in a separate process. It answers from a dedicated worker inside the plugin, so it still responds even if the plugin's main loop is deadlocked.
+The `| summary` pipe turns a Go profile into a short JSON list of top functions, while bare `show system profile` still returns raw pprof data for `go tool pprof`. The `| limit plugin <name>` pipe works identically whether the plugin runs inside the daemon or in a separate process. It answers from a dedicated worker inside the plugin, so it still responds even if the plugin's main loop is deadlocked.
 
 If a separate plugin process is frozen, disconnected or written in another language, Ze never sends `SIGQUIT` or kills it to get a trace. It returns `fallback: true` with the reason, Linux `/proc/<pid>` stats (state, wait channel, threads, memory, open file count) and the last 32 lines of stderr.
 
 ## Staying reachable when a lock or handler wedges
 
-Diagnostics fail hardest when a configuration lock is stuck. On Ze, core diagnostic commands never wait on the configuration lock. `show system watchdog`, `show system reload status` and `show system reload history` read only lightweight leaf locks and atomics. `show system triage` avoids the configuration lock too, bounding its sub-queries and marking any timed-out section `available: false`.
+Diagnostics fail hardest when a configuration lock is stuck. On Ze, core diagnostic commands never wait on the configuration lock. `show system watchdog`, `show system reload status` and `show system reload history` read only lightweight leaf locks and atomics. `show system diagnostics` avoids the configuration lock too, bounding its sub-queries and marking any timed-out section `available: false`.
 
-Operator commands also time out after 60 seconds. If a handler refuses to stop, Ze returns a timeout error carrying its `operation-id`, raises `doctor-command-handler-hung` and saves a trace. Alongside that, an always-on watchdog checks every 2 seconds for stuck config locks (past 45 seconds), hung commands and pauses when the Go runtime stops scheduling work cleanly. When a stall happens, it saves stack dumps and traces into `show system watchdog` and `show system trace id <id>`.
+Operator commands also time out after 60 seconds. If a handler refuses to stop, Ze returns a timeout error carrying its `operation-id`, raises `doctor-command-handler-hung` and saves a trace. Alongside that, an always-on watchdog checks every 2 seconds for stuck config locks (past 45 seconds), hung commands and pauses when the Go runtime stops scheduling work cleanly. When a stall happens, it saves stack dumps and traces into `show system watchdog` and `show system trace | limit id <id>`.
 
-An unrecovered panic or fatal error can still kill the whole daemon, including on a minimal, shell-less gokrazy Linux appliance. To catch that case, Ze keeps a crash file pre-armed through `debug.SetCrashOutput` ([crash capture](https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/crash-capture.md)). The Go runtime writes the crash dump straight into that file before exiting, and the next boot moves it into `show crashes` so `show system triage` shows it right away.
+An unrecovered panic or fatal error can still kill the whole daemon, including on a minimal, shell-less gokrazy Linux appliance. To catch that case, Ze keeps a crash file pre-armed through `debug.SetCrashOutput` ([crash capture](https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/crash-capture.md)). The Go runtime writes the crash dump straight into that file before exiting, and the next boot moves it into `show crashes` so `show system diagnostics` shows it right away.
 
 ## Bounded by design
 

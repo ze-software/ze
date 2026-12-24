@@ -29,4 +29,4 @@ Route-server forwarding now bypasses the plugin dispatch chain for a reactor-nat
 
 ## 🛠️ Under the hood
 
-MCP gained elicitation (interactive prompts mid tool-call) and OAuth 2.1 remote binding. A new `tcp-mss-set` firewall action clamps TCP MSS. Static DNS name servers are now configurable, with resolver config unified.
+MCP gained elicitation (interactive prompts mid tool-call) and OAuth 2.1 remote binding. A new `tcp-mss` firewall action clamps TCP MSS. Static DNS name servers are now configurable, with resolver config unified.

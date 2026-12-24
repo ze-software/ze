@@ -6,9 +6,10 @@ and plugin engine. You can use it as a route controller, or evaluate it as the
 software that configures a router and its services.
 <!-- source: feature-gates.txt -- BGP, routing, management and network-service feature boundaries -->
 
-> Ze is pre-release software. This assessment was reviewed on November 16, 2026.
-> APIs and configuration syntax can change. The
-> [feature inventory](https://ze-software.net/reference/feature-status/) records
+> This page describes the development version of Ze, called `master` on this site.
+> We reviewed this assessment on November 16, 2026. Ze is still pre-release,
+> so APIs and configuration syntax can change. The
+> [feature inventory](https://ze-software.net/release/master/reference/feature-status/) records
 > implementation scope and maturity, including partial and experimental features.
 > Corrections are welcome through the
 > [issue tracker](https://github.com/ze-software/ze/issues).
@@ -37,7 +38,7 @@ without configuring those services.
 
 For an existing ExaBGP deployment, `ze exabgp migrate` converts configuration
 and `ze exabgp plugin` bridges process scripts. The
-[migration guide](https://ze-software.net/use-cases/exabgp-migration/) explains the differences to check
+[migration guide](https://ze-software.net/release/master/use-cases/exabgp-migration/) explains the differences to check
 with your own configuration and scripts before replacing a deployment.
 <!-- source: internal/plugins/exabgp/main.go -- cmdMigrate, cmdPlugin -->
 
@@ -46,14 +47,14 @@ with your own configuration and scripts before replacing a deployment.
 Ze uses YANG to describe configuration. Its CLI and web editor use that schema,
 so operators can inspect and edit the same configuration through either
 interface. The editor provides completion, comparisons and commit validation.
-The [configuration editor guide](../../guides/config-editor/index.md) shows the workflow.
+The [configuration editor guide](../../release/master/guides/config-editor/index.md) shows the workflow.
 <!-- source: features/configuration.md -- configuration model and transactional commits -->
 <!-- source: features/web-interface.md -- web configuration editor -->
 
 Operational tools include a live BGP dashboard, a looking glass and `ze doctor`
 for configuration and runtime diagnostics. These are useful when the task is
 to understand the device as well as exchange routes. The
-[operations guide](../../guides/operations/index.md) describes the diagnostic commands.
+[operations guide](../../release/master/guides/operations/index.md) describes the diagnostic commands.
 <!-- source: README.md -- Why Ze, Tools for operators -->
 
 ### Automation through native APIs and MCP
@@ -61,20 +62,20 @@ to understand the device as well as exchange routes. The
 REST and gRPC are implemented command transports. They share an execution
 engine and expose command discovery and execution, with streaming for registered
 streaming commands. The gRPC service also provides configuration sessions.
-The [API guide](../../guides/api/index.md) documents authentication and listener requirements.
+The [API guide](../../release/master/guides/api/index.md) documents authentication and listener requirements.
 <!-- source: internal/component/api/engine.go -- APIEngine.ListCommands, Execute, Stream -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Execute, Stream, zeConfigServiceImpl -->
 
 Ze's Model Context Protocol (MCP) server builds tools from command metadata,
 so an AI assistant can discover commands and call the daemon. This gives an
 assistant access to the operator's tools. The
-[MCP guide](../../guides/mcp/overview/index.md) explains the connection and access controls.
+[MCP guide](../../release/master/guides/mcp/overview/index.md) explains the connection and access controls.
 <!-- source: internal/component/mcp/tools.go -- groupCommands, generateTools, buildToolDef -->
 
 API compatibility still matters when you choose an implementation. Ze's gRPC
 service uses Ze's command model, so an integration written for another daemon's
 protobuf service needs an adapter. API completion is unimplemented, and the
-REST/gRPC feature remains experimental. [gNMI](../../guides/gnmi/index.md) is a separate
+REST/gRPC feature remains experimental. [gNMI](../../release/master/guides/gnmi/index.md) is a separate
 configuration and telemetry interface.
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Execute, Complete -->
 <!-- source: features/rest-grpc-api.md -- Scope gaps and Level -->
@@ -84,8 +85,8 @@ configuration and telemetry interface.
 
 Ze can run as a Linux daemon or in a container. There is also an immutable
 appliance image built with Linux and gokrazy, with a read-only root filesystem
-and persistent storage under `/perm`. The [appliance guide](../../guides/appliance/index.md)
-and [Docker guide](../../guides/docker/index.md) describe those deployment choices.
+and persistent storage under `/perm`. The [appliance guide](../../release/master/guides/appliance/index.md)
+and [Docker guide](../../release/master/guides/docker/index.md) describe those deployment choices.
 <!-- source: deploy/appliance/ze/config.json -- appliance package composition -->
 <!-- source: docs/guide/appliance.md -- image contents and filesystem layout -->
 <!-- source: docs/guide/docker.md -- container deployment -->
@@ -101,7 +102,7 @@ build and its configuration.
 BGP functions include route-server and route-reflector plugins, routing
 information base (RIB) storage, graceful restart and filter plugins. Custom
 plugins can extend policy through the same plugin interfaces. The
-[plugin guide](../../developers/plugins/index.md) explains those interfaces and their
+[plugin guide](../../release/master/developers/plugins/index.md) explains those interfaces and their
 configuration requirements.
 <!-- source: internal/component/plugin/all/all_ze_bgp.go -- BGP plugin composition -->
 <!-- source: internal/component/bgp/plugins/rs/register.go -- route-server registration and filters -->
@@ -109,7 +110,7 @@ configuration requirements.
 For monitoring and analysis, Ze includes BGP events, a looking glass and MRT
 recording. The MRT recorder can write UPDATEs, all BGP messages and periodic
 TABLE_DUMP_V2 RIB snapshots. MRT recording is experimental. The
-[MRT guide](../../guides/mrt-analysis/index.md) also describes tools to inspect and replay
+[MRT guide](../../release/master/guides/mrt-analysis/index.md) also describes tools to inspect and replay
 recorded data.
 <!-- source: internal/plugins/mrt/component.go -- Component.Start, OnBGPMessage, ribDumpLoop -->
 <!-- source: features/mrt-dump.md -- MRT scope and maturity -->
@@ -142,16 +143,16 @@ that the whole routing suite is ready for your network.
 
 ### You need a feature Ze does not provide
 
-The [feature inventory](https://ze-software.net/reference/feature-status/)
+The [feature inventory](https://ze-software.net/release/master/reference/feature-status/)
 records what each feature implements and the evidence behind its maturity.
-The [comparison](https://ze-software.net/compare/bgp/) identifies gaps such as BGP confederation
+The [comparison](https://ze-software.net/release/master/compare/bgp/) identifies gaps such as BGP confederation
 support and PIM multicast routing. Check the behavior your deployment depends
 on, including the selected dataplane, rather than infer support from a protocol
 name.
 <!-- source: docs/comparison.md -- Key Gaps and protocol comparison tables -->
 <!-- source: features/rest-grpc-api.md -- example of partial feature scope -->
 
-The [standards coverage pages](https://ze-software.net/quality/rfc-compliance/)
+The [standards coverage pages](https://ze-software.net/release/master/quality/rfc-compliance/)
 describe what has been tested and what is missing. They list tests that still
 need checking separately from behavior Ze does not implement. A feature label
 or a large test count alone does not tell you whether Ze meets your network's
@@ -200,10 +201,10 @@ effect on throughput depends on the workload.
 <!-- source: internal/component/bgp/wireu/wire_update.go -- NewWireUpdate, InitWireUpdate, ensureParsed -->
 <!-- source: internal/component/bgp/attrpool/pool.go -- attribute pool -->
 
-The [performance results](../../performance/bgp/index.md) describe measured scenarios, with
+The [performance results](../../release/master/performance/bgp/index.md) describe measured scenarios, with
 their dates and environments. They cannot establish a general percentage cost
 for Go, a plugin boundary or another implementation. For a deployment decision,
-use the [benchmarking guide](../../guides/benchmarking/index.md) to test your route counts,
+use the [benchmarking guide](../../release/master/guides/benchmarking/index.md) to test your route counts,
 policies and peer topology, and check that all expected routes arrive.
 <!-- source: docs/performance.md -- Methodology, Environment and Reading the Results -->
 <!-- source: docs/guide/benchmarking.md -- Before you report a number -->
@@ -213,15 +214,15 @@ policies and peer topology, and check that all expected routes arrive.
 External plugins use a multiplexed text protocol, while operators and automation
 can use REST, gRPC or MCP. A custom plugin therefore needs to implement the
 plugin contract even if its application already uses a management API. The
-[process protocol reference](../../developers/plugins/protocol/index.md) describes
-that contract, and the [API guide](../../guides/api/index.md) describes daemon management.
+[process protocol reference](../../release/master/developers/plugins/protocol/index.md) describes
+that contract, and the [API guide](../../release/master/guides/api/index.md) describes daemon management.
 <!-- source: pkg/plugin/rpc/framing.go -- multiplexed protocol framing -->
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn -->
 <!-- source: internal/component/api/engine.go -- APIEngine -->
 
 ## Further reading
 
-- [Feature inventory](https://ze-software.net/reference/feature-status/): scope, maturity and evidence for each feature.
-- [Feature comparison](https://ze-software.net/compare/bgp/): differences between routing implementations.
-- [Architecture](../../architecture/index.md): the configuration engine, subsystems and plugins.
-- [Quick start](../../guides/quickstart/index.md): a first lab deployment.
+- [Feature inventory](https://ze-software.net/release/master/reference/feature-status/): scope, maturity and evidence for each feature.
+- [Feature comparison](https://ze-software.net/release/master/compare/bgp/): differences between routing implementations.
+- [Architecture](../../release/master/architecture/index.md): the configuration engine, subsystems and plugins.
+- [Quick start](../../release/master/guides/quickstart/index.md): a first lab deployment.

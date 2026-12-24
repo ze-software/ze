@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -61,7 +61,7 @@
                             <ul>
 <li>Plugins are now set up under <code>bus</code>, one endpoint each, internal or external. The old <code>plugin</code>, <code>process</code>, <code>attach</code> and <code>exabgp</code> blocks are refused, and <code>ze exabgp migrate</code> writes the new form. Replace <code>/usr/local/bin/my-script</code> with your installed plugin before validation.</li>
 </ul>
-<pre><code>bus {
+<pre><code class="language-ze-bus-script">bus {
     endpoint rib {
         internal bgp-rib;
     }
@@ -79,7 +79,7 @@
 <li><code>show reload-status</code> is now <code>show system reload status</code>.</li>
 <li>The old <code>host-name</code> and <code>domain-name</code> settings under a peer's <code>session</code> are refused. Merge this <code>capability</code> block into the existing peer session.</li>
 </ul>
-<pre><code>session {
+<pre><code class="language-ze-routing-session">session {
     capability {
         hostname {
             host router1;
@@ -123,12 +123,12 @@
                             <ul>
 <li>Plugins: any plugin, external ones included, could run any CLI command whatever the authorization profiles said. Each plugin is now checked against its own identity. A config without external plugins was not open to outside code.</li>
 <li>IKEv2 EAP-TLS: any certificate signed by the configured CA could connect as any client, or pretend to be the server. Ze now checks the identity in the certificate. A responder lists the identities it accepts with <code>authentication allowed-identities</code>, and an existing responder is refused until it has one. An initiator can name the server with <code>authentication server-identity</code>. PSK, x509, EAP-MSCHAPv2 and EAP-MD5 peers were not exposed.</li>
-<li><code>show pki certificate name &lt;name&gt; bundle pem</code> showed the device's private key to read-only users. It now needs <code>confirm</code> and a specific permission, and every use goes into the audit log.</li>
+<li><code>show pki certificate bundle pem | limit name &lt;name&gt;</code> showed the device's private key to read-only users. It now needs <code>confirm</code> and a specific permission, and every use goes into the audit log.</li>
 <li>PPPoE ignored a RADIUS request to disconnect a subscriber, and ignored Session-Timeout and Idle-Timeout, so subscribers stayed connected longer than RADIUS allowed. All three now end the session. L2TP was not affected.</li>
 <li>Anomaly shaping in <code>mode armed</code> with <code>action limit</code>, the default action, counted the excess traffic but never dropped it. It now drops it. <code>mode shadow</code> and <code>action drop</code> were not affected.</li>
 <li>New: a login service sets which ways in an account may use, and is given to a local user, a TACACS+ profile or RADIUS with <code>login-service</code>:</li>
 </ul>
-<pre><code>system {
+<pre><code class="language-ze">system {
     authorization {
         login-service operators {
             service [ ssh web ];
@@ -143,7 +143,7 @@
                             <h2>🌐 Fleet (experimental)</h2>
                             <ul>
 <li>New: the hub keeps the last inventory and health report of every device, even while it is offline. <code>show fleet devices</code>, <code>show fleet device inventory</code>, <code>show fleet device health</code> and <code>show fleet health</code> show them.</li>
-<li>New: <code>show fleet sample</code> keeps up to seven days of CPU, memory, traffic, BGP and subscriber figures for each device, sized under <code>history</code> in the hub's <code>bus</code> settings.</li>
+<li>New: <code>show fleet sample series</code> keeps up to seven days of CPU, memory, traffic, BGP and subscriber figures for each device, sized under <code>history</code> in the hub's <code>bus</code> settings.</li>
 <li>New: <code>show fleet alarm</code> lists the alarms and their history, and marks those caused by a device going offline. <code>show fleet audit</code> records device connections and configuration pushes.</li>
 </ul>
                         </div>
@@ -185,7 +185,7 @@
 <li>57.0% of all the MUSTs have a test checked this way (2,696 of 4,726). This counts every MUST of every RFC Ze implements, including the 1,348 for parts of an RFC Ze does not build today, which need no test until they are built.</li>
 <li>79.8% of the MUSTs for what Ze builds have a test checked this way. This leaves those 1,348 out, so it shows how well the features Ze ships are tested.</li>
 </ul>
-<p>Most of this week's new tests are for EAP-TLS (RFC 5216), followed by IPsec (RFC 4301) and IPv6 over PPP (RFC 5072): https://ze-software.net/quality/rfc-compliance/</p>
+<p>Most of this week's new tests are for EAP-TLS (RFC 5216), followed by IPsec (RFC 4301) and IPv6 over PPP (RFC 5072): https://ze-software.net/release/master/quality/rfc-compliance/</p>
                         </div>
                     </div>
                 </div>
@@ -224,7 +224,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:54 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

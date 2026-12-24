@@ -1,0 +1,1499 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Fleet Configuration - Ze</title>
+        <meta name="description" content="Ze documentation: guide/fleet-config.md" />
+        <meta property="og:title" content="Fleet Configuration - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/fleet-config.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Fleet Configuration - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/fleet-config.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/fleet-config/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/fleet-config/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="fleet-configuration">Fleet Configuration</h1>
+    <p>One Ze, the hub, holds the full configuration of every other Ze, the managed
+clients. Each client connects to the hub over TLS, fetches its own
+configuration and applies it. When you change a client's configuration on the
+hub, the hub tells that client, and the client fetches and applies the change.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#1-set-up-the-hub">1. Set Up the Hub</a></li>
+<li><a href="#2-write-each-clients-configuration">2. Write Each Client&#39;s Configuration</a></li>
+<li><a href="#3-provision-a-client">3. Provision a Client</a></li>
+<li><a href="#4-start-the-client">4. Start the Client</a></li>
+<li><a href="#change-a-clients-configuration">Change a Client&#39;s Configuration</a></li>
+<li><a href="#when-the-hub-is-down">When the Hub Is Down</a></li>
+<li><a href="#leave-and-rejoin-the-fleet">Leave and Rejoin the Fleet</a>
+<ol>
+<li><a href="#leave-the-fleet">Leave the Fleet</a></li>
+<li><a href="#rejoin-the-fleet">Rejoin the Fleet</a></li>
+<li><a href="#see-where-a-client-stands">See Where a Client Stands</a></li>
+</ol></li>
+<li><a href="#when-a-client-refuses-your-change">When a Client Refuses Your Change</a></li>
+<li><a href="#when-a-client-holds">When a Client Holds</a>
+<ol>
+<li><a href="#see-that-a-client-holds">See That a Client Holds</a></li>
+<li><a href="#end-the-hold">End the Hold</a></li>
+</ol></li>
+<li><a href="#inspect-the-fleet">Inspect the Fleet</a>
+<ol>
+<li><a href="#metric-history-settings">Metric History Settings</a></li>
+<li><a href="#centralized-fleet-audit-log">Centralized Fleet Audit Log</a></li>
+<li><a href="#fleet-alarm-settings">Fleet Alarm Settings</a></li>
+</ol></li>
+<li><a href="#changing-the-hubs-certificate-without-cutting-devices-off">Changing the Hub&#39;s Certificate Without Cutting Devices Off</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#reference">Reference</a>
+<ol>
+<li><a href="#ze-init-options-for-a-managed-client">ze init Options for a Managed Client</a></li>
+<li><a href="#ze-start-flags">ze start Flags</a></li>
+<li><a href="#the-client-block-of-a-clients-configuration">The client Block of a Client&#39;s Configuration</a></li>
+<li><a href="#what-the-client-keeps-in-its-store">What the Client Keeps in Its Store</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<blockquote>
+<p><strong>Status:</strong> Implemented (Experimental / post-release). The first release
+supports BGP and BMP. Fleet Management ships as an Experimental capability.
+The hub serves each client its configuration, and a client fetches, applies,
+caches, and reconnects.</p>
+</blockquote>
+<pre><code>        Hub                                Managed clients
+    ┌──────────────┐                    ┌─────────────┐
+    │ ze           │ ◄──── TLS ──────── │ ze  edge-01 │
+    │              │                    └─────────────┘
+    │ client-edge-01.conf               ┌─────────────┐
+    │ client-edge-02.conf ◄─── TLS ──── │ ze  edge-02 │
+    └──────────────┘                    └─────────────┘
+</code></pre>
+<p>What you get, and what you do not:</p>
+<table>
+<thead>
+<tr>
+<th>Fleet configuration does</th>
+<th>Fleet configuration does not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Keep one full configuration for each client, on the hub</td>
+<td>Build a configuration from a template: each client has its own file</td>
+</tr>
+<tr>
+<td>Push a change to the one client it belongs to</td>
+<td>Roll a change out to a group of clients in stages</td>
+</tr>
+<tr>
+<td>Track each device's state, labels, version, inventory, health, 7-day metric history, alarms, and fleet audit log (<code>show fleet devices</code>, <code>device</code>, <code>health</code>, <code>sample</code>, <code>alarm</code>, <code>audit</code>)</td>
+<td>Automatically enroll undeclared devices, acknowledge or silence alarms, or replace Prometheus for arbitrary metrics and long-term retention</td>
+</tr>
+<tr>
+<td>Keep a client running when the hub is down</td>
+<td>Run a device without its hub-served or cached configuration</td>
+</tr>
+</tbody>
+</table>
+<p>This guide follows the order of a first deployment:</p>
+<ol>
+<li><a href="#1-set-up-the-hub">Set up the hub</a></li>
+<li><a href="#2-write-each-clients-configuration">Write each client's configuration</a></li>
+<li><a href="#3-provision-a-client">Provision a client</a></li>
+<li><a href="#4-start-the-client">Start the client</a></li>
+</ol>
+<p>Then the daily work: <a href="#change-a-clients-configuration">change a client's configuration</a>,
+<a href="#when-the-hub-is-down">what happens when the hub is down</a>,
+<a href="#leave-and-rejoin-the-fleet">how a client leaves and rejoins the fleet</a>,
+<a href="#when-a-client-holds">what to do when a client holds</a> and
+<a href="#troubleshooting">troubleshooting</a>. The <a href="#reference">reference</a> is at the end.</p>
+<h2 id="1-set-up-the-hub">1. Set Up the Hub</h2>
+<p>The hub is an ordinary Ze. It becomes a hub when one <code>server</code> block of its
+configuration lists the clients it accepts. The <code>site</code> label in this example
+identifies the site of <code>edge-01</code>.</p>
+<pre><code class="language-ze">bus {
+    hub {
+        server local {
+            ip 127.0.0.1;
+            port 1790;
+            secret "local-plugin-secret-of-32-characters";
+        }
+        server central {
+            ip 0.0.0.0;
+            port 1791;
+            secret "remote-plugin-secret-of-32-character";
+            client edge-01 {
+                secret "edge-01-secret-of-at-least-32-chars";
+                label site { value lon; }
+            }
+            client edge-02 { secret "edge-02-secret-of-at-least-32-chars"; }
+        }
+    }
+}
+</code></pre>
+<p>Three rules apply to this block:</p>
+<ul>
+<li><strong>One entry and one secret for each client.</strong> The name is the client's
+identity. The secret belongs to that name only: the hub refuses it under
+another client's name. A secret has 32 characters or more.</li>
+<li><strong>The clients need their own port.</strong> The first <code>server</code> block is the one the
+hub's local plugins use. The block that lists clients is a different block
+with a different port, <code>1791</code> here.</li>
+<li><strong>A client connects to the block that lists it.</strong> With two blocks that list
+clients, the hub refuses a client on the address of the other block. List a
+client under both blocks if it must reach both.
+Give the client the same labels under both blocks. The hub counts that
+client once toward its limit of 4,096 distinct devices.</li>
+</ul>
+<p>Changes to a hub's managed listener addresses, certificate, or client
+declarations (including adding or removing clients, rotating secrets, and
+updating labels) apply on live reload (<code>commit</code> or SIGHUP) without restarting
+the hub:</p>
+<ul>
+<li>Adding a client lists it at once (never connected) and admits it on its first
+connection.</li>
+<li>Removing a client closes its active session during the reload and keeps its
+recorded history marked <code>removed</code> with <code>removed-at</code>; its config file and any
+held divergence record stay intact.</li>
+<li>Changing a client's secret closes its active session so it reconnects with the
+new secret.</li>
+<li>Changing <code>bus hub server &lt;block&gt; certificate</code> (or renewing its material in
+<code>pki</code>) presents the new certificate from the next handshake without closing
+sessions already open; an undefined certificate name refuses the reload and
+keeps the running configuration.</li>
+<li>Changing <code>bus hub allow-from</code> or <code>deny-from</code> (or a referenced
+<code>policy address-group</code>) swaps the source-access policy atomically on the
+running hub listeners without rebinding or closing open sessions
+(<code>ze_plugin_hub_source_refused_total</code>); Ze's own forked plugins on loopback
+remain always admitted. See <a href="../source-access-lists/">Service source access lists</a>.</li>
+</ul>
+<p>Start the hub with <code>ze start</code>. A managed listener with no configured
+<code>certificate</code> uses this daemon's local CA. Export that CA's public certificate
+for provisioning in step 3.</p>
+<pre><code class="language-bash">ze show pki local-ca pem &gt; hub-root.pem
+</code></pre>
+<p>Ze keeps the default authority in its store. To retain the same CA when
+moving a hub to another host, select a protected directory with the existing
+matching certificate and key. Use the public certificate for clients. If the
+listener names a <code>certificate</code>, provide the CA that issued that named
+certificate instead. See <a href="../configuration-model/#local-certificate-authority">Local certificate authority</a>.</p>
+<h2 id="2-write-each-clients-configuration">2. Write Each Client's Configuration</h2>
+<p>The hub stores one full configuration for each client, under the name
+<code>client-&lt;name&gt;.conf</code>. Write it as you write any Ze configuration, and add the
+<code>client</code> block that tells the client where its hub is:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        server local {
+            ip 127.0.0.1;
+            port 1790;
+            secret "local-secret-of-at-least-32-characters";
+        }
+        client edge-01 {
+            address 10.0.0.1;
+            port 1791;
+            secret "edge-01-secret-of-at-least-32-chars";
+        }
+    }
+}
+</code></pre>
+<p>The <code>client</code> block must be there. The name and the secret are the ones in the
+hub's <code>client edge-01</code> entry. A client that applies a configuration with no
+<code>client</code> block stops following its hub.</p>
+<p>Give the file to a running hub, on the hub's own host:</p>
+<pre><code class="language-bash">ze data import client-edge-01.conf
+</code></pre>
+<p>The hub keeps it as a new version of that client's configuration. It refuses a
+name that has no <code>client</code> entry in step 1, because no client would fetch it.</p>
+<h2 id="3-provision-a-client">3. Provision a Client</h2>
+<p>On the new client, <code>ze init --managed</code> asks for what the first start needs.
+It asks for the usual SSH login, then for three things about the hub:</p>
+<table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What to enter</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>The client's name on the hub, <code>edge-01</code></td>
+</tr>
+<tr>
+<td><code>hub address</code></td>
+<td>The hub's address and port, <code>10.0.0.1:1791</code></td>
+</tr>
+<tr>
+<td><code>hub token</code></td>
+<td>The secret of this client's entry on the hub</td>
+</tr>
+</tbody>
+</table>
+<p>You also choose how the client makes sure that it talks to your hub and not
+to something else. The client checks the hub before it sends its secret.
+Choose one of these:</p>
+<table>
+<thead>
+<tr>
+<th>Choice</th>
+<th>Command</th>
+<th>When to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Give the hub's root</td>
+<td><code>ze init --managed --hub-ca hub-root.pem</code></td>
+<td>The safe choice. Copy <code>hub-root.pem</code> from step 1 to the client first</td>
+</tr>
+<tr>
+<td>Trust on first use</td>
+<td><code>ze init --managed --hub-trust-first-use</code></td>
+<td>When you cannot copy a file to each device, and you trust the network during provisioning</td>
+</tr>
+<tr>
+<td>Neither</td>
+<td><code>ze init --managed</code></td>
+<td>Only when a public certificate authority issued the hub's certificate</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Give the hub's root.</strong> The client checks every connection, the first one
+included, against that root. It refuses a hub that the root did not issue.</p>
+<p><strong>Trust on first use.</strong> The first start accepts the hub that answers, one
+time. It keeps the certificate authority that this hub presents and prints
+its SHA-256. It checks every later connection against the authority it kept.
+To be sure of what it kept, compare the printed SHA-256 with the hub's root.
+First use never happens a second time. To trust a different hub, run
+<code>ze init --managed --force</code> again.</p>
+<p>With either choice, the client keeps the root in its store. Its configuration
+then needs no certificate settings at all.</p>
+<p>To provision with no prompt, give the seven answers on standard input:</p>
+<pre><code class="language-bash">echo -e "admin\nsecret\n127.0.0.1\n2222\nedge-01\n10.0.0.1:1791\nedge-01-secret-of-at-least-32-chars" \
+    | ze init --managed --hub-ca hub-root.pem
+</code></pre>
+<p>The seven lines are: SSH user, SSH password, SSH address, SSH port, client
+name, hub address, hub token.</p>
+<h2 id="4-start-the-client">4. Start the Client</h2>
+<pre><code class="language-bash">ze start
+</code></pre>
+<p>On this first start the client connects to the hub, checks it, fetches its
+configuration, checks the configuration, keeps a copy and starts. Every later
+start is the same command.</p>
+<p>You can leave the hub address and the token empty at <code>ze init</code>. Then give them
+at the first start. The flags go before <code>start</code>:</p>
+<pre><code class="language-bash">ze --server 10.0.0.1:1791 --token "edge-01-secret-of-at-least-32-chars" start
+</code></pre>
+<p>When the first start lacks a value, it stops and names the value and the flag
+that gives it.</p>
+<h2 id="change-a-clients-configuration">Change a Client's Configuration</h2>
+<p>Edit the client's file and give it to the running hub again:</p>
+<pre><code class="language-bash">ze data import client-edge-01.conf
+</code></pre>
+<p>The hub tells <code>edge-01</code> at once. The client then does four things:</p>
+<ol>
+<li>It fetches the new configuration.</li>
+<li>It checks it with the same checks as <code>ze config validate</code>.</li>
+<li>It applies it.</li>
+<li>It tells the hub the result.</li>
+</ol>
+<p>A client that refuses the configuration keeps the one it runs. The hub shows
+the refusal and its reason in <code>show doctor</code>.</p>
+<p>A change made on the client while it fetches yours is kept. The client
+applies your configuration only over the one it ran when it fetched. When its
+configuration changed in between, it applies nothing, fetches once more, and
+holds (see "When a Client Holds").</p>
+<p>A change reaches the client it belongs to and no other. To change ten
+clients, import ten files. A client that is not connected gets the change the
+next time it connects.</p>
+<p>When the client's previous version exists in the hub's versioned history and a
+line diff is smaller than the full file, the hub sends a deterministic line
+diff (<code>mode: "diff"</code>) instead of re-sending the entire configuration. Both ends
+fold each applied change into a persistent 40-hex SHA-1 configuration hash
+chain and compare their chain heads on every managed reply, including the
+30-second heartbeat (<code>ping</code>). If a non-holding client disagrees with its hub,
+it requests a diff-based resync and falls back once to full configuration
+replay if the diff cannot be verified or validated; first boot, operator
+revert, missing base history, and oversized diffs always deliver the full
+configuration. A client that holds a local edit never auto-resyncs over its
+change.</p>
+<p><strong>To move a client to another hub, or to change its secret,</strong> change the
+<code>client</code> block in its configuration. The client applies the configuration and
+reconnects with the new values. It needs no restart. Change the secret in the
+hub's <code>client</code> entry at the same time, or the client cannot come back.</p>
+<p><strong>To restore a client's configuration from a backup,</strong> on a running hub:</p>
+<pre><code>request data restore path /var/backups/edge-01.zefs config client edge-01
+</code></pre>
+<p>The hub pushes the restored configuration as it pushes any change. If the
+hub does not serve that client, the refusal names the missing entry under
+<code>bus hub server</code>. The hub also refuses before staging if the configuration
+requires saved IRR records or firewall DNS answers. To include those records,
+run <code>ze request fleet disable</code> on the client, stop Ze there, then restore the
+backup on the client with <code>ze data restore &lt;file&gt; config</code>.</p>
+<p><strong>To edit with the configuration editor,</strong> on the hub's own host, in the
+folder that holds the hub's store (its <code>ze.config.dir</code>):</p>
+<pre><code class="language-bash">ze config edit client-edge-01.conf
+</code></pre>
+<p>The command opens the store of the folder its path names, so a bare name
+typed in another folder finds no store there.</p>
+<p>The editor runs inside the running hub. When you commit, the hub records a new
+version of that client's configuration and pushes it to the client, as it
+pushes an import. The file must exist first: give the hub the first version
+with <code>ze data import</code>.</p>
+<p>The hub refuses to open the editor on the configuration of a client that its
+own configuration does not declare, as it refuses to import one. Add the
+<code>client</code> entry to the hub first. The client does not have to be connected: a
+client that is away gets the change the next time it connects.</p>
+<p>The history of a client's configuration uses the same name:</p>
+<pre><code class="language-bash">ze config history client-edge-01.conf
+</code></pre>
+<p><code>ze config archive &lt;name&gt;</code> is not per client: it asks the running hub to
+archive its own configuration to the named destination, and it refuses a
+configuration name after the destination.</p>
+<h2 id="when-the-hub-is-down">When the Hub Is Down</h2>
+<p>A client does not need its hub to run.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>What the client does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The hub goes down while the client runs</td>
+<td>It keeps its configuration and tries the hub again</td>
+</tr>
+<tr>
+<td>The client starts and the hub is down</td>
+<td>It starts from the copy it kept, and tries the hub in the background</td>
+</tr>
+<tr>
+<td>The hub comes back</td>
+<td>The client reconnects and fetches the configuration if it changed</td>
+</tr>
+<tr>
+<td>The first start, with no copy yet, and the hub is down</td>
+<td>It stops with an error: it has no configuration to run</td>
+</tr>
+</tbody>
+</table>
+<p>The client waits 1 second before the first new attempt, then twice as long
+each time, up to 60 seconds.</p>
+<h2 id="leave-and-rejoin-the-fleet">Leave and Rejoin the Fleet</h2>
+<p>A client can leave its fleet and rejoin it. Neither command changes the
+client's configuration, and neither needs a restart of a client that was
+started as a managed client.</p>
+<h3 id="leave-the-fleet">Leave the Fleet</h3>
+<p>On the client:</p>
+<pre><code class="language-bash">ze request fleet disable
+</code></pre>
+<p>The command does two things, in this order:</p>
+<ol>
+<li>It stores <code>meta/instance/managed</code> as <code>false</code>.</li>
+<li>It closes the connection to the hub, and answers when the connection is
+closed. If the client was applying a configuration from the hub at that
+moment, it applies that configuration first.</li>
+</ol>
+<p>The client keeps running the configuration it has. What the hub writes for
+that client after this does not reach it.</p>
+<p>The command needs no hub. It works when the hub cannot be reached, when the
+client has no connection, and when the client's configuration names no hub.
+It also works when the client is stopped: it stores the flag, and the next
+<code>ze start</code> starts the client outside the fleet.</p>
+<h3 id="rejoin-the-fleet">Rejoin the Fleet</h3>
+<p>On the client:</p>
+<pre><code class="language-bash">ze request fleet enable
+</code></pre>
+<p>The command stores <code>meta/instance/managed</code> as <code>true</code>. What happens next
+depends on the client:</p>
+<table>
+<thead>
+<tr>
+<th>The client</th>
+<th>What the command does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runs, and was started as a managed client</td>
+<td>It starts the hub connection at once, from the configuration the client runs at that moment. The client does not restart</td>
+</tr>
+<tr>
+<td>Runs, and was started outside the fleet</td>
+<td>It stores the flag only. The answer says that the hub connection starts at the next <code>ze start</code></td>
+</tr>
+<tr>
+<td>Is stopped</td>
+<td>It stores the flag. The next <code>ze start</code> starts the client as a managed client</td>
+</tr>
+</tbody>
+</table>
+<p>The command is refused, and the flag stays as it was, while the client's
+configuration has no <code>client</code> block. Such a client has no hub to follow. Add
+the block to the client's configuration on the hub, then run
+<code>ze init --managed --force</code> on the client.</p>
+<p>What a client does after it rejoins depends on what happened while it was
+away:</p>
+<ul>
+<li>Nobody changed the client. It follows its hub: it fetches the hub's
+configuration, and applies it if it is a different one.</li>
+<li>The client was changed. It holds, and <code>ze doctor</code> on the client reports
+<code>doctor-managed-diverged</code> with the two ways to end the hold. See
+<a href="#when-a-client-holds">When a Client Holds</a>.</li>
+</ul>
+<h3 id="see-where-a-client-stands">See Where a Client Stands</h3>
+<pre><code class="language-bash">ze cli -c "show fleet | status"
+</code></pre>
+<p>The answer says whether the client is managed, which hub its configuration
+names, and the two hashes that decide a hold. Three fields describe the hub
+connection of a running client:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>client</code></td>
+<td><code>running</code></td>
+<td>The client is connected to its hub, or tries to connect</td>
+</tr>
+<tr>
+<td><code>client</code></td>
+<td><code>stopping</code></td>
+<td><code>request fleet disable</code> is closing the hub connection. The status does not wait for the close</td>
+</tr>
+<tr>
+<td><code>client</code></td>
+<td><code>stopped</code></td>
+<td>The client was started as a managed client and makes no attempt to connect: it left the fleet, its configuration names no hub, or its hub block could not be read at start</td>
+</tr>
+<tr>
+<td><code>client</code></td>
+<td><code>not-started</code></td>
+<td>The client was started outside the fleet. A hub connection starts only at its next <code>ze start</code></td>
+</tr>
+<tr>
+<td><code>connection</code></td>
+<td><code>connected</code>, <code>not-connected</code></td>
+<td>Whether the hub accepted the client and that connection is still open</td>
+</tr>
+<tr>
+<td><code>holding</code></td>
+<td><code>holding</code>, <code>not-holding</code></td>
+<td>Whether the client took nothing from its hub at its last fetch</td>
+</tr>
+<tr>
+<td><code>chain-hash</code></td>
+<td><code>&lt;40-hex&gt;</code>, <code>none</code></td>
+<td>The client's persisted or runtime SHA-1 configuration hash chain head (<code>meta/managed/chain-state</code>), or <code>none</code> before an anchor is recorded</td>
+</tr>
+<tr>
+<td><code>chain-state</code></td>
+<td><code>in-sync</code>, <code>mismatched</code>, <code>uninitialized</code>, <code>no-daemon</code></td>
+<td>Whether the client's hash chain agrees with its hub (<code>mismatched</code> when resync failed to converge)</td>
+</tr>
+<tr>
+<td><code>last-resync</code></td>
+<td><code>none</code>, <code>diff</code>, <code>full-replay</code></td>
+<td>How the client applied its most recent hub-driven configuration change in this daemon run</td>
+</tr>
+</tbody>
+</table>
+<p>When the client is stopped, <code>client</code>, <code>connection</code>, <code>holding</code>, and <code>chain-state</code>
+say <code>no-daemon</code>, <code>last-resync</code> says <code>none</code>, and <code>chain-hash</code> still reports the
+persisted chain head from the store (or <code>none</code>).</p>
+<p>Use the two commands to leave and to rejoin. Another write of
+<code>meta/instance/managed</code>, with <code>update data key</code> or <code>ze data write</code>, decides
+the next start and does not close a connection that is open.</p>
+<h2 id="when-a-client-refuses-your-change">When a Client Refuses Your Change</h2>
+<p>A managed client takes its configuration from its hub. While it is managed,
+it refuses a change that you make on the client itself, with the daemon
+running or stopped. The refusal reads:</p>
+<pre><code>the configuration was not changed: this device is managed by a hub
+local changes are frozen while it follows a hub, so that a hub push cannot overwrite one
+fix: request fleet disable
+</code></pre>
+<p>A commit in the editor, an SSH configuration upload, an import, a restore and
+a rollback all give this problem, reason and fix, and the fix is always the
+last line. Some of them
+put the command or the step that failed in front of the first line, for
+example <code>write candidate:</code>.</p>
+<p>With the daemon stopped, <code>ze config rollback &lt;N&gt; &lt;file&gt;</code> is the exception: it
+rolls back the file it names on disk and does not touch the stored
+configuration, so it is not refused. A configuration read from a file is
+never frozen.</p>
+<p>Nothing was written. The client runs the configuration it ran before.</p>
+<p>To change the configuration of a client that stays in the fleet, change it
+on the hub (see "Change a Client's Configuration").</p>
+<p>To change it on the client, take the client out of the fleet first:</p>
+<pre><code class="language-bash">ze request fleet disable
+</code></pre>
+<p>The client then accepts your change. <code>show fleet | status</code> reports <code>frozen</code> as
+<code>false</code>. When the client rejoins with <code>request fleet enable</code>, it holds until
+its hub has the same configuration (see "When a Client Holds").</p>
+<p>The refusal covers the commands that record a new version of the
+configuration. These change the client's configuration without a refusal:</p>
+<ul>
+<li>a raw write of a store key, with <code>ze data write</code> or <code>update data key</code>,
+such as a write of the active version pointer back to an earlier version</li>
+<li>the restore of a whole store</li>
+<li>a rename of a stored configuration</li>
+<li>the first import of a configuration name the store does not hold yet</li>
+</ul>
+<p>A change made that way is not lost either: the client holds when it next
+compares its configuration with its hub's.</p>
+<p>A daemon that was started from a configuration file or from standard input,
+and not from its store, follows no hub. It refuses nothing: its input is its
+configuration. <code>show fleet | status</code> reports <code>frozen</code> as <code>false</code> there, even
+when <code>managed</code> is <code>true</code>.</p>
+<h2 id="when-a-client-holds">When a Client Holds</h2>
+<p>A client remembers which configuration its hub last gave it. When the
+configuration it runs is a different one, the client takes nothing from the
+hub. It holds.</p>
+<p>The hold protects a change made on the client itself, for example during an
+emergency. Without it, the next configuration from the hub would replace that
+change, and nothing would say so. This is true even when the change is made
+while the client fetches a configuration from the hub: the client does not
+apply that configuration over the change, and holds.</p>
+<p>A client that holds:</p>
+<ul>
+<li>keeps running its own configuration</li>
+<li>stays connected to the hub</li>
+<li>refuses each configuration the hub offers, and tells the hub why</li>
+</ul>
+<p>A restart is not a change. A client that nobody changed follows its hub after
+a restart, as before.</p>
+<h3 id="see-that-a-client-holds">See That a Client Holds</h3>
+<p>On the client:</p>
+<pre><code class="language-bash">ze doctor
+ze cli -c "show fleet | status"
+</code></pre>
+<p><code>ze doctor</code> reports <code>doctor-managed-diverged</code>, and its fix names the hub
+commands that end the hold, with the client's name and the hash of the
+configuration it runs: <code>show fleet divergence | limit name &lt;client&gt;</code>, then adopt or
+revert. For a configuration larger than 1 MiB, which the client does not send
+its hub, it names the two manual routes of "End the Hold" instead.
+<code>show fleet | status</code> shows the hash of the configuration the client runs, the
+hash of the last one its hub gave it, and <code>diverged</code>. Both commands answer
+with the client running or stopped. A running client that refused its hub's
+configuration at its last fetch also shows <code>holding</code> in the <code>holding</code> field,
+<code>held-by-hub</code> with the hash of the copy the hub keeps (<code>none</code> when it keeps
+none), and <code>revert-offered</code>, which says whether the hub offered to discard
+the client's change (<code>offered</code>) or offered it for a version the client no
+longer runs (<code>stale</code>).</p>
+<p>On the hub, <code>ze doctor</code> and <code>show doctor</code> list each client whose copy the hub
+keeps under <code>doctor-managed-client-diverged</code>, with both hashes and the three
+commands, with the hub running or stopped. A copy for a client no server
+block declares any more is reported as orphaned. A client whose copy the hub
+does not keep is listed under <code>doctor-managed-client-rejected</code> instead: the
+reason starts with <code>holding:</code> and gives the same two hashes.</p>
+<p>To see what the client changed, on the hub:</p>
+<pre><code class="language-bash">ze show fleet divergence list
+ze cli -c "show fleet divergence | limit name edge-01"
+</code></pre>
+<p>The list gives each client whose copy the hub keeps, its two hashes, when the
+client's configuration was written and when the hub received the copy, and
+<code>declared</code> false for an orphaned copy. The show of one client adds the
+changes from the hub's configuration to the client's, every secret masked,
+and their count. It never shows either configuration's text. When the client's
+configuration holds a section of an external plugin the hub did not start, the
+hub cannot compare the two: the show says so and names the plugins, and adopt
+and revert still work.</p>
+<h3 id="end-the-hold">End the Hold</h3>
+<p>The hold ends when the hub and the client hold the same configuration. You
+keep the client's change on the hub with adopt, or discard it with revert.</p>
+<p><strong>Keep the client's configuration.</strong> Adopt the copy the hub keeps. Read
+its hash in the show, then give that hash to adopt, on the hub:</p>
+<pre><code class="language-bash">ze cli -c "show fleet divergence | limit name edge-01"
+ze update fleet divergence name edge-01 adopt version &lt;device-version&gt;
+</code></pre>
+<p><code>&lt;device-version&gt;</code> is the <code>device-version</code> the show answered. The hub makes
+its copy the configuration it serves the client, and tells the client. The
+client finds that the hub now holds the configuration it runs, and it stops
+holding. It applies nothing: it already runs that configuration.
+<code>show fleet | status</code> on the client no longer shows <code>diverged</code>, and the hub no
+longer lists the client in <code>show fleet divergence list</code>.</p>
+<p>Adopt is refused, and writes nothing, when:</p>
+<ul>
+<li>the hash is not the one the hub keeps: the client sent a newer copy after
+you looked. The refusal names the hash the hub keeps. Read the show again</li>
+<li>the hub keeps no copy for the client. The refusal names
+<code>show fleet divergence list</code></li>
+<li>no server block declares the client. Add the client entry with
+<code>ze config edit</code></li>
+<li>a change to <code>client-edge-01.conf</code> is staged. Commit or discard it with
+<code>ze config edit client-edge-01.conf</code></li>
+</ul>
+<p>Beside a running hub, <code>ze update</code> sends the line to it. With the hub stopped
+it is refused, fix <code>ze start</code>: only the running hub records the audit action
+<code>fleet-divergence-adopt</code>, so an adopt is taken only there. Adopt needs the
+edit permission, as every <code>update</code> command does, and the hub records it in
+its audit log (<code>show audit | limit action fleet-divergence-adopt</code>).</p>
+<p><strong>Keep it by hand.</strong> The hub keeps no copy, and there is nothing to adopt,
+when the configuration is larger than 1 MiB, when the hub or the client runs
+a version of Ze that does not send or keep the copy, or when the hub refused
+the copy. Give the configuration to the hub yourself. On the client, print
+the configuration it runs into a file named for the hub:</p>
+<pre><code class="language-bash">ze data cat file/active/edge-01.conf &gt; client-edge-01.conf
+</code></pre>
+<p>Copy that file to the hub's host and import it there:</p>
+<pre><code class="language-bash">ze data import client-edge-01.conf
+</code></pre>
+<p>The hub tells the client, and the hold ends as it does for adopt. The file
+must be the client's configuration byte for byte. If <code>show fleet | status</code> on the client still shows <code>diverged</code> after the
+import, the two copies differ.</p>
+<p>The client also tells the hub that it no longer holds, and the hub removes
+the <code>doctor-managed-client-rejected</code> row of that client from <code>show doctor</code>.</p>
+<p><strong>Discard the client's configuration.</strong> Revert the client from the hub.
+Read the two hashes in the show, the copy's <code>device-version</code> and the
+<code>hub-version</code> of the configuration the hub serves the client, then give both
+to revert, on the hub:</p>
+<pre><code class="language-bash">ze cli -c "show fleet divergence | limit name edge-01"
+ze request fleet divergence name edge-01 revert version &lt;device-version&gt; hub-version &lt;hub-version&gt;
+</code></pre>
+<p>The hub stores your decision with its copy and tells the client. At its next
+fetch the client applies the configuration the hub serves it, in the same way
+as any change from its hub, and it stops holding: <code>show fleet | status</code> on the
+client no longer shows <code>diverged</code>, and the hub no longer lists the client. A
+client that is not connected takes the revert when it next connects, and the
+show answers <code>revert</code> <code>pending</code> until then.</p>
+<p>The decision is bound to the two hashes you gave. When the hub's
+configuration for the client was written between your show and your revert,
+the revert is refused and stores nothing: read the show again. The client
+applies nothing, and holds, when either hash changed after you decided and
+before it fetched:</p>
+<ul>
+<li>the client's operator edited again. The client sends the hub its newer
+copy, which replaces the one you reverted, and the show answers <code>revert</code>
+<code>none</code>. Read the show again, and decide on the newer copy</li>
+<li>the hub's configuration for the client was written again. You did not see
+that configuration when you decided, so the client does not take it. The
+show answers <code>revert</code> <code>void</code> and, in <code>revert-void</code>, the revert to run again
+after you read the diff</li>
+</ul>
+<p>Revert is refused, and stores nothing, in the cases where adopt is refused,
+and when the hub holds no configuration for the client. It needs the hub to
+run: run it again after <code>ze start</code>. Revert needs the edit permission, and the
+hub records it in its audit log (<code>show audit | limit action fleet-divergence-revert</code>).
+A client with a confirmed commit open refuses the revert as it refuses any
+change from its hub, and takes it at the fetch after the window closes.</p>
+<p><strong>Discard it by hand.</strong> A client whose copy the hub does not keep, or that
+runs a version of Ze that ignores a revert, is put back on the version its hub
+sent from the client itself. Take the client out of the fleet, put it back
+on the version its hub sent, and let it rejoin. On the client,
+<code>ze config history</code> lists the versions of its configuration. Restore the one
+the hub sent:</p>
+<pre><code class="language-bash">ze request fleet disable
+ze config history edge-01.conf
+ze config rollback &lt;N&gt; edge-01.conf
+ze cli -c "show fleet | status"
+ze request fleet enable
+</code></pre>
+<p><code>show fleet | status</code> must no longer show <code>diverged</code> before the last command.
+If it does, the restored version is not the one the hub sent, and the client
+holds again when it rejoins.</p>
+<p>The client then runs the configuration its hub last gave it, so it does not
+hold when it rejoins. It connects to the hub at once and takes the hub's
+configuration if the hub's copy changed meanwhile.</p>
+<p>A client provisioned before Ze recorded this, or provisioned again with
+<code>ze init --managed --force</code>, has no record of what its hub gave it. It does
+not hold. It takes the hub's configuration once, and holds from then on when
+it is changed.</p>
+<h2 id="inspect-the-fleet">Inspect the Fleet</h2>
+<p>On the hub, <code>show fleet devices</code> lists every declared device plus any removed
+device whose history record still exists. Each row shows connection state,
+configuration state (<code>in-sync</code>, <code>pending</code>, <code>rejected</code>, <code>diverged</code>,
+<code>never-fetched</code>), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
+summaries (on connect and every 24 hours, excluding raw SMART data and
+block-device serials), per-component health reports (on connect and every 5
+minutes, matching <code>/health</code>), and a fixed set of 15 operational metric figures
+(<code>sample-report</code>, at the hub's <code>bus hub history interval</code>, default 60 seconds;
+retained for 1 day at 1-minute resolution and up to 7 days at 15-minute
+resolution with per-minute aligned peaks under default 1 MiB/device and 2 GiB/hub
+byte caps). The hub continuously derives open fleet alarms and bounded closed
+episode history from those facts (<code>device-offline</code>, <code>component-down</code>,
+<code>component-degraded</code>, <code>config-diverged</code>, <code>config-rejected</code>,
+<code>config-resync-failed</code>, <code>resource-high</code>,
+<code>software-behind</code>, and <code>history-full</code>), tuned under <code>bus { hub { alarms { ... } } }</code>,
+and records fleet lifecycle events in a centralized fleet audit log (<code>show fleet audit</code>), tuned under <code>bus { hub { audit { ... } } }</code>.
+All eleven hub commands work on every command surface (CLI, SSH,
+MCP, REST, gRPC, and the web command line), scoped locally to the devices the
+authenticated operator is authorized to read:</p>
+<pre><code>show fleet devices
+show fleet devices | limit label site=lon
+show fleet device | limit name edge-01
+show fleet device inventory | limit name edge-01
+show fleet device health | limit name edge-01
+show fleet health
+show fleet sample latest
+show fleet sample latest | limit rank cpu-used | first 10
+show fleet sample latest | limit label site=lon | reduce
+show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample storage
+show fleet alarm
+show fleet alarm | limit hidden false
+show fleet alarm | limit hidden true
+show fleet alarm | limit severity critical | first 100
+show fleet alarm | limit kind device-offline | limit device edge-01
+show fleet alarm history | limit name edge-01
+show fleet alarm history | limit name edge-01 | first 50
+show fleet audit
+show fleet audit | limit device edge-01 | limit type config.fetch
+show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
+</code></pre>
+<p>The pipe form above is the canonical spelling. Each of these commands also
+takes one word typed after it as the value of its default <code>| limit</code> key, and
+runs it as the pipe form: <code>show fleet device edge-01</code> runs as
+<code>show fleet device | limit name edge-01</code>, as do <code>show fleet device inventory</code>,
+<code>show fleet device health</code>, <code>show fleet alarm history</code> and
+<code>show fleet divergence</code> with a device name; <code>show fleet devices site=lon</code> runs
+as <code>show fleet devices | limit label site=lon</code>; and <code>show fleet alarm</code>,
+<code>show fleet audit</code>, <code>show fleet sample latest</code> and <code>show fleet sample series</code>
+take the word as <code>| limit device &lt;name&gt;</code>. A second word is refused, and the
+refusal gives the pipe form.</p>
+<p>Every <code>| limit</code> value is checked before the command runs. An alarm kind or
+severity the hub does not know, a figure that is not one of the sample
+figures, a label that is not <code>&lt;key&gt;=&lt;value&gt;</code>, an audit type that is not a
+dot-separated event type, or a time that is not RFC 3339 is refused with the
+form or the values the key accepts. A device name the hub does not hold is
+refused, never answered with an empty list, and the refusal lists up to 16 of
+the devices the hub holds that you may read. A device you may not read gets
+the same refusal, so it cannot be told from one the hub does not hold.</p>
+<h3 id="metric-history-settings">Metric History Settings</h3>
+<p>Configure device sampling and hub-side storage budgets under
+<code>bus { hub { history { ... } } }</code>:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        history {
+            interval 60;
+            retention-days 7;
+            device-budget-bytes 1048576;
+            hub-budget-bytes 2147483648;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interval</code></td>
+<td><code>0..3600</code> seconds</td>
+<td><code>60</code></td>
+<td>Seconds between periodic metric sample reports advertised to connected clients. Set <code>0</code> to disable sampling. Configuration sync stays active.</td>
+</tr>
+<tr>
+<td><code>retention-days</code></td>
+<td><code>1..7</code> days</td>
+<td><code>7</code></td>
+<td>Maximum days the hub retains coarse metric history per device before old buckets expire.</td>
+</tr>
+<tr>
+<td><code>device-budget-bytes</code></td>
+<td><code>4096..max</code> bytes</td>
+<td><code>1048576</code> (1 MiB)</td>
+<td>Hard persisted byte cap per managed device, including indices, the retained latest observation, and write headroom. Oldest buckets evict first.</td>
+</tr>
+<tr>
+<td><code>hub-budget-bytes</code></td>
+<td><code>4096..max</code> bytes</td>
+<td><code>2147483648</code> (2 GiB)</td>
+<td>Hard persisted byte cap across all managed devices on the hub. Reserves at least 4,096 bytes per declared device.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="centralized-fleet-audit-log">Centralized Fleet Audit Log</h3>
+<p>The hub records fleet lifecycle events in an append-only, bounded audit log
+persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention under
+<code>bus { hub { audit { ... } } }</code>:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        audit {
+            max-entries 10000;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max-entries</code></td>
+<td><code>100..100000</code></td>
+<td><code>10000</code></td>
+<td>Maximum fleet audit entries retained in the hub store before oldest entries are pruned on publication.</td>
+</tr>
+</tbody>
+</table>
+<p>Query the log on any command surface with <code>show fleet audit</code>. Four pipe filters
+narrow results, and every query is scoped to devices the caller is authorized to
+read:</p>
+<ul>
+<li><code>| limit device &lt;name&gt;</code> selects entries for one managed device;
+<code>show fleet audit edge-01</code> is the short form of
+<code>show fleet audit | limit device edge-01</code>.</li>
+<li><code>| limit type &lt;event-type&gt;</code> selects entries by dot-separated event type.</li>
+<li><code>| limit since &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or after the timestamp.</li>
+<li><code>| limit until &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or before the timestamp.</li>
+</ul>
+<p>The hub records twelve built-in fleet audit event types:</p>
+<table>
+<thead>
+<tr>
+<th>Event type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device.connect</code></td>
+<td>Managed client authenticated and opened a hub session</td>
+</tr>
+<tr>
+<td><code>device.disconnect</code></td>
+<td>Managed client hub session ended</td>
+</tr>
+<tr>
+<td><code>config.fetch</code></td>
+<td>Hub served a configuration fetch answer to a client</td>
+</tr>
+<tr>
+<td><code>config.push</code></td>
+<td>Hub pushed a <code>config-changed</code> notice to a connected client</td>
+</tr>
+<tr>
+<td><code>config.ack</code></td>
+<td>Client reported a successful configuration apply</td>
+</tr>
+<tr>
+<td><code>config.reject</code></td>
+<td>Client refused to apply a hub-served configuration</td>
+</tr>
+<tr>
+<td><code>config.held</code></td>
+<td>Client reported a local-edit hold or uploaded its held copy</td>
+</tr>
+<tr>
+<td><code>divergence.adopt</code></td>
+<td>Operator adopted a client's held configuration on the hub</td>
+</tr>
+<tr>
+<td><code>divergence.revert</code></td>
+<td>Operator requested reverting a client back to the hub's configuration</td>
+</tr>
+<tr>
+<td><code>fleet.disable</code></td>
+<td>Device left the fleet (<code>request fleet disable</code>), delivered via receipt outbox</td>
+</tr>
+<tr>
+<td><code>fleet.enable</code></td>
+<td>Device rejoined the fleet (<code>request fleet enable</code>), delivered via receipt outbox</td>
+</tr>
+<tr>
+<td><code>fleet.receipt.gap</code></td>
+<td>Device reported an overflow gap in its offline receipt outbox</td>
+</tr>
+</tbody>
+</table>
+<p>Offline <code>request fleet disable</code> and <code>request fleet enable</code> transitions are
+recorded locally in the device's bounded receipt outbox
+(<code>meta/managed/audit-receipts</code>, up to 1,024 unacknowledged entries). When the
+device next authenticates to its hub, it drains retained receipts in batches of
+up to 32 entries until the hub acknowledges them. If more than 1,024
+unacknowledged mode changes occur while offline, the oldest receipts evict and
+the device reports the sequence gap (<code>fleet.receipt.gap</code>) on reconnect.</p>
+<h3 id="fleet-alarm-settings">Fleet Alarm Settings</h3>
+<p>Alarm delays, thresholds, and closed-episode retention caps live under
+<code>bus { hub { alarms { ... } } }</code> and apply live on reload without restarting the
+hub:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        alarms {
+            offline-delay 300;
+            resource-cpu-percent 90;
+            resource-memory-percent 90;
+            resource-storage-percent 90;
+            resource-duration 300;
+            software-behind-versions 1;
+            retention-days 7;
+            max-episodes-per-device 512;
+            max-episodes-hub 65536;
+        }
+    }
+}
+</code></pre>
+<p>Each open alarm carries a stable occurrence identifier and opening timestamp
+preserved across repeat reports, reads, disconnects, and hub restarts. For a
+declared device that has never connected, <code>offline-delay</code> runs from its
+declaration time across reloads and restarts; once a device connects, later
+disconnects start a fresh grace interval from disconnect time. While a device is
+offline, its stale <code>component-down</code>, <code>component-degraded</code>,
+<code>config-resync-failed</code>, and <code>resource-high</code>
+alarms stay open and carry <code>hidden-behind</code> naming the open <code>device-offline</code>
+alarm identifier, whereas <code>config-diverged</code>, <code>config-rejected</code>,
+<code>software-behind</code>, and <code>history-full</code> remain visible. <code>config-resync-failed</code>
+(<strong>Configuration resync failed</strong>, Warning) opens when a non-holding device fails
+both diff-based resync and full configuration replay for a non-verify delivery,
+decode, hash, or commit cause (a YANG validation refusal opens
+<code>config-rejected</code>, and a local edit opens <code>config-diverged</code>), and clears
+automatically once the client and hub hash chains agree again. Use
+<code>show fleet alarm | limit hidden false</code> to view only visible alarms and
+<code>show fleet alarm | limit hidden true</code> to view only alarms hidden behind an open
+cause. When the device reconnects and <code>device-offline</code> clears, <code>component-down</code>
+and <code>component-degraded</code> lose <code>hidden-behind</code> and keep their original <code>since</code> if
+the component is still unhealthy; open <code>resource-high</code> occurrences close on
+reconnect and require fresh post-reconnect samples spanning <code>resource-duration</code>
+to open a new occurrence. Both alarm commands return bounded pages (up to 1,024
+open rows or 512 history events) with snapshot-bound <code>cursor</code> tokens, full
+authorized totals and counts (<code>visible</code> and <code>hidden</code>), and <code>retained-since</code> /
+<code>truncated</code> history bounds with derived <code>hidden</code>, <code>hidden-behind</code>, and
+<code>hidden-unknown</code> overlap markers; see
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/fleet-alarms.md" target="_blank" rel="noopener">fleet-alarms.md</a> for the complete alarm model.</p>
+<p>Devices that have not yet sent a report appear explicitly with <code>reported: false</code>
+and <code>status: not-reported</code> (and are counted separately under <code>unreported</code> in
+<code>show fleet health</code>), or <code>status: no-reports</code> in <code>show fleet sample latest</code>.
+Optional compiled-out or unconfigured metric owners are omitted rather than
+reported as zero. Disconnecting does not erase a device's last accepted
+inventory, health, or latest metric snapshot, nor does it mark components down
+or insert synthetic series points: the hub retains the last snapshot and its UTC
+<code>received-at</code> timestamp across disconnects and hub restarts alongside
+<code>connected: false</code>, while offline periods stay explicit gaps in <code>show fleet sample series</code>. Undeclaring a device preserves its remembered registry record
+and metric history; deleting <code>meta/fleet/device/&lt;name&gt;/record</code> fences checkpoint
+writers and erases its metric history durably across hub restart.</p>
+<p>A hub declares up to 4,096 distinct clients across its serving blocks, bounds
+concurrent unauthenticated handshakes at 32 (releasing each slot as soon as
+authentication completes), and supports 2,000+ simultaneous authenticated
+sessions.</p>
+<h2 id="changing-the-hubs-certificate-without-cutting-devices-off">Changing the Hub's Certificate Without Cutting Devices Off</h2>
+<p>A reload that changes <code>bus hub server &lt;block&gt; certificate</code> (or renews the
+certificate material in <code>pki</code>) takes effect from the next TLS handshake without
+closing sessions already open.</p>
+<ul>
+<li><strong>Renewing under the same CA</strong> needs no action on the devices: existing
+sessions stay connected, and reconnecting devices verify the renewed leaf
+against the CA root they already hold.</li>
+<li><strong>Switching to a certificate issued by a different CA</strong> requires ordering,
+because each device holds one trust anchor at a time:
+<ol>
+<li>Add the new CA and certificate to <code>pki</code> on the hub, set
+<code>bus hub server &lt;block&gt; certificate &lt;name&gt;</code>, and commit. Connected devices
+keep their open hub sessions while the listener presents the new
+certificate to new handshakes.</li>
+<li>Update each connected device's configuration on the hub to add the new
+<code>pki ca &lt;new-ca&gt;</code> block and set <code>bus hub client &lt;name&gt; ca &lt;new-ca&gt;</code>. When
+the device applies that configuration over its open session, its hub client
+detects the changed <code>ca</code> (<code>adoptEndpoint</code>), closes the old session, and
+immediately reconnects using the new anchor with no restart.</li>
+<li>Any device that was offline during the commit fails verification on its
+next attempt: <code>ze doctor</code> on that device reports
+<code>doctor-hub-certificate-unverified</code> with the repair command
+(<code>ze init --managed --force --hub-ca &lt;file&gt;</code>), and <code>show doctor</code> on the hub
+reports <code>doctor-managed-certificate-refused</code> naming that device's address
+and last-seen device names.</li>
+</ol>
+</li>
+</ul>
+<p>Changing <code>pki local-ca</code> requires an explicit restart. To move an existing CA to a
+new source, verify the same public certificate and matching key before restarting
+the hub. To change the CA itself, arrange trust updates for all affected devices
+before they reconnect.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>Start with <code>show doctor</code> on the hub, and <code>ze doctor</code> on the client.</p>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The first start stops and names a missing value</td>
+<td><code>ze init</code> did not get the hub address, the name or the token</td>
+<td>Give it with <code>--server</code>, <code>--name</code> or <code>--token</code></td>
+</tr>
+<tr>
+<td>The first start fails on the hub's certificate (<code>doctor-hub-certificate-unverified</code> once running)</td>
+<td>The client has no root for this hub</td>
+<td>Run <code>ze init --managed --force</code> with <code>--hub-ca</code> or <code>--hub-trust-first-use</code></td>
+</tr>
+<tr>
+<td>The first start fails and names a CA certificate of the hub's chain</td>
+<td>That certificate breaks a rule of RFC 5280, such as a CA that may not sign certificates</td>
+<td>Follow the <code>fix:</code> line, which repairs the certificate. <code>ze init</code> does not help</td>
+</tr>
+<tr>
+<td><code>doctor-hub-certificate-unverified</code> on the client (unknown issuer, wrong host name, expired/not-yet-valid, a certificate on the hub's chain that breaks a rule of RFC 5280, or undefined <code>pki ca</code>)</td>
+<td>The running client refused the hub's certificate or its configured <code>pki ca</code> is not defined</td>
+<td>Follow the fix in the doctor row, which depends on the cause and the trust anchor (reissue the certificate the row names, update <code>pki ca &lt;name&gt;</code>, run <code>ze init --managed --force --hub-ca &lt;file&gt;</code>, renew <code>pki certificate &lt;name&gt;</code>, or configure <code>bus hub server &lt;block&gt; certificate</code> on the hub)</td>
+</tr>
+<tr>
+<td><code>doctor-hub-handshake-failed</code> on the client</td>
+<td>The client reached the hub's TCP port, and the TLS handshake failed without a certificate verification error</td>
+<td>Run <code>ze show doctor</code> on the hub (check for a saturated handshake cap or unbound listener), or correct <code>host</code> and <code>port</code></td>
+</tr>
+<tr>
+<td><code>doctor-hub-auth-rejected</code> on the client</td>
+<td>TLS succeeded and the hub refused the device's name or secret</td>
+<td>Run <code>ze show doctor</code> on the hub (<code>doctor-managed-client-rejected</code>), then correct the <code>client</code> entry on the hub or the device's secret</td>
+</tr>
+<tr>
+<td><code>doctor-managed-certificate-refused</code> on the hub</td>
+<td>A remote device rejected the hub's managed TLS certificate during handshake</td>
+<td>Run <code>ze doctor</code> on the named device to see the verification cause, or have the hub present a certificate its devices verify (<code>bus hub server &lt;block&gt; certificate</code>); <code>show fleet devices</code> lists every disconnected device</td>
+</tr>
+<tr>
+<td>The client fails on the hub's certificate after a hub was replaced (<code>doctor-hub-certificate-unverified</code>)</td>
+<td>The client holds the root of the old hub</td>
+<td>Run <code>ze init --managed --force</code> with the new hub's root</td>
+</tr>
+<tr>
+<td><code>doctor-managed-client-rejected</code> on the hub, wrong secret or unknown name</td>
+<td>The client's name or secret does not match a <code>client</code> entry on the block it connects to</td>
+<td>Correct the <code>client</code> entry on the hub, or the <code>client</code> block in the client's configuration</td>
+</tr>
+<tr>
+<td><code>doctor-managed-client-rejected</code>, name already connected</td>
+<td>A second Ze uses the same client name</td>
+<td>Give each client its own name and entry</td>
+</tr>
+<tr>
+<td><code>doctor-managed-client-rejected</code>, the client refused its configuration</td>
+<td>The configuration does not pass the client's checks</td>
+<td>Read the reason in the row, correct the file, and import it again</td>
+</tr>
+<tr>
+<td><code>doctor-managed-listener-unbound</code> on the hub</td>
+<td>The hub cannot listen on the address of the clients' block</td>
+<td>Correct the address or free the port</td>
+</tr>
+<tr>
+<td><code>doctor-hub-managed-collision</code> on the hub</td>
+<td>The clients' block uses the address of the first <code>server</code> block</td>
+<td>Give the clients' block its own port</td>
+</tr>
+<tr>
+<td><code>doctor-managed-client-notify-dropped</code> on the hub</td>
+<td>A connected client did not accept the notice of a change</td>
+<td>Nothing in most cases: the hub disconnects that client, and it fetches when it reconnects</td>
+</tr>
+<tr>
+<td><code>doctor-hub-unreachable</code> on the client</td>
+<td>The client cannot reach the hub's address</td>
+<td>Check the address and the route. The client keeps running and retrying</td>
+</tr>
+<tr>
+<td>The client logs <code>doctor-hub-unreachable</code> after a change, with <code>context deadline exceeded</code></td>
+<td>The hub did not send the configuration within 30 seconds: a large configuration on a slow link, or a hub that stalls. The client keeps the configuration it runs</td>
+<td>Check the link to the hub and the hub's load. The client fetches again at the next change, or when it reconnects</td>
+</tr>
+<tr>
+<td>The client reconnects again and again, with <code>fetch: ... context deadline exceeded</code> in its log</td>
+<td>The same, when the client connects: each connection ends when the fetch reaches its 30 seconds</td>
+<td>The same. The client keeps running its configuration meanwhile</td>
+</tr>
+<tr>
+<td>The first start fails with <code>context deadline exceeded</code> after 30 seconds</td>
+<td>The hub did not send the first configuration in time. The client writes no configuration</td>
+<td>Check the link to the hub, then run <code>ze start</code> again</td>
+</tr>
+<tr>
+<td><code>doctor-hub-client-missing</code> on the client</td>
+<td>The client applied a configuration with no <code>client</code> block, so it follows no hub</td>
+<td>Add the <code>client</code> block to its configuration on the hub. Then run <code>ze init --managed --force</code> on the client, and start it</td>
+</tr>
+<tr>
+<td><code>doctor-managed-diverged</code> on the client</td>
+<td>The client runs a configuration that is not the last one its hub gave it, so it holds</td>
+<td>See <a href="#when-a-client-holds">When a Client Holds</a></td>
+</tr>
+<tr>
+<td><code>doctor-managed-config-refused</code> on the client</td>
+<td>The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs</td>
+<td>Run <code>ze show log recent | limit level warn | limit component hub.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs</td>
+</tr>
+<tr>
+<td><code>doctor-managed-report-failed</code> on the client</td>
+<td>A periodic <code>inventory-report</code> or <code>health-report</code> failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue)</td>
+<td>Run <code>ze show doctor</code> and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind</td>
+</tr>
+<tr>
+<td><code>doctor-managed-history-checkpoint-failed</code> on the hub</td>
+<td>A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry)</td>
+<td>Run <code>ze show data check</code> and <code>ze show fleet sample storage</code> to verify store health and checkpoint age</td>
+</tr>
+<tr>
+<td><code>doctor-managed-history-capacity-pressure</code> on the hub</td>
+<td>Hub metric history reached <code>device-budget-bytes</code> or <code>hub-budget-bytes</code> and evicted oldest buckets first (recent samples and latest readings stay kept)</td>
+<td>Run <code>ze show fleet sample storage</code>, then raise <code>bus hub history device-budget-bytes</code> / <code>hub-budget-bytes</code> or shorten <code>retention-days</code> if needed</td>
+</tr>
+<tr>
+<td><code>doctor-managed-history-corrupt</code> on the hub</td>
+<td>A persisted metric history latest record or shard failed validation at startup (healthy shards stay readable)</td>
+<td>Run <code>ze show data check</code>; the next valid sample report replaces the corrupt key, or remove it with <code>ze data rm</code></td>
+</tr>
+<tr>
+<td><code>doctor-managed-alarm-write-failed</code> on the hub</td>
+<td>Persisting a hub fleet alarm shard failed (live alarms stay derived in memory and dirty shards remain queued for retry while durability is degraded)</td>
+<td>Run <code>ze show data check</code> and <code>ze show fleet alarm</code>, then repair the daemon state store before the next alarm flush</td>
+</tr>
+<tr>
+<td><code>doctor-managed-alarm-corrupt</code> on the hub</td>
+<td>A persisted fleet alarm shard failed byte-bound, version, or schema validation at startup (healthy shards stay readable and live alarms continue to be derived)</td>
+<td>Inspect <code>ze show fleet alarm</code> and <code>ze show warnings</code>; the next alarm state transition replaces the damaged shard</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-drift</code> on the client or hub</td>
+<td>A managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (the client keeps running its last committed configuration, and the hub opens <code>config-resync-failed</code> for non-verify failures)</td>
+<td>Run <code>ze show fleet | status</code> on the client and <code>ze show fleet alarm</code> / <code>ze show doctor</code> on the hub to see the chain hashes and failure cause, fix the reported issue, and let the client resync or reconnect</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-unreadable</code> on the client or hub</td>
+<td>The persisted hash-chain key (<code>meta/managed/chain-state</code> on a client or <code>meta/managed/client/&lt;name&gt;/chain</code> on a hub) failed storage read, write, or strict JSON decode (never treated as absent)</td>
+<td>Run <code>ze show data check</code> to inspect the state store; the next confirmed full configuration replay overwrites and heals the key</td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-write-failed</code> on the hub</td>
+<td>Persisting a batch of fleet audit pages or the audit manifest failed (configuration delivery continues and previously published audit rows remain readable)</td>
+<td>Run <code>ze show data check</code> and repair the daemon state store before the next fleet audit batch writes</td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-dropped</code> on the hub</td>
+<td>The hub fleet audit admission queue dropped events under overload, or a managed device reported an overflow gap in its offline mode-change receipt outbox</td>
+<td>Inspect hub storage latency with <code>ze show data check</code>, review <code>ze show warnings</code>, and check affected devices with <code>ze show fleet devices</code></td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-corrupt</code> on the hub</td>
+<td>One or more persisted fleet audit manifest or page keys under <code>meta/fleet/audit/</code> failed validation on startup load and were skipped while healthy pages remained readable</td>
+<td>Run <code>ze show data check</code> to inspect damaged keys under <code>meta/fleet/audit/</code></td>
+</tr>
+<tr>
+<td><code>doctor-managed-audit-receipt-gap</code> on the client</td>
+<td>The device's offline fleet mode-change receipt outbox (<code>meta/managed/audit-receipts</code>) exceeded 1,024 unacknowledged entries and evicted oldest receipts, or failed read or decode</td>
+<td>Run <code>ze show data check</code> and <code>ze show fleet | status</code> on the device. Reconnect to the hub so the device drains pending receipts and reports any gap</td>
+</tr>
+<tr>
+<td><code>doctor-managed-client-rejected</code> on the hub, the reason starts with <code>holding:</code></td>
+<td>The same: that client holds</td>
+<td>See <a href="#when-a-client-holds">When a Client Holds</a></td>
+</tr>
+<tr>
+<td>A client holds after <code>request fleet enable</code></td>
+<td>The client was changed while it was out of the fleet</td>
+<td>See <a href="#when-a-client-holds">When a Client Holds</a></td>
+</tr>
+<tr>
+<td><code>request fleet enable</code> is refused: the configuration names no hub</td>
+<td>The client's configuration has no <code>client</code> block, so the client has no hub to rejoin</td>
+<td>Add the <code>client</code> block to its configuration on the hub. Then run <code>ze init --managed --force</code> on the client, and start it</td>
+</tr>
+<tr>
+<td><code>show fleet | status</code> shows <code>managed</code> false</td>
+<td>The client left the fleet with <code>request fleet disable</code>, and takes nothing from its hub</td>
+<td>Run <code>ze request fleet enable</code> on the client</td>
+</tr>
+<tr>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>not-started</code></td>
+<td>The client was started outside the fleet, and <code>request fleet enable</code> ran after that</td>
+<td>Restart Ze on the client: the hub connection starts at <code>ze start</code></td>
+</tr>
+<tr>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code></td>
+<td>The client's configuration names no hub</td>
+<td>See the <code>doctor-hub-client-missing</code> row</td>
+</tr>
+<tr>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the configuration names a hub</td>
+<td>The client left the fleet with <code>request fleet disable</code>, and <code>meta/instance/managed</code> was then written back to <code>true</code> with <code>ze data write</code> or <code>update data key</code>. A raw write starts no client</td>
+<td>Run <code>ze request fleet enable</code> on the client</td>
+</tr>
+<tr>
+<td><code>show fleet | status</code> shows <code>managed</code> true and <code>client</code> <code>stopped</code>, and the client logged <code>config-hub-invalid</code> at start</td>
+<td>The client could not read the <code>client</code> block of its configuration, so it started no hub client</td>
+<td>Correct the <code>client</code> block in its configuration on the hub, and check it there with <code>ze config validate</code>. Then run <code>ze init --managed --force</code> on the client, and start it</td>
+</tr>
+</tbody>
+</table>
+<h2 id="reference">Reference</h2>
+<h3 id="ze-init-options-for-a-managed-client"><code>ze init</code> Options for a Managed Client</h3>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--managed</code></td>
+<td>Make this Ze a managed client</td>
+</tr>
+<tr>
+<td><code>--hub-ca &lt;file&gt;</code></td>
+<td>The hub's root, one PEM certificate of a certificate authority. Needs <code>--managed</code></td>
+</tr>
+<tr>
+<td><code>--hub-trust-first-use</code></td>
+<td>Keep the certificate authority the hub presents on the first connection. Needs <code>--managed</code>, and cannot be given with <code>--hub-ca</code></td>
+</tr>
+<tr>
+<td><code>--force</code></td>
+<td>Replace an existing store, to provision again</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ze-start-flags"><code>ze start</code> Flags</h3>
+<p>The flags go before the command: <code>ze --server 10.0.0.1:1791 start</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Environment</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--server &lt;host:port&gt;</code></td>
+<td><code>ze.managed.server</code></td>
+<td>Hub address</td>
+</tr>
+<tr>
+<td><code>--name &lt;name&gt;</code></td>
+<td><code>ze.managed.name</code></td>
+<td>Client name</td>
+</tr>
+<tr>
+<td><code>--token &lt;secret&gt;</code></td>
+<td><code>ze.managed.token</code></td>
+<td>Client secret</td>
+</tr>
+<tr>
+<td><code>--connect-timeout &lt;duration&gt;</code></td>
+<td><code>ze.managed.connect.timeout</code></td>
+<td>Time allowed to reach the hub, for each attempt: to connect, to check the hub's certificate and, at the first start, to authenticate. Fetching the configuration has its own bound of 30 seconds. Default <code>5s</code></td>
+</tr>
+<tr>
+<td>(none)</td>
+<td><code>ze.managed.tls.insecure</code></td>
+<td>Do not check the hub's certificate. For development only: the client then sends its secret to a hub it did not check</td>
+</tr>
+</tbody>
+</table>
+<p><code>--server</code>, <code>--name</code> and <code>--token</code> replace what <code>ze init</code> stored, and what the
+<code>client</code> block of the configuration says, for as long as that Ze runs. Use them
+for a first start and for troubleshooting.</p>
+<h3 id="the-client-block-of-a-clients-configuration">The <code>client</code> Block of a Client's Configuration</h3>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>address</code>, <code>port</code></td>
+<td>The hub's IP address or DNS name and TCP port. Write an IPv6 address without brackets. <span class="ev-src"><span class="ev-ref"><code>2001:db8::1</code></span></span></td>
+</tr>
+<tr>
+<td><code>secret</code></td>
+<td>The client's secret on the hub</td>
+</tr>
+<tr>
+<td><code>ca &lt;name&gt;</code></td>
+<td>Optional. A <code>pki ca</code> entry that holds the hub's root. It replaces the root the client's store keeps</td>
+</tr>
+<tr>
+<td><code>source-address &lt;ip | auto&gt;</code></td>
+<td>Required. The local address the client connects from, or <code>auto</code> to let the operating system choose (<code>0.0.0.0</code> and <code>::</code> are refused). At <code>ze start</code>, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice</td>
+</tr>
+</tbody>
+</table>
+<p>A client that was provisioned with <code>--hub-ca</code> or <code>--hub-trust-first-use</code> needs
+no <code>ca</code>. Use <code>ca</code> to put the hub's root in the configuration instead: paste
+what <code>ze show pki local-ca pem</code> prints into a <code>pki ca</code> block, and name that
+block.</p>
+<pre><code class="language-ze-guide-fleet-ca">pki {
+    ca fleet-hub-root {
+        certificate "-----BEGIN CERTIFICATE-----
+MIIB...
+-----END CERTIFICATE-----";
+    }
+}
+</code></pre>
+<h3 id="what-the-client-keeps-in-its-store">What the Client Keeps in Its Store</h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Holds</th>
+<th>Written by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>meta/instance/managed</code></td>
+<td><code>true</code> for a managed client, <code>false</code> for one that left the fleet</td>
+<td><code>ze init --managed</code>, <code>request fleet disable</code>, <code>request fleet enable</code></td>
+</tr>
+<tr>
+<td><code>meta/instance/name</code></td>
+<td>The client's name</td>
+<td><code>ze init</code></td>
+</tr>
+<tr>
+<td><code>meta/managed/hub/address</code></td>
+<td>The hub's address, for the first start</td>
+<td><code>ze init --managed</code></td>
+</tr>
+<tr>
+<td><code>meta/managed/hub/token</code></td>
+<td>The client's secret, for the first start</td>
+<td><code>ze init --managed</code></td>
+</tr>
+<tr>
+<td><code>meta/managed/hub/ca</code></td>
+<td>The hub's root</td>
+<td><code>ze init --hub-ca</code>, or the first start with first use</td>
+</tr>
+<tr>
+<td><code>meta/managed/hub/trust</code></td>
+<td><code>first-use</code> when first use was chosen</td>
+<td><code>ze init --hub-trust-first-use</code></td>
+</tr>
+<tr>
+<td><code>meta/managed/base-version</code></td>
+<td>The hash of the last configuration the hub gave this client. See <a href="#when-a-client-holds">When a Client Holds</a></td>
+<td>The client: at its first start, each time it applies a configuration from the hub, and when the hub confirms that it holds the configuration the client runs</td>
+</tr>
+<tr>
+<td><code>meta/managed/chain-state</code></td>
+<td>Persisted SHA-1 configuration hash chain state (<code>version</code> + 40-hex <code>chain</code>)</td>
+<td>The client: at its first start, after applying a diff or full replay, and when re-anchoring on a <code>current</code> reply</td>
+</tr>
+<tr>
+<td><code>meta/managed/audit-receipts</code></td>
+<td>Bounded offline outbox (up to 1,024 entries) of local <code>fleet.disable</code> and <code>fleet.enable</code> mode-change receipts awaiting hub acknowledgement</td>
+<td><code>request fleet disable</code>, <code>request fleet enable</code>, and the client receipt drain on reconnect</td>
+</tr>
+</tbody>
+</table>
+<p><code>request fleet disable</code> and <code>request fleet enable</code> change
+<code>meta/instance/managed</code> with no change to the client's configuration. See
+<a href="#leave-and-rejoin-the-fleet">Leave and Rejoin the Fleet</a>.</p>
+<p>The design, the protocol and the reasons are in
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/fleet-config.md" target="_blank" rel="noopener">the architecture page</a>.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/#tls-certificates-from-the-pki-store">
+                        <span class="page-sidebar-link-label">Choose a TLS certificate</span>
+                        <small>Refer to a certificate in the PKI store.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-reload/">
+                        <span class="page-sidebar-link-label">Reload configuration</span>
+                        <small>Check which changes require a restart.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../system-readiness/#runtime-show-health">
+                        <span class="page-sidebar-link-label">Check runtime health</span>
+                        <small>Find a component reporting a failure.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-fleet-management">
+                        <span class="page-sidebar-link-label">Fleet Management</span>
+                        <small>Distribute each router’s configuration from a central hub.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-fleet-management">
+                        <span class="page-sidebar-link-label">Fleet Management</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

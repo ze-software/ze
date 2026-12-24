@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>Putting Ze on my home router hardware - Ze Blog</title>
-        <meta name="description" content="Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
+        <meta name="description" content="Taking a VyOS home router configuration onto an Intel-based mini PC, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
         <meta property="og:title" content="Putting Ze on my home router hardware - Ze Blog" />
-        <meta property="og:description" content="Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
+        <meta property="og:description" content="Taking a VyOS home router configuration onto an Intel-based mini PC, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
         <meta property="og:type" content="article" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Putting Ze on my home router hardware - Ze Blog" />
-        <meta name="twitter:description" content="Taking a VyOS home router configuration onto an Intel N100 appliance, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
+        <meta name="twitter:description" content="Taking a VyOS home router configuration onto an Intel-based mini PC, getting working internet on the first try, listing the CLI bugs left before release, and showing what Ze&#39;s testing catches upstream." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
@@ -28,17 +28,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../">
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../#top">Ze</a>
                     <a href="../../#top">Home</a>
-                    <a href="../../docs/">Docs</a>
-                    <a href="../../features/">Features</a>
-                    <a href="../../compare/">Compare</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
                     <a href="../../project/roadmap/">Roadmap</a>
                     <a href="../../project/changes/">Changes</a>
-                    <a href="../../faq/">FAQ</a>
+                    <a href="../../release/master/faq/">FAQ</a>
                     <a href="../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -54,7 +54,7 @@
 </div>
                 <div class="blog-article-meta"><time datetime="2026-12-07">2026-12-07</time><span>by Thomas Mangin</span><a class="blog-article-topic" href="../#topic-testing-and-verification">Testing and verification</a></div>
                 </div>
-<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage hardware test loop on an Intel N100 appliance showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in netlink, goyang, go-l2tp and Go."><img class="blog-theme-image-light" src="../../assets/blog/testing-ze-on-my-home-router.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/testing-ze-on-my-home-router-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
+<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Three-stage hardware test loop on an Intel-based mini PC showing YANG validation and bootable UEFI ISO creation, working internet on the first try via PPPoE, NAT, DHCP and br0 with WireGuard and Prometheus untested, and the CLI, doctor and IPsec bugs left to fix alongside upstream bugs found in netlink, goyang, go-l2tp and Go."><img class="blog-theme-image-light" src="../../assets/blog/testing-ze-on-my-home-router.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/testing-ze-on-my-home-router-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
             </section>
             <div class="blog-reading-layout">
                 <aside class="blog-reading-rail" aria-label="Article navigation">
@@ -63,7 +63,7 @@
                 <summary class="blog-article-toc-label">In this article</summary>
                 <ol>
                     <li><a href="#why-test-a-home-router-when-the-first-release-targets-bgp-and-bmp">Why test a home router when the first release targets BGP and BMP</a></li>
-                    <li><a href="#step-1-getting-the-n100-booted-and-reachable-on-my-desk">Step 1: Getting the N100 booted and reachable on my desk</a></li>
+                    <li><a href="#step-1-getting-the-mini-pc-booted-and-reachable-on-my-desk">Step 1: Getting the mini PC booted and reachable on my desk</a></li>
                     <li><a href="#what-happened-when-i-logged-in-over-ssh">What happened when I logged in over SSH</a></li>
                     <li><a href="#step-2-plugging-into-a-live-fttp-line-on-7-december">Step 2: Plugging into a live FTTP line on 7 December</a></li>
                     <li><a href="#when-our-testing-catches-bugs-in-other-projects">When our testing catches bugs in other projects</a></li>
@@ -75,24 +75,24 @@
                     <nav class="blog-related-links" aria-label="Related links">
                         <p class="post-back"><a href="../">&larr; All articles</a></p>
                         <a href="../feed.xml">Subscribe to the blog</a>
-                        <a href="../../docs/">Explore the documentation</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
                     </nav>
                 </aside>
                 <div class="blog-reading-body">
             <section class="md-content blog-article-content reveal" data-table-columns="off" data-code-copy="off">
 <p>Unit tests, interoperability labs and chaos runs all run in virtual machines and containers. In those environments, the disk layout, Ethernet port order and terminal output stay tidy. Months ago, around my <a href="../../talks/linx-2026-06/">June LINX presentation</a>, I tried putting Ze on a physical box. It was not ready yet, so I stopped and kept all our testing in VMs and labs.</p>
-<p>In early December I decided to try again in two steps. First, I got my migrated VyOS home router configuration installed and reachable on an Intel N100 on my desk, and spent time using the CLI over SSH. Then, on 7 December, I plugged that box into a new second FTTP line at home. It gave me working internet on the first try, and the CLI session before it showed clearly how many bugs still need fixing before release.</p>
+<p>In early December I decided to try again in two steps. First, I got my migrated VyOS home router configuration installed and reachable on an Intel-based mini PC on my desk, and spent time using the CLI over SSH. Then, on 7 December, I plugged that box into a new second FTTP line at home. It gave me working internet on the first try, and the CLI session before it showed clearly how many bugs still need fixing before release.</p>
 <p><em>This article was drafted with Gemini. The hardware testing, experience and conclusions are mine. Gemini helped sanitise the configuration, collect the upstream patch references, draw the diagram and draft the text.</em></p>
 <h2 id="why-test-a-home-router-when-the-first-release-targets-bgp-and-bmp">Why test a home router when the first release targets BGP and BMP</h2>
-<p>Ze started as a replacement for ExaBGP, so the first release supports BGP and BMP. Every other capability in the <a href="../../features/">feature catalogue</a> ships marked experimental. That includes PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard.</p>
+<p>Ze started as a replacement for ExaBGP, so the first release supports BGP and BMP. Every other capability in the <a href="../../release/master/features/">feature catalogue</a> ships marked experimental. That includes PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard.</p>
 <p>My longer-term aim for Ze goes further than BGP. At Exa Networks, I want to replace our Faros customer-premises appliances with Ze. I am also interested to see whether Ze can serve as an L2TP Network Server (LNS).</p>
 <p>Testing my home router configuration on bare metal checks that appliance goal directly. It also stresses the core that every BGP operator relies on. One home configuration exercises the appliance builder, disk installer, YANG engine, SSH server, CLI, web interface and <code>ze doctor</code> together on physical network cards and an NVMe drive. When a diff command breaks or <code>show doctor</code> prints bad advice on a read-only appliance, that bug affects BGP routers as much as a home gateway.</p>
-<h2 id="step-1-getting-the-n100-booted-and-reachable-on-my-desk">Step 1: Getting the N100 booted and reachable on my desk</h2>
-<p>On 3 and 4 December, I started with the box on my desk and no live internet line connected. The goal was simple: take my existing VyOS home router configuration, translate it into Ze, install it onto the Intel N100 and reach the router over SSH.</p>
-<p>First, a quick picture of the hardware layout. The N100 has four Ethernet ports, <code>eth0</code> through <code>eth3</code>. <code>eth0</code> faces the internet line and runs the PPPoE client (<code>pppoe0</code>). The other three ports (<code>eth1</code>, <code>eth2</code> and <code>eth3</code>) are grouped into a Linux software bridge called <code>br0</code>. That bridge makes the three LAN ports act like a small switch sharing one router IP address and one DHCP server. When I plug my laptop into any of those three LAN ports, my traffic talks to Ze on <code>br0</code>.</p>
+<h2 id="step-1-getting-the-mini-pc-booted-and-reachable-on-my-desk">Step 1: Getting the mini PC booted and reachable on my desk</h2>
+<p>On 3 and 4 December, I started with the box on my desk and no live internet line connected. The goal was simple: take my existing VyOS home router configuration, translate it into Ze, install it onto the mini PC and reach the router over SSH.</p>
+<p>First, a quick picture of the hardware layout. The mini PC has four Ethernet ports, <code>eth0</code> through <code>eth3</code>. <code>eth0</code> faces the internet line and runs the PPPoE client (<code>pppoe0</code>). The other three ports (<code>eth1</code>, <code>eth2</code> and <code>eth3</code>) are grouped into a Linux software bridge called <code>br0</code>. That bridge makes the three LAN ports act like a small switch sharing one router IP address and one DHCP server. When I plug my laptop into any of those three LAN ports, my traffic talks to Ze on <code>br0</code>.</p>
 <p>With the VyOS configuration translated into a single <code>ze.conf</code> file, we ran <code>ze config validate</code> before building anything. That checked nearly two hundred lines covering the four Ethernet ports, the <code>br0</code> bridge, IPv4 and IPv6 nftables firewalls, TCP MSS clamping and source NAT. The same file carried the DHCP server, the PPPoE client on <code>eth0</code>, NTP, DNS, Prometheus telemetry, PKI certificates, an IKEv2 IPsec management tunnel on a virtual tunnel interface (<code>vti0</code>), and WireGuard (<code>wg0</code>).</p>
-<p>Next, Ze's appliance pipeline built a bootable UEFI installer ISO from one directory (<a href="../../guides/appliance/">VM and gokrazy guide</a>). <code>ze appliance build</code> compiled Ze onto a read-only gokrazy root filesystem with a Linux 7.3 kernel. It also wrote my SSH authorized keys, TLS certificates and <code>ze.conf</code> into the persistent storage partition. <code>ze appliance iso</code> then wrapped that image into a 162 MB bootable ISO.</p>
-<p>Installing onto the N100's NVMe drive worked without a hitch and took only a few minutes from a Ventoy USB stick. Because the AI had already bundled the operating system and my migrated configuration into one ISO, I plugged in the stick, selected the image, pressed Enter a few times and rebooted. On boot, Ze started straight into its own SSH server and web interface, with no Linux shell or host distribution underneath.</p>
+<p>Next, Ze's appliance pipeline built a bootable UEFI installer ISO from one directory (<a href="../../release/master/guides/appliance/">VM and gokrazy guide</a>). <code>ze appliance build</code> compiled Ze onto a read-only gokrazy root filesystem with a Linux 7.3 kernel. It also wrote my SSH authorized keys, TLS certificates and <code>ze.conf</code> into the persistent storage partition. <code>ze appliance iso</code> then wrapped that image into a 162 MB bootable ISO.</p>
+<p>Installing onto the mini PC's NVMe drive worked without a hitch and took only a few minutes from a Ventoy USB stick. Because the AI had already bundled the operating system and my migrated configuration into one ISO, I plugged in the stick, selected the image, pressed Enter a few times and rebooted. On boot, Ze started straight into its own SSH server and web interface, with no Linux shell or host distribution underneath.</p>
 <p>Getting the desk box reachable over <code>br0</code> needed two adjustments in <code>ze.conf</code>. Neither was a problem with the hardware or the installer.</p>
 <p>The first adjustment came up on the very first boot. I plugged my laptop into a LAN port on <code>br0</code> and tried to ping and SSH to the router, and every packet timed out. The cause was a difference in IPsec defaults between VyOS and Ze. On Linux, when an IPsec tunnel is bound to a virtual tunnel interface (VTI), the tunnel only intercepts traffic routed into it, so normal LAN traffic keeps passing in the clear on VyOS. Ze takes a stricter default from <a href="https://datatracker.ietf.org/doc/html/rfc4301#section-4.4.1" target="_blank" rel="noopener">RFC 4301 Section 4.4.1</a>: whenever <code>vpn ipsec</code> is configured, Ze installs a catch-all kernel drop rule for any packet that matches neither an IPsec rule nor an explicit bypass rule.</p>
 <p>If you type that configuration in the CLI and run <code>commit</code>, Ze catches the mistake and refuses it. Because I booted the box directly from a static <code>ze.conf</code> file, Ze loaded the drop rule on startup (logging <code>doctor-ipsec-implicit-discard</code>) and silently dropped my laptop's packets on <code>br0</code>. Adding one line, <code>set vpn ipsec unmatched bypass</code>, told Ze to let non-IPsec traffic pass in the clear. Once we rebuilt the ISO with that line, ping and SSH to <code>br0</code> worked immediately. We still need to document that difference clearly for anyone migrating a VTI setup from VyOS.</p>
@@ -108,11 +108,11 @@
 </ul>
 <p>I stopped there. After trying those few commands and seeing how rough the output was, I did not go any further and decided we will have to review the CLI commands in depth in the coming weeks.</p>
 <h2 id="step-2-plugging-into-a-live-fttp-line-on-7-december">Step 2: Plugging into a live FTTP line on 7 December</h2>
-<p>With the N100 now carrying my full configuration, the next step was testing against a live internet connection. To develop and test on live lines without breaking my household network, I had a second FTTP line installed at home, alongside our test endpoints at the office. The installation went in on 7 December 2026, and I put the N100 onto it the same day.</p>
+<p>With the mini PC now carrying my full configuration, the next step was testing against a live internet connection. To develop and test on live lines without breaking my household network, I had a second FTTP line installed at home, alongside our test endpoints at the office. The installation went in on 7 December 2026, and I put the mini PC onto it the same day.</p>
 <p>First, we rebuilt the ISO from current <code>main</code>. In the two days since our desk test, Ze's appliance builder gained mandatory image signing. On the build host, <code>ze appliance key generate</code> creates an ECDSA P-384 signing keypair. <code>ze appliance build</code> then bakes the public key into <code>/etc/ze/image-signing.pub</code> so the device can verify future over-the-network A/B updates, and signs the disk image.</p>
-<p>We also changed one LAN setting before flashing the new ISO. My laptop stayed on Wi-Fi using <code>192.168.1.0/24</code> on my main home router. Keeping the same IP range on both Wi-Fi and USB-Ethernet made it hard to test and switch cleanly between the two routers, since a machine should not share the same subnet across two interfaces. Moving the N100's <code>br0</code> bridge and DHCP pool to <code>192.168.2.0/24</code> solved that cleanly.</p>
-<p>I ran another quick Ventoy install onto the N100, plugged <code>eth0</code> into the new FTTP line and unplugged Wi-Fi. I was very happy to get working internet on the first try.</p>
-<p>Two parts of the configuration were not tested live yet. WireGuard (<code>wg0</code> with two peers, preshared key, listen port, firewall and NAT rules) and Prometheus telemetry both passed YANG validation, and I have not tested either one live. Now that the second FTTP line is active on hardware, we can test software updates on the N100, validate security, and exercise WireGuard and Prometheus directly on the box. There is still plenty of work to do.</p>
+<p>We also changed one LAN setting before flashing the new ISO. My laptop stayed on Wi-Fi using <code>192.168.1.0/24</code> on my main home router. Keeping the same IP range on both Wi-Fi and USB-Ethernet made it hard to test and switch cleanly between the two routers, since a machine should not share the same subnet across two interfaces. Moving the mini PC's <code>br0</code> bridge and DHCP pool to <code>192.168.2.0/24</code> solved that cleanly.</p>
+<p>I ran another quick Ventoy install onto the mini PC, plugged <code>eth0</code> into the new FTTP line and unplugged Wi-Fi. I was very happy to get working internet on the first try.</p>
+<p>Two parts of the configuration were not tested live yet. WireGuard (<code>wg0</code> with two peers, preshared key, listen port, firewall and NAT rules) and Prometheus telemetry both passed YANG validation, and I have not tested either one live. Now that the second FTTP line is active on hardware, we can test software updates on the mini PC, validate security, and exercise WireGuard and Prometheus directly on the box. There is still plenty of work to do.</p>
 <h2 id="when-our-testing-catches-bugs-in-other-projects">When our testing catches bugs in other projects</h2>
 <p>Being blunt about Ze's unfinished CLI and known bugs is only half the picture. While we are still closing plenty of bugs of our own, the amount of testing behind Ze has also caught bugs in many of the third-party libraries we depend on, including one in the Go runtime itself.</p>
 <ul>
@@ -130,10 +130,10 @@
 <p>That contrast reflects a wider shift in how software developers will build software going forward. Up to now, programmers owned the code they wrote and babysat it line by line to keep it right. Once a codebase grows to millions of lines of code and tests written largely by AI, that model stops working. The engineer's job shifts to writing clear specifications for the intended behaviour, and making sure anything that can go wrong is pinned down by a test so regressions cannot creep back in.</p>
 <p>Measured against that standard, Ze still has a long way to go. When I started the project, I thought a first version would take a month. Scope creep, design changes along the way and the complexity of building a network operating system turned it into a year-long project, and it is still not finished. Before release, we still have to tighten our specifications, clean up the inconsistent CLI commands, test software updates on hardware and validate security.</p>
 <h2 id="the-sanitised-home-router-configuration">The sanitised home router configuration</h2>
-<p>If you are curious, here is what we have done. The original <code>ze.conf</code> passed <code>ze config validate</code> and booted on the N100. The copy below is sanitised for publication and uses the current <code>when icmp-type</code> syntax. Replace the placeholders before validating it.</p>
+<p>If you are curious, here is what we have done. The original <code>ze.conf</code> passed <code>ze config validate</code> and booted on the mini PC. The copy below is sanitised for publication and uses the current <code>when icmp-type</code> syntax. Replace the placeholders before validating it.</p>
 <p>All secrets and private identifiers have been replaced. Passwords, WireGuard keys, PKI private keys and X.509 certificates use <code>&lt;placeholder&gt;</code> values, while the hostname and PPPoE login use example names. Public management prefixes, DNS resolvers and NTP servers use RFC 5737 documentation space (<code>192.0.2.0/24</code>, <code>198.51.100.0/24</code>, <code>203.0.113.0/24</code>), and the IPv6 management tunnel uses RFC 3849 (<code>2001:db8:400::/48</code>). The LAN, rescue and WireGuard ranges use RFC 1918 (<code>192.168.2.0/24</code>, <code>192.168.99.0/24</code>, <code>10.200.25.0/24</code>), and the hardware MAC addresses use RFC 7042 (<code>00:00:5e:00:53:xx</code>). SSH and WireGuard listen ports are set to <code>2222</code> and <code>51820</code>, and extra internal monitoring port rules from my VyOS firewall have been removed.</p>
-<p>A few settings reflect my existing home setup rather than general recommendations. SSH (<code>2222</code>) and web (<code>8080</code>) ports are set in the appliance identity file (<code>appliance.json</code>), so <code>ze.conf</code> only enables those services. Under IPsec, <code>pfs disable</code> and <code>ike-group IKE-RW lifetime 0</code> match the remote management gateway. The <code>wan-mss</code> rule and <code>conntrack</code> modules came straight from the existing VyOS box. As noted above, WireGuard and Prometheus passed validation and were not tested live on this run. Things are still moving fast, so by the time you read this article this configuration is probably already out of date; the generated <a href="../../reference/configuration/">configuration reference</a> always reflects the current tree.</p>
-<pre><code class="language-ze-home">comment head "Sanitised home router configuration validated and booted on an Intel N100 Ze appliance."
+<p>A few settings reflect my existing home setup rather than general recommendations. SSH (<code>2222</code>) and web (<code>8080</code>) ports are set in the appliance identity file (<code>appliance.json</code>), so <code>ze.conf</code> only enables those services. Under IPsec, <code>pfs disable</code> and <code>ike-group IKE-RW lifetime 0</code> match the remote management gateway. The <code>wan-mss</code> rule and <code>conntrack</code> modules came straight from the existing VyOS box. As noted above, WireGuard and Prometheus passed validation and were not tested live on this run. Things are still moving fast, so by the time you read this article this configuration is probably already out of date; the generated <a href="../../release/master/reference/configuration/">configuration reference</a> always reflects the current tree.</p>
+<pre><code class="language-ze-home">comment head "Sanitised home router configuration validated and booted on an Intel-based mini PC."
 comment head "Replace &lt;placeholder&gt; values, MAC addresses, and prefixes before use."
 set firewall backend kernel
 set firewall global-options all-ping enable
@@ -203,7 +203,7 @@ set firewall table wan-mss chain mss policy accept
 set firewall table wan-mss chain mss term rule-5 when protocol tcp
 set firewall table wan-mss chain mss term rule-5 when input-interface br0
 set firewall table wan-mss chain mss term rule-5 when tcp-flags syn
-set firewall table wan-mss chain mss term rule-5 then tcp-mss-set 1400
+set firewall table wan-mss chain mss term rule-5 then tcp-mss 1400
 set firewall table nat-source family ip
 set firewall table nat-source chain postrouting type nat
 set firewall table nat-source chain postrouting hook postrouting
@@ -313,7 +313,7 @@ set telemetry prometheus server main ip 2001:db8:400::2
 set telemetry prometheus server main port 19999
 set telemetry prometheus netdata enabled enable
 </code></pre>
-<p>If you have a spare x86 box and want to try a similar run, the <a href="../../guides/appliance/">appliance guide</a> walks through building an ISO, and the <a href="../../project/roadmap/">release roadmap</a> tracks the open work ahead of the first release. You can open an issue on GitHub or find me on Discord with anything that breaks on your own hardware.</p>
+<p>If you have a spare x86 box and want to try a similar run, the <a href="../../release/master/guides/appliance/">appliance guide</a> walks through building an ISO, and the <a href="../../project/roadmap/">release roadmap</a> tracks the open work ahead of the first release. You can open an issue on GitHub or find me on Discord with anything that breaks on your own hardware.</p>
 <p><em>Originally written: 7 December 2026. The history of this article is available in the <a href="https://github.com/ze-software/ze/commits/main/website/blog/posts/testing-ze-on-my-home-router.md" target="_blank" rel="noopener">project's Git repository</a>.</em></p>
             </section>
                 </div>
@@ -328,7 +328,7 @@ set telemetry prometheus netdata enabled enable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 · Updated 19 December 2026 02:54 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 · Updated 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

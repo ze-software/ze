@@ -54,13 +54,13 @@
     "repo.go_test_lines": "website/data/repo-facts.json: activity Go inventory: tracked first-party _test.go files, including comments and blank lines; excluding dependencies",
     "repo.go_vendor_lines": "website/data/repo-facts.json: activity Go inventory: tracked vendor Go files, including comments and blank lines",
     "rfc": "internal/le/rfc.Collect, over standards/rfc/short/*.md",
-    "rfc.proven": "internal/le/rfc.ImplementedSectionsOf, the one producer of mandatory requirements proven, by Ze's tests or as OS verified (a layer under Ze performs the requirement and a recorded break proves the state Ze installs for it), divided by mandatory requirements Ze or the OS must meet, for implemented RFCs whose requirement lists have been reviewed",
+    "rfc.proven": "internal/le/rfc.ImplementedSectionsOf, the one producer of mandatory requirements proven, by Ze's tests or as OS verified (a layer under Ze performs the requirement and a test sees it happen on the state Ze installs for it), divided by mandatory requirements Ze or the OS must meet, for implemented RFCs whose requirement lists have been reviewed",
     "rfc.proven_built": "internal/le/rfc.ImplementedSectionsOf, the same proven mandatory requirements divided by only those of what Ze builds: the mandatory requirements Ze or the OS must meet, less the ones for parts of an RFC Ze does not build yet",
     "tests": "internal/le/test/health.Render, over the tree this build read"
   },
   "blog_articles": 14,
   "changes": 49,
-  "cli_commands": 545,
+  "cli_commands": 552,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -69,7 +69,7 @@
     "clear-other": 17,
     "create": 12,
     "debug": 4,
-    "delete": 12,
+    "delete": 13,
     "doctor": 1,
     "help": 3,
     "monitor": 9,
@@ -77,7 +77,7 @@
     "request-bgp": 29,
     "request-config": 38,
     "request-data": 5,
-    "request-other": 28,
+    "request-other": 31,
     "request-peer": 12,
     "resolve": 11,
     "send": 9,
@@ -85,7 +85,7 @@
     "show-bgp": 12,
     "show-command": 4,
     "show-config": 39,
-    "show-container": 7,
+    "show-container": 8,
     "show-data": 5,
     "show-dns": 4,
     "show-event": 4,
@@ -97,7 +97,7 @@
     "show-l2tp": 15,
     "show-metrics": 4,
     "show-ospf": 22,
-    "show-other": 84,
+    "show-other": 86,
     "show-pki": 6,
     "show-plugin": 4,
     "show-policy": 5,
@@ -114,18 +114,18 @@
     "update-system": 5
   },
   "cli_groups": 50,
-  "config_sections": 36,
-  "dependencies": 67,
+  "config_sections": 37,
+  "dependencies": 70,
   "equivalents": {
     "groups": {
       "clear": {
-        "equivalent": 2,
-        "reviewed": 7,
+        "equivalent": 18,
+        "reviewed": 19,
         "total": 36
       },
       "create": {
-        "equivalent": 0,
-        "reviewed": 0,
+        "equivalent": 1,
+        "reviewed": 6,
         "total": 12
       },
       "debug": {
@@ -134,9 +134,9 @@
         "total": 4
       },
       "delete": {
-        "equivalent": 0,
-        "reviewed": 0,
-        "total": 12
+        "equivalent": 2,
+        "reviewed": 2,
+        "total": 13
       },
       "doctor": {
         "equivalent": 0,
@@ -149,8 +149,8 @@
         "total": 3
       },
       "monitor": {
-        "equivalent": 0,
-        "reviewed": 1,
+        "equivalent": 3,
+        "reviewed": 4,
         "total": 9
       },
       "plugin": {
@@ -159,12 +159,12 @@
         "total": 9
       },
       "request": {
-        "equivalent": 6,
-        "reviewed": 9,
-        "total": 112
+        "equivalent": 14,
+        "reviewed": 25,
+        "total": 115
       },
       "resolve": {
-        "equivalent": 5,
+        "equivalent": 3,
         "reviewed": 5,
         "total": 11
       },
@@ -175,13 +175,13 @@
       },
       "set": {
         "equivalent": 0,
-        "reviewed": 0,
+        "reviewed": 1,
         "total": 6
       },
       "show": {
-        "equivalent": 28,
-        "reviewed": 59,
-        "total": 291
+        "equivalent": 89,
+        "reviewed": 120,
+        "total": 294
       },
       "system": {
         "equivalent": 0,
@@ -194,49 +194,49 @@
         "total": 2
       },
       "update": {
-        "equivalent": 0,
-        "reviewed": 0,
+        "equivalent": 5,
+        "reviewed": 5,
         "total": 21
       }
     },
-    "mapping_entries": 53,
-    "reviewed": 81,
-    "vendor_cli": 41,
-    "vendor_lines": 73,
-    "vendor_only": 2,
+    "mapping_entries": 238,
+    "reviewed": 187,
+    "vendor_cli": 153,
+    "vendor_lines": 526,
+    "vendor_only": 8,
     "vendors": {
       "cisco-ios-xr": {
-        "commands": 5,
-        "lines": 7
+        "commands": 99,
+        "lines": 129
       },
       "junos-mx": {
-        "commands": 7,
-        "lines": 10
+        "commands": 107,
+        "lines": 142
       },
       "nokia-sros": {
-        "commands": 3,
-        "lines": 3
+        "commands": 89,
+        "lines": 115
       },
       "vyos": {
-        "commands": 41,
-        "lines": 53
+        "commands": 109,
+        "lines": 140
       }
     }
   },
   "features": {
     "categories": {
-      "automate": 7,
-      "observe": 9,
-      "operate": 6,
-      "platform": 6,
-      "routing": 9,
-      "secure": 6,
-      "services": 9
+      "automate": 9,
+      "observe": 15,
+      "operate": 12,
+      "platform": 8,
+      "routing": 16,
+      "secure": 14,
+      "services": 11
     },
-    "core_experimental": 52
+    "core_experimental": 85
   },
-  "generated_at": "2026-12-20",
-  "github_stars": 90,
+  "generated_at": "2026-12-24",
+  "github_stars": 91,
   "health": {
     "adoption": {
       "buckets": {
@@ -247,10 +247,10 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "860",
+          "packages": "885",
           "with_ci": "38",
           "with_fuzz": "56",
-          "with_rfc_tag": "152"
+          "with_rfc_tag": "157"
         }
       },
       "value": {
@@ -259,13 +259,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "60607",
+        "denominator": "65154",
         "numerator": "106",
         "percent": "0.2"
       },
       "value": {
         "1": "106",
-        "2": "60607",
+        "2": "65154",
         "3": "106"
       }
     },
@@ -280,14 +280,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "13291",
-        "2": "124",
-        "3": "175",
-        "4": "3920",
+        "1": "14444",
+        "2": "126",
+        "3": "176",
+        "4": "4125",
         "5": "247"
       },
       "value": {
-        "1": "60661"
+        "1": "65211"
       }
     },
     "known-failures": {
@@ -300,13 +300,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "13291",
-        "numerator": "5671",
-        "percent": "42.7"
+        "denominator": "14444",
+        "numerator": "6226",
+        "percent": "43.1"
       },
       "value": {
-        "1": "5671",
-        "2": "13291"
+        "1": "6226",
+        "2": "14444"
       },
       "worst": {
         "1": {
@@ -315,94 +315,97 @@
           "percent": "0.0"
         },
         "10": {
-          "files": "7",
-          "negative": "1",
-          "percent": "14.3"
+          "files": "15",
+          "negative": "2",
+          "percent": "13.3"
         },
         "2": {
-          "files": "6",
+          "files": "8",
           "negative": "0",
           "percent": "0.0"
         },
         "3": {
-          "files": "5",
+          "files": "6",
           "negative": "0",
           "percent": "0.0"
         },
         "4": {
+          "files": "5",
+          "negative": "0",
+          "percent": "0.0"
+        },
+        "5": {
+          "files": "5",
+          "negative": "0",
+          "percent": "0.0"
+        },
+        "6": {
           "files": "17",
           "negative": "1",
           "percent": "5.9"
         },
-        "5": {
-          "files": "32",
-          "negative": "2",
-          "percent": "6.2"
-        },
-        "6": {
-          "files": "75",
-          "negative": "6",
-          "percent": "8.0"
-        },
         "7": {
+          "files": "77",
+          "negative": "6",
+          "percent": "7.8"
+        },
+        "8": {
+          "files": "38",
+          "negative": "3",
+          "percent": "7.9"
+        },
+        "9": {
           "files": "10",
           "negative": "1",
           "percent": "10.0"
-        },
-        "8": {
-          "files": "7",
-          "negative": "1",
-          "percent": "14.3"
-        },
-        "9": {
-          "files": "14",
-          "negative": "2",
-          "percent": "14.3"
         }
       }
     },
     "rfc-proof-density": {
       "detail": {
-        "1": "66.6",
-        "10": "1298",
-        "11": "78",
+        "1": "71.0",
+        "10": "1318",
+        "11": "77",
         "12": "2026",
         "13": "10",
         "14": "31",
         "15": "2026",
         "16": "11",
         "17": "13",
-        "18": "0",
-        "19": "196",
-        "2": "4651",
-        "20": "4760",
-        "21": "203",
-        "22": "2236",
-        "23": "103",
-        "24": "1345",
-        "25": "34",
-        "26": "517",
-        "27": "237",
-        "28": "0",
-        "29": "0",
-        "3": "3093",
-        "30": "0",
-        "31": "16",
-        "4": "3",
-        "5": "233",
-        "6": "1322",
-        "7": "3",
+        "18": "2026",
+        "19": "12",
+        "2": "4693",
+        "20": "21",
+        "21": "0",
+        "22": "197",
+        "23": "4801",
+        "24": "204",
+        "25": "2240",
+        "26": "102",
+        "27": "1359",
+        "28": "40",
+        "29": "515",
+        "3": "3110",
+        "30": "224",
+        "31": "0",
+        "32": "0",
+        "33": "0",
+        "34": "16",
+        "4": "222",
+        "5": "0",
+        "6": "1361",
+        "7": "22",
         "8": "21",
         "9": "0"
       },
       "proof_density": {
-        "denominator": "4651",
-        "numerator": "3096",
-        "percent": "66.6"
+        "denominator": "4693",
+        "numerator": "3332",
+        "percent": "71.0"
       },
       "value": {
-        "1": "3096",
-        "2": "4651"
+        "1": "3332",
+        "2": "4693"
       },
       "worst": {
         "1": {
@@ -439,13 +442,13 @@
     },
     "rfc-unproven": {
       "unproven": {
-        "denominator": "206",
-        "numerator": "22",
-        "percent": "10.7"
+        "denominator": "207",
+        "numerator": "20",
+        "percent": "9.7"
       },
       "value": {
-        "1": "22",
-        "2": "206"
+        "1": "20",
+        "2": "207"
       }
     },
     "tag-orphan": {
@@ -470,9 +473,9 @@
     "protocols": {
       "as112": 6,
       "bfd": 6,
-      "bgp": 182,
+      "bgp": 190,
       "bmp": 4,
-      "dhcpv4": 3,
+      "dhcpv4": 4,
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
@@ -484,51 +487,51 @@
       "ospfv3": 23,
       "other": 3,
       "pppoe": 18,
-      "radius": 15,
+      "radius": 17,
       "rpki": 3,
       "rsvpte": 10,
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 469,
-    "scenarios": 469,
-    "scenarios_display": "460+",
+    "scenario_dirs_raw": 480,
+    "scenarios": 480,
+    "scenarios_display": "480",
     "suite_count": 8,
     "suites": {
-      "interop": 295,
+      "interop": 304,
       "interop-ipsec": 93,
       "interop-l2tp": 20,
       "interop-pppoe": 18,
-      "interop-radius": 8,
-      "interop-radius-subscriber": 7,
+      "interop-radius": 9,
+      "interop-radius-subscriber": 8,
       "interop-rsvpte": 10,
       "interop-topology": 18
     },
-    "target_display": "14",
-    "targets": 14
+    "target_display": "15",
+    "targets": 15
   },
-  "plugin_registrations": 98,
-  "published_at": "2026-12-20T16:17:16Z",
+  "plugin_registrations": 99,
+  "published_at": "2026-12-24T22:15:34Z",
   "release": null,
   "repo": {
-    "design_comments": 17028,
-    "design_comments_display": "17,000+",
-    "detail_comments": 18212,
-    "detail_comments_display": "18,200+",
-    "go_packages": 1124,
+    "design_comments": 18695,
+    "design_comments_display": "18,600+",
+    "detail_comments": 21082,
+    "detail_comments_display": "21,000+",
+    "go_packages": 1158,
     "go_packages_display": "1,100+",
-    "go_source_lines": 2460128,
-    "go_source_lines_display": "2.46 million",
-    "go_test_lines": 2977621,
-    "go_test_lines_display": "2.98 million",
-    "go_vendor_lines": 2092431,
-    "go_vendor_lines_display": "2.09 million"
+    "go_source_lines": 2655985,
+    "go_source_lines_display": "2.66 million",
+    "go_test_lines": 3238481,
+    "go_test_lines_display": "3.24 million",
+    "go_vendor_lines": 2733672,
+    "go_vendor_lines_display": "2.73 million"
   },
   "rfc": {
     "bars": {
       "exclusion-unchecked": {
-        "all_width": 0.45151580305310685,
-        "built_width": 0.6263048016701461,
+        "all_width": 0.44747496271041975,
+        "built_width": 0.6222222222222222,
         "display": "21"
       },
       "not-assessed": {
@@ -537,67 +540,67 @@
         "display": "0"
       },
       "not-built": {
-        "all_width": 27.907976779187273,
+        "all_width": 28.08438099296825,
         "built_width": 0,
-        "display": "1,298"
+        "display": "1,318"
       },
       "os-gap": {
-        "all_width": 5.009675338636852,
-        "built_width": 6.949000894721145,
-        "display": "233"
+        "all_width": 0,
+        "built_width": 0,
+        "display": "0"
       },
       "os-verified": {
-        "all_width": 0.06450225757901526,
-        "built_width": 0.08947211452430659,
-        "display": "3"
+        "all_width": 4.730449605795866,
+        "built_width": 6.5777777777777775,
+        "display": "222"
       },
       "proof-pending": {
-        "all_width": 0.06450225757901526,
-        "built_width": 0.08947211452430659,
-        "display": "3"
+        "all_width": 0.4687832942680588,
+        "built_width": 0.6518518518518519,
+        "display": "22"
       },
       "ze-proven": {
-        "all_width": 66.50182756396474,
-        "built_width": 92.24575007456009,
-        "display": "3,093"
+        "all_width": 66.2689111442574,
+        "built_width": 92.14814814814815,
+        "display": "3,110"
       }
     },
-    "enrolled": 213,
-    "enrolled_display": "213",
-    "gated_must": 4760,
-    "gated_must_display": "4,760",
-    "implemented": 196,
-    "implemented_display": "196",
-    "inspected": 203,
-    "inspected_display": "203",
-    "must": 5743,
-    "must_built": 3353,
-    "must_built_display": "3,353",
-    "must_display": "5,743",
-    "must_kept": 4651,
-    "must_kept_display": "4,651",
-    "must_not_built": 1298,
-    "must_not_built_display": "1,298",
+    "enrolled": 214,
+    "enrolled_display": "214",
+    "gated_must": 4801,
+    "gated_must_display": "4,801",
+    "implemented": 197,
+    "implemented_display": "197",
+    "inspected": 204,
+    "inspected_display": "204",
+    "must": 5784,
+    "must_built": 3375,
+    "must_built_display": "3,375",
+    "must_display": "5,784",
+    "must_kept": 4693,
+    "must_kept_display": "4,693",
+    "must_not_built": 1318,
+    "must_not_built_display": "1,318",
     "not_walked": 0,
     "not_walked_display": "0",
-    "proven": 3096,
-    "proven_built_percent": "92.3",
-    "proven_display": "3,096",
-    "proven_percent": "66.6",
-    "report_url": "quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
-    "requirements": 8289,
-    "requirements_display": "8,289",
-    "summaries": 240,
-    "summaries_display": "240"
+    "proven": 3332,
+    "proven_built_percent": "98.7",
+    "proven_display": "3,332",
+    "proven_percent": "71.0",
+    "report_url": "release/master/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4632,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
+    "requirements": 8428,
+    "requirements_display": "8,428",
+    "summaries": 241,
+    "summaries_display": "241"
   },
   "tests": {
-    "e2e": 3920,
-    "e2e_display": "3,900+",
+    "e2e": 4125,
+    "e2e_display": "4,100+",
     "editor": 247,
     "editor_display": "240+",
-    "fuzz": 124,
+    "fuzz": 126,
     "fuzz_display": "120+",
-    "unit": 60661,
-    "unit_display": "60,600+"
+    "unit": 65211,
+    "unit_display": "65,200+"
   }
 }

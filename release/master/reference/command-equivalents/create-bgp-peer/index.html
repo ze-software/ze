@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>create bgp peer &lt;selector&gt; &lt;asn&gt; local-address &lt;local-address|auto&gt; - Command Equivalents - Ze</title>
+        <meta name="description" content="Add a peer to the running daemon." />
+        <meta property="og:title" content="create bgp peer &lt;selector&gt; &lt;asn&gt; local-address &lt;local-address|auto&gt; - Command Equivalents - Ze" />
+        <meta property="og:description" content="Add a peer to the running daemon." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="create bgp peer &lt;selector&gt; &lt;asn&gt; local-address &lt;local-address|auto&gt; - Command Equivalents - Ze" />
+        <meta name="twitter:description" content="Add a peer to the running daemon." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/reference/command-equivalents/create-bgp-peer/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/reference/command-equivalents/create-bgp-peer/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+
+<section class="md-content command-equivalents command-equivalent-detail reveal cat-operate" aria-labelledby="command-equivalent-detail-title">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Command map</span>
+    <h1 id="command-equivalent-detail-title">create bgp peer &lt;selector&gt; &lt;asn&gt; local-address &lt;local-address|auto&gt;</h1>
+    <p>Add a peer to the running daemon.</p>
+</div><p>Vendor map last reviewed 21 December 2026.</p>
+<div class="cmd-detail-grid">
+<details class="cmd-detail-card cmd-detail-ze" open><summary>Ze command usage, arguments and output</summary>
+<dl class="cmd-meta">
+<div><dt>Usage</dt><dd><code>create bgp peer &lt;selector&gt; &lt;asn&gt; local-address &lt;local-address|auto&gt; [local-as &lt;local-as&gt;] [router-id &lt;router-id&gt;] [receive-hold-time &lt;receive-hold-time&gt;] [send-hold-time &lt;send-hold-time&gt;] [connect-retry &lt;connect-retry&gt;] [connect &lt;true|false&gt;] [accept &lt;true|false&gt;] [family &lt;family&gt;] [graceful-restart &lt;graceful-restart&gt;] [group-updates &lt;true|false&gt;] [endpoint &lt;endpoint&gt;]</code></dd></div>
+<div><dt>Registry path</dt><dd><code>create bgp peer</code></dd></div>
+<div><dt>Mode</dt><dd>Daemon</dd></div>
+<div><dt>Wire method</dt><dd><code>ze-bgp:peer-create</code></dd></div>
+<div><dt>Backends</dt><dd>any backend</dd></div>
+<div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save</dd></div>
+<div><dt>Pipes, when the answer has rows</dt><dd>status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
+<div><dt>Pipes, while streaming</dt><dd>log</dd></div>
+<div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Column order</dt><dd>peer, remote-as, message</dd></div>
+</dl>
+<h3>Description</h3><p>The peer address, &#39;asn&#39; and &#39;local-address&#39; are required. Every other keyword is<br>optional. Ze builds the peer, starts it, and dials the address unless &#39;connect<br>false&#39; says otherwise. Ze writes nothing to the configuration file, and a<br>commit or a reload whose configuration does not declare the peer keeps it<br>running. &#39;delete bgp peer&#39; is how it leaves, and it does not change the file on<br>disk either; &#39;update bgp config&#39; writes the running peers to the file. An<br>address that already names a peer is refused, and so is a keyword Ze cannot<br>honor.</p>
+<h3>Arguments</h3>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>selector</code></td><td>union</td><td>yes</td><td>any value of this type</td><td>Address of the peer to create</td><td>The token typed after &#39;peer&#39; is an IPv4 or IPv6 address and nothing else.
+A name, a glob or an AS pattern is refused, because a peer that does not exist yet
+matches none of them. An address that already names a peer is refused.</td></tr>
+<tr><td><code>asn</code></td><td>union</td><td>yes</td><td>any value of this type</td><td>Remote AS of the peer, in any notation RFC 5396 names</td><td>The value is 1 to 4294967295, in asplain or asdot notation. Ze stores the
+decimal form whichever notation you typed. AS 0 is refused, because RFC 7607 reserves it.</td></tr>
+<tr><td><code>local-as</code></td><td>union</td><td>no</td><td>any value of this type</td><td>Local AS for this session, overriding the router&#39;s, in any notation RFC 5396 names</td><td>The value is 1 to 4294967295, in asplain or asdot notation. Absent, the
+session uses the router&#39;s own AS. AS 0 is refused.</td></tr>
+<tr><td><code>local-address</code></td><td>union</td><td>yes</td><td><code>auto</code></td><td>Local address to bind the session to (IP address or &#39;auto&#39;)</td><td>The value is an IPv4 or IPv6 address of this router, or &#39;auto&#39; to let the
+operating system choose. Ze binds the TCP session to it. An unspecified address
+(0.0.0.0, ::, ::0, ::ffff:0:0) is refused when &#39;accept&#39; is false.</td></tr>
+<tr><td><code>router-id</code></td><td>string</td><td>no</td><td>any value of this type</td><td>BGP Identifier for this session, overriding the router&#39;s</td><td>The value is a dotted quad and it MUST NOT be 0.0.0.0. Ze sends it as the
+BGP Identifier in the OPEN for this session. Absent, the session uses the router&#39;s own.</td></tr>
+<tr><td><code>receive-hold-time</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Hold time in seconds (RFC 4271)</td><td>The value is 0 to 65535 seconds and Ze puts it in the Hold Time field of
+its OPEN. The two peers then hold the lower of the two proposals. Absent, the value is 90.</td></tr>
+<tr><td><code>send-hold-time</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Send hold time in seconds, 0 for automatic (RFC 9687)</td><td>The value is 0 to 65535 seconds. A non-zero value MUST be at least 480 and
+more than the receive hold time, or the peer is refused. 0 derives it as the larger of 480
+and twice the negotiated hold time.</td></tr>
+<tr><td><code>connect-retry</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>ConnectRetry interval in seconds</td><td>The value is 0 to 65535 seconds and Ze reads it for a dynamic peer alone.
+A disconnected dynamic peer is removed after this delay when no connection comes back and
+Graceful Restart retains none of its routes. A static peer reconnects on its own backoff, which this value does not change. Absent, the
+value is 120.</td></tr>
+<tr><td><code>connect</code></td><td>enum</td><td>no</td><td><code>true</code> <code>false</code></td><td>Dial the peer, default true</td><td>The value is true or false and nothing else. With false, the session comes
+up only when the peer opens the TCP connection and &#39;accept&#39; lets it in.</td></tr>
+<tr><td><code>accept</code></td><td>enum</td><td>no</td><td><code>true</code> <code>false</code></td><td>Accept a connection from the peer, default true</td><td>The value is true or false and nothing else. With false, the session comes
+up only when &#39;connect&#39; lets Ze dial the peer.</td></tr>
+<tr><td><code>family</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Address families to negotiate, comma separated</td><td>Each name is an AFI/SAFI pair such as ipv4/unicast, and a name Ze does
+not know is refused. Ze negotiates each family in the OPEN. Absent, the session uses the
+configured default families.</td></tr>
+<tr><td><code>graceful-restart</code></td><td>uint</td><td>no</td><td>any value of this type</td><td>Graceful restart time in seconds (RFC 4724)</td><td>The value is 0 to 4095 seconds. It is the Restart Time Ze advertises in
+the graceful restart capability of its OPEN. Absent, the session advertises none.</td></tr>
+<tr><td><code>group-updates</code></td><td>enum</td><td>no</td><td><code>true</code> <code>false</code></td><td>Group this peer&#39;s UPDATEs with other peers, default true</td><td>The value is true or false and nothing else. Packing reduces the number
+of UPDATE messages from one per route to one per set of path attributes. Use false for a
+peer that requires one prefix per UPDATE.</td></tr>
+<tr><td><code>endpoint</code></td><td>string</td><td>no</td><td>any value of this type</td><td>Bus endpoint names granted send access, comma separated</td><td>One or more bus endpoint names, comma separated, granted send access
+to the created peer beside their written send rules. Every named endpoint MUST exist in
+the running configuration, or the command is refused and no peer is created.</td></tr>
+</tbody></table>
+</details>
+<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Cisco IOS XR</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>Nokia SR OS</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+<article class="cmd-detail-card cmd-vendor-detail"><h2>VyOS</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+</div></section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Command detail</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>More commands</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Command equivalents</span>
+                        <small>Return to the side-by-side vendor map.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../cli/">
+                        <span class="page-sidebar-link-label">CLI reference</span>
+                        <small>Open the generated Ze command catalog.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../features/cli-commands/">
+                        <span class="page-sidebar-link-label">CLI commands</span>
+                        <small>Understand CLI behavior and design.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Referenced vendors</h2>
+                    <a class="page-sidebar-link" href="https://www.juniper.net/documentation/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Juniper Junos</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://www.cisco.com/c/en/us/support/ios-nx-os-software/ios-xr-software/series.html" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Cisco IOS XR</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://documentation.nokia.com/sr/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label concept-software">Nokia SR OS</span>
+                        <small>Vendor documentation used by command equivalents.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="https://docs.vyos.io/" target="_blank" rel="noopener">
+                        <span class="page-sidebar-link-label">VyOS docs</span>
+                        <small>Current VyOS documentation and feature references.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 24 December 2026 22:20 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

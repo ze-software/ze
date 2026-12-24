@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Quick Start - Ze</title>
+        <meta name="description" content="Ze documentation: guide/quickstart.md" />
+        <meta property="og:title" content="Quick Start - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/quickstart.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Quick Start - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/quickstart.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/quickstart/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/quickstart/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../../../assets/vendor/asciinema-player.css" />
+        <script src="../../../../assets/vendor/asciinema-player.min.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="quick-start">Quick Start</h1>
+    <p>Run two Ze peers on one Linux host and verify that each receives a route. The
+supplied lab uses loopback addresses and ports above 1024. It needs no external
+router or development test peer. Ze is pre-release software; use an isolated lab.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#build-from-source">Build (from source)</a></li>
+<li><a href="#local-two-peer-lab">Local two-peer lab</a>
+<ol>
+<li><a href="#verify-a-session-and-received-routes">Verify a session and received routes</a></li>
+<li><a href="#if-a-check-fails">If a check fails</a></li>
+<li><a href="#try-a-policy-change-and-a-session-failure">Try a policy change and a session failure</a></li>
+<li><a href="#stop-and-keep-or-remove-the-lab">Stop and keep or remove the lab</a></li>
+</ol></li>
+<li><a href="#install">Install</a>
+<ol>
+<li><a href="#debian-and-ubuntu-deb">Debian and Ubuntu (.deb)</a></li>
+<li><a href="#fedora-and-rpm-based-linux-rpm">Fedora and RPM-based Linux (.rpm)</a></li>
+<li><a href="#linux-and-macos-tarball-direct-versioned-install">Linux and macOS tarball (direct versioned install)</a></li>
+<li><a href="#homebrew-macos-and-linux">Homebrew (macOS and Linux)</a></li>
+<li><a href="#optional-install-the-built-command-on-path">Optional: install the built command on PATH</a></li>
+</ol></li>
+<li><a href="#use-an-existing-router-as-the-peer">Use an existing router as the peer</a></li>
+<li><a href="#initialize">Initialize</a></li>
+<li><a href="#minimal-config">Minimal Config</a></li>
+<li><a href="#validate">Validate</a></li>
+<li><a href="#start">Start</a></li>
+<li><a href="#verify">Verify</a></li>
+<li><a href="#test-without-a-real-peer">Test Without a Real Peer</a></li>
+<li><a href="#stop">Stop</a></li>
+<li><a href="#next-steps">Next Steps</a></li>
+</ol></details></nav><div class="doc-body">
+<p><strong>Already running the homepage lab by hand?</strong> Keep terminals 1 and 2 open.
+Use terminal 3 for the <a href="#verify-a-session-and-received-routes">session and route checks</a>.
+Both procedures use the same ports. Start only one copy of the lab.</p>
+<p>To run Ze as a service, in a container or as an appliance instead, see
+<a href="../ze-install/#choose-a-deployment-path">Choose a deployment path</a>.</p>
+<h2 id="build-from-source">Build (from source)</h2>
+<p>Use a Linux lab host with Git and Go installed. See the <a href="../ubuntu-build-install/#1-install-build-tools">Ubuntu build
+prerequisites</a> if you need them.
+Keep this shell open for the whole lab. If you already have the source, start
+in the repository root and run only <code>./ze version</code>.</p>
+<pre><code class="language-bash">git clone https://github.com/ze-software/ze.git
+cd ze
+./ze version
+</code></pre>
+<p>The Go version in <code>go.mod</code> is the supported toolchain;
+the launcher selects that version and builds <code>bin/ze</code> with Ze's patched standard
+library when the binary is absent. A first build takes longer than starting an
+existing binary. Windows is not a supported runtime platform.</p>
+<h2 id="local-two-peer-lab">Local two-peer lab</h2>
+<p>The files <code>examples/quickstart/r1.conf</code> and <code>r2.conf</code> declare both ends of the
+session, explicit import/export policy, and a BGP RIB. Each announces one prefix:
+<code>192.0.2.0/24</code> from r1 and <code>198.51.100.0/24</code> from r2. SSH listens on
+<code>127.0.0.1:2221</code> and <code>127.0.0.1:2222</code>. Both peers use AS 65001 for iBGP.
+The BGP transport uses <code>127.0.0.1:1179</code> and <code>127.0.0.2:2179</code>; advertised
+next hops are the documentation addresses <code>192.0.2.1</code> and <code>192.0.2.2</code>.
+These next hops support route inspection in this control-plane lab; they do
+not establish forwarding connectivity.</p>
+<p>These files contain the known lab username and password <code>lab</code> / <code>lab</code>. They bind
+management to loopback and disable resolver file output. Do not use these
+credentials on a production system.
+Explicit-file startup creates the private store beside each file, so each peer
+must have its own directory. No <code>ze init</code> step is needed for this configured-user
+lab; the later initialization section covers a real installation.</p>
+<p>On Linux, both loopback addresses are available. On macOS, add the second
+address once before starting the peers: <code>sudo ifconfig lo0 alias 127.0.0.2</code>.</p>
+<p>From the repository root, check both configurations and start the peers in
+the background. Keep the same shell so you can stop both peers by process ID.</p>
+<pre><code class="language-bash">mkdir -p tmp
+ZE_LAB_DIR="$(mktemp -d "$PWD/tmp/quickstart.XXXXXX")"
+mkdir "$ZE_LAB_DIR/r1" "$ZE_LAB_DIR/r2"
+cp examples/quickstart/r1.conf "$ZE_LAB_DIR/r1/ze.conf"
+cp examples/quickstart/r2.conf "$ZE_LAB_DIR/r2/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r1/ze.conf"
+./ze config validate "$ZE_LAB_DIR/r2/ze.conf"
+
+./ze start "$ZE_LAB_DIR/r1/ze.conf" &gt;"$ZE_LAB_DIR/r1.log" 2&gt;&amp;1 &amp;
+R1_PID=$!
+./ze start "$ZE_LAB_DIR/r2/ze.conf" &gt;"$ZE_LAB_DIR/r2.log" 2&gt;&amp;1 &amp;
+R2_PID=$!
+</code></pre>
+<h3 id="verify-a-session-and-received-routes">Verify a session and received routes</h3>
+<p>Run these commands from the repository root. Use terminal 3 for the
+homepage procedure or the shell that started the <a href="#local-two-peer-lab">background jobs</a>.
+Port 2221 connects to r1 and port 2222 connects to r2.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2222 --user lab -c "show rib bgp | received"
+</code></pre>
+<p>Look for an established session with r2. In the received routes, look for
+<code>198.51.100.0/24</code> on r1 and <code>192.0.2.0/24</code> on r2. This confirms BGP route
+exchange. Packet forwarding needs a separate test.</p>
+<h3 id="if-a-check-fails">If a check fails</h3>
+<p>If SSH cannot connect, check the startup messages for the corresponding
+port. For the homepage procedure, read terminal 1 for r1 and terminal 2 for r2.
+Only the background procedure writes these log files. Retry the checks
+once both listeners are ready.</p>
+<pre><code class="language-bash">tail -n 20 "$ZE_LAB_DIR/r1.log" "$ZE_LAB_DIR/r2.log"
+</code></pre>
+<p>If SSH answers but the session stays down, check
+<a href="../production-diagnostics/#1-bgp-session-wont-establish">the BGP connection to r2</a>.
+If the session is established but a prefix is missing, check
+<a href="../production-diagnostics/#3-bgp-routes-not-received">import on the receiver</a>
+and <a href="../production-diagnostics/#4-bgp-routes-not-advertised">export on the sender</a>.</p>
+<h3 id="try-a-policy-change-and-a-session-failure">Try a policy change and a session failure</h3>
+<p>Keep both daemons running for these optional exercises.</p>
+<ol>
+<li><a href="../bgp-policy/#reject-one-prefix-on-r1">Reject one prefix on r1</a>.
+Check that the session stays up, then restore the route.</li>
+<li><a href="../bgp-peering/#stop-and-restore-the-lab-session">Stop and restore the lab session</a>.
+Check the reason for the outage and verify both routes after recovery.</li>
+</ol>
+<h3 id="stop-and-keep-or-remove-the-lab">Stop and keep or remove the lab</h3>
+<p><strong>Homepage procedure.</strong> Press Ctrl+C in terminals 1 and 2.
+The lab copies and stores remain in <code>lab/r1</code> and <code>lab/r2</code>.</p>
+<p><strong>Background procedure only.</strong> Run this block in the shell that started the peers.</p>
+<pre><code class="language-bash">kill -TERM "$R1_PID" "$R2_PID"
+wait "$R1_PID" "$R2_PID"
+printf 'Lab files and stores: %s\n' "$ZE_LAB_DIR"
+</code></pre>
+<p>SIGTERM uses Ze's normal shutdown path. Keep the directory if you want to inspect
+the stores and logs or restart the lab. To discard this lab after both processes
+stop, remove the directory printed above. It contains only this run's copies.</p>
+<p>Next, <a href="#use-an-existing-router-as-the-peer">configure your own peer</a>,
+<a href="https://github.com/ze-software/ze/blob/main/docs/../website/use-cases/route-server/index.md#verification" target="_blank" rel="noopener">test withdrawal and replay at an IXP route server</a>,
+or review the <a href="#install">installation options</a>.</p>
+<h2 id="install">Install</h2>
+<blockquote>
+<p><a href="https://nightly.ze-software.net/ze/" target="_blank" rel="noopener">Download the nightly Linux build</a>
+for <code>amd64</code> or <code>arm64</code>, or <a href="#build-from-source">build from source</a>.
+Nightly downloads are unsigned development builds for isolated labs.
+Follow the <a href="https://nightly.ze-software.net/ze/#verify-and-install" target="_blank" rel="noopener">nightly installation instructions</a>.</p>
+</blockquote>
+<p>The instructions for signed releases apply once
+Ze publishes its first <a href="https://github.com/ze-software/ze/releases" target="_blank" rel="noopener">release</a>.
+Maintainers <a href="https://github.com/ze-software/ze/blob/main/docs/contributing/releasing.md" target="_blank" rel="noopener">build release packages</a> from a signed tag.
+Each release uses the name <code>YY.WW.DR</code> (ISO week-year, ISO week, ISO weekday
+and release number for that day). Linux and macOS installs use a POSIX shell
+launcher at <code>&lt;prefix&gt;/bin/ze</code> and a binary at <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/ze</code>.</p>
+<h3 id="debian-and-ubuntu-deb">Debian and Ubuntu (<code>.deb</code>)</h3>
+<p>For an isolated lab, open <a href="https://nightly.ze-software.net/ze/#download" target="_blank" rel="noopener">nightly downloads</a>.
+Choose the <code>.deb</code> for your host. Run <code>dpkg --print-architecture</code> if you
+are unsure whether to select <code>amd64</code> or <code>arm64</code>. If the build lists only
+archives, use the <a href="https://nightly.ze-software.net/ze/#verify-and-install" target="_blank" rel="noopener">archive instructions</a>.</p>
+<p>The nightly packages are unsigned. Download <code>SHA256SUMS</code> from the same build.
+In the download directory, check the package before you install it.</p>
+<pre><code class="language-bash">package="ze-linux-$(dpkg --print-architecture).deb"
+awk -v file="$package" '$2 == file' SHA256SUMS | sha256sum --check - &amp;&amp;
+    sudo apt install "./$package"
+</code></pre>
+<p>For a signed release, <a href="../ze-install/#linux-packages-deb-and-rpm">verify the package</a>
+for your architecture (<code>amd64</code> or <code>arm64</code>). Replace <code>&lt;release&gt;</code> and <code>&lt;arch&gt;</code>
+with the values in the downloaded filename.</p>
+<pre><code class="language-bash">sudo apt install ./ze_&lt;release&gt;_&lt;arch&gt;.deb
+ze version
+systemctl status ze.service
+</code></pre>
+<p>The package creates a locked <code>ze</code> user and group, creates <code>/etc/ze</code> (mode
+<code>0700</code>, owned by <code>ze</code>), installs <code>/usr/bin/ze</code>, <code>/usr/lib/ze/&lt;release&gt;/ze</code>,
+<code>/usr/lib/systemd/system/ze.service</code>, and <code>/usr/share/ze/install-method</code>
+(<code>deb</code>), and runs <code>ze init --automatic</code> on a fresh install. It enables
+and starts <code>ze.service</code> when systemd and local policy permit. Future
+upgrades use <code>sudo apt install ./ze_&lt;new&gt;_&lt;arch&gt;.deb</code>; removing the package
+(<code>sudo apt remove ze</code>) keeps <code>/etc/ze</code> and the <code>ze</code> user intact.</p>
+<h3 id="fedora-and-rpm-based-linux-rpm">Fedora and RPM-based Linux (<code>.rpm</code>)</h3>
+<p>After the first release, import the Ze release GPG signing key once.
+Then install the signed <code>.rpm</code>
+(<code>x86_64</code> or <code>aarch64</code>):</p>
+<pre><code class="language-bash">sudo rpm --import https://ze-software.net/release/ze-release.asc
+sudo dnf install ./ze-&lt;release&gt;-1.x86_64.rpm
+ze version
+systemctl status ze.service
+</code></pre>
+<p>Fedora 45 and RPM 6.0 enforce package signature checks by default and refuse
+unsigned <code>.rpm</code> files. Package installation creates the locked <code>ze</code> account and
+<code>/etc/ze</code>, runs <code>ze init --automatic</code> on a fresh install and applies the
+systemd preset. If the preset enables the service and policy permits startup,
+the installer starts it. Removal (<code>sudo dnf remove ze</code>) keeps <code>/etc/ze</code>.
+See <a href="../ze-install/#linux-packages-deb-and-rpm">Linux packages</a> for service
+policy, readiness and upgrades.</p>
+<h3 id="linux-and-macos-tarball-direct-versioned-install">Linux and macOS tarball (direct versioned install)</h3>
+<p>For an unsigned Linux nightly archive, use the
+<a href="https://nightly.ze-software.net/ze/#verify-and-install" target="_blank" rel="noopener">nightly installation instructions</a>.
+A nightly has no signature, so <code>ze install release</code> refuses it once a version is
+installed. To update, extract the newer nightly archive the same way: it goes
+beside an installed version with another number and replaces a build with the
+same number, and <code>ze</code> runs the newest one after a restart.
+The steps below apply to signed releases.</p>
+<p>Release archives contain final paths under <code>usr/local/</code> (<code>usr/local/bin/ze</code>
+and <code>usr/local/lib/ze/&lt;release&gt;/ze</code>, <code>LICENSE</code>, <code>README.md</code>).</p>
+<p>On a fresh host with no Ze installed yet, download the release archive,
+<code>checksums.txt</code>, <code>checksums.txt.asc</code>, and the release GPG key, and verify both
+signature and SHA-256 before extracting:</p>
+<pre><code class="language-bash">curl -fsSLO https://ze-software.net/release/ze-release.asc &amp;&amp;
+gpg --dearmor -o ze-release.gpg ze-release.asc &amp;&amp;
+gpgv --keyring ./ze-release.gpg checksums.txt.asc checksums.txt &amp;&amp;
+sha256sum --ignore-missing -c checksums.txt
+</code></pre>
+<p>Once both checks succeed, extract the archive at <code>/</code> (before the first start,
+or while <code>ze.service</code> is stopped) and run <code>ze version</code>:</p>
+<pre><code class="language-bash">sudo tar -C / -xzf ze_&lt;release&gt;_linux_amd64.tar.gz
+ze version
+</code></pre>
+<p>Once one Ze release is installed, you can install subsequent releases through
+the launcher so the installed <code>ze</code> verifies the release before placing it:</p>
+<pre><code class="language-bash">sudo ze install release ze_&lt;new&gt;_linux_amd64.tar.gz
+</code></pre>
+<p>The release goes into the prefix of the launcher you run. If no version is
+installed there, nothing can check the signature: the launcher says that the
+archive was not verified and installs it.</p>
+<p>Multiple releases stay side by side under <code>/usr/local/lib/ze/</code>; <code>ze</code> always
+runs the newest release unless <code>ZE_VERSION=&lt;release&gt;</code> selects another installed
+release. To set up the <code>ze</code> service account, systemd unit, and writable Ze home
+for automatic updates, run <code>sudo ze init</code> followed by <code>sudo ze install systemd</code>.</p>
+<blockquote>
+<p><strong>macOS note:</strong> Direct macOS tarball downloads are not notarized by Apple and
+are quarantined by macOS Gatekeeper when fetched via a browser. Once
+the Homebrew tap below exists, prefer it. Otherwise clear the quarantine attribute after verifying the
+checksum (<code>xattr -dr com.apple.quarantine /usr/local/lib/ze/&lt;release&gt;/ze</code>).</p>
+</blockquote>
+<h3 id="homebrew-macos-and-linux">Homebrew (macOS and Linux)</h3>
+<p>The <code>ze-software/tap</code> tap does not exist yet. These commands apply once Ze
+publishes its first release there:</p>
+<pre><code class="language-bash">brew install ze-software/tap/ze
+ze version
+ze init
+brew services start ze
+</code></pre>
+<p>Homebrew formula downloads are not quarantined by macOS Gatekeeper. Ze resolves
+its configuration directory to <code>&lt;brew&gt;/etc/ze</code> (outside the versioned Cellar
+keg, so upgrades preserve configuration), and <code>ZE_CONFIG_DIR</code> still overrides
+it. Upgrade with <code>brew upgrade ze</code>.</p>
+<h3 id="optional-install-the-built-command-on-path">Optional: install the built command on PATH</h3>
+<p>From the same checkout, select the patched toolchain before using <code>go install</code>.
+This installs the daemon on your Go binary path; it does not create a system
+service. The default feature tags below are derived from <code>feature-gates.txt</code>.</p>
+<pre><code class="language-bash">GOROOT="$(go run ./internal/le/go/stdpatch/goroot)"
+export GOROOT GOTOOLCHAIN=local PATH="$GOROOT/bin:$PATH"
+CGO_ENABLED=0 go install -tags 'ze_core ze_distro ze_ai ze_anomaly ze_as112 ze_bfd ze_bgp ze_bmp ze_container ze_copp ze_cos ze_ddos ze_dhcpserver ze_exabgp ze_flowexport ze_geodns ze_gnmi ze_grpc ze_ike ze_isis ze_l2tp ze_ldp ze_lg ze_mcp ze_mpls ze_ntp ze_ospf ze_policyroute ze_pxe ze_radius ze_rest ze_rsvpte ze_ssh ze_tacacs ze_telemetry ze_trafficusage ze_vpp ze_vrrp ze_web' ./cmd/ze
+</code></pre>
+<p>The remaining commands use <code>./ze</code> from the checkout. For a Linux service, follow
+<a href="../ubuntu-build-install/">Linux installation</a>. For a container, use
+<a href="../docker/">Docker</a>. For an immutable VM or hardware image, use
+<a href="../appliance/">VM Appliance</a>.</p>
+<h2 id="use-an-existing-router-as-the-peer">Use an existing router as the peer</h2>
+<p>First <a href="#stop-and-keep-or-remove-the-lab">stop the local lab</a> if it is running.
+The external peer example uses the same SSH port as r2.</p>
+<p>This example shows initialization and a configuration for an external peer.
+Replace the addresses and ASNs with your network's values and configure the
+other router's BGP session as well. The local lab above supplies both ends when
+you do not have another router.</p>
+<h2 id="initialize">Initialize</h2>
+<p>Ze runs an SSH server on localhost for CLI access (<code>ze cli</code>, <code>ze show</code>, <code>ze signal</code>). This keeps the control plane authenticated even in multi-user environments. Initialize the folder that will hold the example config:</p>
+<pre><code class="language-bash">export ZE_CONFIG_DIR="$PWD"
+./ze init
+</code></pre>
+<p>This prompts for username, password, SSH host (default <code>127.0.0.1</code>), port (default <code>2222</code>), and node name (default: hostname). Credentials are stored locally with bcrypt-hashed passwords. The host must be an IP address: <code>ze init</code> also writes the initial config a bare <code>ze start</code> reads, which opens with the SSH listener on that host and port, followed by the discovered interfaces, so <code>ze cli</code> reaches the daemon it starts. For scripting (later fields fall back to their defaults):</p>
+<pre><code class="language-bash">printf 'admin\nREPLACE_WITH_A_STRONG_PASSWORD\n' | ./ze init
+</code></pre>
+<p>The initial config holds every interface discovery finds, including the ones another
+program owns, such as Docker's <code>docker0</code>. To decide one by one, run <code>./ze init --confirm</code>:
+after the node name it asks about each interface, and writes only the ones you answer
+<code>yes</code>. Only <code>yes</code>, <code>y</code>, <code>no</code> or <code>n</code> answers: an empty line or anything else asks
+the same question again.</p>
+<p>Initialization creates a private <code>database/</code> tree in the selected folder.
+Every directory under the store is 0700 and every frame file 0600, owned by the
+caller. Running <code>ze init</code> a second time refuses either an existing tree or a
+<code>database.zefs</code> seed. To reinitialize, use <code>--force</code>; this preserves the old tree
+as <code>database.replaced-&lt;stamp&gt;</code> before publishing the fully seeded replacement.</p>
+<pre><code class="language-bash">./ze signal stop             # stop daemon first
+./ze init --force            # prompts for confirmation, then backs up and reinitializes
+</code></pre>
+<p><code>--force --yes</code> confirms replacement in a script. Replacement refuses while any
+process owns the store, regardless of the selected SSH target. Ordinary startup
+refuses an existing blob without converting it. The diagnostic names
+<code>ze init --from &lt;blob&gt;</code>, which imports a local blob; the URL form is storage-2.
+Appliance first boot already imports its seed. <code>ze init --seed</code> writes an
+explicit blob artifact for appliance builders.</p>
+<figure class="terminal-demo" data-terminal-demo="zefs-config">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Save your first router setting</h3>
+      <p>We’ll set up ZeFS, where Ze stores its configuration. Then we’ll connect over Secure Shell (SSH), change how Ze displays a report and run it again to check the result.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>zefs-config.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../../../assets/demos/zefs-config.cast?v=efff51174e"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Save your first router setting demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../../../assets/demos/zefs-config.cast?v=efff51174e">Download the asciicast</a> or
+      <a href="../../../../assets/demos/zefs-config.txt?v=f3fd9f09d3">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze dev-26.51.50</span><span>2 minutes 24 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/zefs-config.txt?v=f3fd9f09d3">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>$ ze init
+username: admin
+password: ***
+host [127.0.0.1]: 
+port [2222]: 
+name [ze]: 
+discovered 1 interface(s), wrote initial config
+initialized /src/tmp/terminal-demos/state/zefs-config/config/database
+$ ze config list
+ze.conf
+$ ze data check
+
+$ ssh ze-demo &#39;show bgp | summary&#39;
+
+$ ssh ze-demo
+ze&gt; configure
+ze# set environment cli format default table
+ze# show | compare
+ze# commit now
+Session committed
+ze# exit
+ze&gt; exit
+$ ze cli -c &#39;show bgp | summary&#39;
+$ ze cli -c &#39;show bgp | summary | text&#39;
+$ ze cli -c &#39;show bgp | select router-id local-as peers-established&#39;
+$ ze cli -c &#39;show bgp | select router-id | fill alpha&#39;
+$ ze cli -c &#39;show bgp peer&#39;
+$ ze cli -c &#39;show bgp | raw&#39; | head -14
+$ ze cli -c &#39;show bgp | summary | raw&#39; | ze pipe text
+
+`ze init` asks for the operator account, the SSH address and port, and the instance name. The password is not echoed, and Enter accepts the default shown in brackets. The instance name defaults to the hostname, here `ze`, so Ze reads `ze.conf`, the configuration `ze init` writes. `ze init` creates `database.zefs`. The first BGP summary, `show bgp | summary`, uses the default text format. The SSH editor commits the format setting back to ZeFS, not to a second flat file, and the same operational command immediately uses the committed default. The last commands show the two ways to override that default, and they are different pipes. `| text` is Ze&#39;s own operator, inside the quoted command, and it wins over the committed setting. Then `| raw` on its own shows what every one of these renderings is made from: the payload as the daemon holds it, unrendered. The last command sends that same payload across a real shell pipe, and `ze pipe text` formats it on this side, which is how output captured earlier is formatted later. The command is `ze pipe` rather than `ze format` because the operator language also carries `match`, `count`, `first`, `last` and `resolve`, so `format` would name one clause of it. Every command answers with structured data, so `text`, `table`, `json`, `yaml` and `ndjson` all render the same payload. Two commands in the middle choose WHICH of that payload to read. `select` names the fields wanted, in the order wanted, and shows those alone. `fill` brings back the fields it did not name, and `alpha` orders them by field name. The peers are their own subject, so `show bgp peer` answers the per-peer rows without the totals beside them. Each command declares its own column order, so a table leads with the fields an operator reads first rather than with the alphabet.</code></pre>
+  </details>
+</figure>
+<h2 id="minimal-config">Minimal Config</h2>
+<p>Save as <code>example.conf</code>:</p>
+<pre><code class="language-ze">environment {
+    ssh {
+        enabled true;
+        server local {
+            ip 127.0.0.1;
+            port 2222;
+        }
+    }
+}
+
+static {
+    table default {
+        route 172.16.0.0/24 {
+            next {
+                hop 10.0.0.1 {
+                }
+            }
+        }
+    }
+}
+
+redistribute {
+    destination bgp {
+        import static
+    }
+}
+
+bgp {
+    router-id 10.0.0.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+
+    peer test-peer {
+        connection {
+            remote {
+                ip 10.0.0.2
+            }
+            local {
+                ip 10.0.0.1
+            }
+        }
+
+        session {
+            asn {
+                local 65000
+                remote 65001
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 1000000
+                    }
+                }
+            }
+        }
+
+        filter {
+            export {
+                final accept
+            }
+        }
+
+        update {
+            attribute {
+                origin igp
+                next-hop 10.0.0.1
+            }
+            nlri {
+                ipv4/unicast add 192.168.1.0/24
+            }
+        }
+    }
+}
+</code></pre>
+<p>The <code>environment</code> block is the SSH listener <code>ze init</code> wrote into its own initial config,
+on the endpoint it saved for the CLI. <code>ze start example.conf</code> reads this file instead of
+that config, so the file carries the listener itself; without it the daemon starts no SSH
+server and every <code>ze cli</code> command below is refused. Change both if you gave <code>ze init</code>
+another host or port.</p>
+<p>This advertises two prefixes to <code>test-peer</code>, one by each of the routes Ze gives you to get
+a prefix into BGP:</p>
+<ul>
+<li><strong>Redistribution</strong> (<code>172.16.0.0/24</code>): a <code>static</code> route pulled into BGP by the top-level
+<code>redistribute { destination bgp { import static } }</code> block. Every source protocol
+(<code>static</code>, <code>connected</code>, <code>kernel</code>, <code>ospf</code>, <code>isis</code>, ...) redistributes into any destination
+the same way -- this is how interface and interior-gateway routes reach your peers.</li>
+<li><strong>Direct announcement</strong> (<code>192.168.1.0/24</code>): a prefix declared inline on the peer in its
+<code>update {}</code> block, sent when the session establishes. The automatic End-of-RIB
+marker follows Ze's own routes and the separate peer-up registration barrier,
+not a plugin's session-ready route report.
+<code>behavior { manual-eor true }</code> suppresses that automatic marker, not the routes.</li>
+</ul>
+<p>This example tests export from Ze (AS 65000) to <code>test-peer</code> (AS 65001).
+The export policy permits both prefixes. Configure the other router to
+accept them from Ze. The example omits an import policy, so Ze rejects
+routes from this external peer. For two-way exchange, see
+<a href="../bgp-peering/#minimal-peer">a peer with both policies</a>.</p>
+<p>Ze loads <code>bgp-rib</code> with the BGP configuration. To attach an external
+program to the message bus, see <a href="../plugins/#loading-plugins">Loading plugins</a>.</p>
+<h2 id="validate">Validate</h2>
+<pre><code class="language-bash">./ze config validate example.conf
+</code></pre>
+<p>Look for the success line and an RFC 8212 warning about the missing import
+policy. The warning is expected for this export-only example.</p>
+<pre><code>configuration valid: example.conf
+</code></pre>
+<h2 id="start">Start</h2>
+<pre><code class="language-bash">./ze start example.conf
+</code></pre>
+<p>With no file, <code>ze start</code> uses the config the store names, and refuses with exit 1 if the store's instance name cannot be read; <code>ze doctor</code> checks the store.</p>
+<p>The config path goes behind the <code>start</code> keyword. A bare <code>./ze example.conf</code> is rejected with <code>unknown command: example.conf</code> (exit 1); global flags such as <code>-d</code> are consumed before the keyword, so they stay ahead of it.</p>
+<p>An explicit path selects the store in that file's folder, before
+<code>ZE_CONFIG_DIR</code> or the default path. If neither a tree nor a seed exists there,
+startup creates a private tree. Every explicit-file start reads the supplied file;
+daemon commits update that file and stored history. Bare <code>ze start</code> uses the
+stored active config instead. Keep <code>ZE_CONFIG_DIR</code> set in the second terminal so
+CLI commands read the credentials from the same folder.</p>
+<p>Ze logs to stderr. You should see something like:</p>
+<pre><code>level=INFO  msg="hub ready" subsystem=hub plugins=1 peers=1 listen=":179"
+level=INFO  msg="peer connecting" subsystem=bgp.reactor peer=test-peer address=10.0.0.2
+</code></pre>
+<p>Silence means the default log level (<code>warn</code>) has nothing to report -- that's normal. To see all activity:</p>
+<pre><code class="language-bash">./ze -d start example.conf  # debug logging
+</code></pre>
+<h2 id="verify">Verify</h2>
+<p>In a second terminal, open the directory that holds <code>example.conf</code>.
+Check that <code>test-peer</code> is established. The import policy for this
+<a href="#minimal-config">external peer</a> has <code>final</code> set to <code>deny</code> and
+<code>final-source</code> set to <code>rfc8212</code>.</p>
+<pre><code class="language-bash">export ZE_CONFIG_DIR="$PWD"
+./ze status
+./ze cli -c "show bgp peer"
+./ze cli -c "show bgp peer | limit name test-peer | json"
+./ze cli -c "show rib bgp | limit peer test-peer | advertised"
+</code></pre>
+<p>Compare Ze's advertised routes with the routes on <strong>the receiving router</strong>.
+On that router, inspect IPv4 unicast routes accepted from
+<code>10.0.0.1</code> in AS 65000. Use your configured Ze address if you changed it.
+On a second Ze router with <code>bgp-rib</code>, run this command at the operational prompt.</p>
+<pre><code class="language-console">show rib bgp | limit peer 10.0.0.1 | received
+</code></pre>
+<p>Look for both <code>192.168.1.0/24</code> (direct announcement) and <code>172.16.0.0/24</code>
+(static route). If only the static prefix is missing, check
+<a href="../static-routes/#redistribute">redistribution</a>. If both are missing,
+check <a href="../production-diagnostics/#4-bgp-routes-not-advertised">Ze's export policy</a>
+and the receiving router's import policy.</p>
+<p>To watch live events on the sender, run <code>./ze cli -c "monitor event"</code>.
+Press Ctrl+C in that terminal to stop the monitor.</p>
+<h2 id="test-without-a-real-peer">Test Without a Real Peer</h2>
+<p>Use the local two-peer lab above for route verification. Developers who only need
+a protocol sink can start the repository's test peer through the <code>le</code> launcher:</p>
+<pre><code class="language-bash"># Terminal 1: start a sink peer (accepts sessions, replies keepalive)
+./le test peer --mode sink --port 1179 --asn 65001
+</code></pre>
+<p>For this optional sink, copy the external-peer configuration to its own
+directory. The following example shows the session settings and the new
+connection. Replace only the peer's <code>connection</code> block in your copy so
+the original routing policy and announcements stay in place.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.2
+    peer test-peer {
+        connection {
+            remote {
+                ip 127.0.0.1
+                port 1179
+            }
+            local {
+                ip 127.0.0.2
+            }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 100; } } }
+        }
+    }
+}
+</code></pre>
+<p>The sink's <code>--asn 65001</code> matches the peer's <code>session { asn { remote 65001 } }</code>.</p>
+<p><strong>The two ends carry different addresses on purpose, even here.</strong> One machine can
+hold both, so a loopback demo is the one place a session can be written with one
+address at each end, and BGP does not work that way: <code>next-hop self</code> then puts the
+peer's OWN address on the wire, and Ze refuses to advertise that, because RFC 4271
+Section 5.1.3 forbids telling a peer to reach a destination through itself. The
+session still establishes, so the symptom is routes that never arrive rather than
+an error. On Linux the whole 127.0.0.0/8 range is available; on macOS add the
+alias once with <code>sudo ifconfig lo0 alias 127.0.0.2</code>, which <code>./le setup install</code> also
+does. The refusal is <code>originatedNextHopIsPeerOwn</code>
+(<code>internal/component/bgp/reactor/forward_next_hop.go</code>), and <code>precomputeNextHop</code>
+(<code>internal/component/bgp/reactor/peer_forward_facts.go</code>) is what resolves
+self next-hop rewriting (<code>next-hop:self</code> / <code>next-hop:auto</code>) to the local address.</p>
+<p>The sink accepts whatever it is sent, so this demo works either way until you
+announce a route; the address split is what keeps it working when you do.</p>
+<h2 id="stop">Stop</h2>
+<p>To stop the external peer example, run this command in the second terminal.</p>
+<pre><code class="language-bash">./ze signal stop
+</code></pre>
+<p>For a planned restart, see <a href="../graceful-restart/">Graceful Restart</a>
+before you use <code>./ze signal restart</code>. For r1 and r2, use the
+<a href="#stop-and-keep-or-remove-the-lab">local lab stop instructions</a>.</p>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><a href="../ai-agent/">Use Ze with an AI agent</a> -- <code>ze create agent skill</code> sets Claude Code or Codex up to test Ze</li>
+<li><a href="../configuration-model/">Configuration</a> -- peer groups, capabilities, static routes</li>
+<li><a href="../plugins/">Plugins</a> -- RIB, route server, RPKI, graceful restart</li>
+<li><a href="../cli/">CLI Reference</a> -- interactive CLI, route injection, monitoring</li>
+<li><a href="../logging/">Logging</a> -- log levels, backends, per-subsystem tuning</li>
+<li><a href="../operations/">Operations</a> -- SSH setup, signals, health checks, troubleshooting</li>
+<li><a href="../lifecycle/">Lifecycle</a> -- configuration rollback, software updates, recovery order</li>
+<li><a href="../ze-install/#choose-a-deployment-path">Choose a deployment path</a> -- a lasting installation, with its upgrade and removal steps</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overviews</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-docker">
+                        <span class="page-sidebar-link-label">Docker Support</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-netlab">
+                        <span class="page-sidebar-link-label">Network Labs</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guides</h2>
+                    <a class="page-sidebar-link" href="../docker/">
+                        <span class="page-sidebar-link-label">Docker Support guide</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../netlab/">
+                        <span class="page-sidebar-link-label">Network Labs guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Service Source Access Lists - Ze</title>
+        <meta name="description" content="Ze documentation: guide/source-access-lists.md" />
+        <meta property="og:title" content="Service Source Access Lists - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/source-access-lists.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Service Source Access Lists - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/source-access-lists.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/source-access-lists/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/source-access-lists/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-secure">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="service-source-access-lists">Service Source Access Lists</h1>
+    <p>Every client-facing service Ze runs accepts two optional leaf-lists in its
+configuration container: <code>allow-from</code> and <code>deny-from</code>. Both lists take bare
+host addresses, canonical CIDR prefixes, <code>@group</code> references to named
+<code>policy address-group</code> entries, or the lone keyword <code>none</code>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#quick-examples">Quick Examples</a>
+<ol>
+<li><a href="#restrict-ssh-and-prometheus-to-a-shared-noc-group">Restrict SSH and Prometheus to a Shared NOC Group</a></li>
+<li><a href="#restrict-the-lan-dns-resolver-except-for-one-host">Restrict the LAN DNS Resolver Except for One Host</a></li>
+<li><a href="#restrict-wireguard-handshakes-without-writing-a-firewall-table">Restrict WireGuard Handshakes Without Writing a Firewall Table</a></li>
+</ol></li>
+<li><a href="#covered-services">Covered Services</a></li>
+<li><a href="#matching-semantics">Matching Semantics</a></li>
+<li><a href="#member-syntax-groups-and-none">Member Syntax, Groups, and none</a></li>
+<li><a href="#live-reload-and-environment-started-listeners">Live Reload and Environment-Started Listeners</a></li>
+<li><a href="#commit-lockout-guard">Commit Lockout Guard</a></li>
+<li><a href="#startup-behavior-when-a-list-cannot-be-built">Startup Behavior When a List Cannot Be Built</a></li>
+<li><a href="#wireguard-source-access-through-the-firewall">WireGuard Source Access Through the Firewall</a></li>
+<li><a href="#caveats-and-security-boundaries">Caveats and Security Boundaries</a></li>
+</ol></details></nav><div class="doc-body">
+<p>For the 17 services whose sockets Ze binds directly, enforcement runs in
+process on each accepted TCP connection or received UDP datagram, with no
+firewall rules programmed in the kernel. For WireGuard, whose UDP socket is
+held by the kernel or VPP, the <code>firewall-wireguard</code> plugin adds the same two
+leaves to <code>interface wireguard &lt;name&gt;</code> and lowers them into one reserved
+firewall table (<code>ze_wireguard_source_access</code>).</p>
+<h2 id="quick-examples">Quick Examples</h2>
+<h3 id="restrict-ssh-and-prometheus-to-a-shared-noc-group">Restrict SSH and Prometheus to a Shared NOC Group</h3>
+<p>Define the range once under <code>policy address-group</code>, then reference it from
+multiple services and exclude a single host:</p>
+<pre><code class="language-ze">policy {
+    address-group noc {
+        cidr [ 198.51.100.0/24 2001:db8:100::/48 ];
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        allow-from [ @noc 192.0.2.0/24 ];
+        deny-from [ 192.0.2.66 ];
+        server main { ip 0.0.0.0; port 22; }
+    }
+}
+telemetry {
+    prometheus {
+        enabled true;
+        allow-from [ @noc ];
+        server main { ip 192.0.2.1; port 9273; }
+    }
+}
+</code></pre>
+<p>Connections to SSH from <code>198.51.100.7</code> or <code>192.0.2.10</code> receive the SSH banner
+and proceed to authentication. Connections from <code>192.0.2.66</code> (denied) or
+<code>203.0.113.5</code> (not allowed) are closed at <code>Accept</code> before any banner byte is
+sent.</p>
+<h3 id="restrict-the-lan-dns-resolver-except-for-one-host">Restrict the LAN DNS Resolver Except for One Host</h3>
+<pre><code class="language-ze">policy {
+    address-group lan {
+        cidr [ 192.0.2.0/24 2001:db8:1::/64 ];
+    }
+}
+service {
+    dns-resolver {
+        enabled true;
+        listener lan { ip 192.0.2.1; }
+        allow-from [ @lan ];
+        deny-from [ 192.0.2.9 ];
+        forward { server 198.51.100.53; }
+    }
+}
+</code></pre>
+<p>A query from <code>192.0.2.8</code> resolves normally. A query from <code>192.0.2.9</code> or
+<code>198.51.100.9</code> receives <code>RCODE REFUSED</code> before cache lookup or upstream
+forwarding.</p>
+<h3 id="restrict-wireguard-handshakes-without-writing-a-firewall-table">Restrict WireGuard Handshakes Without Writing a Firewall Table</h3>
+<pre><code class="language-ze-security-wireguard">policy {
+    address-group noc {
+        cidr [ 198.51.100.0/24 2001:db8:100::/48 ];
+    }
+}
+interface {
+    backend kernel;
+    wireguard wg0 {
+        listen-port 51820;
+        private-key "&lt;base64-key&gt;";
+        allow-from [ @noc 192.0.2.0/24 ];
+        deny-from [ 192.0.2.66 ];
+    }
+}
+</code></pre>
+<h2 id="covered-services">Covered Services</h2>
+<p>All 18 client-facing services share the same <code>policy:source-access</code> grouping,
+validation rules, and matching semantics. Routing protocols (BGP, OSPF, IS-IS,
+LDP, BFD, RSVP-TE), DHCP server, and the NTP client are outside this mechanism.</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Config path</th>
+<th>Enforcement point</th>
+<th>Answer to a refused source</th>
+<th>Special rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH</td>
+<td><code>environment ssh</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed before banner</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>Web UI</td>
+<td><code>environment web</code></td>
+<td>TCP <code>Accept</code>, before TLS</td>
+<td>Connection closed</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>REST API</td>
+<td><code>environment api-server rest</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>gRPC API</td>
+<td><code>environment api-server grpc</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>gNMI</td>
+<td><code>environment gnmi</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td><code>environment mcp</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>Commit lockout guard applies</td>
+</tr>
+<tr>
+<td>Looking glass</td>
+<td><code>environment looking-glass</code></td>
+<td>TCP <code>Accept</code>, before TLS</td>
+<td>Connection closed</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Prometheus exporter</td>
+<td><code>telemetry prometheus</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Plugin hub</td>
+<td><code>bus hub</code></td>
+<td>TCP <code>Accept</code>, before TLS</td>
+<td>Connection closed</td>
+<td>Ze's own forked plugins on <code>127.0.0.1/32</code>, <code>::1/128</code>, and the bound host address are always admitted</td>
+</tr>
+<tr>
+<td>BMP collector</td>
+<td><code>environment bmp</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Image server</td>
+<td><code>service image-server</code></td>
+<td>TCP <code>Accept</code></td>
+<td>Connection closed</td>
+<td>—</td>
+</tr>
+<tr>
+<td>DNS resolver</td>
+<td><code>service dns-resolver</code></td>
+<td>Per query (UDP/TCP), before cache</td>
+<td><code>RCODE REFUSED</code></td>
+<td>Enabled resolver requires at least one allowed address before <code>deny-from</code> applies</td>
+</tr>
+<tr>
+<td>AS112</td>
+<td><code>service as112</code></td>
+<td>Per query (UDP/TCP/DoT/DoH)</td>
+<td>Silent drop (HTTP <code>403</code> on DoH)</td>
+<td>Loopback and the node's own four anycast addresses are always admitted for <code>request as112 healthcheck</code></td>
+</tr>
+<tr>
+<td>GeoDNS</td>
+<td><code>service geodns</code></td>
+<td>Per query (UDP/TCP)</td>
+<td><code>RCODE REFUSED</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td>L2TP</td>
+<td><code>environment l2tp</code></td>
+<td>Per datagram on listening UDP socket</td>
+<td>Silent drop</td>
+<td>Applies to tunnel-opening packets; established tunnels use connected kernel sockets</td>
+</tr>
+<tr>
+<td>TFTP server</td>
+<td><code>service tftp-server</code></td>
+<td>Per request (UDP port 69)</td>
+<td>TFTP <code>ERROR 2</code> (Access violation)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>RADIUS CoA / DM</td>
+<td><code>l2tp auth radius</code></td>
+<td>Per datagram on <code>coa-port</code></td>
+<td>Silent discard (RFC 5176 Section 6.1)</td>
+<td>Narrows configured RADIUS servers only; never widens trust to an unconfigured source</td>
+</tr>
+<tr>
+<td>WireGuard</td>
+<td><code>interface wireguard &lt;name&gt;</code></td>
+<td>Reserved firewall table <code>ze_wireguard_source_access</code></td>
+<td>Packet dropped and counted in firewall</td>
+<td>Requires explicit nonzero <code>listen-port</code> and a matching firewall data plane</td>
+</tr>
+</tbody>
+</table>
+<h2 id="matching-semantics">Matching Semantics</h2>
+<p>Ze compiles <code>allow-from</code> and <code>deny-from</code> into a per-family prefix trie when a
+configuration is verified and swaps the immutable policy atomically on apply:</p>
+<ol>
+<li><strong>Dual-stack unmapping:</strong> IPv4-mapped IPv6 peer addresses (<code>::ffff:a.b.c.d</code>)
+on a dual-stack <code>::</code> listener are unmapped to IPv4 before lookup. Address
+families never cross: an IPv6 prefix never matches an IPv4 source and vice
+versa.</li>
+<li><strong>Always-admitted sets and mandatory base filters:</strong> Service-specific
+always-admitted prefixes (AS112 on-box healthcheck addresses and the plugin
+hub's forked-plugin loopback addresses) are admitted first. For RADIUS CoA,
+the operator lists are intersected with the configured RADIUS server
+addresses so an operator list can narrow CoA sources but never widen them.</li>
+<li><strong>Longest prefix wins:</strong> Across both <code>allow-from</code> and <code>deny-from</code>, the most
+specific prefix covering the source IP decides the outcome. A host in
+<code>allow-from</code> inside a denied <code>/24</code> is admitted; a host in <code>deny-from</code> inside
+an allowed <code>/24</code> is refused.</li>
+<li><strong>Deny wins ties:</strong> When the exact same prefix appears in both <code>allow-from</code>
+and <code>deny-from</code>, <code>deny-from</code> wins regardless of list order.</li>
+<li><strong>No match:</strong> If no prefix in either list matches the source, the source is
+admitted only when <code>allow-from</code> was not written. When <code>allow-from</code> is
+written (including <code>allow-from [ none ]</code> or an inverted group that covers
+nothing), any unmatched source is refused with reason <code>not-allowed</code>.</li>
+<li><strong>Inverted groups and <code>/0</code>:</strong> An inverted <code>policy address-group</code> expands
+into the complementary prefixes of each address family present in the group.
+If an inverted group covers <code>/0</code>, it yields an empty complement; a written
+<code>allow-from</code> resolving to no prefixes remains a written list and admits
+nobody rather than reverting to open access.</li>
+<li><strong>Unreadable source:</strong> When lists are active, an invalid or unreadable peer
+address fails closed (<code>not-allowed</code>).</li>
+</ol>
+<h2 id="member-syntax-groups-and-none">Member Syntax, Groups, and <code>none</code></h2>
+<ul>
+<li><strong>Hosts and prefixes:</strong> Write a bare host (<code>192.0.2.7</code>, <code>2001:db8::1</code>) or a
+canonical network prefix (<code>192.0.2.0/24</code>). Prefixes with host bits set (such
+as <code>192.0.2.9/24</code>) are refused at validation with the exact replacement
+command.</li>
+<li><strong>Static groups only:</strong> A member starting with <code>@</code> names a
+<code>policy address-group</code> whose entries come from <code>cidr</code>. Service source access
+lists read committed configuration only; referencing a group fed by a live
+<code>dns</code> or <code>url</code> source is refused at validation.</li>
+<li><strong>Defined empty groups:</strong> An empty group (<code>policy { address-group standby { } }</code>)
+may stand beside real members (<code>deny-from [ @standby 203.0.113.0/24 ]</code>) as a
+placeholder that takes effect as soon as members are added to <code>standby</code>. A
+list whose only members are empty groups is refused.</li>
+<li><strong>Explicit <code>none</code>:</strong> Write <code>none</code> alone to mean nobody: <code>allow-from [ none ]</code>
+admits nobody (except a service's always-admitted set), and
+<code>deny-from [ none ]</code> denies nobody. <code>none</code> cannot appear beside other
+members. A group holding <code>cidr [ none ]</code> (such as <code>@quarantine</code>) may appear
+alone or beside real members, where it contributes no addresses.</li>
+<li><strong>Deletion protection:</strong> Ze refuses deleting a <code>policy address-group</code> while
+any service's <code>allow-from</code> or <code>deny-from</code> still references it.</li>
+</ul>
+<h2 id="live-reload-and-environment-started-listeners">Live Reload and Environment-Started Listeners</h2>
+<ul>
+<li><strong>No rebind on list or group edits:</strong> Committing a change to <code>allow-from</code>,
+<code>deny-from</code>, or a referenced <code>policy address-group</code> swaps the policy
+atomically on every affected running listener. Sockets are not rebound and
+already-established TCP connections or L2TP tunnels remain up.</li>
+<li><strong>Forked plugins:</strong> The DNS, TFTP, image-server, BMP, and RADIUS plugins
+declare <code>ConfigReads</code> on <code>policy</code>, so <code>policy</code> commits are delivered over the
+plugin protocol identically whether a plugin runs internal or forked.</li>
+<li><strong>Environment-started listeners:</strong> When a management listener (such as web,
+REST, gRPC, or MCP) is started via an environment variable or flag even with
+<code>enabled</code> unset in its config block, Ze still loads and enforces <code>allow-from</code>
+and <code>deny-from</code> from that block.</li>
+</ul>
+<h2 id="commit-lockout-guard">Commit Lockout Guard</h2>
+<p>Before publishing or persisting a candidate configuration, Ze checks the
+committing session's trusted transport surface and peer address against the
+resolved candidate policy for that surface (including edits made only under
+<code>policy address-group</code>):</p>
+<ul>
+<li><strong>Plain commit refused:</strong> If a plain <code>commit</code> over SSH, web, REST, gRPC,
+gNMI, or MCP would refuse the committing session's own address on that
+surface, Ze refuses the commit with the exact command to keep the address
+admitted or to use a confirmed commit.</li>
+<li><strong>Confirmed commit allowed:</strong> Running <code>commit confirmed &lt;seconds&gt;</code> on a
+confirm-capable surface (SSH or web) applies the change with automatic
+rollback so you can test reachability safely before confirming. Because
+established sessions stay up across the swap, you can still confirm or run
+<code>commit abort</code> on the active session.</li>
+<li><strong>Missing identity fails closed:</strong> Only a positively verified local console
+is exempt. If a remote commit path lacks a valid peer address or surface
+identity and changes management source access, Ze refuses a plain commit and
+requires a confirmed commit from SSH or web.</li>
+<li><strong>Reload is not judged:</strong> The guard judges a commit. A reload by signal and
+<code>request reload</code> apply the config file with no check of your session.</li>
+</ul>
+<h2 id="startup-behavior-when-a-list-cannot-be-built">Startup Behavior When a List Cannot Be Built</h2>
+<p>Commit and <code>ze config validate</code> refuse invalid lists before saving. If a
+configuration file edited outside a commit contains an unresolvable list at
+startup (an unknown <code>@group</code>, host bits set, malformed text, only empty groups,
+or a DNS resolver whose <code>allow-from</code> resolves to nobody):</p>
+<ul>
+<li><strong>Socket services stay down individually:</strong> <code>LoadConfigForStart</code> removes the
+registered service block (or named children block for <code>bus hub</code> and
+<code>l2tp auth radius</code>) from the in-memory tree so the daemon and all other
+services start normally. The dropped service never comes up on an
+approximation of its config, even if an environment variable or flag asks for
+it. Ze logs an error and reports a runtime <code>ze doctor</code> finding under
+<code>doctor-service-not-started</code> naming the exact cause and fix. The file on disk
+is left untouched.</li>
+<li><strong>Children blocks preserve sibling services:</strong> A failed list under
+<code>l2tp auth radius</code> drops only <code>coa-port</code>, <code>coa-require-message-authenticator</code>,
+and the two lists while keeping L2TP and RADIUS authentication running. A
+failed list under <code>bus hub</code> drops only the configured <code>server</code> listeners and
+the two lists while keeping <code>client</code> config sync and the auto-generated local
+transport for Ze's own forked plugins running.</li>
+<li><strong>WireGuard refuses startup:</strong> Because WireGuard source access lists are
+firewall configuration on an essential interface, an invalid WireGuard list
+or a data-plane mismatch refuses <code>ze start</code> outright rather than bringing the
+WireGuard port up unfiltered.</li>
+</ul>
+<h2 id="wireguard-source-access-through-the-firewall">WireGuard Source Access Through the Firewall</h2>
+<p>When the <code>firewall-wireguard</code> plugin is linked, every <code>interface wireguard &lt;name&gt;</code>
+entry gains <code>allow-from</code> and <code>deny-from</code>:</p>
+<ul>
+<li><strong>Explicit port required:</strong> Setting either list requires an explicit nonzero
+<code>listen-port</code> (<code>1..65535</code>) so the firewall terms can match the exact UDP port.</li>
+<li><strong>Reserved table <code>ze_wireguard_source_access</code>:</strong> Ze resolves overlapping
+prefixes into disjoint winning allow and deny regions per address family and
+lowers them into one reserved <code>inet</code> input-hook table (<code>policy accept</code>) with
+three term roles per interface on UDP <code>listen-port</code>: counted drop for denied
+sets (<code>wg_&lt;name&gt;_deny_v4</code>/<code>_v6</code>), accept for allowed sets
+(<code>wg_&lt;name&gt;_allow_v4</code>/<code>_v6</code>), and counted default drop (<code>wg_&lt;name&gt;_default_drop</code>)
+whenever <code>allow-from</code> is written. Terms carry no connection-state match, so a
+newly denied peer is dropped even with an existing tracked flow.</li>
+<li><strong>Inspect and withdraw:</strong> Run
+<code>show firewall ruleset | limit name wireguard_source_access</code> to inspect the
+generated sets, terms, and drop counters. Removing the last list from all
+WireGuard interfaces withdraws the table cleanly.</li>
+<li><strong>Data-plane compatibility:</strong> Mixing <code>interface backend vpp</code> with
+<code>firewall backend kernel</code> (explicit or default) when any WireGuard interface
+carries a list is refused at commit, reload, <code>ze config validate</code>, and
+<code>ze start</code>.</li>
+<li><strong>Inside the daemon only:</strong> The lists are enforced by the daemon's own
+firewall tables, so <code>firewall-wireguard</code> runs as an <code>internal</code> endpoint only.
+<code>ze plugin firewall-wireguard</code>, typed or run by an <code>external</code> block, exits 1
+and prints the <code>internal</code> endpoint to write.</li>
+<li><strong>Health check:</strong> <code>ze doctor</code> runs <code>wireguard-source-access-table</code> and
+reports <code>doctor-wireguard-access-missing</code> if a configured WireGuard list is
+missing its table, chain, term, or set in the kernel.</li>
+</ul>
+<h2 id="caveats-and-security-boundaries">Caveats and Security Boundaries</h2>
+<ul>
+<li><strong>Not a replacement for authentication or TLS:</strong> Source access lists are an
+additional transport gate. They never relax the management exposure guard: a
+non-loopback management listener still requires authentication and TLS where
+mandated. See <a href="../authentication/#remote-management-listener-guard">Authentication</a>.</li>
+<li><strong>UDP source addresses can be forged:</strong> For UDP services (DNS, L2TP, TFTP,
+RADIUS CoA, WireGuard), a source IP check narrows which sources receive
+answers but does not authenticate the sender.</li>
+<li><strong>Reverse proxies and NAT:</strong> The check reads the TCP or UDP socket peer
+address only and never inspects <code>X-Forwarded-For</code> or <code>Forwarded</code> headers.
+Behind a reverse proxy or NAT gateway, every client appears with the proxy's
+or gateway's address.</li>
+<li><strong>Roaming WireGuard peers:</strong> Adding <code>allow-from</code> to a WireGuard interface
+pins peers to those source prefixes; roaming peers whose external address
+changes will be dropped unless their new address is admitted.</li>
+<li><strong>Monitoring:</strong> Socket service refusals are exported per service as
+<code>ze_&lt;service&gt;_source_refused_total{reason="denied"|"not-allowed"}</code> and never
+logged above debug level per packet. See <a href="../monitoring/#service-source-access-refusal-metrics">Monitoring</a>.</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/#address-groups">
+                        <span class="page-sidebar-link-label">Group addresses</span>
+                        <small>Reuse named sets of addresses in policy.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#named-listeners">
+                        <span class="page-sidebar-link-label">Bind a listener</span>
+                        <small>Choose the addresses and ports Ze listens on.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../authentication/#remote-management-listener-guard">
+                        <span class="page-sidebar-link-label">Check listener exposure</span>
+                        <small>Find out why Ze refused to start a listener.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-source-access">
+                        <span class="page-sidebar-link-label">Service Access Lists</span>
+                        <small>Restrict which clients can connect to router services.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-service-source-access-lists">
+                        <span class="page-sidebar-link-label">Service Source Access Lists</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

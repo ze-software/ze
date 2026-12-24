@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>PPPoE Docker Interop Lab - Ze</title>
+        <meta name="description" content="Peer-isolated Docker lab details for Ze PPPoE client interop with accel-ppp." />
+        <meta property="og:title" content="PPPoE Docker Interop Lab - Ze" />
+        <meta property="og:description" content="Peer-isolated Docker lab details for Ze PPPoE client interop with accel-ppp." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="PPPoE Docker Interop Lab - Ze" />
+        <meta name="twitter:description" content="Peer-isolated Docker lab details for Ze PPPoE client interop with accel-ppp." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/labs/pppoe-interop/architecture/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/labs/pppoe-interop/architecture/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-services">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Lab details</span>
+    <h1 id="pppoe-docker-interop-lab">PPPoE Docker Interop Lab</h1>
+    <p>This peer-isolated Docker lab proves both Ze PPPoE roles against independent
+implementations. Ze acts as a client against
+<a href="https://accel-ppp.org/" target="_blank" rel="noopener">accel-ppp</a>, then as an access concentrator against
+<code>pppd</code> with the <code>rp-pppoe</code> plugin.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#overview">Overview</a>
+<ol>
+<li><a href="#two-clients-on-one-native-vlan">Two clients on one native VLAN</a></li>
+</ol></li>
+<li><a href="#layout">Layout</a></li>
+<li><a href="#prerequisites">Prerequisites</a></li>
+<li><a href="#running">Running</a>
+<ol>
+<li><a href="#vpp-mechanism-image">VPP mechanism image</a></li>
+<li><a href="#vpp-mechanism-proof">VPP mechanism proof</a></li>
+<li><a href="#kernel-scenarios">Kernel scenarios</a></li>
+</ol></li>
+<li><a href="#scenarios">Scenarios</a>
+<ol>
+<li><a href="#01-pppoe-chap-ipv4">01-pppoe-chap-ipv4</a></li>
+<li><a href="#02-ze-ac-pppd-client">02-ze-ac-pppd-client</a></li>
+<li><a href="#pppoe-omitted-mru-ze-ac">pppoe-omitted-mru-ze-ac</a></li>
+<li><a href="#pppoe-chap-rechallenge-ze-client">pppoe-chap-rechallenge-ze-client</a></li>
+<li><a href="#pppoe-named-device-reconnect-ze-client">pppoe-named-device-reconnect-ze-client</a></li>
+<li><a href="#pppoe-peer-terminate-ze-ac">pppoe-peer-terminate-ze-ac</a></li>
+<li><a href="#pppoe-chap-only-pap-client">pppoe-chap-only-pap-client</a></li>
+<li><a href="#pppoe-empty-service-name">pppoe-empty-service-name</a></li>
+<li><a href="#pppoe-padr-replay">pppoe-padr-replay</a></li>
+<li><a href="#pppoe-pap-ze-ac">pppoe-pap-ze-ac</a></li>
+<li><a href="#pppoe-pap-ze-client">pppoe-pap-ze-client</a></li>
+<li><a href="#pppoe-ipv6cp-ze-client">pppoe-ipv6cp-ze-client</a></li>
+<li><a href="#pppoe-ipv6cp-rejected-ze-client">pppoe-ipv6cp-rejected-ze-client</a></li>
+<li><a href="#ipv6cp-zero-identifier-and-ipv6cp-missing-option">ipv6cp-zero-identifier and ipv6cp-missing-option</a></li>
+</ol></li>
+<li><a href="#relationship-to-other-evidence">Relationship to other evidence</a></li>
+<li><a href="#configured-ze-with-the-native-vpp-provider">Configured Ze with the native VPP provider</a>
+<ol>
+<li><a href="#a-radius-framed-route-through-a-vpp-session">A RADIUS Framed-Route through a VPP session</a></li>
+<li><a href="#actual-ze-ipv6-service-over-vpp">Actual Ze IPv6 service over VPP</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="overview">Overview</h2>
+<p>Each scenario runs its containers on an isolated bridge because PPPoE uses
+Ethernet discovery and session frames (EtherTypes 0x8863 and 0x8864). No
+container runs privileged: Ze, accel-ppp and the pppd client each hold
+<code>NET_ADMIN</code> and the host's <code>/dev/ppp</code> device, and the discovery sockets use the
+<code>NET_RAW</code> Docker grants by default. The host kernel must provide <code>/dev/ppp</code> and
+the <code>pppoe</code> pppox module, built in or loaded by the host: no container loads a
+kernel module.</p>
+<p>The client scenario requires PADI/PADO/PADR/PADS discovery, LCP, CHAP-MD5,
+IPCP, one kernel device named after the <code>pppoe-client</code> key (<code>pppoe0</code>),
+traffic to the access concentrator, the
+accel-ppp session view, and clean teardown. The access-concentrator scenario
+requires the same discovery and NCP path from an independent pppd trace. It
+also dials a wrong credential and requires CHAP refusal before proving that all
+session state disappeared.</p>
+<h3 id="two-clients-on-one-native-vlan">Two clients on one native VLAN</h3>
+<p><code>pppoe-shared-access-two-clients</code> runs the real Ze daemon and two independent
+pppd clients on VLAN 100. Both clients use the maintained pppd 2.5.5 image,
+with separate credentials, container namespaces, PPP interface names, PID
+files and logs. The checker requires each client's discovery exchange to
+carry its own MAC and admitted session ID, both directions of LCP
+acknowledgment, CHAP success, distinct IPCP addresses, matching kernel PPP
+devices and routes, and traffic bound to each PPP interface in both directions.</p>
+<p>The checker terminates the first client's exact PID from its own pppd PID
+file. It requires that client's daemon row and native PPP interfaces to
+disappear while the second client's original row, assignment and traffic
+remain. It then terminates the second client and requires both sessions to
+be gone while the configured access VLAN remains unchanged. Suite teardown
+owns all three containers and their capture/log files, including failed runs.
+This is a classless fixture foundation; it does not test CoS maps, original
+Snapshot counts, native fences or retirement receipts.</p>
+<p>On macOS, select this scenario through the registered lab route:</p>
+<pre><code class="language-sh">CGO_ENABLED=0 ./le --name session test qemu docker-lab lab 'test deployment docker-pppoe-accel' env 'ZE_PPPOE_INTEROP_SCENARIO=pppoe-shared-access-two-clients' timeout 3600s
+</code></pre>
+<p>This route resolves Ze's own runtime kernel and image and checks their
+identity. Its kernel must provide <code>/dev/ppp</code>, PPPoE and VLAN support; the
+native preflight is mandatory. Explicit <code>kernel</code> and <code>image</code> keywords belong
+to the separate <code>command</code> mode and are refused with <code>lab</code>.</p>
+<h2 id="layout">Layout</h2>
+<pre><code>test/interop-pppoe/
+  Dockerfile.ze        Ze image used in both roles (copies bin/interop-pppoe/ze-linux
+                       that the suite preflight cross-compiles)
+  Dockerfile.accel     accel-ppp access-concentrator image
+  Dockerfile.client    pppd and rp-pppoe client image
+  scenarios/
+    01-pppoe-chap-ipv4/         Ze client, accel-ppp concentrator
+    02-ze-ac-pppd-client/       Ze concentrator, pppd client
+    pppoe-omitted-mru-ze-ac/    Ze concentrator, peer MRU omitted, measured Ze transmit cap
+    pppoe-chap-rechallenge-ze-client/  Ze client, native accel-ppp reauthentication
+    pppoe-named-device-reconnect-ze-client/  Ze client as a CPE: pppoe0, static default, masquerade, reconnect
+    pppoe-peer-terminate-ze-ac/        Ze concentrator, pppd LCP termination without incoming PADT
+    pppoe-chap-only-pap-client/       Ze concentrator, CHAP-only default, PAP-only pppd client
+    pppoe-empty-service-name/  Ze concentrator, pppd client, no service-name configured
+    pppoe-padr-replay/         Ze concentrator, pppd client, max-sessions-per-mac 1
+    ipv6cp-zero-identifier/    Ze concentrator, pppd session, zero IPv6CP identifier replayed
+    ipv6cp-missing-option/     Ze concentrator, pppd client whose IPv6CP request carries no identifier option
+bin/interop-pppoe/
+  ze-linux             the staged daemon, git-ignored and rewritten each run
+internal/le/interoplab/pppoe/
+  pppoe.go             Native images, preflight, selection, and lifecycle
+  scenarios.go         Role-selected container plans and mounts
+  check_client.go      Ze client assertions
+  check_ac.go          Ze access-concentrator assertions
+  check_named_device.go  pppoe-named-device-reconnect-ze-client: device name, route and NAT across a reconnect
+  check_service_name.go  pppoe-empty-service-name: wire-level Service-Name proof
+  check_auth_allow.go    pppoe-chap-only-pap-client: session-correlated policy refusal and resource cleanup
+  check_padr_replay.go   pppoe-padr-replay: wire-level replay and per-MAC cap proof
+  check_ipv6cp.go        ipv6cp-zero-identifier, ipv6cp-missing-option: wire-level
+                         IPv6CP proof, BLOCKED until plan/post-release/features/spec-l2tp-ipv6-subscriber.md
+                         lands (see the file's own header comment)
+</code></pre>
+<p>The Dockerfiles keep their small amount of peer initialisation in the image
+entrypoint command. There are no separate runner or entrypoint scripts.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<p>The native preflight probes <code>/dev/ppp</code> and the <code>pppoe</code> module from a temporary
+container that holds the peers' grants and nothing more. It exits non-zero when
+either is absent, names what is missing, and prints the host command that loads
+it:</p>
+<pre><code>sudo modprobe -a ppp_generic pppoe
+</code></pre>
+<p>Ze's kernel builds both in, so <code>./le test qemu docker-lab</code> needs neither. Setting
+<code>ZE_PPPOE_SKIP_KERNEL_PROBE</code> or <code>ze.pppoe.skip-kernel-probe</code> causes an immediate
+refusal.</p>
+<p>The probe decides whether Docker can carry the proof. Docker Desktop on macOS
+was measured on 2026-08-01 and its Linux VM supplied both requirements on that
+machine. The QEMU action remains available for a host where the probe refuses.</p>
+<p>The client image pins pppd <strong>2.5.5</strong> from the official GitHub tag archive with
+a SHA256 checksum. The archive contains autotools inputs, not <code>configure</code>.
+Upstream <code>autogen.sh</code> generates the build system and runs <code>configure</code> with
+the image's existing installation paths. Build-only autotools dependencies
+do not enter the runtime image. Native runs against pppd 2.5.5 passed
+<code>pppoe-chap-only-pap-client</code>, <code>pppoe-pap-ze-ac</code> and
+<code>02-ze-ac-pppd-client</code> on 2026-11-04. The CHAP-only scenario also failed
+against a rebuilt producer with the old broad authentication default and
+passed again after restoration.</p>
+<h2 id="running">Running</h2>
+<h3 id="vpp-mechanism-image">VPP mechanism image</h3>
+<p><code>./le --name session build vpp run</code> builds the pinned, patched VPP image for
+the PPPoE data-plane mechanism lab. Its recipe and patch provenance live in
+<a href="https://github.com/ze-software/ze/blob/main/third_party/vpp-patches/README.md" target="_blank" rel="noopener"><code>third_party/vpp-patches</code></a>. The
+image includes the <code>af_packet</code>, Linux CP and PPPoE plugins, with one compile
+worker for the small Docker VM. The answer names its immutable image ID.
+The optional <code>variant missing-frame-metadata</code> keyword builds a separate proof
+image that omits parsed metadata; the answer records its variant and immutable
+ID. This counterfactual must fail the same runtime oracle the baseline passes.
+This builds a lab dependency; the existing scenarios below still exercise
+the kernel backend. The complete native mechanism proof passed on 2026-11-16,
+including its separate missing-metadata image.</p>
+<h3 id="vpp-mechanism-proof">VPP mechanism proof</h3>
+<p>The native Phase 0 proof is <code>./le --name session test deployment vpp-pppoe run</code>.
+It starts three separate peers: patched VPP with a scratch control helper,
+pppd 2.5.5 from the existing client image, and an independent IP traffic host.
+The helper opens a PPPoX datagram socket without opening <code>/dev/ppp</code> or
+creating a PPP unit. Its deliberately fixed, unauthenticated LCP/IPCP exchange
+tests the transport mechanism; it is not Ze's subscriber control plane.</p>
+<p>The proof runs plain, named-namespace and VLAN access topologies. It requires
+a VPP session before PADS, reciprocal LCP over the raw socket, IPCP service,
+positive traffic through VPP, a measured 1492-byte session MTU boundary,
+increases in both VPP session packet counters across the controlled ping, and
+RS/DHCPv6 delivery to the control socket. The VPP access MAC is set explicitly
+and checked against the injection destination. The checker waits for pppd's
+actual PPP interface and assigned address, then installs and reads back a
+specific return route through that interface, so the shared Docker Ethernet
+segment cannot carry subscriber replies around VPP.
+VPP omits zero counters from this CLI output, so one small warm-up round trip
+makes both counter rows observable before the separate measured ping burst.
+An IP data frame appearing on the control TAP fails the run. Namespace sockets
+are opened in the LCP namespace and then used after returning to the caller's
+namespace. The VPP container receives the network and namespace grants and
+TUN/vhost devices it needs. Its memlock soft and hard limits are 256 MiB:
+the pinned AF_PACKET driver's one interface locks a 10 MiB RX ring and a
+66 MiB TX ring. This limit retains headroom without an <code>IPC_LOCK</code> grant or
+privileged mode.</p>
+<p>The MTU check keeps the 1492-byte positive packet and 1493-byte refusal.
+It then reads the client's actual PPP MTU and requires more than 1400 bytes.
+Only VPP's session IPv4 MTU is lowered to 1400 and read back. A 1400-byte
+DF packet must pass; a 1401-byte DF packet must fail with ping exit 1 and
+an explicit measured MTU of 1400. The client's larger limit cannot produce
+that boundary. VPP's MTU is restored to 1492 and read back, including after
+failure or cancellation, with the existing bounded command budget.</p>
+<p>Before starting pppd, the checker requires an empty VPP session table and
+records the <code>pppoe-input</code> malformed-length counter. The wire peer sends physically padded IPv6 packets whose
+PPPoE declared length contains only the PPP protocol. A valid discovery frame
+follows as a receive-path barrier. The malformed packets must not reach the
+control TAP. After the barrier the session table must remain empty, and the
+same receiving-node counter must increase by at least two. A stale count,
+another node's matching description or an unreadable CLI answer fails.
+This check runs before the
+optional <code>test pppoe frame-bounds</code> buffer test, so an original image fails on
+its packet behavior rather than simply lacking the new test command.</p>
+<p>The unchanged 31 parser cases are followed by <code>test pppoe receive-bounds</code>.
+That separate command submits real graph frames to exercise scalar input,
+both paired input lanes and control dispatch. It checks native drops, counter
+increments, initialized trace metadata and unchanged session allocation. Only
+the complete answer <code>PPPoE receive bounds: 4 paths passed</code> permits dialing.
+These checks passed in all three native topologies on 2026-11-16.</p>
+<p>Discovery diagnostics capture at most 32 packets for at most 60 seconds on
+the VPP peer, after confirming tcpdump has started. Failure evidence includes
+its text output and the helper's first sixteen received/sent discovery
+envelopes. The suite removes the container and capture on every cleanup path.
+The scratch helper retries interrupted socket calls within its existing
+context; blocking reads and writes each have one-second socket timeouts.
+The VLAN topology creates an LCP pair for the data subinterface as well as
+its parent, then maps the actual CP child returned by <code>show lcp</code>. Creating
+only a Linux VLAN device leaves VPP without the matching control-side VLAN
+interface and drops returning discovery before PPPoE dispatch.</p>
+<p><code>run image sha256:&lt;complete-image-id&gt;</code> selects a prebuilt immutable VPP image
+for that counterfactual while preparing the helper and independent client
+from the current source. The normal run builds the canonical patched recipe.
+Every action probes Docker, freshly stages its Ze/helper binaries and checks
+the Docker host's runtime kernel before building its first source image. This
+also applies to the combined proof's retained baseline, standalone binding and
+metadata images, and the client image built beside a supplied VPP image.
+An unsuitable host therefore refuses before the VPP source compilation starts.</p>
+<p>The proof's Docker host must run Ze's kernel. The existing QEMU carrier boots
+Ze's Docker-host appliance and forwards its Docker socket to this native lab:</p>
+<pre><code class="language-text">./le --name session test qemu docker-lab \
+  lab "test deployment vpp-pppoe run" timeout 3600s
+</code></pre>
+<p>The <code>lab</code> branch selects and validates the appliance's own runtime kernel.
+The separate <code>command</code>/<code>harness</code> branch starts no Docker daemon and is not this
+carrier. Source image compilation on Colima establishes artifact buildability;
+it does not establish these kernel-dependent packet results. This proof is
+manually invoked while the post-release feature is developed. On 2026-11-16,
+plain, named-namespace and VLAN access all passed on baseline image
+<code>sha256:a0aac6ad351b37311384caa5fab112630d3a733875777faffc5689a61a6085bc</code>.
+This uses the scratch control helper, not Ze's subscriber authentication and
+session provider.</p>
+<p>On failure, the shared suite captures bounded tails of VPP's startup/runtime
+logs, the control helper's launch log and error/state markers, and pppd's log
+before removing the containers and
+temporary files. A failed Docker or permission probe of the error marker stays
+an error; only a completed missing-file answer permits reading the state.
+Each control helper VPP CLI command has the same 30-second budget as a
+mechanism readiness query, including cleanup after the parent is canceled.
+Image release failures are reported alongside the original setup or staging
+refusal and any earlier cleanup errors.</p>
+<p>The manually invoked <code>proof</code> action runs that entire positive mechanism,
+then starts one separate VPP peer using its exact immutable image to run the
+control-binding API regression described below. Only after both pass does it
+build the <code>missing-frame-metadata</code> variant on the same Docker daemon. Its late
+Docker layer reuses the completed positive compilation. Run all three stages
+under one Ze-kernel guest with:</p>
+<pre><code class="language-text">./le --name session test qemu docker-lab \
+  lab "test deployment vpp-pppoe proof" timeout 3600s
+</code></pre>
+<p>The final stage starts a separate VPP peer without a PPP client or control
+helper. It reads back <code>/usr/share/doc/vpp/proof-variant</code>, then requires the
+buffer test to answer <code>empty PADT: wrong session ID 0, expected 17</code>. Pinned
+<code>vppctl</code> returns zero for CLI assertion errors, so the exact diagnostic proves
+the intended failure; a process error, missing command, different assertion or
+31-case success marker fails the proof. The result records each stage's image
+identity, variant and outcome. A failed baseline or binding regression stops
+before the counterfactual runs. The binding stage follows all three mechanism
+topologies, preserving the malformed-wire-first check against an old receiver
+that does not provide the optional binding command.</p>
+<p>The isolated parser step has a 90-second bound and each CLI query has a
+30-second bound. The shared suite removes its peer before the image lease is
+released and task scratch is removed; image cleanup remains bounded after
+cancellation. The combined proof passed on 2026-11-16: three baseline
+topologies, same-image binding/ownership checks, and the exact metadata
+assertion from image
+<code>sha256:92da1e02c179f5731d3a6fbe9010333f50fe17bafc419252b589ab298f1d04d0</code>.
+Its Ze-kernel guest reported check, command and lab exits of zero, stopped the
+VM and left nothing behind. Product-provider and ownership-discrimination
+tests remain separate.</p>
+<p>The manually invoked <code>bindings</code> action runs the normal baseline VPP image
+alone and executes <code>test pppoe cp-binding</code>, followed by <code>test pppoe ownership</code>.
+The first command exercises the C map API with
+software and hardware interface indices that differ, invalid, absent and
+mismatched deletions, preservation of unrelated bindings, and exact-pair
+removal. Run it through the same Ze-kernel carrier:</p>
+<pre><code class="language-text">./le --name session test qemu docker-lab lab "test deployment vpp-pppoe bindings" timeout 3600s
+</code></pre>
+<p>The checker reads back the <code>baseline</code> variant and accepts only a completed
+CLI call whose complete answer is <code>PPPoE cp binding: 10 cases passed</code>, with
+no error output. In particular, <code>unmapped deletion was accepted</code> is a failed
+API regression even though pinned <code>vppctl</code> exits zero for that assertion.
+The report preserves the C assertion text; an unknown command, process error
+or transport failure cannot count as a pass. This uses no deliberately broken
+image and adds no proof variant. On 2026-11-15 the unchanged regression failed
+with <code>unmapped deletion was accepted</code> before the separate producer repair,
+then passed all ten cases with that repair in the same Ze-kernel Docker guest.
+This establishes the binding API behavior; the packet mechanism proof is
+separate. The checker then requires the complete answer
+<code>PPPoE ownership: 55 cases passed</code>, with no error output, from the same isolated
+VPP instance. This second command exercises process, session and policer object
+tokens, guarded interface, route, gate and policer mutations, and index reuse.
+It includes a stock IPv6 session whose FIB index has no corresponding IPv4
+table. Foreign sessions remain present with their actual owner token; their
+undecidable table ID is <code>~0</code> rather than an IPv4 lookup. A missing command,
+the earlier 30- or 31-case answer, an assertion or cleanup error refuses the
+stage. On 2026-11-16, both complete answers passed in the current Ze-kernel
+guest on image
+<code>sha256:a017bfa233b228b5e486a2ec74fc7a2c5d52c7cf078af66dead01e36139d4d06</code>.
+The preceding ownership run exposed an IPv4 route left after withdrawal.
+Preserving the requested path before native normalization repaired that failure
+while retaining the assertion. Ownership discrimination and the full packet
+mechanism proof remain separate checks.</p>
+<p>This action shares the isolated parser step's fresh staged Ze, runtime-kernel
+validation, 90-second scenario bound and bounded cleanup. The standalone
+action builds one image lease and removes its peer before releasing that
+lease and scratch; the shared image cache tag is preserved. Inside <code>proof</code>,
+the binding stage reuses the completed baseline's immutable image directly,
+without rebuilding it or acquiring a second build lease. The combined proof
+owns the baseline's single build lease across the full mechanism, binding and
+metadata stages. It releases that lease only after the last reached stage has
+removed its peers, including on failure or cancellation. Moving the shared
+cache tag during another build cannot remove this retained baseline image.</p>
+<h3 id="kernel-scenarios">Kernel scenarios</h3>
+<pre><code>./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=01-pppoe-chap-ipv4 ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=02-ze-ac-pppd-client ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-empty-service-name ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-padr-replay ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=ipv6cp-zero-identifier ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=ipv6cp-missing-option ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-pap-ze-ac ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-pap-ze-client ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-chap-rechallenge-ze-client ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-named-device-reconnect-ze-client ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-peer-terminate-ze-ac ./le test deployment docker-pppoe-accel
+ZE_PPPOE_INTEROP_SCENARIO=pppoe-chap-only-pap-client ./le --name session test deployment docker-pppoe-accel
+</code></pre>
+<p><code>01-pppoe-chap-ipv4</code> and <code>02-ze-ac-pppd-client</code> predate the naming rule and keep
+their numeric prefixes. A scenario added since carries none:
+<code>interoplab.Discover</code> and <code>ZE_PPPOE_INTEROP_SCENARIO</code> both match a scenario by
+its directory name, and a number is a reservation a later scenario can take, or
+a hole nothing tells apart from one (<code>ai/rules/interop-and-goal-validation.md</code>).</p>
+<p>A run with no selector leaves out <code>ipv6cp-zero-identifier</code> and
+<code>ipv6cp-missing-option</code>, and prints one <code>LEFT OUT</code> line for each that names the
+spec it waits for. They prove subscriber IPv6, which Ze does not have yet, so
+they can only fail. Selecting one by name still runs it.</p>
+<p><code>NO_BUILD</code> skips image builds, <code>SESSION_TIMEOUT</code> changes the default 90-second
+scenario bound, and <code>ZE_PPPOE_INTEROP_SUFFIX</code> provides parallel-run isolation.</p>
+<p>The QEMU proof for Ze as a client against accel-ppp is:</p>
+<pre><code>./le test qemu run kernel tmp/kernel/build/vmlinuz \
+  packages "iproute2 iputils accel-ppp ppp kmod" \
+  command "./le test qemu pppoe-accel"
+</code></pre>
+<p>The host <code>qemu run</code> action boots the runtime kernel and installs the guest
+packages. The guest <code>pppoe-accel</code> action then runs Ze and accel-ppp in
+two network namespaces joined by a veth. Invoking the guest action on the
+host does not boot a VM. This proof covers the client role only. The Docker
+suite carries both roles.</p>
+<h2 id="scenarios">Scenarios</h2>
+<h3 id="01-pppoe-chap-ipv4">01-pppoe-chap-ipv4</h3>
+<p>Ze authenticates as <code>alice</code> with CHAP-MD5. IPCP assigns <code>10.11.0.2</code> with
+<code>10.11.0.1</code> as its peer. The checker requires one Ze PPP device, <code>pppoe0</code>, with that
+point-to-point address, a route through it, ICMP to the peer, an accel-ppp
+session for <code>alice</code>, and removal of that session after Ze stops.</p>
+<p>accel-ppp's <code>[dns]</code> section offers <code>192.0.2.53</code> and <code>192.0.2.54</code>, which it
+Naks into Ze's IPCP request. While the session is up, and before it stops Ze,
+the checker requires Ze's <code>/tmp/resolv.conf</code> to list them in that order after
+the generated header. It then runs <code>show interface pppoe-client</code> through Ze's
+REST execute endpoint (enabled in the scenario's <code>ze.conf</code> on <code>127.0.0.1:9099</code>,
+so the <code>curl</code> runs inside the Ze container) and requires <code>pppoe0</code>'s
+<code>dns-servers</code> to be <code>["192.0.2.53", "192.0.2.54"]</code>. It reads the raw JSON, so
+an absent key or a <code>null</code> is refused. <code>pppoe-ipcp-dns-rejected-ze-client</code> runs
+the same checks against an accel-ppp that Rejects both DNS options, so the
+session leases no server and <code>dns-servers</code> must be an empty list. With no lease
+listing a server and no configured <code>name-server</code>, Ze has no servers to write, so
+the checker requires Ze's <code>/tmp/resolv.conf</code> to be absent (or header-only if
+previously written).</p>
+<p>The checker also reads accel-ppp's verbose trace and requires, in order, its
+LCP Configure-Request with <code>&lt;auth CHAP-md5&gt;</code>, Ze's Configure-Ack carrying that
+option, a CHAP Challenge, Ze's Response naming <code>alice</code>, and a CHAP Success.
+A PAP exchange is refused even if IPCP and ping succeed. The shared session
+checks remain the same for the PAP scenario; each scenario checks its own
+authentication evidence.</p>
+<p>These spellings come from accel-ppp 1.14.0's
+<a href="https://github.com/accel-ppp/accel-ppp/blob/1.14.0/accel-pppd/ppp/ppp_lcp.c" target="_blank" rel="noopener"><code>ppp_lcp.c</code></a>,
+<a href="https://github.com/accel-ppp/accel-ppp/blob/1.14.0/accel-pppd/ppp/ppp_auth.c" target="_blank" rel="noopener"><code>auth_print</code></a>,
+and <a href="https://github.com/accel-ppp/accel-ppp/blob/1.14.0/accel-pppd/auth/auth_chap_md5.c" target="_blank" rel="noopener">CHAP-MD5 handler</a>,
+not from Ze's configured method. Both client fixtures set <code>[log] copy=1</code>:
+accel-ppp's
+<a href="https://github.com/accel-ppp/accel-ppp/blob/1.14.0/accel-pppd/logs/log_file.c" target="_blank" rel="noopener"><code>general_log</code></a>
+otherwise discards session messages from the general log exposed by Docker.</p>
+<h3 id="02-ze-ac-pppd-client">02-ze-ac-pppd-client</h3>
+<p>The independent pppd client requests service <code>internet</code>, authenticates as
+<code>alice</code>, negotiates IPCP, and pings Ze through its PPP interface. The checker
+reads pppd's discovery, bidirectional LCP, CHAP, and IPCP trace and compares it
+with Ze's REST session table. It then requires PADT and empty state before
+repeating the dial with <code>wrong-secret</code>; the second trace must reach CHAP and
+receive a refusal without creating a session.</p>
+<h3 id="pppoe-omitted-mru-ze-ac">pppoe-omitted-mru-ze-ac</h3>
+<p>The real pppd client omits its MRU option. The checker correlates its decoded
+Configure-Request with Ze's matching Configure-Ack and requires reciprocal
+LCP acknowledgment, CHAP success and assigned IPv4 service. It measures Ze's
+own <code>pppN</code> interface with <code>ip -j link show</code> and requires MTU 1492. A client
+interface capped at 1492 cannot substitute for this Ze-side measurement.
+Both peers must send traffic through the session, followed by PADT, empty
+session tables and release of Ze's kernel PPP resources.</p>
+<p>The checker appends pppd's <code>default-mru</code> option to the normal typed dial.
+In pinned pppd 2.5.5, <code>lcp_addci</code> omits MRU when <code>neg_mru</code> is false.
+The PPPoE plugin otherwise lowers the requested MRU to 1492 for a normal
+Ethernet link, so leaving out a command-line <code>mru</code> value alone does not
+exercise omission. <code>default-mru</code> also refuses Ze's initial MRU option;
+successful replacement negotiation remains part of this proof. The test
+retains pppd's full trace and Ze's measured link JSON in the native job log.</p>
+<p>Run <code>ZE_PPPOE_INTEROP_SCENARIO=pppoe-omitted-mru-ze-ac ./le --name session test deployment docker-pppoe-accel</code>.
+The scenario is authored; a passing run and rebuilt defective-artifact
+discrimination must be recorded before its behavior is claimed as proved.</p>
+<h3 id="pppoe-chap-rechallenge-ze-client">pppoe-chap-rechallenge-ze-client</h3>
+<p>After IPCP traffic succeeds, the checker observes two native accel-ppp CHAP
+reauthentication exchanges. It checks each Response's Identifier, CHAP-MD5
+digest and username, and each corresponding Success. The kernel PPPoE session,
+PPP interface, address and route must remain unchanged, and traffic must still
+cross the session. This separates network-phase CHAP from initial login.</p>
+<h3 id="pppoe-named-device-reconnect-ze-client">pppoe-named-device-reconnect-ze-client</h3>
+<p>Ze runs the home CPE configuration the guides show. The <code>pppoe-client pppoe0</code>
+entry sets <code>no-default-route</code>, a static route <code>0.0.0.0/0</code> has
+<code>next { interface pppoe0 }</code>, and a NAT postrouting term masquerades
+<code>output-interface "pppoe0"</code>. A dummy <code>lan0</code> at <code>198.51.100.1/24</code> stands in for
+the LAN. The scenario's plan deletes the default route Docker gives the Ze
+container through <code>eth0</code>, in the container's start wrapper before it runs ze
+(<code>namedDevicePlan</code>, a <code>Prestart</code>). A CPE has no such route, and at metric 0 it
+would collide with fib-kernel's add of the static default. The deletion used to
+run in the checker, after the containers started, and ze had <code>pppoe0</code> up within
+a second, so the evidence nightly of 2026-12-07 lost that race. The checker
+first requires that no default route through <code>eth0</code> remains in Ze's container,
+and stops if one does. It also adds <code>192.0.2.1</code> to accel-ppp's loopback: only
+the static default covers that address on Ze's side.</p>
+<p>On the first session the checker requires:</p>
+<ul>
+<li><code>pppoe0</code> as the only PPP device in Ze's container, so no <code>pppN</code> comes from
+the client</li>
+<li>its IPCP address</li>
+<li>the default route at protocol 250 (fib-kernel) through <code>pppoe0</code></li>
+<li><code>ip route get 192.0.2.1</code> through <code>pppoe0</code></li>
+<li>a ping from <code>198.51.100.1</code> to <code>192.0.2.1</code> that is answered, which needs the
+masquerade, because accel-ppp holds no route back to <code>198.51.100.0/24</code></li>
+<li>a higher packet count on the masquerade rule's counter, read with
+<code>nft list chain ip ze_cpenat postrouting</code></li>
+</ul>
+<p>The checker then runs <code>accel-cmd terminate username alice</code>. In accel-ppp,
+<code>terminate_exec2</code> (<code>accel-pppd/cli/std_cmd.c</code>) matches the session by
+username and calls <code>ap_session_terminate</code>, and the PPPoE <code>disconnect</code> sends
+PADT. The checker waits for a new <code>pppoe0</code> with another ifindex. It then
+requires the same evidence again: the default route back through the new
+device with no reload, the masqueraded ping, and a higher counter. The second
+session's address is <code>10.11.0.3</code>, because accel-ppp's pool hands out the head
+of its free list (<code>get_ip</code> in <code>accel-pppd/extra/ippool.c</code>) and <code>put_ip</code> returns
+<code>10.11.0.2</code> to the tail.</p>
+<p>The accel-ppp functions were read at <code>06f64b1</code> of the upstream tree. The lab
+runs Alpine's 1.14.0 package.</p>
+<p>The scenario passed on 2026-11-08 (<code>pppoe-named-device-reconnect-ze-client: pass (9s)</code>) on the unbroken tree, and it discriminates. Two rebuilt defective
+producers each turned it red on the same day:</p>
+<table>
+<thead>
+<tr>
+<th>Break</th>
+<th>Red</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pppoeclient.Dialer.Dial</code> passes <code>""</code> instead of <code>cfg.Name</code> to <code>ppp.DevPPPSetup</code>, so the kernel names the unit <code>pppN</code></td>
+<td><code>first session: wait for PPP device pppoe0 in ze timed out</code></td>
+</tr>
+<tr>
+<td>static's link watch hears the device's first up and its loss, then drops every later event. <span class="ev-src"><span class="ev-ref"><code>internal/plugins/static/link.go</code></span></span></td>
+<td><code>session after accel-ppp terminated the first (ifindex 11): the static default route did not reach the kernel through pppoe0</code></td>
+</tr>
+</tbody>
+</table>
+<p>The second red is the reconnect half of the claim: the route came back only
+because static heard <code>pppoe0</code> return.</p>
+<h3 id="pppoe-peer-terminate-ze-ac">pppoe-peer-terminate-ze-ac</h3>
+<p>The checker first establishes authenticated traffic with pppd. It then filters
+only pppd's outgoing PADT and asks pppd to terminate. Capture at Ze must show the
+peer's LCP Terminate-Request, the matching Ze Terminate-Ack, and Ze's own PADT
+after the Restart timer. No client PADT may reach Ze. The checker records Ze's
+live PPP interface before termination, then requires the REST session and both
+peers' PPP interfaces to disappear. Ze's <code>/proc/net/pppoe</code> must retain only its
+header, independently proving kernel session cleanup. The filter requires the
+host's <code>clsact</code>, <code>u32</code>, <code>mirred</code> and <code>dummy</code> support and fails closed if
+installation fails. It redirects only PADT into a dummy interface owned by the
+client container; removing that container removes the sink too. Redirect consumes
+the matched frame rather than mirroring it, and the dummy driver frees it without
+transmission. These facilities already ship for Ze's interface and mirroring
+features, so this fault injection needs no test-only <code>gact</code> kernel requirement.</p>
+<p>The action semantics come from iproute2's
+<a href="https://github.com/iproute2/iproute2/blob/main/tc/m_mirred.c" target="_blank" rel="noopener"><code>parse_direction</code></a>
+and Linux's
+<a href="https://github.com/torvalds/linux/blob/master/net/sched/act_mirred.c" target="_blank" rel="noopener"><code>tcf_mirred_to_dev</code></a>
+and <a href="https://github.com/torvalds/linux/blob/master/drivers/net/dummy.c" target="_blank" rel="noopener"><code>dummy_xmit</code></a>.</p>
+<h3 id="pppoe-chap-only-pap-client">pppoe-chap-only-pap-client</h3>
+<p>Ze's AC has neither <code>auth-method</code> nor <code>authentication-allow</code> configured, so
+its effective policy is CHAP-MD5 only. The real pppd client refuses CHAP,
+EAP and both MS-CHAP variants, leaving PAP as its only acceptable method.
+The fixture supplies valid credentials and an address pool: an accidental
+PAP downgrade cannot hide behind a credential or address-allocation failure.</p>
+<p>Before dialing, the checker waits for tcpdump's capture-activation marker at
+Ze. It requires Ze's successful PADS, its CHAP-MD5 Configure-Request, the
+client's matching-Identifier PAP Configure-Nak, Ze's LCP Terminate-Request,
+and exactly one <strong>Ze-originated</strong> PADT, all on the PADS session ID and the
+same Ethernet endpoints. A client PADT cannot substitute for Ze's PADT.
+No PAP or other authentication/NCP traffic may appear, and a client
+Configure-Ack that could let Ze's LCP reach Opened is refused. The checker
+also reads pppd's own Configure-Nak and Terminate-Request trace, and requires
+Ze's refusal record to name the PAP suggestion and the CHAP-only allow-list.</p>
+<p>The checker does not kill pppd or sleep for a guessed teardown interval.
+It waits for the dial to exit, Ze's REST session table to empty, both peers'
+PPP interfaces to disappear, and Ze's <code>/proc/net/pppoe</code> to retain only its
+header. Capture remains active through those observations; the final flushed
+capture is judged again so duplicate Ze PADTs count.</p>
+<p>The independent peer behavior comes from pppd 2.5.5's
+<a href="https://github.com/ppp-project/ppp/blob/v2.5.5/pppd/lcp.c" target="_blank" rel="noopener"><code>lcp_reqci</code></a>,
+which Naks refused CHAP with PAP when EAP is refused, and
+<a href="https://github.com/ppp-project/ppp/blob/v2.5.5/pppd/fsm.c" target="_blank" rel="noopener"><code>fsm_rtermreq</code></a>,
+which acknowledges termination before Opened but keeps negotiating until
+Ze's lower-layer teardown. This negative scenario complements, rather than
+changes, the explicit <code>auth-method pap</code> success proof below.</p>
+<h3 id="pppoe-empty-service-name">pppoe-empty-service-name</h3>
+<p>Ze's AC carries no <code>service-name</code> leaf. The independent pppd client dials with
+no requested service (RFC 2516 Section 5.1's "any service is acceptable"). The
+checker captures the discovery exchange on the wire (tcpdump inside the client
+container, decoded with <code>internal/core/pcap</code> and
+<code>internal/component/l2tp/pppoe.ParseDiscovery</code>) and requires exactly one
+Service-Name tag on the PADO and exactly one on the PADS, alongside the same
+LCP/CHAP/IPCP proof <code>02-ze-ac-pppd-client</code> performs. A session coming up is not
+enough evidence here: the unit tests already pin <code>BuildPADO</code>/<code>BuildPADS</code> always
+writing one tag, so this scenario's job is proving a real peer reads the same
+bytes off Ze's own wire, not proving the encoder again.</p>
+<h3 id="pppoe-padr-replay">pppoe-padr-replay</h3>
+<p>Ze's AC carries <code>max-sessions-per-mac 1</code>. The checker dials one session with the
+independent pppd client, waits until it is live in PPP, then replays the exact
+captured PADR frame from inside the client container with <code>tcpreplay</code>
+(<code>interoplab.SendFrameInContainer</code>, the one frame sender every lab uses, the BGP
+lab's IS-IS purge injector included). The send runs in the container because an
+unprivileged checker cannot enter a rootful Docker container's network
+namespace. It requires the PADS that replay provokes to
+carry the SAME session id, never a second one. It then dials a second,
+genuinely independent session from the same MAC and requires the PADS it
+provokes to carry session id <code>0x0000</code> and an AC-System-Error tag, read off the
+captured frame -- a session count that stayed at one is not enough evidence on
+its own for either claim (<code>ai/rules/interop-and-goal-validation.md</code>, "Prove a
+scenario discriminates"). The first dial's pppd is still running during the
+second dial and owns the session the cap counts, so the second pppd carries
+<code>ipparam ze-over-cap-dial</code> and the checker stops only that one (<code>pkill -f</code>).
+Ze's table must still list the first session afterwards.
+<code>TestOverCapDialCleanupSparesTheLiveSession</code> reproduces the failure a stop of
+every pppd caused. <code>spec-pppoe-padr-replay-allocates-unbounded-sessions</code>.</p>
+<h3 id="pppoe-pap-ze-ac">pppoe-pap-ze-ac</h3>
+<p>Ze's AC carries <code>auth-method pap</code>, and pppd dials with <code>refuse-chap</code>, so PAP is
+the only method both ends accept. The checker requires pppd's trace to show
+Ze's Configure-Request demanding <code>&lt;auth pap&gt;</code>, the client's named
+Authenticate-Request and Ze's Authenticate-Ack, with no CHAP anywhere, then
+IPCP, ICMP to Ze, and PADT teardown. It captures the session-stage frames
+(0x8864) on the client's wire and requires exactly one Authenticate-Request and
+one Authenticate-Ack carrying the same Identifier, both on the PPPoE SESSION_ID
+Ze's REST table reports.</p>
+<p>It then resends that captured Authenticate-Request from inside the client
+container with <code>tcpreplay</code>, after IPCP has opened, with its Identifier advanced
+by one, because a peer retransmitting MUST change it (RFC 1334 Section 2.2.1:
+"The Identifier field MUST be changed each time an Authenticate-Request packet
+is issued"). It requires Ze to put exactly one Authenticate-Ack and no Nak on
+the wire, on the same SESSION_ID, carrying the new Identifier (Section 2.2.2:
+"The Identifier field MUST be copied from the Identifier field of the
+Authenticate-Request which caused this reply"), so a cached Ack resent with the
+old Identifier fails. Afterwards Ze's REST table must still list that one
+session, under the same SESSION_ID, and the client must still hold one PPP
+interface. That is RFC 1334 Section 2.2.1: "the authenticator MUST allow
+repeated Authenticate-Request packets after completing the Authentication
+phase", answered with the same Code (<code>internal/component/l2tp/ppp/pap.go</code>,
+<code>reanswerPAP</code>). <code>TestCheckPAPReanswerJudgesTheReply</code> drives the same judgement
+over scripted replies.
+<code>spec-ppp-pap-reanswer-after-auth</code>.</p>
+<h3 id="pppoe-pap-ze-client">pppoe-pap-ze-client</h3>
+<p>Ze dials accel-ppp as in <code>01-pppoe-chap-ipv4</code>, but accel-ppp loads <code>auth_pap</code>
+and no CHAP module, so the session comes up only if Ze's client authenticates
+with PAP (<code>internal/component/l2tp/pppoeclient/session.go</code>, <code>runClientAuth</code>).
+The checker runs the shared session proof (link, address, route, accel-ppp
+session, ICMP, removal after Ze stops), then reads accel-ppp's own
+trace and requires <code>recv [PAP AuthReq</code> and <code>send [PAP AuthAck</code>, with no CHAP.
+The lab cannot lose a frame on demand, so the retry itself stays proven by the
+discriminated unit tests in <code>pppoeclient</code>; this scenario proves the PAP path
+interoperates. <code>spec-pppoe-client-pap-retry</code>.</p>
+<h3 id="pppoe-ipv6cp-ze-client">pppoe-ipv6cp-ze-client</h3>
+<p>Ze dials accel-ppp with <code>ipv6 enabled true</code>, <code>accept-ra 2</code>, <code>autoconf true</code>
+and <code>forwarding true</code> on its <code>pppoe-client</code>. accel-ppp runs <code>ipv6=prefer</code>,
+so the session starts only once IPv6CP opened. Its own identifier is
+<code>0:0:0:1</code>, and <code>ipv6-peer-intf-id=0:0:0:5a</code> with
+<code>ipv6-accept-peer-intf-id=0</code> makes it Nak any other identifier the client
+offers with <code>0:0:0:5a</code> (<code>ipaddr_recv_conf_req</code> in accel-ppp's
+<code>ppp/ipv6cp_opt_intfid.c</code>). Ze starts from its source MAC's EUI-64, so the
+Nak is always exercised. <code>ipv6pool</code> hands the session the first /64 of
+<code>2001:db8:100::/56</code>, and <code>ipv6_nd</code> advertises it with the autonomous flag.</p>
+<p>The checker reads accel-ppp's own trace for, in order: Ze's Configure-Request
+with one non-zero Interface-Identifier and no other option, accel-ppp's
+Configure-Nak of that request suggesting <code>0:0:0:5a</code>, Ze's next request
+carrying exactly <code>0:0:0:5a</code> (RFC 5072 Section 4.1), and accel-ppp's
+Configure-Ack of it, plus Ze's Configure-Ack of accel-ppp's own request.
+In Ze's container it then requires the device to be <code>pppoe0</code>, <code>fe80::5a/64</code>
+on it, <code>accept_ra</code> 2 and <code>forwarding</code> 1 on it, a default route via <code>fe80::1</code>
+(accel-ppp's link-local) through it, a global address SLAAC formed in
+<code>2001:db8:100::/64</code>, and an IPv6 ping to <code>fe80::1</code> across the session. The
+IPv4 session proof of <code>01-pppoe-chap-ipv4</code> follows.</p>
+<h3 id="pppoe-ipv6cp-rejected-ze-client">pppoe-ipv6cp-rejected-ze-client</h3>
+<p>The same Ze client against an accel-ppp with <code>ipv6=deny</code>, which answers every
+IPv6CP packet with an LCP Protocol-Reject (<code>ipv6cp_recv</code> in accel-ppp's
+<code>ppp/ppp_ipv6cp.c</code>). The checker waits for that reject, pings the IPv4
+gateway five times (longer than Ze's 3-second IPv6CP Restart timer), then
+requires from accel-ppp's trace exactly one Protocol-Reject of IPv6CP, so the
+client stopped sending it (RFC 1661 Section 5.7), no LCP Terminate-Request
+either way, and exactly one CHAP success, so there was no second session.
+<code>pppoe0</code> must hold no link-local address. The IPv4 session proof follows
+(RFC 7084 WLL-3).</p>
+<p>Both scenarios carry an <code>ipv6-session</code> file. Its presence makes the lab set
+<code>net.ipv6.conf.default.disable_ipv6=0</code> in both containers, so the PPP devices
+they create at run time keep IPv6, and run Ze under the lab's net-sysctl
+grant, because the client writes its session device's sysctls each time a
+session creates it (<code>scenarios.go</code>, <code>ipv6SessionScenario</code>). accel-ppp has no
+command that closes IPv6CP alone, and once IPv6CP has opened accel-ppp ends
+the whole session when it closes (<code>ipv6cp_layer_finished</code>), so an IPv6CP
+close under a live IPCP stays proven by the <code>pppoeclient</code> unit tests.</p>
+<h3 id="ipv6cp-zero-identifier-and-ipv6cp-missing-option">ipv6cp-zero-identifier and ipv6cp-missing-option</h3>
+<p>Written and registered against RFC 5072 Section 4.1's zero-identifier Nak
+and its missing-option one-shot Nak, driven by a real pppd client and
+read off the wire (<code>check_ipv6cp.go</code>), the same shape <code>pppoe-padr-replay</code>
+established. pppd cannot be made to send either request: its <code>ipv6</code>
+option refuses the zero identifier ("Illegal interface identifier (local)",
+<code>setifaceid</code> in pppd's <code>ipv6cp.c</code>), and it always sends the option. So both
+checkers capture pppd's own IPv6CP Configure-Request and replay rebuilt
+copies of it: the zero-identifier checker sends the zero value, then the
+value Ze's Configure-Nak suggested, and wants a Configure-Nak and then a
+Configure-Ack from Ze's MAC. <strong>Neither can pass today.</strong> <code>poolPlugin.handle</code>
+(<code>internal/component/l2tp/plugins/pool/register.go</code>) answers every
+<code>EventIPRequest</code> whose family is not IPv4 with <code>Accept: false</code>, and
+<code>runNCPPhase</code> (<code>internal/component/l2tp/ppp/ncp.go</code>) reads that decline
+before the session reads a single client frame, so Ze's IPv6CP FSM never
+starts, on any configuration. Both scenarios use the pinned pppd peer: this
+lab's client image carries pppd and rp-pppoe, and accel-ppp-as-client is not a
+role its images support. Both checkers return a citing error at the first
+missing wire evidence rather than passing vacuously.
+<code>plan/post-release/features/spec-l2tp-ipv6-subscriber.md</code> is what switches them on.</p>
+<h2 id="relationship-to-other-evidence">Relationship to other evidence</h2>
+<table>
+<thead>
+<tr>
+<th>Evidence</th>
+<th>Ze role</th>
+<th>Independent peer</th>
+<th>Kernel PPPoE</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>test/pppoe/pppoe-basic.ci</code></span></span></td>
+<td>Access concentrator</td>
+<td>Functional fixture</td>
+<td>No</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>test/pppoe/pppoe-vlan.ci</code></span></span></td>
+<td>Access concentrator on VLAN</td>
+<td>Functional fixture</td>
+<td>No</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>test/pppoe/pppoe-service-name.ci</code></span></span></td>
+<td>Access concentrator</td>
+<td>Functional fixture</td>
+<td>No (<code>option=netns-link</code>, <code>./le test qemu pppoe</code>)</td>
+</tr>
+<tr>
+<td><code>./le test deployment docker-pppoe-accel</code></td>
+<td>Client and access concentrator</td>
+<td>accel-ppp and pppd</td>
+<td>Host kernel</td>
+</tr>
+<tr>
+<td><code>./le test qemu pppoe-accel</code></td>
+<td>Client</td>
+<td>accel-ppp</td>
+<td>Runtime kernel</td>
+</tr>
+</tbody>
+</table>
+<h2 id="configured-ze-with-the-native-vpp-provider">Configured Ze with the native VPP provider</h2>
+<p>The separate <code>product</code> action runs the staged Ze daemon as the access
+concentrator. It uses the existing VPP source image, independent pppd 2.5.5
+image, Docker Suite and Ze-kernel carrier. The VPP peer runs Ze and holds the
+actual VPP API/statistics sockets. No API proxy, scratch PPP server or
+replacement daemon answers for either process.</p>
+<pre><code class="language-text">./le --name session test qemu docker-lab \
+  lab "test deployment vpp-pppoe product" timeout 3600s
+</code></pre>
+<p>For a source counterfactual using an already built native VPP image, the
+optional <code>image</code> keyword accepts its complete immutable <code>sha256:</code> identity:</p>
+<pre><code class="language-text">./le --name session test deployment vpp-pppoe product image sha256:&lt;complete-image-ID&gt;
+</code></pre>
+<p>That direct form requires the already selected Docker daemon to run Ze's
+kernel. Both routes refuse an unsuitable Docker host before they build an
+image. Both routes also stage the daemon and le helper from current source.</p>
+<p>The checker writes the daemon's configuration to the scenario's evidence
+directory, <code>/evidence/product.conf</code> in the VPP peer, so a failed run leaves it
+to read. Ze opens its config store beside the configuration it starts on and
+refuses a store another uid owns. Under <code>test qemu docker-lab</code> the evidence
+directory reaches the container through the guest's 9p share, where every
+file carries the host user's uid, even one the container's root creates. Ze,
+running as root, would refuse its own <code>database.lock</code> there. So every product
+action (<code>product</code>, <code>product-ipv6</code>, <code>product-framed</code>) copies the configuration
+to <code>/var/lib/ze-product</code> in the VPP peer's own filesystem and starts Ze on
+that copy. Its log stays at <code>/evidence/product-ze.log</code>.</p>
+<p>The loopback REST observer is a registered, bounded le action. It uses the
+existing authenticated execute endpoint and shared renderer. Its command
+allowlist contains only the session and interface show commands. An error,
+warning, missing data, null data or oversized reply cannot prove that the
+table is empty.</p>
+<p>Each plain, named-namespace and VLAN topology configures the VPP backend and
+CHAP-MD5 against Ze. A bounded Ethernet capture must contain every successful
+client's PADI/PADO/PADR/PADS exchange, with Ze's configured AC-Name and
+Service-Name. The physical access source MAC and SID must agree with Ze and
+native VPP.</p>
+<p>Ze serves PPPoE only on an interface its config declares, so every product
+configuration declares the access interface it serves: <code>ethernet host-eth0</code>,
+and in the VLAN topology its <code>unit 100 { vlan-id 100; }</code>, which names
+<code>host-eth0.100</code>. The lab creates both in VPP before Ze starts. The entry
+carries no address and no <code>mtu</code>, so Ze only sets the port up, and it keeps the
+existing VLAN sub-interface rather than recreating it.
+<code>TestProductConfigsValidate</code> runs every product configuration through
+<code>ze config validate</code>'s checks.</p>
+<p>The lab prepares only AF_PACKET and LCP infrastructure. Ze must create its
+own PPPoE map, native session, peer host route and session forwarding state.
+The server has no <code>/dev/ppp</code> device, and the checker reads both relevant
+namespaces for Linux PPP interfaces.</p>
+<p>Before traffic starts, the peer's CHAP trace and negotiated kernel PPP
+address must agree with Ze's native interface identity and session dump.
+The <code>ze-pppoe</code> FIB owner must match that same session. Its exact source path
+must attach to that native session interface. Another source's path or the
+forwarding display cannot supply that association.</p>
+<p>Traffic travels in both directions between the subscriber and an
+independent host. Source routes on the peer force replies through the
+corresponding PPP interface. Both native packet counters must increase for
+each subscriber.</p>
+<p>A capture on the actual LCP control TAP starts before those traffic
+barriers. The checker joins its exact capture process and requires a complete
+zero-capture, zero-kernel-drop summary. A missing summary is a failure.</p>
+<p>Single-client topologies require a successful 1492-byte IP packet and
+measured refusal of a 1493-byte DF packet. They also require the native-only
+1400/1401 boundary while the peer's MTU remains larger. The checker restores
+the smaller native MTU even if its probe fails.</p>
+<p>After graceful peer closure, Ze and native VPP must report session absence.
+The peer's PPP interface must disappear, and the owned host route must be
+withdrawn. Another accepted dial exercises the released pool capacity.
+A wrong secret must produce a real CHAP Challenge/Response/Failure and never
+IPCP success.</p>
+<p>The hundred-client topology uses one independent client container with a
+hundred macvlan devices and distinct locally administered unicast MACs.
+All hundred sessions must have unique native identities and negotiated peer
+addresses, owned host routes and successful bidirectional traffic.</p>
+<p>A 101st MAC must complete PADI/PADO/PADR and receive a zero-SID
+AC-System-Error PADS from the configured physical AC. Its explicit Host-Uniq
+must match all four frames. The actual daemon must report session-ID
+exhaustion, and the joined pppd must log that resource refusal. A discovery
+timeout or unrelated process failure cannot satisfy the limit check.</p>
+<p>All hundred existing identities must remain unchanged after the refusal.
+One exact admitted pppd process then ends. All 99 surviving identities and
+their bidirectional traffic must remain intact. The pool has 101 addresses,
+so this limit check cannot succeed through pool exhaustion alone.</p>
+<p>The checker then requires removal of all hundred native sessions and their
+routes. This is a scoped <code>max-sessions 100</code> acceptance check. It provides no
+throughput or performance measurement.</p>
+<p>The native-create-before-PADS claim requires the server/provider unit, the
+native C proof and the real-product wire/traffic run. The unit holds actual
+native factory completion and requires no successful PADS before its
+acknowledgment. The C proof establishes the owned-create acknowledgment and
+readback. A later native dump alone cannot establish this ordering.</p>
+<p>A successful product run establishes the observed final session and packet
+path. It does not establish timestamp ordering between independent clocks.
+The peer trace vocabulary comes from pppd 2.5.5 <code>chap.c</code>
+(<code>chap_handle_status</code>, <code>chap_print_pkt</code>). The checker reads negotiated IP
+state from the peer kernel rather than log text.</p>
+<p>This action is the IPv4 product base. Separate required acceptance packages
+cover RADIUS/accounting, framed routes and VRFs, policers and CoA. They also
+cover IPv6 control and delegated prefixes, physical restart/reconnect
+recovery, and all access-index/SID reuse and foreign-object cases. A pass
+here cannot close those acceptance criteria. The <code>product-framed</code> action
+below covers one RADIUS Framed-Route with a non-peer gateway, not the rest of
+RADIUS, accounting or VRFs.</p>
+<p>Source alone does not record a product-lab pass. Retain the actual named
+scenario results and negative counterfactuals before you claim a pass.
+Suite owns all containers, networks, staged binaries and captures. The QEMU
+carrier owns the guest and must report completed cleanup as part of the
+result.</p>
+<h3 id="a-radius-framed-route-through-a-vpp-session">A RADIUS Framed-Route through a VPP session</h3>
+<p>The separate <code>product-framed</code> action reuses the product lab's staging,
+immutable VPP image selection, pinned pppd 2.5.5 image and Suite cleanup in
+the plain topology, and adds pinned FreeRADIUS 3.2.10 as a fourth peer. Ze
+authenticates through <code>l2tp { auth { radius { ... } } }</code> instead of a local
+user, so a CHAP success is FreeRADIUS's Access-Accept:</p>
+<pre><code class="language-sh">./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-framed" timeout 3600s
+</code></pre>
+<p>FreeRADIUS answers <code>alice</code> with <code>Framed-Route = "203.0.113.128/25 203.0.113.77 1"</code>. In 3.2.10, rlm_files' <code>file_common</code> moves that reply item
+into the Access-Accept and <code>rad_vp2rfc</code> encodes it as its text. The gateway is
+neither <code>0.0.0.0</code> nor the subscriber's pool address, so Ze installs a device
+route through the session (<code>newFramedRouteReceipt</code>), and its VPP provider
+sends a path with only the session interface and the metric as preference.
+The server reuses the subscriber lab's <code>site-default</code> and <code>ze_detail</code> module;
+the lab writes its <code>clients.conf</code>, one entry per candidate network, and its
+users file. VPP owns the peer's <code>eth0</code> address, so Ze's RADIUS client binds a
+macvlan with its own MAC and address on the same segment, which VPP's L3
+input drops.</p>
+<p>After IPCP, <code>show ip fib 203.0.113.128/25</code> must hold one <code>ze-pppoe</code> source
+whose one path is <code>attached</code> to the session interface at <code>pref=1</code>, and the
+entry must not name <code>203.0.113.77</code> anywhere. VPP v25.10 <code>fib_path_create</code>
+makes a path with a next hop <code>attached-nexthop</code>, so a route kept via the
+gateway fails both checks. The subscriber holds <code>203.0.113.129/32</code> on its
+loopback and returns traffic through its PPP link; the traffic host routes
+the /25 through VPP and pings that address, and both native session counters
+must rise. After pppd's graceful close, the session, its host route and the
+/25 must all leave VPP.</p>
+<p>This action is authored; a passing run and the counterfactual with the
+non-peer gateway kept must be recorded before the behavior is claimed as
+proved.</p>
+<h3 id="actual-ze-ipv6-service-over-vpp">Actual Ze IPv6 service over VPP</h3>
+<p>The separate <code>product-ipv6</code> acceptance action reuses the product lab's staging,
+immutable VPP image selection, pinned pppd 2.5.5 image and Suite cleanup. It
+runs the real daemon in plain, named-control-namespace and VLAN topologies:</p>
+<pre><code class="language-sh">./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-ipv6" timeout 3600s
+</code></pre>
+<p>This source-first scenario requires the configured <code>ipv6-na</code> address pool and
+RA prefix <code>2001:db8:20::/64</code>, independently of the existing
+<code>2001:db8:100::/56</code> prefix-delegation pool. A small CPE client binds only the
+independent pppd's negotiated PPP link. It sends RS and DHCPv6, then checks
+the received RA source, hop limit, managed flags and live prefix option.</p>
+<p>The client also checks the actual DHCPv6 Advertise/Reply bytes. Both IA_NA
+and IA_PD must carry the requested IAIDs, matching client/server identities,
+transaction IDs and valid lifetimes. Wrong-server Request and truncated
+Solicit controls must stay unanswered. Successful acquisition immediately
+after those controls proves that the service still works. The helper never
+creates Ze's session or native paths.</p>
+<p>The checker reads the exact <code>ze-pppoe</code> source paths for the leased /128 and
+delegated /64. Both paths must contain the negotiated link-local next hop
+and native session interface. Both addresses carry bidirectional traffic to
+an independent host, with native receive/transmit counter increases.</p>
+<p>A joined bounded capture must see zero IPv4 and global IPv6 subscriber
+payloads on the Linux control TAP. The TAP must own no IPv6 address,
+including a link-local address. The checker suppresses automatic TAP
+address generation before Ze starts. Ze must create no Linux PPP unit in
+either namespace.</p>
+<p>Two independently established dual-stack lifetimes then close one NCP each.
+An exact-session Terminate-Request must receive its matching Terminate-Ack.
+The CPE's tc filter holds only that family's subsequent Configure-Requests.
+pppd's <code>fsm_rtermack</code> leaves Opened, calls the protocol's down
+callback and starts negotiation again. The other family remains usable.</p>
+<p>Raw echo probes on the same negotiated MAC/SID must succeed before closure
+and receive no response after their family closes. The independent traffic
+host's joined captures must first see the exact positive request, then zero
+requests after closure. This traffic observation prevents a missing return
+route from masking an ingress gate left open. It observes VPP's gate
+independently of the CPE kernel's own NCP drop mode.</p>
+<p>Routes of the closed family must disappear while the same native subscriber
+remains and the other family still forwards. Final peer termination must
+remove both bindings and the native session before the second lifetime
+starts.</p>
+<p>A reply is accepted only with the exact reverse Ethernet/PPPoE tuple and
+complete IP/ICMP envelope. IPv4 version, IHL, TotalLength and header checksum
+must agree with the received bytes. IPv6 version and PayloadLength must
+also agree. The original addresses, marker, identifier, sequence and ICMP
+checksum must match.</p>
+<p>Only a full healthy receive window establishes response absence. Early
+packet-budget exhaustion and native reader failures are unknown
+observations and fail the scenario. They cannot establish a successful
+negative result.</p>
+<p>These are acceptance requirements in source. Runtime evidence requires a
+passing named action against the integrated production service and the
+corresponding behavioral failures under its production semantic cuts.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">PPPoE lab</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Nearby</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">PPPoE access lab</span>
+                        <small>Return to the published lab page.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../l2tp-interop/architecture/">
+                        <span class="page-sidebar-link-label">L2TP lab architecture</span>
+                        <small>The paired access-protocol lab.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../../guides/pppoe/">
+                        <span class="page-sidebar-link-label">PPPoE guide</span>
+                        <small>Configuration and operator behavior.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

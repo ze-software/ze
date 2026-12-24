@@ -2,36 +2,37 @@
   "stem": "rfc1661",
   "title": "The Point-to-Point Protocol (PPP)",
   "walked": true,
-  "requirements": 102,
+  "requirements": 135,
   "implementer": "ze",
   "implemented": true,
   "must": {
-    "total": 77,
-    "kept": 77,
+    "total": 85,
+    "kept": 85,
     "ze-proven": 65,
-    "os-verified": 0,
-    "os-gap": 2,
+    "os-verified": 2,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 10,
+    "not-built": 18,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 25,
+    "total": 50,
     "proven": 3,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 1,
     "exclusion-unchecked": 0,
-    "not-assessed": 21,
+    "not-assessed": 46,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
     "interop": 4,
+    "os": 2,
     "unit": 61
   },
   "unmet": [
@@ -41,9 +42,17 @@
     "RFC1661-3.7-2",
     "RFC1661-4.4-1",
     "RFC1661-5-1",
+    "RFC1661-5-3",
+    "RFC1661-5.2-5",
+    "RFC1661-5.3-12",
     "RFC1661-5.3-4",
+    "RFC1661-5.4-6",
+    "RFC1661-5.5-5",
+    "RFC1661-5.7-6",
+    "RFC1661-5.8-6",
     "RFC1661-5.9-1",
     "RFC1661-5.9-3",
-    "RFC1661-6.5-3"
+    "RFC1661-6.5-3",
+    "RFC1661-6.5-4"
   ]
 }

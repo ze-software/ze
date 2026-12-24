@@ -2,7 +2,7 @@
   "stem": "rfc9774",
   "title": "Deprecation of AS_SET and AS_CONFED_SET in BGP",
   "walked": true,
-  "requirements": 3,
+  "requirements": 6,
   "implementer": "ze",
   "implemented": true,
   "must": {
@@ -19,12 +19,12 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 0,
-    "proven": 0,
+    "total": 3,
+    "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
-    "proof-pending": 0,
+    "proof-pending": 1,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
     "not-built": 0,

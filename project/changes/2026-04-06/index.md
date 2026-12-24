@@ -18,7 +18,7 @@ A complete BFD implementation shipped end to end:
 - Route reflection (RFC 4456), next-hop control, and multipath
 - A new policy filter chain: prefix-list, AS-path regex, community match, and route attribute modification (local-preference, MED, AS-path prepend)
 - The first piece of a broader policy framework, including loop-detection filtering
-- N-way best-path selection with a `rib show best` reason trace
+- N-way best-path selection with a `show rib bgp | best` reason trace
 
 ## 🧩 Config editor and API
 

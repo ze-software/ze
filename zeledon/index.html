@@ -26,17 +26,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../assets/header.html" data-site-root="../">
+        <div id="site-header-mount" data-header-src="../assets/header.html" data-site-root="../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../#top">Ze</a>
                     <a href="../#top">Home</a>
-                    <a href="../docs/">Docs</a>
-                    <a href="../features/">Features</a>
-                    <a href="../compare/">Compare</a>
+                    <a href="../release/master/docs/">Docs</a>
+                    <a href="../release/master/features/">Features</a>
+                    <a href="../release/master/compare/">Compare</a>
                     <a href="../project/roadmap/">Roadmap</a>
                     <a href="../project/changes/">Changes</a>
-                    <a href="../faq/">FAQ</a>
+                    <a href="../release/master/faq/">FAQ</a>
                     <a href="../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -169,17 +169,17 @@
             <section class="zeledon-column voice-guide" id="voice" aria-labelledby="voice-title">
                 <span class="journey-eyebrow">Editorial principles</span>
                 <h2 id="voice-title">How AI writes as <em>Zeledon.</em></h2>
-                <p class="voice-lead">Write for the person about to upgrade a router. Start with what changes on their network and what they should check first.</p>
+                <p class="voice-lead">Write like a product manager presenting Ze to network engineers. Lead with what Ze can now do and why it matters, then cover security, fixes, and changes to check for people testing <code>main</code>.</p>
                 <ul class="voice-rules">
                     <li>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.4 4a1.85 1.85 0 0 1 3.2 0l8 14A1.9 1.9 0 0 1 20 21H4a1.9 1.9 0 0 1-1.6-3zM12 9v4m0 4h.01"/></svg>
-                        <h3>Put upgrade risks first</h3>
-                        <p>Flag settings that need attention and say who is affected. Show how to check them with <code>ze config validate</code>. Cover security fixes before new features.</p>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                        <h3>Lead with what Ze can do</h3>
+                        <p>Start with headline features and the operator problem each one solves, with a clean example. Follow with security fixes, grouped improvements, and a concise list of changes to check with <code>ze config validate</code>.</p>
                     </li>
                     <li>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>
-                        <h3>Check every claim</h3>
-                        <p>Start with the commits. Verify each claim against the code the report covers. Leave plans on the <a href="../project/roadmap/">roadmap</a>.</p>
+                        <h3>Check and research every claim</h3>
+                        <p>Verify every claim, command, config example, RFC reference and external fact against primary sources in the pinned code, schema and standards. Cut or narrow anything that is not proven, and leave plans on the <a href="../project/roadmap/">roadmap</a>.</p>
                     </li>
                     <li>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
@@ -204,7 +204,7 @@
                 </ul>
                 <div class="voice-sources">
                     <a href="https://github.com/ze-software/ze/blob/main/website/changes/discord/STYLE.md">Read the writing guide <span aria-hidden="true">↗</span></a>
-                    <a href="https://github.com/ze-software/ze/blob/main/ai/skills/ze-weekly-update.md">See the AI instructions <span aria-hidden="true">↗</span></a>
+                    <a href="https://github.com/ze-software/ze/blob/main/ai/skills/ze-update-report.md">See the AI instructions <span aria-hidden="true">↗</span></a>
                 </div>
             </section>
 
@@ -230,6 +230,7 @@
                     </blockquote>
                     <p class="voice-note"><strong>From the writing guide</strong> “A changed default gets its escape hatch beside it.”</p>
                 </figure>
+                <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- leaf login-mode -->
             </section>
         </main>
 
@@ -241,7 +242,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 02:41 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

@@ -2,7 +2,7 @@
   "stem": "rfc1570",
   "title": "PPP LCP Extensions",
   "walked": true,
-  "requirements": 38,
+  "requirements": 39,
   "implementer": "ze",
   "implemented": false,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 16,
+    "total": 17,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 16,
+    "not-assessed": 17,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

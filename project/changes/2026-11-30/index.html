@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -61,7 +61,7 @@
                             <ul>
 <li>Route policy now uses composable <code>policy { statement &lt;name&gt; { rule &lt;name&gt; { ... } } }</code> blocks evaluated in-process, with <code>action</code> (<code>accept</code>, <code>deny</code>, <code>next</code>, <code>continue</code>), <code>default</code> (<code>continue</code> by default), and <code>final</code> (<code>accept</code> or <code>deny</code>). The 25 October update introduced <code>policy { match }</code>; <code>policy { match }</code>, <code>policy { modify }</code>, <code>final reject</code>, and per-entry actions in <code>prefix-list</code> are now retired:</li>
 </ul>
-<pre><code>policy {
+<pre><code class="language-ze">policy {
     statement customers-in {
         rule allow-customer {
             when {
@@ -77,12 +77,12 @@
 }
 </code></pre>
 <ul>
-<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands. Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code>, expand nested branches with <code>| depth &lt;n&gt;</code> or <code>| recursive</code>, and select peer views with <code>| capabilities</code> or <code>| statistics</code> (for example <code>show bgp peer | limit name 192.0.2.1 | capabilities</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp peer | limit family &lt;afi/safi&gt;</code> (and <code>show rib bgp | limit family &lt;afi/safi&gt;</code> for routes).</li>
+<li>CLI selectors moved into pipes across <code>show</code> commands, replacing positional selectors and <code>list</code> or <code>detail</code> subcommands. Narrow with <code>| limit &lt;key&gt; &lt;value&gt;</code>, expand nested branches with <code>| depth &lt;n&gt;</code> or <code>| recursive</code>, and select peer views with <code>| capabilities</code> or <code>| statistics</code> (for example <code>show bgp peer | limit name edge1 | capabilities</code>). <code>show bgp &lt;afi&gt;</code> shorthands are also gone in favour of <code>show bgp peer | limit family &lt;afi/safi&gt;</code> (and <code>show rib bgp | limit family &lt;afi/safi&gt;</code> for routes).</li>
 <li><code>environment looking-glass auth-mode</code> now has no default and must be set (<code>open</code>, <code>secret</code>, or <code>user</code>). <code>environment gnmi auth-mode</code> now defaults to <code>user</code>. Across gNMI, looking glass and MCP, <code>token</code>, <code>bearer</code>, and <code>bearer-list</code> are renamed to <code>secret</code> and <code>secret-list</code> (<code>ze.gnmi.secret</code>, <code>ze.looking-glass.secret</code>, <code>ze.mcp.secret</code>), and <code>show gnmi</code> now prints <code>secret-set</code>.</li>
 <li>Plain <code>ssh</code> logins now open in <code>operational</code> mode (<code>ze&gt;</code>) instead of the configuration editor (<code>ze#</code>). Should you want the old default, set <code>environment ssh login-mode configuration</code> (or <code>ze.ssh.login-mode=configuration</code>). In the interactive CLI, <code>Ctrl+C</code> now clears input or stops a monitor without asking to quit, and <code>Ctrl+D</code> exits on an empty prompt.</li>
 <li>The SSH server drops legacy SHA-1 key exchange (<code>diffie-hellman-group14-sha1</code>) and SHA-1 <code>ssh-rsa</code> authentication (<code>rsa-sha2-256</code> and <code>rsa-sha2-512</code> still work). Fresh installs generate ECDSA P-384 host keys (<code>ssh_host_ecdsa_key</code>), while existing <code>ssh_host_ed25519_key</code> files keep loading unchanged.</li>
 <li>All five imperative <code>request interface</code> commands (<code>up</code>, <code>down</code>, <code>mtu</code>, <code>mac</code>, <code>migrate</code>) are removed; interface state now changes through configuration and <code>commit</code>.</li>
-<li>The Go execution flight recorder is now off by default, removing its idle CPU and memory overhead. Set <code>environment { flight-recorder true; }</code> (or <code>ze.flight-recorder=true</code>) to enable it.</li>
+<li>The Go execution flight recorder is on by default, with a small idle CPU and memory overhead. Set <code>environment { flight-recorder false; }</code> (or <code>ze.flight-recorder=false</code>) to disable it.</li>
 </ul>
                         </div>
                     </div>
@@ -134,7 +134,7 @@
 <ul>
 <li>Coordinated routing drain on shutdown: <code>bgp drain-on-shutdown</code>, <code>ospf drain-on-shutdown</code>, and <code>isis drain-on-shutdown</code> (seconds, default <code>0</code>, maximum <code>60</code>) signal neighbours before Ze stops. BGP sends <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, RFC 8326) and <code>LOCAL_PREF 0</code> to iBGP peers, OSPF and OSPFv3 advertise max-metric LSAs (RFC 6987) and start planned Graceful Restart on restarts, and IS-IS sets the overload bit (RFC 3787). Tested against FRR; interop reports against other routers are welcome. Receiver-side RFC 8326 handling and RSVP-TE drain are not built yet. Merge each setting into the corresponding configured protocol. OSPF still requires its router ID and area configuration.</li>
 </ul>
-<pre><code>bgp { drain-on-shutdown 15; }
+<pre><code class="language-ze-routing-drain">bgp { drain-on-shutdown 15; }
 ospf { drain-on-shutdown 15; }
 isis { drain-on-shutdown 15; }
 </code></pre>
@@ -166,7 +166,7 @@ isis { drain-on-shutdown 15; }
 <li>Large nftables rulesets no longer fail with <code>ENOBUFS</code> on apply, and multi-range port lists ending at <code>65535</code> no longer wrap to <code>0</code>.</li>
 <li>Static IPv6 addresses are restored automatically after a link flap, and <code>ze doctor</code> no longer reports false <code>EADDRINUSE</code> conflicts against Ze's own listeners.</li>
 <li>The 21 September update described config restore as configuration text only; single-config restore now restores referenced IRR and firewall DNS records atomically and refuses backups missing them.</li>
-<li>PPPoE LCP renegotiation now preserves session identity, uptime, and pool address, <code>show ipsec</code> keeps uptime across rekeys, and NetFlow v9 <code>sysUpTime</code> and sFlow uptime count from host boot across reloads.</li>
+<li>PPPoE LCP renegotiation now preserves session identity, uptime, and pool address, <code>show vpn ipsec</code> keeps uptime across rekeys, and NetFlow v9 <code>sysUpTime</code> and sFlow uptime count from host boot across reloads.</li>
 <li>The L2TP interop tests found a concurrent map write panic in <code>kl2tpd</code> v0.1.8; a fix was submitted upstream (<code>katalix/go-l2tp</code> PR #11).</li>
 </ul>
                         </div>
@@ -179,7 +179,7 @@ isis { drain-on-shutdown 15; }
 <li>66.6% of all the MUSTs have a test checked this way (3,079 of 4,623). This counts every MUST of every RFC Ze implements, including the 1,290 for parts of an RFC Ze does not build today, which need no test until they are built.</li>
 <li>92.4% of the MUSTs for what Ze builds have a test checked this way. This leaves those 1,290 out, so it shows how well the features Ze ships are tested.</li>
 </ul>
-<p>On 30 November, seven specifications published outside the RFC series (GRUB, Linux, OpenConfig gNMI authentication, sFlow v5, and ONIE) were moved out of these totals so they count published RFCs alone. On that same basis, the figures rose from 57.8% of all MUSTs and 80.3% of the MUSTs for what Ze builds last week. Most of this week's new tests are for BGP SR Policy (RFC 9830), followed by BFD (RFC 5880) and OSPF Segment Routing (RFC 8665 and RFC 8666): https://ze-software.net/quality/rfc-compliance/</p>
+<p>On 30 November, seven specifications published outside the RFC series (GRUB, Linux, OpenConfig gNMI authentication, sFlow v5, and ONIE) were moved out of these totals so they count published RFCs alone. On that same basis, the figures rose from 57.8% of all MUSTs and 80.3% of the MUSTs for what Ze builds last week. Most of this week's new tests are for BGP SR Policy (RFC 9830), followed by BFD (RFC 5880) and OSPF Segment Routing (RFC 8665 and RFC 8666): https://ze-software.net/release/master/quality/rfc-compliance/</p>
                         </div>
                     </div>
                 </div>
@@ -218,7 +218,7 @@ isis { drain-on-shutdown 15; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 20 December 2026 00:55 UTC · Updated 20 December 2026 11:18 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>

@@ -102,19 +102,24 @@
     }
   },
   "pages": {
-    "compare/": {
+    "release/master/compare/": {
       "eyebrow": "Comparison",
       "groups": [
         {
           "title": "Choose a lens",
           "links": [
             {
-              "href": "compare/bgp/",
+              "href": "release/master/compare/bgp/",
               "label": "BGP daemon comparison",
               "desc": "Protocol capability checks and implementation gaps."
             },
             {
-              "href": "compare/nos/",
+              "href": "release/master/compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+            },
+            {
+              "href": "release/master/compare/nos/",
               "label": "Network OS comparison",
               "desc": "Router OS breadth across routing, services, APIs, and operations."
             }
@@ -124,17 +129,17 @@
           "title": "Evidence nearby",
           "links": [
             {
-              "href": "performance/",
+              "href": "release/master/performance/",
               "label": "Performance",
               "desc": "Measured BGP convergence and throughput evidence."
             },
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality",
               "desc": "Tests, QEMU, fuzzing, mutation testing, and release checks."
             },
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Features",
               "desc": "Available features and their current status."
             }
@@ -142,19 +147,24 @@
         }
       ]
     },
-    "compare/bgp/": {
+    "release/master/compare/bgp/": {
       "eyebrow": "BGP comparison",
       "groups": [
         {
           "title": "More comparisons",
           "links": [
             {
-              "href": "compare/",
+              "href": "release/master/compare/",
               "label": "Comparison choices",
               "desc": "Pick another comparison lens."
             },
             {
-              "href": "compare/nos/",
+              "href": "release/master/compare/igp/",
+              "label": "IGP comparison",
+              "desc": "OSPF and IS-IS in Ze, FRR and BIRD."
+            },
+            {
+              "href": "release/master/compare/nos/",
               "label": "Network OS comparison",
               "desc": "Ze, VyOS, and freeRtr as router operating systems."
             }
@@ -164,22 +174,22 @@
           "title": "Reader paths",
           "links": [
             {
-              "href": "features/bgp-protocol/",
+              "href": "release/master/features/bgp-protocol/",
               "label": "BGP feature guide",
               "desc": "Use when researching Ze protocol coverage."
             },
             {
-              "href": "labs/bgp-interop/",
+              "href": "release/master/labs/bgp-interop/",
               "label": "BGP interop lab",
               "desc": "Use when checking behavior against real peers."
             },
             {
-              "href": "use-cases/exabgp-migration/",
+              "href": "release/master/use-cases/exabgp-migration/",
               "label": "ExaBGP migration",
               "desc": "Use when comparing automation workflows."
             },
             {
-              "href": "performance/",
+              "href": "release/master/performance/",
               "label": "Performance",
               "desc": "Use when throughput or convergence is the question."
             }
@@ -219,19 +229,70 @@
         }
       ]
     },
-    "compare/nos/": {
+    "release/master/compare/igp/": {
+      "eyebrow": "IGP comparison",
+      "groups": [
+        {
+          "title": "More comparisons",
+          "links": [
+            {
+              "href": "release/master/compare/",
+              "label": "Comparison choices",
+              "desc": "Pick another comparison lens."
+            },
+            {
+              "href": "release/master/compare/bgp/",
+              "label": "BGP daemon comparison",
+              "desc": "Protocol-only comparison across BGP implementations."
+            },
+            {
+              "href": "release/master/compare/nos/",
+              "label": "Network OS comparison",
+              "desc": "Ze, VyOS, and freeRtr as router operating systems."
+            }
+          ]
+        },
+        {
+          "title": "Reader paths",
+          "links": [
+            {
+              "href": "release/master/guides/ospf/",
+              "label": "OSPF guide",
+              "desc": "Use when configuring OSPF in Ze."
+            },
+            {
+              "href": "release/master/guides/isis/",
+              "label": "IS-IS guide",
+              "desc": "Use when configuring IS-IS in Ze."
+            }
+          ]
+        },
+        {
+          "title": "Referenced projects",
+          "links": [
+            {
+              "external": "frr"
+            },
+            {
+              "external": "bird"
+            }
+          ]
+        }
+      ]
+    },
+    "release/master/compare/nos/": {
       "eyebrow": "NOS comparison",
       "groups": [
         {
           "title": "More comparisons",
           "links": [
             {
-              "href": "compare/",
+              "href": "release/master/compare/",
               "label": "Comparison choices",
               "desc": "Return to the comparison hub."
             },
             {
-              "href": "compare/bgp/",
+              "href": "release/master/compare/bgp/",
               "label": "BGP daemon comparison",
               "desc": "Protocol-only comparison across BGP implementations."
             }
@@ -241,22 +302,22 @@
           "title": "Reader paths",
           "links": [
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Ze features",
               "desc": "Use when checking what Ze exposes today."
             },
             {
-              "href": "reference/command-equivalents/",
+              "href": "release/master/reference/command-equivalents/",
               "label": "Command equivalents",
               "desc": "Use when comparing operational syntax with vendors."
             },
             {
-              "href": "architecture/",
+              "href": "release/master/architecture/",
               "label": "Architecture",
               "desc": "Use when evaluating implementation model and boundaries."
             },
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality evidence",
               "desc": "Use when deciding whether the implementation can be trusted."
             }
@@ -314,22 +375,22 @@
           "title": "Evaluate the plan",
           "links": [
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Current features",
               "desc": "Features available in Ze today."
             },
             {
-              "href": "compare/",
+              "href": "release/master/compare/",
               "label": "Comparisons",
               "desc": "Where Ze stands against other projects."
             },
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality evidence",
               "desc": "How release confidence is built."
             }
@@ -364,12 +425,12 @@
           "title": "Research next",
           "links": [
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Features",
               "desc": "Browse the generated feature catalog."
             },
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation",
               "desc": "Move from history to how to use it."
             }
@@ -409,7 +470,7 @@
               "desc": "Search all generated pages and update reports."
             },
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation",
               "desc": "Turn a change note into usage guidance."
             }
@@ -444,12 +505,12 @@
           "title": "Trust checks",
           "links": [
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality",
               "desc": "How changes to Ze are tested."
             },
             {
-              "href": "reference/dependencies/",
+              "href": "release/master/reference/dependencies/",
               "label": "Dependencies",
               "desc": "What the project relies on."
             }
@@ -457,39 +518,39 @@
         }
       ]
     },
-    "performance/": {
+    "release/master/performance/": {
       "eyebrow": "Evidence",
       "groups": [
         {
           "title": "Related evidence",
           "links": [
             {
-              "href": "compare/bgp/",
+              "href": "release/master/compare/bgp/",
               "label": "BGP comparison",
               "desc": "Feature context for the measured daemon."
             },
             {
-              "href": "guides/benchmarking/",
+              "href": "release/master/guides/benchmarking/",
               "label": "Benchmarking guide",
               "desc": "How to run le perf and read JSON output."
             },
             {
-              "href": "performance/bgp/",
+              "href": "release/master/performance/bgp/",
               "label": "Performance docs",
               "desc": "Longer notes on performance design."
             },
             {
-              "href": "performance/samples/",
+              "href": "release/master/performance/samples/",
               "label": "Performance samples",
               "desc": "Hot-path Go micro-benchmarks tracked over time for ns/op, B/op and allocs/op."
             },
             {
-              "href": "use-cases/bgp-performance/",
+              "href": "release/master/use-cases/bgp-performance/",
               "label": "BGP performance testing with Ze",
               "desc": "Use le perf to recreate route-server performance tests with sender, DUT, receiver, and JSON."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "Where performance fits in verification."
             }
@@ -497,29 +558,29 @@
         }
       ]
     },
-    "performance/samples/": {
+    "release/master/performance/samples/": {
       "eyebrow": "Performance",
       "groups": [
         {
           "title": "Related evidence",
           "links": [
             {
-              "href": "performance/",
+              "href": "release/master/performance/",
               "label": "Performance overview",
               "desc": "100k-route BGP benchmark summary and labs."
             },
             {
-              "href": "performance/bgp/",
+              "href": "release/master/performance/bgp/",
               "label": "BGP benchmark report",
               "desc": "All DUTs, all runs, full methodology."
             },
             {
-              "href": "guides/benchmarking/",
+              "href": "release/master/guides/benchmarking/",
               "label": "Benchmarking guide",
               "desc": "How to run le perf and read JSON output."
             },
             {
-              "href": "quality/health/",
+              "href": "release/master/quality/health/",
               "label": "Repository health",
               "desc": "Test, coverage, and verification status."
             }
@@ -527,24 +588,34 @@
         }
       ]
     },
-    "features/": {
+    "release/master/features/": {
       "eyebrow": "Research",
       "groups": [
         {
           "title": "Use the catalog",
           "links": [
             {
-              "href": "docs/",
+              "href": "release/master/guides/",
+              "label": "Guides",
+              "desc": "Configure a feature and check that it works."
+            },
+            {
+              "href": "release/master/reference/feature-status/",
+              "label": "Feature status",
+              "desc": "Check scope, known gaps and test evidence."
+            },
+            {
+              "href": "release/master/docs/",
               "label": "Documentation",
               "desc": "Learn how to use the features."
             },
             {
-              "href": "reference/plugins/",
+              "href": "release/master/reference/plugins/",
               "label": "Plugin catalog",
               "desc": "Runtime plugins behind feature areas."
             },
             {
-              "href": "compare/",
+              "href": "release/master/compare/",
               "label": "Comparisons",
               "desc": "Check how coverage compares externally."
             },
@@ -557,49 +628,49 @@
         }
       ]
     },
-    "quality/": {
+    "release/master/quality/": {
       "eyebrow": "Debugging",
       "groups": [
         {
           "title": "Explore the tests",
           "links": [
             {
-              "href": "quality/health/",
+              "href": "release/master/quality/health/",
               "label": "Testing health",
               "desc": "Measured state: what would actually catch a regression."
             },
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "quality/rfc-compliance/",
+              "href": "release/master/quality/rfc-compliance/",
               "label": "RFC compliance",
               "desc": "Standards requirements, tests, missing coverage, and checks on AI changes."
             },
             {
-              "href": "quality/functional-ci/",
+              "href": "release/master/quality/functional-ci/",
               "label": "Functional CI",
               "desc": "Scenario tests and failure artifacts."
             },
             {
-              "href": "quality/browser-editor/",
+              "href": "release/master/quality/browser-editor/",
               "label": "Browser and editor tests",
               "desc": "Web UI and editor verification."
             },
             {
-              "href": "quality/unit-fuzz-mutation/",
+              "href": "release/master/quality/unit-fuzz-mutation/",
               "label": "Unit, fuzz, mutation",
               "desc": "Code-level correctness checks."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "QEMU, interop, release",
               "desc": "System evidence before release."
             },
             {
-              "href": "quality/verify-debugging/",
+              "href": "release/master/quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "How to investigate a failed check."
             }
@@ -607,39 +678,84 @@
         }
       ]
     },
-    "docs/": {
+    "release/master/guides/production-diagnostics/": {
+      "eyebrow": "Troubleshooting",
+      "groups": [
+        {
+          "title": "Check the configuration",
+          "links": [
+            {
+              "href": "release/master/guides/bgp-peering/",
+              "label": "BGP peering",
+              "desc": "Check the peer settings on both ends."
+            },
+            {
+              "href": "release/master/guides/bgp-policy/",
+              "label": "BGP policy",
+              "desc": "Find which policy accepted or rejected a route."
+            },
+            {
+              "href": "release/master/guides/web-interface/",
+              "label": "Web interface",
+              "desc": "Check the listener address, port and login."
+            },
+            {
+              "href": "release/master/guides/operator-access-rbac/",
+              "label": "SSH and access control",
+              "desc": "Check who can log in and run a command."
+            }
+          ]
+        },
+        {
+          "title": "Get help",
+          "links": [
+            {
+              "href": "release/master/faq/#help",
+              "label": "FAQ and support",
+              "desc": "Ask the community or report a bug."
+            },
+            {
+              "href": "security/",
+              "label": "Security policy",
+              "desc": "Report vulnerabilities privately."
+            }
+          ]
+        }
+      ]
+    },
+    "release/master/docs/": {
       "eyebrow": "Docs",
       "groups": [
         {
           "title": "Common reader paths",
           "links": [
             {
-              "href": "guides/quickstart/",
+              "href": "release/master/guides/quickstart/",
               "label": "Quickstart",
               "desc": "Start two BGP peers quickly."
             },
             {
-              "href": "guides/ubuntu-build-install/",
+              "href": "release/master/guides/ubuntu-build-install/",
               "label": "Build on Ubuntu",
               "desc": "Compile, install, create the store, and enable SSH."
             },
             {
-              "href": "guides/production-diagnostics/",
+              "href": "release/master/guides/production-diagnostics/",
               "label": "Production diagnostics",
               "desc": "Start from symptoms and debug safely."
             },
             {
-              "href": "guides/operator-access-rbac/",
+              "href": "release/master/guides/operator-access-rbac/",
               "label": "SSH and RBAC",
               "desc": "Configure users, profiles, and operator access."
             },
             {
-              "href": "guides/command-reference/",
+              "href": "release/master/guides/command-reference/",
               "label": "Command reference guide",
               "desc": "Understand command reference generation."
             },
             {
-              "href": "architecture/",
+              "href": "release/master/architecture/",
               "label": "Architecture",
               "desc": "Understand how Ze is assembled."
             }
@@ -647,24 +763,24 @@
         }
       ]
     },
-    "reference/plugins/": {
+    "release/master/reference/plugins/": {
       "eyebrow": "Plugins",
       "groups": [
         {
           "title": "Use the catalog",
           "links": [
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Feature catalog",
               "desc": "Feature view grouped by operator outcome."
             },
             {
-              "href": "reference/configuration/",
+              "href": "release/master/reference/configuration/",
               "label": "Configuration reference",
               "desc": "Generated config tree owned by plugins."
             },
             {
-              "href": "features/bgp-configuration/",
+              "href": "release/master/features/bgp-configuration/",
               "label": "Configuration guide",
               "desc": "How plugin config is modeled and applied."
             }
@@ -672,24 +788,24 @@
         }
       ]
     },
-    "reference/command-equivalents/": {
+    "release/master/reference/command-equivalents/": {
       "eyebrow": "Operations",
       "groups": [
         {
           "title": "Use this map",
           "links": [
             {
-              "href": "reference/cli/",
+              "href": "release/master/reference/cli/",
               "label": "CLI reference",
               "desc": "Generated Ze command catalog."
             },
             {
-              "href": "guides/command-reference/",
+              "href": "release/master/guides/command-reference/",
               "label": "Command reference guide",
               "desc": "How command docs are generated."
             },
             {
-              "href": "features/cli-commands/",
+              "href": "release/master/features/cli-commands/",
               "label": "CLI commands",
               "desc": "CLI design and behavior."
             }
@@ -714,29 +830,29 @@
         }
       ]
     },
-    "labs/": {
+    "release/master/labs/": {
       "eyebrow": "Labs",
       "groups": [
         {
           "title": "Choose a lab",
           "links": [
             {
-              "href": "labs/bgp-interop/",
+              "href": "release/master/labs/bgp-interop/",
               "label": "BGP interop",
               "desc": "Test BGP behavior with real daemons."
             },
             {
-              "href": "labs/vpp-dataplane/",
+              "href": "release/master/labs/vpp-dataplane/",
               "label": "VPP dataplane",
               "desc": "Trace forwarding through real VPP."
             },
             {
-              "href": "labs/appliance-install/",
+              "href": "release/master/labs/appliance-install/",
               "label": "Appliance install",
               "desc": "Check boot, install, and provisioning paths."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "How labs feed release confidence."
             }
@@ -744,24 +860,24 @@
         }
       ]
     },
-    "labs/l2tp-interop/": {
+    "release/master/labs/l2tp-interop/": {
       "eyebrow": "L2TP lab",
       "groups": [
         {
           "title": "Lab detail",
           "links": [
             {
-              "href": "labs/l2tp-interop/architecture/",
+              "href": "release/master/labs/l2tp-interop/architecture/",
               "label": "L2TP lab architecture",
               "desc": "Docker topology, prerequisites, scenarios, and runner layout."
             },
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "All labs",
               "desc": "Return to the lab index."
             },
             {
-              "href": "guides/l2tp/",
+              "href": "release/master/guides/l2tp/",
               "label": "L2TP guide",
               "desc": "Configuration and operator behavior."
             }
@@ -769,24 +885,24 @@
         }
       ]
     },
-    "labs/l2tp-interop/architecture/": {
+    "release/master/labs/l2tp-interop/architecture/": {
       "eyebrow": "L2TP lab",
       "groups": [
         {
           "title": "Nearby",
           "links": [
             {
-              "href": "labs/l2tp-interop/",
+              "href": "release/master/labs/l2tp-interop/",
               "label": "L2TP access lab",
               "desc": "Return to the published lab page."
             },
             {
-              "href": "labs/pppoe-interop/architecture/",
+              "href": "release/master/labs/pppoe-interop/architecture/",
               "label": "PPPoE lab architecture",
               "desc": "The paired access-protocol lab."
             },
             {
-              "href": "guides/l2tp/",
+              "href": "release/master/guides/l2tp/",
               "label": "L2TP guide",
               "desc": "Configuration and operator behavior."
             }
@@ -794,24 +910,24 @@
         }
       ]
     },
-    "labs/pppoe-interop/": {
+    "release/master/labs/pppoe-interop/": {
       "eyebrow": "PPPoE lab",
       "groups": [
         {
           "title": "Lab detail",
           "links": [
             {
-              "href": "labs/pppoe-interop/architecture/",
+              "href": "release/master/labs/pppoe-interop/architecture/",
               "label": "PPPoE lab architecture",
               "desc": "Docker topology, prerequisites, scenarios, and runner layout."
             },
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "All labs",
               "desc": "Return to the lab index."
             },
             {
-              "href": "guides/pppoe/",
+              "href": "release/master/guides/pppoe/",
               "label": "PPPoE guide",
               "desc": "Configuration and operator behavior."
             }
@@ -819,24 +935,24 @@
         }
       ]
     },
-    "labs/pppoe-interop/architecture/": {
+    "release/master/labs/pppoe-interop/architecture/": {
       "eyebrow": "PPPoE lab",
       "groups": [
         {
           "title": "Nearby",
           "links": [
             {
-              "href": "labs/pppoe-interop/",
+              "href": "release/master/labs/pppoe-interop/",
               "label": "PPPoE access lab",
               "desc": "Return to the published lab page."
             },
             {
-              "href": "labs/l2tp-interop/architecture/",
+              "href": "release/master/labs/l2tp-interop/architecture/",
               "label": "L2TP lab architecture",
               "desc": "The paired access-protocol lab."
             },
             {
-              "href": "guides/pppoe/",
+              "href": "release/master/guides/pppoe/",
               "label": "PPPoE guide",
               "desc": "Configuration and operator behavior."
             }
@@ -844,74 +960,74 @@
         }
       ]
     },
-    "use-cases/": {
+    "release/master/use-cases/": {
       "eyebrow": "Use cases",
       "groups": [
         {
           "title": "Examples",
           "links": [
             {
-              "href": "use-cases/as112/",
+              "href": "release/master/use-cases/as112/",
               "label": "AS112 anycast DNS",
               "desc": "Ze config, peer configs, and lab evidence together."
             },
             {
-              "href": "use-cases/exabgp-migration/",
+              "href": "release/master/use-cases/exabgp-migration/",
               "label": "ExaBGP migration",
               "desc": "Convert configs and bridge existing process scripts."
             },
             {
-              "href": "use-cases/bgp-performance/",
+              "href": "release/master/use-cases/bgp-performance/",
               "label": "BGP performance testing with Ze",
               "desc": "Use Ze as the tester for route-server performance runs inspired by bgperf."
-            }
-            ,{
-              "href": "use-cases/route-server/",
+            },
+            {
+              "href": "release/master/use-cases/route-server/",
               "label": "IXP route server",
               "desc": "Member policy, validation, and operational checks."
             },
             {
-              "href": "use-cases/transit-edge-rpki/",
+              "href": "release/master/use-cases/transit-edge-rpki/",
               "label": "Transit edge with RPKI",
               "desc": "Dual-transit routing policy and tested failover."
             },
             {
-              "href": "use-cases/flowspec-injection/",
+              "href": "release/master/use-cases/flowspec-injection/",
               "label": "FlowSpec injection",
               "desc": "Authorized, atomic, and reversible mitigation routes."
             },
             {
-              "href": "use-cases/chaos-tested-peering/",
+              "href": "release/master/use-cases/chaos-tested-peering/",
               "label": "Chaos-tested peering",
               "desc": "Deterministic faults, replay, shrink, and recovery."
             },
             {
-              "href": "use-cases/as-path-topology/",
+              "href": "release/master/use-cases/as-path-topology/",
               "label": "AS-path topology",
               "desc": "Investigate route visibility in the Looking Glass."
             },
             {
-              "href": "use-cases/fttp-cpe/",
+              "href": "release/master/use-cases/fttp-cpe/",
               "label": "Home and SMB FTTP CPE",
               "desc": "PPPoE, DHCPv6-PD, RA, DHCPv4, LAN DNS, and NAT."
             },
             {
-              "href": "use-cases/site-to-site-vpn/",
+              "href": "release/master/use-cases/site-to-site-vpn/",
               "label": "Site-to-site IPsec and WireGuard",
               "desc": "Route-based IKEv2 XFRM and WireGuard tunnels."
             },
             {
-              "href": "use-cases/igp-edge/",
+              "href": "release/master/use-cases/igp-edge/",
               "label": "Campus and IGP edge",
               "desc": "OSPF with BFD or dual-stack IS-IS plus VRRPv3."
             },
             {
-              "href": "use-cases/fleet-management/",
+              "href": "release/master/use-cases/fleet-management/",
               "label": "Fleet configuration management",
               "desc": "Central TLS hub, live pushes, and audited divergence."
             },
             {
-              "href": "use-cases/appliance-lifecycle/",
+              "href": "release/master/use-cases/appliance-lifecycle/",
               "label": "Immutable appliance lifecycle",
               "desc": "Gokrazy A/B testboot, commit confirmed, and ZeFS backup."
             }
@@ -921,17 +1037,17 @@
           "title": "Reference nearby",
           "links": [
             {
-              "href": "guides/as112/",
+              "href": "release/master/guides/as112/",
               "label": "AS112 feature guide",
               "desc": "Config leaves, commands, and RFC notes."
             },
             {
-              "href": "features/bgp-protocol/",
+              "href": "release/master/features/bgp-protocol/",
               "label": "BGP feature guide",
               "desc": "Protocol behavior behind the peer examples."
             },
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "Lab evidence",
               "desc": "Interop evidence from real daemons."
             }
@@ -939,24 +1055,24 @@
         }
       ]
     },
-    "use-cases/bgp-performance/": {
+    "release/master/use-cases/bgp-performance/": {
       "eyebrow": "Use case",
       "groups": [
         {
           "title": "Run the test",
           "links": [
             {
-              "href": "performance/",
+              "href": "release/master/performance/",
               "label": "Performance",
               "desc": "Current public benchmark summary."
             },
             {
-              "href": "guides/benchmarking/",
+              "href": "release/master/guides/benchmarking/",
               "label": "Benchmarking guide",
               "desc": "How to run le perf and read JSON output."
             },
             {
-              "href": "performance/bgp/",
+              "href": "release/master/performance/bgp/",
               "label": "Performance results",
               "desc": "Generated benchmark tables and methodology."
             }
@@ -975,24 +1091,24 @@
         }
       ]
     },
-    "reference/cli/": {
+    "release/master/reference/cli/": {
       "eyebrow": "Operations",
       "groups": [
         {
           "title": "Use the CLI",
           "links": [
             {
-              "href": "reference/command-equivalents/",
+              "href": "release/master/reference/command-equivalents/",
               "label": "Command equivalents",
               "desc": "Map Ze syntax to Junos, IOS XR, SR OS, and VyOS."
             },
             {
-              "href": "features/cli-commands/",
+              "href": "release/master/features/cli-commands/",
               "label": "CLI commands",
               "desc": "CLI behavior, modes, and generated command registration."
             },
             {
-              "href": "guides/command-reference/",
+              "href": "release/master/guides/command-reference/",
               "label": "Command reference guide",
               "desc": "How this generated catalog is produced."
             },
@@ -1005,29 +1121,29 @@
         }
       ]
     },
-    "reference/configuration/": {
+    "release/master/reference/configuration/": {
       "eyebrow": "Reference",
       "groups": [
         {
           "title": "Use the config tree",
           "links": [
             {
-              "href": "features/bgp-configuration/",
+              "href": "release/master/features/bgp-configuration/",
               "label": "Configuration guide",
               "desc": "Understand the model behind the generated tree."
             },
             {
-              "href": "reference/plugins/",
+              "href": "release/master/reference/plugins/",
               "label": "Plugin catalog",
               "desc": "Find which plugins own config roots."
             },
             {
-              "href": "guides/quickstart/",
+              "href": "release/master/guides/quickstart/",
               "label": "Quickstart",
               "desc": "Apply a minimal working BGP config."
             },
             {
-              "href": "quality/verify-debugging/",
+              "href": "release/master/quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "Debug validation and apply failures."
             }
@@ -1035,19 +1151,19 @@
         }
       ]
     },
-    "reference/dependencies/": {
+    "release/master/reference/dependencies/": {
       "eyebrow": "Research",
       "groups": [
         {
           "title": "Trust context",
           "links": [
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality evidence",
               "desc": "How dependencies fit into the verification story."
             },
             {
-              "href": "architecture/",
+              "href": "release/master/architecture/",
               "label": "Architecture",
               "desc": "Where dependencies sit in the design."
             },
@@ -1072,17 +1188,17 @@
           "title": "Browse instead",
           "links": [
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation",
               "desc": "Start from reader intent."
             },
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Features",
               "desc": "Browse features by category."
             },
             {
-              "href": "reference/command-equivalents/",
+              "href": "release/master/reference/command-equivalents/",
               "label": "Command equivalents",
               "desc": "Find operational syntax quickly."
             },
@@ -1095,34 +1211,34 @@
         }
       ]
     },
-    "quality/health/": {
+    "release/master/quality/health/": {
       "eyebrow": "Debugging",
       "groups": [
         {
           "title": "How testing results are produced",
           "links": [
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality overview",
               "desc": "The four layers Ze tests in."
             },
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "quality/rfc-compliance/",
+              "href": "release/master/quality/rfc-compliance/",
               "label": "RFC compliance",
               "desc": "RFC test evidence, known omissions, and checks on AI changes."
             },
             {
-              "href": "quality/unit-fuzz-mutation/",
+              "href": "release/master/quality/unit-fuzz-mutation/",
               "label": "Unit, fuzz, mutation",
               "desc": "Where these numbers come from."
             },
             {
-              "href": "quality/verify-debugging/",
+              "href": "release/master/quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "How to find the cause of a failed check."
             }
@@ -1130,34 +1246,34 @@
         }
       ]
     },
-    "quality/rfc-compliance/": {
+    "release/master/quality/rfc-compliance/": {
       "eyebrow": "Quality",
       "groups": [
         {
           "title": "Read with it",
           "links": [
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality overview",
               "desc": "The wider verification map."
             },
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "quality/health/",
+              "href": "release/master/quality/health/",
               "label": "Testing health",
               "desc": "What assertions check and whether tests detect deliberate faults."
             },
             {
-              "href": "reference/rfcs/",
+              "href": "release/master/reference/rfcs/",
               "label": "RFC status",
               "desc": "Implemented standards and behavior still missing."
             },
             {
-              "href": "quality/verify-debugging/",
+              "href": "release/master/quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "How to investigate failed checks using their logs."
             }
@@ -1165,29 +1281,29 @@
         }
       ]
     },
-    "labs/bgp-interop/": {
+    "release/master/labs/bgp-interop/": {
       "eyebrow": "Lab evidence",
       "groups": [
         {
           "title": "Related lab work",
           "links": [
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "All labs",
               "desc": "Return to the lab index."
             },
             {
-              "href": "labs/netlab/",
+              "href": "release/master/labs/netlab/",
               "label": "netlab topology",
               "desc": "Build reusable Ze topologies under containerlab."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "How lab runs feed release checks."
             },
             {
-              "href": "guides/production-diagnostics/",
+              "href": "release/master/guides/production-diagnostics/",
               "label": "Production diagnostics",
               "desc": "Use lab findings to debug systems."
             }
@@ -1195,29 +1311,29 @@
         }
       ]
     },
-    "labs/netlab/": {
+    "release/master/labs/netlab/": {
       "eyebrow": "Lab evidence",
       "groups": [
         {
           "title": "Related lab work",
           "links": [
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "All labs",
               "desc": "Return to the lab index."
             },
             {
-              "href": "guides/netlab/",
+              "href": "release/master/guides/netlab/",
               "label": "netlab guide",
               "desc": "Start, check and remove the topology by hand."
             },
             {
-              "href": "labs/bgp-interop/",
+              "href": "release/master/labs/bgp-interop/",
               "label": "BGP interop",
               "desc": "Test BGP behavior with real daemons."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "How lab runs feed release checks."
             }
@@ -1225,24 +1341,24 @@
         }
       ]
     },
-    "reference/rfcs/": {
+    "release/master/reference/rfcs/": {
       "eyebrow": "Standards",
       "groups": [
         {
           "title": "Explore the evidence",
           "links": [
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "quality/rfc-compliance/",
+              "href": "release/master/quality/rfc-compliance/",
               "label": "RFC compliance",
               "desc": "Requirement evidence and missing coverage."
             },
             {
-              "href": "quality/rfc-compliance/profiles/",
+              "href": "release/master/quality/rfc-compliance/profiles/",
               "label": "Completion by use case",
               "desc": "Recorded requirements for each network role."
             }
@@ -1287,9 +1403,9 @@
       ]
     },
     {
-      "prefix": "quality/",
+      "prefix": "release/master/quality/",
       "exclude": [
-        "quality/"
+        "release/master/quality/"
       ],
       "eyebrow": "Debugging",
       "groups": [
@@ -1297,22 +1413,22 @@
           "title": "Quality hub",
           "links": [
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality overview",
               "desc": "Return to the verification map."
             },
             {
-              "href": "quality/rfc-map/",
+              "href": "release/master/quality/rfc-map/",
               "label": "RFC dependency map",
               "desc": "Explore standards, release layers, and associated specifications."
             },
             {
-              "href": "quality/verify-debugging/",
+              "href": "release/master/quality/verify-debugging/",
               "label": "Verify debugging",
               "desc": "How to investigate failed checks using their logs."
             },
             {
-              "href": "guides/production-diagnostics/",
+              "href": "release/master/guides/production-diagnostics/",
               "label": "Production diagnostics",
               "desc": "Symptom-led debugging for running systems."
             }
@@ -1321,9 +1437,9 @@
       ]
     },
     {
-      "prefix": "reference/command-equivalents/",
+      "prefix": "release/master/reference/command-equivalents/",
       "exclude": [
-        "reference/command-equivalents/"
+        "release/master/reference/command-equivalents/"
       ],
       "eyebrow": "Command detail",
       "groups": [
@@ -1331,17 +1447,17 @@
           "title": "More commands",
           "links": [
             {
-              "href": "reference/command-equivalents/",
+              "href": "release/master/reference/command-equivalents/",
               "label": "Command equivalents",
               "desc": "Return to the side-by-side vendor map."
             },
             {
-              "href": "reference/cli/",
+              "href": "release/master/reference/cli/",
               "label": "CLI reference",
               "desc": "Open the generated Ze command catalog."
             },
             {
-              "href": "features/cli-commands/",
+              "href": "release/master/features/cli-commands/",
               "label": "CLI commands",
               "desc": "Understand CLI behavior and design."
             }
@@ -1367,9 +1483,9 @@
       ]
     },
     {
-      "prefix": "reference/plugins/",
+      "prefix": "release/master/reference/plugins/",
       "exclude": [
-        "reference/plugins/"
+        "release/master/reference/plugins/"
       ],
       "eyebrow": "Plugin detail",
       "groups": [
@@ -1377,17 +1493,17 @@
           "title": "Plugin context",
           "links": [
             {
-              "href": "reference/plugins/",
+              "href": "release/master/reference/plugins/",
               "label": "Plugin catalog",
               "desc": "Return to every runtime plugin."
             },
             {
-              "href": "reference/configuration/",
+              "href": "release/master/reference/configuration/",
               "label": "Configuration reference",
               "desc": "Find generated config owned by plugins."
             },
             {
-              "href": "features/bgp-configuration/",
+              "href": "release/master/features/bgp-configuration/",
               "label": "Configuration guide",
               "desc": "How verify and apply handlers fit together."
             }
@@ -1396,9 +1512,9 @@
       ]
     },
     {
-      "prefix": "labs/",
+      "prefix": "release/master/labs/",
       "exclude": [
-        "labs/"
+        "release/master/labs/"
       ],
       "eyebrow": "Lab evidence",
       "groups": [
@@ -1406,17 +1522,17 @@
           "title": "Related lab work",
           "links": [
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "All labs",
               "desc": "Return to the lab index."
             },
             {
-              "href": "quality/qemu-interop-release/",
+              "href": "release/master/quality/qemu-interop-release/",
               "label": "Release evidence",
               "desc": "How lab runs feed release checks."
             },
             {
-              "href": "guides/production-diagnostics/",
+              "href": "release/master/guides/production-diagnostics/",
               "label": "Production diagnostics",
               "desc": "Use lab findings to debug systems."
             }
@@ -1425,9 +1541,9 @@
       ]
     },
     {
-      "prefix": "use-cases/",
+      "prefix": "release/master/use-cases/",
       "exclude": [
-        "use-cases/"
+        "release/master/use-cases/"
       ],
       "eyebrow": "Use case",
       "groups": [
@@ -1435,22 +1551,22 @@
           "title": "Related usage",
           "links": [
             {
-              "href": "use-cases/",
+              "href": "release/master/use-cases/",
               "label": "All usage examples",
               "desc": "Return to the deployment examples."
             },
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation hub",
               "desc": "Return to guides and references."
             },
             {
-              "href": "features/bgp-protocol/",
+              "href": "release/master/features/bgp-protocol/",
               "label": "BGP protocol",
               "desc": "Behavior used by the route examples."
             },
             {
-              "href": "labs/",
+              "href": "release/master/labs/",
               "label": "Lab evidence",
               "desc": "Real-daemon interop evidence."
             }
@@ -1459,44 +1575,44 @@
       ]
     },
     {
-      "prefix": "guides/",
+      "prefix": "release/master/guides/",
       "eyebrow": "Guide",
       "groups": [
         {
           "title": "Reader paths",
           "links": [
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation hub",
               "desc": "Return to the guide map."
             },
             {
-              "href": "guides/quickstart/",
+              "href": "release/master/guides/quickstart/",
               "label": "Quickstart",
               "desc": "Start from a minimal working setup."
             },
             {
-              "href": "guides/ai-agent/",
+              "href": "release/master/guides/ai-agent/",
               "label": "Use Ze with an AI agent",
               "desc": "Let Claude Code or Codex drive Ze for you."
             },
             {
-              "href": "guides/ubuntu-build-install/",
+              "href": "release/master/guides/ubuntu-build-install/",
               "label": "Build on Ubuntu",
               "desc": "Install Ze, create the store, and start SSH."
             },
             {
-              "href": "guides/production-diagnostics/",
+              "href": "release/master/guides/production-diagnostics/",
               "label": "Production diagnostics",
               "desc": "Debug by symptom when something is wrong."
             },
             {
-              "href": "guides/operator-access-rbac/",
+              "href": "release/master/guides/operator-access-rbac/",
               "label": "SSH and RBAC",
               "desc": "Set up operator accounts and profiles."
             },
             {
-              "href": "reference/command-equivalents/",
+              "href": "release/master/reference/command-equivalents/",
               "label": "Command equivalents",
               "desc": "Compare Ze commands with familiar NOS syntax."
             }
@@ -1505,29 +1621,29 @@
       ]
     },
     {
-      "prefix": "features/",
+      "prefix": "release/master/features/",
       "eyebrow": "Feature doc",
       "groups": [
         {
           "title": "Related research",
           "links": [
             {
-              "href": "features/",
+              "href": "release/master/features/",
               "label": "Feature catalog",
               "desc": "Return to the generated feature cards."
             },
             {
-              "href": "docs/",
+              "href": "release/master/docs/",
               "label": "Documentation hub",
               "desc": "Browse by learning intent."
             },
             {
-              "href": "compare/",
+              "href": "release/master/compare/",
               "label": "Comparisons",
               "desc": "Place the feature in external context."
             },
             {
-              "href": "quality/",
+              "href": "release/master/quality/",
               "label": "Quality",
               "desc": "See the evidence behind the implementation."
             }

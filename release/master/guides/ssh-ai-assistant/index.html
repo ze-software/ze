@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>SSH-Forwarded AI Assistant - Ze</title>
+        <meta name="description" content="Ze documentation: guide/ssh-ai-assistant.md" />
+        <meta property="og:title" content="SSH-Forwarded AI Assistant - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/ssh-ai-assistant.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="SSH-Forwarded AI Assistant - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/ssh-ai-assistant.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/ssh-ai-assistant/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/ssh-ai-assistant/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="ssh-forwarded-ai-assistant">SSH-Forwarded AI Assistant</h1>
+    <p>Ask a question with <code>request ai prompt</code> or start a conversation with
+<code>request ai chat</code> inside an interactive <code>ze cli</code> session. Your laptop connects
+to the model, so you can use the assistant even when the router has no
+internet access. The router opens a channel back through your SSH session.
+Your laptop supplies any API key and handles DNS and TLS for the model
+connection. The router needs no extra listener or AI configuration.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#ask-your-first-question">Ask your first question</a></li>
+<li><a href="#troubleshoot-the-connection">Troubleshoot the connection</a></li>
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#how-reverse-ssh-forwarding-works">How Reverse SSH Forwarding Works</a></li>
+<li><a href="#laptop-configuration">Laptop Configuration</a></li>
+<li><a href="#getting-an-api-key">Getting an API Key</a>
+<ol>
+<li><a href="#openai">OpenAI</a></li>
+<li><a href="#google-gemini-google-ai-studio">Google Gemini (Google AI Studio)</a></li>
+<li><a href="#anthropic-claude">Anthropic (Claude)</a></li>
+<li><a href="#local-or-on-prem-llm-no-api-key">Local or On-Prem LLM (No API Key)</a></li>
+</ol></li>
+<li><a href="#subscription-plans-vs-api-keys-choosing-the-right-mode">Subscription Plans vs API Keys (Choosing the Right Mode)</a>
+<ol>
+<li><a href="#why-consumer-subscription-plans-cannot-back-ssh-forwarding-directly">Why consumer subscription plans cannot back SSH forwarding directly</a></li>
+</ol></li>
+<li><a href="#ze-cli-flags">ze cli Flags</a></li>
+<li><a href="#using-request-ai-prompt-text">Using request ai prompt &lt;text&gt;</a></li>
+<li><a href="#multi-turn-chat-request-ai-chat">Multi-Turn Chat (request ai chat)</a></li>
+<li><a href="#rbac-kill-switch-and-audit-attribution">RBAC Kill Switch and Audit Attribution</a></li>
+<li><a href="#compact-tool-set">Compact Tool Set</a>
+<ol>
+<li><a href="#ze-execute-classification-and-interactive-confirmation">ze_execute Classification and Interactive Confirmation</a></li>
+</ol></li>
+<li><a href="#resource-caps">Resource Caps</a></li>
+<li><a href="#security-implications-and-threat-model">Security Implications and Threat Model</a>
+<ol>
+<li><a href="#data-egress-and-confidentiality">Data Egress and Confidentiality</a></li>
+<li><a href="#threat-model">Threat Model</a></li>
+<li><a href="#technical-enforcement-details">Technical Enforcement Details</a></li>
+</ol></li>
+<li><a href="#related-documentation">Related Documentation</a></li>
+</ol></details></nav><div class="doc-body">
+<p>Standard Ze and appliance builds include the assistant. For details of
+custom builds that omit the runner, see
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/ai-assistant.md" target="_blank" rel="noopener">SSH-Forwarded AI Assistant Architecture</a>.</p>
+<h2 id="ask-your-first-question">Ask your first question</h2>
+<p>Use a lab router you can already reach over SSH. Your account needs permission
+to run <code>request ai</code>. Prompts and tool results can include router data, so
+choose a model endpoint approved to receive it.</p>
+<ol>
+<li>
+<p>Start with an OpenAI-compatible model running on your laptop that accepts
+requests without a key. This example assumes you have no <code>ai.conf</code>. Replace
+the SSH address, endpoint and model name with your own. If you already
+have a <a href="#laptop-configuration">profile</a>, use <code>--ai-profile</code> instead.</p>
+<pre><code class="language-bash">ze cli --remote router.mgmt:2222 --ai-endpoint http://127.0.0.1:11434/v1 --ai-model qwen2.5:32b
+</code></pre>
+</li>
+<li>
+<p>At the router prompt, ask for a read-only explanation.</p>
+<pre><code class="language-text">request ai prompt Explain what the states in show bgp peer mean. Do not make changes.
+</code></pre>
+</li>
+<li>
+<p>Look for <code>AI thinking</code> and then the reply. Press <code>Ctrl+C</code> to cancel.
+If Ze asks to run an action, press <code>n</code> to decline. For follow-up
+questions, start <code>request ai chat</code>.</p>
+</li>
+</ol>
+<h2 id="troubleshoot-the-connection">Troubleshoot the connection</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze asks for an interactive session</td>
+<td>Reconnect with <code>ze cli</code> and forwarding enabled. A one-shot <code>-c</code> command cannot open the assistant.</td>
+</tr>
+<tr>
+<td>The client asks for a model or endpoint</td>
+<td>With no active profile, pass both <code>--ai-model</code> and <code>--ai-endpoint</code>.</td>
+</tr>
+<tr>
+<td>Ze names a profile that denies the request</td>
+<td>Check the profile's <code>edit</code> rules for <code>request ai</code>. Ze checks them before it contacts the model.</td>
+</tr>
+<tr>
+<td>SSH works but the model cannot be reached</td>
+<td>Check the endpoint from your laptop. In this example <code>127.0.0.1</code> refers to the laptop.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="architecture">Architecture</h2>
+<figure class="doc-diagram">
+  <div class="blog-theme-image has-dark">
+    <a class="blog-theme-image-light" href="https://ze-software.net/assets/ssh-ai-architecture.svg">
+      <img
+        src="/assets/ssh-ai-architecture.svg"
+        alt="SSH-forwarded AI assistant architecture. On the left, the engineer's laptop holds ~/.config/ze/ai.conf and runs ze cli, which opens an SSH PTY to the router and hosts an AI Relay Handler that strips router headers, injects local API keys, and dials the chosen LLM backend over HTTP or HTTPS. On the right, the air-gapped Ze router holds zero AI configuration, keys, or internet access; its built-in AI agent opens a reverse ze-ai-forward@ze-software.com SSH channel back to the laptop relay and executes tools through the operator's RBAC-checked command dispatcher and staging-only candidate editor."
+        width="900"
+        height="640"
+        loading="lazy"
+        decoding="async"
+      />
+    </a>
+    <a class="blog-theme-image-dark" href="https://ze-software.net/assets/ssh-ai-architecture-dark.svg">
+      <img
+        src="/assets/ssh-ai-architecture-dark.svg"
+        alt="SSH-forwarded AI assistant architecture. On the left, the engineer's laptop holds ~/.config/ze/ai.conf and runs ze cli, which opens an SSH PTY to the router and hosts an AI Relay Handler that strips router headers, injects local API keys, and dials the chosen LLM backend over HTTP or HTTPS. On the right, the air-gapped Ze router holds zero AI configuration, keys, or internet access; its built-in AI agent opens a reverse ze-ai-forward@ze-software.com SSH channel back to the laptop relay and executes tools through the operator's RBAC-checked command dispatcher and staging-only candidate editor."
+        width="900"
+        height="640"
+        loading="lazy"
+        decoding="async"
+      />
+    </a>
+  </div>
+  <figcaption>SSH-forwarded AI architecture across the air-gap boundary. The router holds no AI configuration, credentials, or listening TCP port; prompts and SSE streams travel over a reverse <code>ze-ai-forward@ze-software.com</code> SSH channel back to the laptop relay. Open the diagram for a full-size view.</figcaption>
+</figure>
+<h2 id="how-reverse-ssh-forwarding-works">How Reverse SSH Forwarding Works</h2>
+<p>Unlike classic SSH remote TCP port forwarding (<code>ssh -R 127.0.0.1:&lt;port&gt;:...</code>,
+RFC 4254 <code>tcpip-forward</code>), Ze never binds a TCP listener on the router — not on
+<code>127.0.0.1</code> and not on any external interface. Instead, <code>ze cli</code> and the Ze
+SSH server multiplex a custom SSH channel (<code>ze-ai-forward@ze-software.com</code>)
+inside the authenticated operator's single SSH connection and wire it directly
+into <code>charm.land/fantasy</code> via a custom Go <code>http.Transport.DialContext</code>. Other
+local users, processes, or containers on the router cannot connect to it.</p>
+<p>Every turn follows five steps:</p>
+<ol>
+<li><strong>Client setup and minimal handshake:</strong> <code>ze cli</code> loads
+<code>~/.config/ze/ai.conf</code>, registers the <code>ze-ai-forward@ze-software.com</code>
+channel handler on the SSH connection, and sends only <code>ZE_AI_FORWARD=1</code>,
+<code>ZE_AI_PROVIDER</code>, and <code>ZE_AI_MODEL</code> via RFC 4254 <code>Setenv</code> before the shell
+starts. Base URLs and API keys stay strictly on the laptop.</li>
+<li><strong>Pre-channel RBAC and accounting:</strong> When the operator types <code>request ai prompt</code> or
+<code>request ai chat</code>, <code>sshLiveViewAdmission</code> routes the view to
+<code>admitSSHAILiveView</code>, which opens an RFC 8907 accounting interval and
+evaluates the operator's <code>authz</code> profile under <code>edit</code> rules
+(<code>isReadOnly false</code>) before any reverse channel is opened.</li>
+<li><strong>In-process HTTP over SSH channel:</strong> For each model request, the router's
+AI runner opens a <code>ze-ai-forward@ze-software.com</code> channel on that
+session's <code>gossh.Conn</code> and writes an HTTP/1.1 request targeting the
+unroutable placeholder host <code>ze-ai-relay.invalid</code> (with a dummy API key).</li>
+<li><strong>Laptop relay rewrite and credential injection:</strong> <code>handleAIChannel</code>
+validates the raw request path, unconditionally rewrites scheme, host, and
+port to the laptop profile's configured <code>base-url</code>, strips router-supplied
+auth and hop-by-hop headers, injects the laptop's local environment variable
+(<code>Authorization: Bearer</code> or <code>X-Api-Key</code>), and dials the LLM using the
+laptop's own DNS, routing table, and TLS trust store.</li>
+<li><strong>Streaming and teardown:</strong> Server-Sent Events (SSE) stream back across the
+SSH channel into the session view. When the turn finishes or is canceled
+(<code>Ctrl+C</code>), the channel closes; ending the SSH session closes the entire
+relay immediately.</li>
+</ol>
+<h2 id="laptop-configuration">Laptop Configuration</h2>
+<p><code>ze cli</code> reads AI profiles from <code>$XDG_CONFIG_HOME/ze/ai.conf</code> (default
+<code>~/.config/ze/ai.conf</code>). Create the file with owner-only permissions; <code>ze cli</code>
+refuses group- or world-readable files (<code>perm &amp; 0o077 != 0</code>), non-regular files,
+and files larger than 1 MiB or 8192 tokens.</p>
+<pre><code class="language-bash">chmod 0600 ~/.config/ze/ai.conf
+</code></pre>
+<p>Example <code>~/.config/ze/ai.conf</code>:</p>
+<pre><code class="language-ze-ai-client">ai {
+    forward-by-default true;
+    default-profile local;
+
+    profile local {
+        type openai-compatible;
+        base-url "http://127.0.0.1:11434/v1";
+        model "qwen2.5:32b";
+    }
+
+    profile corporate {
+        type openai-compatible;
+        base-url "https://llm.oob.example/v1";
+        model "gpt-4o-mini";
+        api-key-env "OOB_LLM_API_KEY";
+    }
+
+    profile work-claude {
+        type anthropic;
+        model "claude-sonnet-4-6";
+        api-key-env "ANTHROPIC_API_KEY";
+    }
+
+    profile work-openai {
+        type openai;
+        model "gpt-4o";
+        api-key-env "OPENAI_API_KEY";
+    }
+
+    profile google-gemini {
+        type openai-compatible;
+        base-url "https://generativelanguage.googleapis.com/v1beta/openai";
+        model "gemini-2.5-flash";
+        api-key-env "GEMINI_API_KEY";
+    }
+}
+</code></pre>
+<p>Supported profile types are <code>openai-compatible</code> (local Ollama, llama.cpp, vLLM,
+Google Gemini's OpenAI-compatible endpoint, and OpenAI-compatible corporate
+gateways), <code>anthropic</code>, and <code>openai</code>. Native <code>anthropic</code> defaults <code>base-url</code> to
+<code>https://api.anthropic.com</code> (injecting <code>X-Api-Key</code>), and native <code>openai</code>
+defaults <code>base-url</code> to <code>https://api.openai.com/v1</code> (injecting
+<code>Authorization: Bearer</code>); either accepts an optional <code>base-url</code> override for a
+corporate gateway. For <code>openai</code> and <code>openai-compatible</code> profiles whose
+<code>base-url</code> includes a path (such as <code>/v1</code>, <code>/openai/v1</code>, or Google Gemini's
+<code>/v1beta/openai</code>), the relay strips the router's single synthetic <code>/v1</code> prefix
+so <code>/chat/completions</code> appends directly to the configured path; for <code>anthropic</code>,
+it deduplicates only an overlapping <code>/v1/v1</code> segment. Comments use <code>#</code> or <code>//</code>,
+semicolons are optional, and values may be unquoted or single-/double-quoted.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Rules and behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forward-by-default</code></td>
+<td>No</td>
+<td>Strict boolean (<code>true</code> / <code>false</code>). When <code>true</code>, <code>default-profile</code> must also be set.</td>
+</tr>
+<tr>
+<td><code>default-profile</code></td>
+<td>When <code>forward-by-default true</code></td>
+<td>Name of a defined <code>profile</code> block activated when no <code>--ai-profile</code> flag is passed.</td>
+</tr>
+<tr>
+<td><code>profile &lt;name&gt; type</code></td>
+<td>Yes</td>
+<td>One of <code>openai-compatible</code>, <code>anthropic</code>, or <code>openai</code>.</td>
+</tr>
+<tr>
+<td><code>profile &lt;name&gt; base-url</code></td>
+<td>For <code>openai-compatible</code></td>
+<td><code>http</code> or <code>https</code> URL with a hostname or IP address; URL fragments and control characters are rejected. Optional for <code>anthropic</code> (default <code>https://api.anthropic.com</code>) and <code>openai</code> (default <code>https://api.openai.com/v1</code>).</td>
+</tr>
+<tr>
+<td><code>profile &lt;name&gt; model</code></td>
+<td>Yes</td>
+<td>Model identifier of <code>1..128</code> bytes with no ASCII control characters (<code>&lt; 0x20</code> or <code>0x7f</code>).</td>
+</tr>
+<tr>
+<td><code>profile &lt;name&gt; api-key-env</code></td>
+<td>No</td>
+<td>Valid POSIX environment variable name (<code>[A-Za-z_][A-Za-z0-9_]*</code>). Read only on the laptop and sent as <code>X-Api-Key: &lt;value&gt;</code> for <code>anthropic</code> or <code>Authorization: Bearer &lt;value&gt;</code> for <code>openai</code> and <code>openai-compatible</code>.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="getting-an-api-key">Getting an API Key</h2>
+<p>Cloud profiles store only the <strong>name</strong> of a laptop environment variable in
+<code>api-key-env</code>, never the key itself. Create the key in the vendor's developer
+console, export it in your shell on the laptop, and keep <code>~/.config/ze/ai.conf</code>
+at mode <code>0600</code>.</p>
+<h3 id="openai">OpenAI</h3>
+<ol>
+<li>Sign in to the OpenAI developer platform and open
+<a href="https://platform.openai.com/settings/organization/api-keys" target="_blank" rel="noopener">API Keys</a>.</li>
+<li>Add API credit or check your spend limit under
+<a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener">Billing</a>.
+API billing is separate from a ChatGPT Plus/Pro subscription; you can disable
+auto-recharge and cap monthly spend.</li>
+<li>Click <strong>Create new secret key</strong>, copy it once, and export it on your laptop:</li>
+</ol>
+<pre><code class="language-bash">export OPENAI_API_KEY="sk-proj-..."
+</code></pre>
+<ol start="4">
+<li>Use <code>type openai</code> in <code>~/.config/ze/ai.conf</code> (default <code>base-url</code> is
+<code>https://api.openai.com/v1</code>, so <code>base-url</code> can be omitted).</li>
+</ol>
+<h3 id="google-gemini-google-ai-studio">Google Gemini (Google AI Studio)</h3>
+<ol>
+<li>Sign in to <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (separate
+from consumer Google AI Pro / Gemini subscriptions).</li>
+<li>Click <strong>Create API key</strong>, choose or create a Google Cloud project, and copy
+the key.</li>
+<li>Gemini offers a rate-limited free tier and pay-as-you-go Cloud Billing.
+Export the key on your laptop:</li>
+</ol>
+<pre><code class="language-bash">export GEMINI_API_KEY="..."
+</code></pre>
+<ol start="4">
+<li>Configure <code>type openai-compatible</code> with
+<code>base-url "https://generativelanguage.googleapis.com/v1beta/openai"</code> and a
+Gemini model such as <code>gemini-2.5-flash</code> (see the <code>google-gemini</code> profile
+above).</li>
+</ol>
+<h3 id="anthropic-claude">Anthropic (Claude)</h3>
+<ol>
+<li>Sign in to the
+<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic Console</a> (separate from
+your consumer <code>claude.ai</code> subscription).</li>
+<li>Add API credit under Billing and click <strong>Create Key</strong>.</li>
+<li>Export the key on your laptop:</li>
+</ol>
+<pre><code class="language-bash">export ANTHROPIC_API_KEY="sk-ant-..."
+</code></pre>
+<ol start="4">
+<li>Use <code>type anthropic</code> in <code>~/.config/ze/ai.conf</code> (default <code>base-url</code> is
+<code>https://api.anthropic.com</code>, so <code>base-url</code> can be omitted).</li>
+</ol>
+<h3 id="local-or-on-prem-llm-no-api-key">Local or On-Prem LLM (No API Key)</h3>
+<p>Tools such as Ollama, llama.cpp, or an unauthenticated internal vLLM instance
+need no cloud account or API key. Set <code>type openai-compatible</code>, point
+<code>base-url</code> at <code>http://127.0.0.1:11434/v1</code> (or your internal server), and omit
+<code>api-key-env</code>.</p>
+<p>Connecting <code>ze cli</code> over an out-of-band (OOB) management network (dedicated
+management VRF support is coming) to a local LLM on your laptop (<code>127.0.0.1</code>)
+or an internal OOB LLM server keeps all AI traffic off production interfaces and
+off the public internet.</p>
+<h2 id="subscription-plans-vs-api-keys-choosing-the-right-mode">Subscription Plans vs API Keys (Choosing the Right Mode)</h2>
+<p>Ze supports two distinct ways to pair an AI model with a router. Choose the
+mode that matches both your billing model and your network topology:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Auth &amp; billing</th>
+<th>How it connects</th>
+<th>Best for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Local AI agent with a subscription plan</strong> (<code>ze create agent skill</code> + Claude Code, Codex CLI, Gemini CLI, OpenCode, or Pi)</td>
+<td>Consumer OAuth login (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) — no separate API key needed</td>
+<td>External agent runs on your workstation and calls local <code>ze</code> or connects inbound over MCP / SSH exec</td>
+<td>Lab and dev work using an existing monthly plan, where your workstation can reach Ze directly</td>
+</tr>
+<tr>
+<td><strong>SSH-forwarded assistant with a cloud API key</strong> (<code>ze cli</code> + <code>request ai</code>)</td>
+<td>Static pay-per-token API key (<code>OPENAI_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>) exported on the laptop</td>
+<td>Reverse SSH channel (<code>ze-ai-forward@ze-software.com</code>) inside one authenticated <code>ze cli</code> session</td>
+<td>Air-gapped routers where you want zero router config, keys, internet, or extra ports, plus staging-only edits, <code>[y/N]</code> confirmation, RBAC, and audit logs</td>
+</tr>
+<tr>
+<td><strong>SSH-forwarded assistant with a local / on-prem LLM</strong> (<code>ze cli</code> + <code>request ai</code> + Ollama / llama.cpp / vLLM)</td>
+<td>No account, no API key, no per-token cloud cost</td>
+<td>Same reverse SSH channel back to <code>127.0.0.1</code> or an internal management-network server</td>
+<td>Strict air-gapped or data-sovereignty environments where router output must never leave your laptop or management network</td>
+</tr>
+</tbody>
+</table>
+<h3 id="why-consumer-subscription-plans-cannot-back-ssh-forwarding-directly">Why consumer subscription plans cannot back SSH forwarding directly</h3>
+<p>OpenAI, Anthropic, and Google do <strong>not</strong> issue static API keys from consumer
+web subscriptions (ChatGPT Plus/Pro, Claude Pro/Max, or Google AI Pro). Those
+plans authenticate through short-lived OAuth tokens restricted to each vendor's
+own apps and official coding CLIs. Because Ze's SSH relay uses the vendors'
+standard server-to-server HTTP APIs with static <code>api-key-env</code> credentials
+(<code>Authorization: Bearer</code> or <code>X-Api-Key</code>), use either:</p>
+<ul>
+<li><code>ze create agent skill</code> (see <a href="../ai-agent/">Use Ze with an AI agent</a>) to use an
+existing consumer subscription plan from outside the router, or</li>
+<li>a pay-as-you-go API key from OpenAI, Google AI Studio, or Anthropic — or a
+local model via Ollama — with SSH forwarding.</li>
+</ul>
+<h2 id="ze-cli-flags"><code>ze cli</code> Flags</h2>
+<p>Use these GNU-style client flags on interactive <code>ze cli</code> sessions (typically
+with <code>--remote &lt;host:port&gt;</code>). They are parsed only by the local <code>ze cli</code>
+process when <code>-c</code> is not set and are never sent to the daemon as CLI flags.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--ai-profile &lt;name&gt;</code></td>
+<td>Select a named profile from <code>ai.conf</code> for this session.</td>
+</tr>
+<tr>
+<td><code>--no-ai</code></td>
+<td>Disable AI forwarding for this session, even when <code>forward-by-default true</code>.</td>
+</tr>
+<tr>
+<td><code>--ai-endpoint &lt;url&gt;</code></td>
+<td>Override the active profile's <code>base-url</code> for this session.</td>
+</tr>
+<tr>
+<td><code>--ai-model &lt;model&gt;</code></td>
+<td>Override the active profile's <code>model</code> for this session.</td>
+</tr>
+</tbody>
+</table>
+<p>Examples:</p>
+<pre><code class="language-bash">ze cli --remote router.mgmt:2222
+ze cli --remote router.mgmt:2222 --ai-profile corporate
+ze cli --remote router.mgmt:2222 --no-ai
+ze cli --remote router.mgmt:2222 --ai-endpoint http://127.0.0.1:11434/v1 --ai-model qwen2.5:32b
+</code></pre>
+<p>When no <code>ai.conf</code> exists, passing both <code>--ai-endpoint</code> and <code>--ai-model</code> starts
+forwarding with <code>openai-compatible</code> and no API key. Passing only one of the
+two flags fails with the missing flag named in the fix.</p>
+<p>If the router receives malformed or unsupported <code>ZE_AI_*</code> session metadata, it
+disables AI forwarding and displays a login warning banner instead of blocking
+ordinary SSH login.</p>
+<h2 id="using-request-ai-prompt-text">Using <code>request ai prompt &lt;text&gt;</code></h2>
+<p>Inside an interactive <code>ze cli</code> SSH session with AI forwarding active:</p>
+<pre><code class="language-text">request ai prompt explain why BGP peer 198.51.100.1 is not established
+request ai prompt stage an interface description "uplink to core" on eth0
+</code></pre>
+<p><code>request ai prompt</code> accepts a free-text prompt of <code>1..16384</code> bytes via
+<code>ze:rest-of-line</code>, so words in the prompt are never parsed as command keywords.
+Non-interactive surfaces (REST, gRPC, MCP, <code>ze cli -c</code>, or plain SSH without
+<code>ZE_AI_FORWARD=1</code>) refuse the command with <code>request ai requires an interactive ze cli SSH session with AI forwarding</code> and print the exact connect command.</p>
+<p>During a turn:</p>
+<ul>
+<li>Assistant text streams incrementally into the session view while the status
+line shows <code>AI thinking (Ctrl+C to cancel)</code>.</li>
+<li>Each tool invocation prints a <code>[tool: &lt;name&gt;]</code> marker before the tool runs.</li>
+<li>Pressing <code>Ctrl+C</code> cancels the active AI turn without quitting the editor,
+prints <code>[canceled]</code>, and sets status <code>AI turn canceled</code>.</li>
+<li>All configuration changes stay strictly in your session's candidate tree.
+The agent never commits automatically. When a turn ends with pending edits,
+the view appends <code>--- show config diff (uncommitted) ---</code> followed by the
+masked diff and the reminder:
+<code>Review the diff above and run 'commit' or 'commit confirmed' to apply.</code></li>
+</ul>
+<p>See <a href="../config-editor/">Config Editor</a> for reviewing, validating, and
+committing candidate changes.</p>
+<h2 id="multi-turn-chat-request-ai-chat">Multi-Turn Chat (<code>request ai chat</code>)</h2>
+<p>Run <code>request ai chat</code> inside an interactive <code>ze cli</code> SSH session with AI
+forwarding active to open a full-screen multi-turn overlay inside the editor.
+<code>request ai chat</code> uses the same <code>ze-ai-forward@ze-software.com</code> relay, compact
+tool set, and staging-only invariant as <code>request ai prompt &lt;text&gt;</code>, and passes a
+bounded snapshot of prior turns on each prompt.</p>
+<ul>
+<li><strong>Bounded ephemeral history:</strong> Each overlay keeps alternating user and
+assistant pairs strictly in memory: default <code>40</code> messages (range <code>2..200</code>)
+and <code>65536</code> bytes (range <code>4096..524288</code>). When a new turn exceeds either
+limit, the oldest user+assistant pair is evicted until the bounds hold (or
+only the new pair remains) and the transcript prints
+<code>[notice: oldest chat turn(s) evicted to stay within history limit]</code>.
+History is never persisted to disk; closing the overlay or ending the session
+(<code>Model.Close()</code>) discards it.</li>
+<li><strong>Live transcript and scrolling:</strong> Assistant tokens stream incrementally,
+tool calls print <code>[tool: &lt;name&gt;]</code>, and eligible <code>RoleAction</code> commands prompt
+<code>[confirm] Allow AI to run: &lt;cmd&gt; [y/N]?</code> (redacted via <code>redact.Command</code>).
+Scroll the transcript with <code>PgUp</code>, <code>PgDn</code>, <code>Up</code>, and <code>Down</code>.</li>
+<li><strong>Key semantics:</strong>
+<ul>
+<li><code>Enter</code> sends the prompt when idle (ignored while a turn is running).</li>
+<li><code>Ctrl+C</code> cancels an active turn without quitting the overlay or editor and
+prints <code>[canceled]</code>; when idle, it clears the input buffer.</li>
+<li><code>Esc</code> or <code>Ctrl+D</code> on an empty input buffer closes the overlay back to the
+editor and appends any pending <code>show config diff (uncommitted)</code> block.</li>
+<li><code>Ctrl+D</code> on a non-empty input buffer forward-deletes the character at the
+cursor.</li>
+</ul>
+</li>
+</ul>
+<h2 id="rbac-kill-switch-and-audit-attribution">RBAC Kill Switch and Audit Attribution</h2>
+<p><code>request ai prompt</code> and <code>request ai chat</code> carry <code>command.VerbRequest</code>
+(<code>command.RoleAction</code>), so <code>authz</code> evaluates them under the profile's
+<strong><code>edit</code></strong> section. The built-in <code>read-only</code> profile denies them by default.</p>
+<ul>
+<li><strong>Pre-channel kill switch:</strong> When an operator's profile denies <code>request ai</code>
+or <code>request ai chat</code>, the hub refuses the turn <strong>before opening any reverse
+SSH channel</strong> (<code>DialAI</code> is not called). Using
+<code>Store.AuthorizeWithProfilesDetail</code> via <code>authz.DetailAuthorizer</code>, the refusal
+names the denying profile (or reports that no applicable authorization
+profile resolved for the session).</li>
+<li><strong>Custom read-only-AI profile:</strong> An administrator can allow <code>request ai</code> in
+<code>edit</code> and <code>show</code> in <code>run</code> while denying config mutations in <code>edit</code>. Read
+tools (<code>ze_reference</code>, <code>show_skill</code>, read-only <code>ze_execute</code>, <code>candidate_diff</code>,
+<code>candidate_validate</code>) succeed, while <code>candidate_set</code>, <code>candidate_delete</code>, and
+mutating <code>ze_execute</code> calls are denied under the operator's profile.</li>
+</ul>
+<p>Audit entries record every AI turn and tool call through
+<code>internal/core/audit</code>:</p>
+<ul>
+<li><code>ActionAITurn</code> (<code>ai-turn</code>) records each <code>request ai prompt</code> (<code>mode=prompt</code>) or
+<code>request ai chat</code> (<code>mode=chat</code>) turn with <code>Surface: audit.SSH</code>, authenticated
+<code>Actor</code>, <code>RemoteAddr</code>, <code>Outcome</code>, and a single-line redacted <code>Detail</code>
+(<code>via=ai mode=... provider=... model=... ...</code>).</li>
+<li><code>ActionAIToolCall</code> (<code>ai-tool-call</code>) records each tool invocation with
+<code>Surface: audit.SSH</code>, <code>Actor</code>, <code>RemoteAddr</code>, <code>Outcome</code>, and a single-line
+redacted <code>Detail</code> (<code>via=ai tool=... ...</code>). Prompt text and tool details pass
+through the config mask before recording. It hides the rest of the text once
+the names in it lead to a secret leaf, whether they are written as a command,
+a <code>{ }</code> block, JSON, or with <code>/</code>, <code>.</code> or <code>=</code>. It also hides a <code>config set</code> or
+<code>config delete</code> whose path does not resolve. It cannot recognize a secret
+described in prose, a leaf named without its path or under a misspelled one, or
+an unnamed value in a one-line list entry when an earlier value is spelled like
+one of the list's leaves, so do not paste a secret into a prompt.</li>
+<li><code>ze_execute</code> dispatches through the session's shared command executor, so it
+also passes through Ze's existing command accounting hook.</li>
+</ul>
+<h2 id="compact-tool-set">Compact Tool Set</h2>
+<p>The router exposes a fixed seven-tool set to the forwarded model instead of
+sending the entire command catalog on every prompt:</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Backing Ze mechanism</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_reference</code></td>
+<td><code>internal/component/aihelp</code> (<code>aihelp.Build</code>)</td>
+<td>Read-only command, RPC, plugin, family, and config reference (optional keyword filter).</td>
+</tr>
+<tr>
+<td><code>show_skill</code></td>
+<td><code>internal/plugins/skills</code> (<code>show skills</code> / <code>show skill | limit name &lt;name&gt;</code>)</td>
+<td>Read-only bundled guides (<code>ze</code>, <code>ze-config</code>, <code>ze-diagnostics</code>, <code>ze-commands</code>, <code>ze-agent</code>).</td>
+</tr>
+<tr>
+<td><code>ze_execute</code></td>
+<td>Shared command dispatcher (<code>internal/component/command</code>)</td>
+<td>Runs finite read-only queries directly and prompts <code>[y/N]</code> for operational action commands under the authenticated operator's RBAC profile.</td>
+</tr>
+<tr>
+<td><code>candidate_set</code></td>
+<td>Session candidate config editor (<code>internal/component/cli</code>)</td>
+<td>Stages one <code>set</code> statement in the session candidate tree (masked echo, no commit).</td>
+</tr>
+<tr>
+<td><code>candidate_delete</code></td>
+<td>Session candidate config editor (<code>internal/component/cli</code>)</td>
+<td>Stages one <code>delete</code> statement in the session candidate tree (masked echo, no commit).</td>
+</tr>
+<tr>
+<td><code>candidate_diff</code></td>
+<td>Session candidate config editor (<code>internal/component/cli</code>)</td>
+<td>Returns the masked candidate configuration diff.</td>
+</tr>
+<tr>
+<td><code>candidate_validate</code></td>
+<td>Session config validator (<code>internal/component/cli</code>)</td>
+<td>Validates the staged candidate tree against YANG without committing.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ze-execute-classification-and-interactive-confirmation"><code>ze_execute</code> Classification and Interactive Confirmation</h3>
+<p>Before dispatching any <code>ze_execute</code> command, the hub classifies its base verb
+and checks every pipe stage against Ze's canonical registries:</p>
+<ul>
+<li><strong>Read-only queries (automatic):</strong> finite read-only verbs from
+<code>command.Verbs</code> (<code>command.IsReadOnlyVerb</code> excluding <code>command.VerbMonitor</code>) —
+<code>show</code> and <code>resolve</code> — execute immediately under the operator's RBAC profile.</li>
+<li><strong>Operational action commands (<code>[y/N]</code> confirmation):</strong> eligible
+<code>command.RoleAction</code> verbs (<code>clear</code>, <code>request</code>, <code>create</code>, <code>send</code>, <code>update</code>,
+<code>cache</code>, <code>debug</code>) pause and display a redacted prompt
+<code>[confirm] Allow AI to run: &lt;cmd&gt; [y/N]?</code> (via <code>redact.Command</code>). Press <code>y</code>
+to execute that single command; <code>n</code>, <code>Esc</code>, and <code>Enter</code> deny it (fail-closed);
+<code>Ctrl+C</code> cancels the active AI turn without quitting the editor; unrelated
+keys are absorbed while the prompt is pending. When no interactive confirmer
+is attached, action commands fail closed.</li>
+<li><strong>Unconditionally refused (never prompted or executed):</strong> <code>commit</code>,
+<code>request commit</code>, <code>request data config commit</code>, recursive <code>request ai</code>,
+config mutations (<code>set</code>, <code>delete</code> — use <code>candidate_set</code>/<code>candidate_delete</code>),
+continuous <code>monitor</code>, unknown verbs, <code>LocalOnly</code> pipe operators from
+<code>command.PipeOperatorCatalog()</code> (such as <code>| save</code>), continuous streaming
+<code>| log</code>, empty pipe stages, and commands with more than <code>16</code> pipe stages.</li>
+</ul>
+<p><code>candidate_set</code> and <code>candidate_delete</code> independently refuse empty statements,
+control characters, pipe operators, and disallowed verbs (<code>commit</code>, <code>rollback</code>,
+<code>discard</code>, <code>save</code>, <code>load</code>, <code>exit</code>, <code>quit</code>, <code>help</code>, <code>?</code>, <code>top</code>, <code>up</code>, <code>edit</code>,
+<code>show</code>, <code>option</code>, <code>resume</code>, <code>rename</code>, <code>copy</code>, <code>insert</code>, <code>activate</code>,
+<code>deactivate</code>, <code>run</code>, <code>request</code>, or the opposite mutation verb).</p>
+<h2 id="resource-caps">Resource Caps</h2>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Default</th>
+<th>Allowed range / note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent steps per turn</td>
+<td><code>12</code></td>
+<td><code>1..50</code></td>
+</tr>
+<tr>
+<td>Tool output size</td>
+<td><code>32768</code> bytes</td>
+<td><code>1024..262144</code> bytes (UTF-8 rune-safe truncation with notice)</td>
+</tr>
+<tr>
+<td>Turn wall-clock deadline</td>
+<td><code>120s</code></td>
+<td><code>5s..600s</code></td>
+</tr>
+<tr>
+<td>Chat history messages</td>
+<td><code>40</code></td>
+<td><code>2..200</code> (oldest user+assistant pair evicted)</td>
+</tr>
+<tr>
+<td>Chat history bytes</td>
+<td><code>65536</code> bytes</td>
+<td><code>4096..524288</code> bytes (oldest pair evicted)</td>
+</tr>
+<tr>
+<td>Model identifier length</td>
+<td>-</td>
+<td><code>1..128</code> bytes (printable ASCII / UTF-8, no control chars)</td>
+</tr>
+<tr>
+<td>Concurrent reverse SSH channels per session</td>
+<td><code>4</code></td>
+<td>Excess channels rejected with SSH <code>ResourceShortage</code></td>
+</tr>
+<tr>
+<td>Pipe stages in <code>ze_execute</code></td>
+<td>-</td>
+<td>At most <code>16</code> pipe stages</td>
+</tr>
+<tr>
+<td>Laptop <code>ai.conf</code> size</td>
+<td>-</td>
+<td>At most <code>1 MiB</code> (<code>1048576</code> bytes) and <code>8192</code> tokens</td>
+</tr>
+<tr>
+<td>Upstream relay response header timeout</td>
+<td><code>60s</code></td>
+<td>Streaming SSE bodies bounded by turn context</td>
+</tr>
+<tr>
+<td>Upstream relay redirects</td>
+<td>-</td>
+<td>At most <code>10</code> same-origin redirects</td>
+</tr>
+</tbody>
+</table>
+<h2 id="security-implications-and-threat-model">Security Implications and Threat Model</h2>
+<p>Because the laptop relay bridges an air-gapped router session to an LLM
+endpoint reachable from the engineer's laptop, operators and security teams
+should understand exactly what crosses each boundary.</p>
+<h3 id="data-egress-and-confidentiality">Data Egress and Confidentiality</h3>
+<p>Every prompt you type and every piece of router output the assistant reads
+through its tools (<code>show</code> output, candidate diffs, YANG references, command
+errors) travels over the reverse SSH channel to your laptop and is sent to
+whichever LLM backend your laptop profile selects. <strong>The router never sees or
+constrains the laptop's <code>base-url</code>.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Backend type</th>
+<th>Where router data goes</th>
+<th>Typical use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local laptop LLM (<code>type openai-compatible</code> on <code>127.0.0.1</code>)</td>
+<td>Stays inside the laptop's loopback interface</td>
+<td>Air-gapped troubleshooting with Ollama / llama.cpp</td>
+</tr>
+<tr>
+<td>Internal OOB corporate LLM (<code>type openai-compatible</code>, or <code>openai</code>/<code>anthropic</code> with gateway <code>base-url</code>)</td>
+<td>Stays on the internal management network</td>
+<td>Shared on-prem vLLM / LiteLLM / enterprise proxy</td>
+</tr>
+<tr>
+<td>Cloud LLM (<code>type anthropic</code>, <code>type openai</code>, or Google Gemini via <code>type openai-compatible</code>)</td>
+<td>Leaves the air-gapped enclave via the laptop to a third-party cloud API</td>
+<td>Only where policy permits sending router state to that vendor</td>
+</tr>
+</tbody>
+</table>
+<p>To keep the AI connection isolated, connect <code>ze cli</code> over a dedicated
+out-of-band (OOB) management network (dedicated management VRF support is
+coming) and point the laptop profile at a local laptop LLM (<code>127.0.0.1</code>) or an
+internal OOB LLM server. Prompts and router state then stay strictly inside the
+OOB management plane and never cross production/transit interfaces or the
+public internet.</p>
+<p>Organizations enforcing strict data-egress rules should control allowed
+endpoints via laptop/proxy egress policy or disable <code>request ai</code> on routers
+through <code>authz</code> RBAC profiles.</p>
+<h3 id="threat-model">Threat Model</h3>
+<table>
+<thead>
+<tr>
+<th>Threat</th>
+<th>Mitigation in Ze</th>
+<th>Residual risk and operator control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Compromised router during an active AI-forwarded SSH session</td>
+<td>Unconditional URL rewrite to the single configured <code>base-url</code> blocks arbitrary SSRF; path traversal returns <code>400</code> and cross-origin redirects return <code>403</code>; API keys never leave the laptop; at most <code>4</code> concurrent channels per session</td>
+<td>A compromised router could send requests (consuming quota) to the single configured <code>base-url</code> while the SSH session is open; pass <code>--no-ai</code> when connecting to untrusted devices</td>
+</tr>
+<tr>
+<td>Prompt-injected or malicious LLM response</td>
+<td>Zero auto-commit (<code>commit</code>/<code>set</code>/<code>delete</code>/<code>monitor</code>/local pipes permanently refused); operational <code>RoleAction</code> commands pause for <code>[y/N]</code> interactive confirmation (fail-closed on <code>n</code>/<code>Esc</code>/<code>Enter</code>); every tool call runs under the operator's <code>authz</code> profile (fail-closed on nil authorizer)</td>
+<td>The model can read any <code>show</code> output the operator is authorized to view and stage plausible-looking edits; always read <code>[confirm]</code> prompts and <code>show config diff</code> before running <code>commit</code> or <code>commit confirmed</code></td>
+</tr>
+<tr>
+<td>Other local users, processes, or containers on the router</td>
+<td>No TCP listener is bound on the router (unlike <code>ssh -R</code>); the <code>ze-ai-forward@ze-software.com</code> channel exists strictly inside one authenticated <code>gossh.Conn</code></td>
+<td>None for unauthenticated or sibling router sessions</td>
+</tr>
+<tr>
+<td>Laptop credential theft or accidental exposure</td>
+<td><code>ai.conf</code> refuses group/world-readable modes (<code>perm &amp; 0o077 != 0</code>), non-regular files, and files over <code>1 MiB</code>, and stores environment variable names only — never literal API keys</td>
+<td>Standard host-security protections apply to the operator's laptop environment variables and process memory</td>
+</tr>
+<tr>
+<td>Secret leakage to LLM or audit logs</td>
+<td><code>maskToolSecrets</code> scrubs bearer tokens and credential-like assignments in tool output/errors; <code>config.DisplayCommand</code> and <code>config.DisplayText</code> mask audit entries: they hide what follows a config path that ends on a leaf the schema marks secret, and credential keywords and hashes; <code>redact.Command</code> masks <code>[confirm]</code> prompts; candidate diffs keep secret leaves masked</td>
+<td>A prompt reaches the configured LLM as typed. The audit masks cannot recognize a secret described in prose, a leaf named without its path or under a misspelled one, or an unnamed value in a one-line list entry when an earlier value is spelled like one of the list's leaves; do not paste raw keys or passwords into prompts</td>
+</tr>
+<tr>
+<td>Unauthorized or unwanted organization-wide use</td>
+<td><code>authz</code> <code>edit</code> denial (<code>read-only</code> or custom profile) blocks <code>request ai</code> and <code>request ai chat</code> before any reverse channel opens; custom builds can also omit <code>ze_ai</code> from <code>-tags</code> to compile the runner out completely</td>
+<td>No router <code>ai {}</code> toggle exists by design; manage policy centrally via <code>authz</code> profiles</td>
+</tr>
+</tbody>
+</table>
+<h3 id="technical-enforcement-details">Technical Enforcement Details</h3>
+<ul>
+<li><strong>Minimal SSH handshake:</strong> Only <code>ZE_AI_FORWARD</code> (<code>1</code>), <code>ZE_AI_PROVIDER</code>
+(<code>openai-compatible</code>, <code>anthropic</code>, or <code>openai</code>), and <code>ZE_AI_MODEL</code> cross
+RFC 4254 Section 6.4 <code>Setenv</code> before shell startup. Base URLs and API keys
+are never sent to the router.</li>
+<li><strong>Header stripping and local credential injection:</strong> The laptop relay strips
+router-supplied <code>Authorization</code>, <code>X-Api-Key</code>, <code>Proxy-Authorization</code>, <code>Host</code>,
+and hop-by-hop headers (<code>Connection</code>, <code>Keep-Alive</code>, <code>Proxy-Authenticate</code>,
+<code>Te</code>, <code>Trailers</code>, <code>Transfer-Encoding</code>, <code>Upgrade</code>, plus any header listed in
+<code>Connection</code>), preserves <code>anthropic-version</code> and <code>anthropic-beta</code>, and
+injects <code>X-Api-Key: &lt;token&gt;</code> for <code>anthropic</code> or <code>Authorization: Bearer &lt;token&gt;</code>
+for <code>openai</code> and <code>openai-compatible</code> from the local <code>api-key-env</code> variable.
+Same-origin redirects preserve both <code>Authorization</code> and <code>X-Api-Key</code>.</li>
+<li><strong>SSRF and redirect protection:</strong> Absolute URLs, scheme-relative URLs,
+backslashes, NUL bytes, <code>..</code> traversal, encoded slashes or backslashes
+(<code>%2f</code>, <code>%5c</code>), and encoded traversal (<code>%2e%2e</code>, <code>.%2e</code>, <code>%2e.</code>) are refused
+with HTTP <code>400</code>. Overlapping <code>/v1/v1</code> path segments are deduplicated.
+Redirects targeting a different scheme, hostname, or effective port than
+<code>base-url</code> are refused with HTTP <code>403</code>. Upstream request failures return
+HTTP <code>502</code>.</li>
+<li><strong>Secret masking:</strong> Tool outputs and errors redact <code>Bearer</code> tokens and
+credential-like assignments (<code>password</code>, <code>secret</code>, <code>auth-key</code>/<code>auth_key</code>,
+<code>api-key</code>/<code>api_key</code>, <code>token</code>, <code>md5</code>/<code>md5-password</code>, <code>key</code>) before returning
+to the model or transcript. Candidate staging responses echo masked commands,
+and candidate diffs keep secret leaves masked.</li>
+<li><strong>Session isolation:</strong> Each reverse channel belongs strictly to one
+authenticated <code>gossh.Conn</code>; no TCP port is opened on the router.</li>
+</ul>
+<h2 id="related-documentation">Related Documentation</h2>
+<ul>
+<li><a href="https://github.com/ze-software/ze/blob/main/docs/architecture/ai-assistant.md" target="_blank" rel="noopener">SSH-Forwarded AI Assistant Architecture</a></li>
+<li><a href="../ai-agent/">Use Ze with an AI agent</a></li>
+<li><a href="../command-reference/#request-ai-prompt">Command reference for <code>request ai prompt</code></a></li>
+<li><a href="../config-editor/">Config Editor</a></li>
+<li><a href="../../features/ai-first/">AI-First Design</a></li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="./#laptop-configuration">
+                        <span class="page-sidebar-link-label">Laptop configuration</span>
+                        <small>Select a provider and model in ai.conf.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="./#compact-tool-set">
+                        <span class="page-sidebar-link-label">Assistant tools</span>
+                        <small>See which commands the assistant can run and which edits it can stage.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="./#data-egress-and-confidentiality">
+                        <span class="page-sidebar-link-label">Data sent to the model</span>
+                        <small>Review what leaves the router through your laptop.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../ai-agent/">
+                        <span class="page-sidebar-link-label">Set up a coding agent</span>
+                        <small>Install the Ze skill for a local coding agent.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-ssh-ai-assistant">
+                        <span class="page-sidebar-link-label">SSH AI Assistant</span>
+                        <small>Use an AI assistant over SSH when the router has no internet access.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-ssh-ai-assistant">
+                        <span class="page-sidebar-link-label">SSH AI Assistant</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>AI-First Design - Ze</title>
+        <meta name="description" content="Ze documentation: features/ai-first.md" />
+        <meta property="og:title" content="AI-First Design - Ze" />
+        <meta property="og:description" content="Ze documentation: features/ai-first.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="AI-First Design - Ze" />
+        <meta name="twitter:description" content="Ze documentation: features/ai-first.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/features/ai-first/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/features/ai-first/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Feature</span>
+    <h1 id="ai-first-design">AI-First Design</h1>
+    <p>Ze uses shared registrations to describe commands and configuration. The CLI,
+MCP and other operator interfaces read this metadata for the surfaces they
+support. AI tools can discover the command catalog, call daemon commands and
+read structured output while helping an operator use or debug the system.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#shared-registrations">Shared Registrations</a></li>
+<li><a href="#cli-commands-as-the-api-surface">CLI commands as the API surface</a></li>
+<li><a href="#self-describing-command-reference">Self-Describing Command Reference</a></li>
+<li><a href="#structured-diagnostics">Structured Diagnostics</a></li>
+<li><a href="#bundled-skills">Bundled Skills</a>
+<ol>
+<li><a href="#setting-an-agent-up">Setting an agent up</a></li>
+<li><a href="#session-context">Session context</a></li>
+</ol></li>
+<li><a href="#development-time-discovery">Development-Time Discovery</a></li>
+<li><a href="#mcp-transport">MCP Transport</a></li>
+<li><a href="#ssh-forwarded-ai-assistant-ze-ai">SSH-Forwarded AI Assistant (ze_ai)</a></li>
+<li><a href="#what-makes-this-different">What Makes This Different</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="shared-registrations">Shared Registrations</h2>
+<p>The core design point is broader than AI. A feature added to Ze should avoid
+separate hand-written glue for every surface. The same registration path can
+feed the CLI, SSH sessions, the web workbench, REST/gRPC, MCP, generated
+references, completion, authorization, audit, and diagnostics.</p>
+<h2 id="cli-commands-as-the-api-surface">CLI commands as the API surface</h2>
+<p>The CLI and MCP use the same command catalog and daemon dispatcher, with
+availability determined by each command's registration. Offline commands may
+have a different daemon path, interactive views require a terminal, and
+streaming-only commands are excluded from one-shot surfaces. A shared catalog
+therefore describes which commands each interface offers; it does not promise
+that every CLI interaction has an equivalent MCP call.</p>
+<h2 id="self-describing-command-reference">Self-Describing Command Reference</h2>
+<pre><code>ze help command              # full command catalog, filterable
+ze help command bgp          # filter to BGP-related commands
+ze help command '|' json     # machine-readable JSON (for tooling, wiki generation)
+ze help ai                   # AI-oriented summary with recipes and context
+ze help ai '|' json          # machine-readable JSON reference
+ze help ai api               # daemon API endpoints (ze-bgp:*, ze-iface:*, ...)
+</code></pre>
+<p>The command and RPC listings are assembled from the binary's plugin registry,
+YANG schemas and command registrations. Generation removes a separately
+maintained list of those definitions. Descriptions can still be wrong, and the
+hand-written recipes need updating when command behavior changes.</p>
+<p>The reference lists services from the resolved <code>environment</code> container in
+service name order. One <code>api-server</code> entry lists the shared token and the
+transports included in the build.</p>
+<p><code>ze help command</code> is the human-facing catalog. The native
+<code>./le cli catalog update file &lt;destination&gt;</code> action renders the corresponding
+Markdown from the live registries.</p>
+<p>Both commands are served by the daemon too, so <code>ze cli -c</code>, SSH, REST, gRPC,
+MCP and the web reach them, under <code>show command catalog</code> (<code>help command</code>) and
+<code>show command reference</code> (<code>help ai</code>): <code>help</code> is an offline root, not a verb,
+so no daemon command path starts with it. <code>--json</code>, <code>--verbose</code> and <code>-v</code> are
+flags of the local <code>ze help</code> command only. On every other surface <code>show command catalog</code> answers its catalog rows as data: it prints the table, and
+<code>show command catalog bgp | json</code> gives the same rows as JSON. <code>show command reference</code> answers its Markdown page as text, and the structured reference is
+the MCP <code>ze_reference</code> tool. A bare word means the
+same on every surface: <code>help command json</code> filters on the word <code>json</code>, and
+<code>help ai json</code> is refused, because <code>help ai</code> declares no argument that takes
+the word; <code>help ai</code> alone prints the summary.</p>
+<h2 id="structured-diagnostics">Structured Diagnostics</h2>
+<pre><code>ze cli -c "show config validation &lt;file&gt; | json"
+ze show diagnostic &lt;diagnostic-code&gt; [| json]
+ze config fix --plan &lt;file&gt;
+</code></pre>
+<p>The validation verdict is a record the pipe layer renders, so <code>| json</code>,
+<code>| yaml</code> and <code>| table</code> are three views of one payload and no command carries a
+rendering flag of its own. The fix plan prints for a reader.</p>
+<p>Config validation emits diagnostic records with a code, severity and message.
+Source spans, expected/actual facts, help and repair metadata are included when
+the producing check supplies them. Agents must handle their absence.</p>
+<p>Codes such as <code>config-parse</code>, <code>config-yang-type</code> and
+<code>config-listener-conflict</code> identify the kind of failure.
+<code>ze show diagnostic &lt;code&gt;</code> explains a registered code.
+The readiness checks <code>ze doctor</code> runs report codes from the same table, which the
+package owning each dependency declares: the DNS resolver's
+<code>doctor-dns-resolver-port-unavailable</code> (a listener port the system will not let ze
+bind) and <code>doctor-dns-resolver-upstream-unreachable</code> (no forward server answers a
+probe), for example.</p>
+<p>For an incomplete BGP peer, <code>doctor-bgp-peer-incomplete</code> names the setting
+that is missing and gives the editor command to set it.</p>
+<p><code>ze config fix --plan &lt;file&gt;</code> reports candidate repairs without editing files.
+The same plan is available through <code>show config supplied fix-plan content &lt;base64&gt; [name &lt;filename&gt;]</code> on the daemon's command surfaces, including the
+browser's registered file/paste inspection controls. Both forms use the same
+validation and repair-plan producer; an invalid source still returns its plan.
+Where a repair is available, its diagnostic can carry a stable repair ID and a
+safety label such as <code>format-only</code>, <code>section-local</code>, <code>behavior-preserving</code> or
+<code>requires-human-review</code>. A diagnostic does not always have an automatic repair.</p>
+<p>A doctor diagnostic can also carry <code>fix</code>: the command or config statement the
+operator runs to clear the problem, held alone with no label of its own. It is
+not a repair ID and carries no safety label. The <code>ze doctor</code> text report draws
+it on a line of its own under the finding, opened by <code>fix:</code>, and
+<code>ze doctor | json</code> carries it under <code>fix</code> when the check names one. An entry
+of <code>show errors</code> and <code>show warnings</code> carries the same <code>fix</code> key when its
+producer named the command, and <code>show doctor</code>'s row for that event shows it
+as the fix line.</p>
+<p>A transient code a component raises on the report bus (a plugin process that
+ended unasked, a refused plugin request) is registered by its owner as an
+event code, so <code>ze show diagnostic &lt;code&gt;</code> describes it and <code>show doctor</code>
+reports the event under it.</p>
+<h2 id="bundled-skills">Bundled Skills</h2>
+<pre><code>ze show skills
+ze cli -c "show skill | limit name ze-diagnostics"
+ze cli -c "show skill | limit name ze | recursive"
+</code></pre>
+<p>The installed binary serves the workflow guides embedded when it was built.
+They cover diagnostics, config, commands and agent edit loops, so an agent can
+load the guide relevant to its task without fetching a separate version.
+Embedding fixes which text the binary serves. It does not check that every
+example describes the implemented behavior.</p>
+<p>Every route (the shell, MCP, REST, gRPC, SSH, web) asks for the expanded form
+with the <code>recursive</code> pipe operation, as in <code>show skill | limit name ze | recursive</code>.
+One word after the command is the skill's name (<code>show skill ze</code> runs as
+<code>show skill | limit name ze</code>). Every route answers JSON with <code>| json</code>, which
+prints <code>show skills</code> as a bare array of skill rows. Neither command declares a
+flag, so a flag is refused by name with the command's help as the fix, and a
+word neither command takes gets the dispatcher's refusal of a leftover word.</p>
+<h3 id="setting-an-agent-up">Setting an agent up</h3>
+<p>These commands set an AI coding agent up to use Ze. For the step-by-step
+how-to, with the command's output and the Codex trust step, see
+<a href="../../guides/ai-agent/">Use Ze with an AI agent</a>; this section is the reference.</p>
+<pre><code>ze create agent skill
+ze show agent skill
+ze delete agent skill
+</code></pre>
+<p>At a shell, <code>ze create agent skill</code> writes a stub skill named <code>ze</code> for each
+agent harness it finds under the home directory: Claude Code's own
+<code>~/.claude/skills/ze/SKILL.md</code> (under <code>CLAUDE_CONFIG_DIR</code> when that is set),
+and the shared <code>~/.agents/skills/ze/SKILL.md</code> that Codex, OpenCode and Pi
+read. A harness is found when its configuration directory exists
+(<code>~/.claude</code>, <code>~/.codex</code> or <code>CODEX_HOME</code>, <code>~/.config/opencode</code>, <code>~/.pi</code>).
+<code>agent &lt;name&gt;</code> sets up that harness even where its directory does not exist
+yet; with no harness found and none named, the shared stub is written. The
+stub's frontmatter is the <code>ze</code> guide's name and description, its first line
+after that is Ze's marker, and its body tells the agent to run
+<code>ze cli -c 'show skill | limit name ze'</code>, so the guide always matches the installed binary.</p>
+<p>Ze owns a stub only by that marker line. A second run leaves a current stub
+untouched (<code>unchanged</code>) and rewrites one an older ze wrote (<code>updated</code>); a
+<code>SKILL.md</code> without the marker is left as it is (<code>foreign</code>), with the command
+that replaces it. A link at the <code>ze</code> directory or at its <code>SKILL.md</code> is
+replaced by Ze's own file and its target is left. Anything else Ze did not
+write at that place, such as a file where the <code>ze</code> directory belongs, is left
+as it is (<code>foreign</code>) by every command; a linked skills directory
+(a dotfiles setup) is followed, and the stub is written in the directory it
+points at.</p>
+<p><code>ze show agent skill</code> reports, for every harness the plugin knows, whether it
+was found and the stub's state (<code>current</code>, <code>outdated</code>, <code>missing</code>, <code>foreign</code>),
+and changes nothing. <code>ze delete agent skill</code> removes a stub Ze wrote and its
+emptied directory. Without <code>agent</code> it acts on every harness found, as
+<code>agent all</code> does, and <code>agent &lt;name&gt;</code> limits it to one harness. With
+one harness named, the shared stub stays while another harness found on the
+machine still reads it, and the answer names that harness. Each command
+answers one row per harness and item; the hook rows of OpenCode and Pi answer
+<code>unsupported</code>, because Ze knows no session-start hook format for them.</p>
+<p>For Claude Code and Codex, <code>ze create agent skill</code> also installs a
+session-start hook: in Claude Code's <code>settings.json</code> (under
+<code>CLAUDE_CONFIG_DIR</code> when that is set) and in Codex's <code>hooks.json</code> (under
+<code>CODEX_HOME</code>). Ze appends one group, with no matcher, at the end of
+<code>hooks.SessionStart</code>. The group holds one entry: type <code>command</code>, command
+<code>/bin/sh -c 'ze show agent context 2&gt;/dev/null || true'</code> and a timeout of 5
+seconds. Both harnesses add the hook's output to the agent's context when a
+session starts, and the shell makes the hook print nothing and succeed when
+<code>ze</code> is not on the harness's path. Ze inserts a missing <code>hooks</code> or
+<code>SessionStart</code> key with the group, and creates a missing file, owner-only,
+holding the hook list alone. A group is Ze's when it holds one entry whose
+command runs <code>ze show agent context</code>. A second create leaves Ze's current group
+as it is (<code>unchanged</code>) and rewrites one an older ze wrote, in place
+(<code>updated</code>). Every other group, Rex's included, is never touched.</p>
+<p>Ze splices its group into the file's own text, in the file's own indentation,
+so every byte outside that group stays as it was. It refuses a file it does
+not fully understand and leaves it as it is (<code>refused</code>). That covers text that
+is not valid JSON, a byte-order mark, a second <code>hooks</code> or <code>SessionStart</code> key,
+a <code>hooks</code> value that is not an object, a <code>SessionStart</code> value that is not a
+list, and a group that is not an object. The row then names what was found,
+at which line and column, and says to correct the file or add the hook by
+hand. A linked settings file (a dotfiles setup) is written through to the file
+it finally points at, and the link stays. A dangling link, a link to something
+other than a regular file, and a file or directory Ze cannot write are
+refused. The file keeps its permission bits. Ze writes the new content beside
+the file and replaces the file only if it has not changed since Ze read it.
+Claude Code rewrites its own settings file, and when that happens in between,
+the row is refused and says to run the command again.</p>
+<p>Codex skips a new or changed hook until its user trusts it, and keeps that
+trust in its own <code>config.toml</code>, keyed by the hook's position in the file. Ze
+never writes that store. The Codex row of <code>create</code> says to open Codex, run
+<code>/hooks</code>, and trust the hook. <code>show agent skill</code> reports the hook as
+installed (<code>current</code>, <code>outdated</code>, <code>missing</code> or <code>refused</code>), never whether it
+ran. For Codex it says that Ze cannot see the trust, and how to check it.
+<code>delete agent skill</code> removes Ze's group and its separating comma, and leaves
+an emptied <code>SessionStart</code> list or file as it stands. In Codex's file, a group
+of Ze's that is not the last is emptied in place (<code>{"hooks": []}</code>) instead,
+because removing it would move every group after it and Codex would no longer
+trust them.</p>
+<p>Through the daemon (<code>ze cli</code>, SSH, REST, gRPC, MCP, web) the three commands
+read and write nothing on the daemon's host. They answer the files an agent
+on another machine places or removes in its own home: per harness, the
+default path relative to the home directory, the state <code>not-inspected</code> and,
+for create and show, the stub to write. That stub tells the agent to ask the
+Ze system it is connected to for <code>show skill | limit name ze</code> over the connection it
+already uses, and names no local <code>ze</code> command.</p>
+<h3 id="session-context">Session context</h3>
+<p><code>ze show agent context</code> prints the Ze version, whether the daemon answered a
+dial bounded to one second, the config directory, and a pointer to
+<code>ze cli -c 'show skill | limit name ze'</code>, and it always exits 0. It is the command the session-start
+hook <code>ze create agent skill</code> installs runs. Through the daemon it answers the version and
+that the caller reached the daemon, with no directory.</p>
+<h2 id="development-time-discovery">Development-Time Discovery</h2>
+<p>Feature, tooling, self-check, verification and test-infrastructure changes
+must update their discovery path in the same work. The standard path is
+<code>ai/rules/repo-maintenance.md</code> for policy, <code>ai/INDEX.md</code> for keyword lookup,
+and the relevant native action or docs page for verification and usage.</p>
+<p>Agents should use the existing inventory and verification surfaces:
+<code>./le repo inventory</code>, <code>./le cli list</code>, <code>./le doc check all</code>,
+<code>./le doc index update</code>, and <code>./le doc wiring</code>.</p>
+<p><code>./le commit create</code> prepares a commit: agents supply the vetted subject, body
+and explicit file list, and the helper validates the selected content and writes
+a message file and executable script. Preparation leaves the shared Git index
+untouched. Running the generated script creates and publishes the commit using
+a private index.</p>
+<p>The script checks whether another commit changed a selected path since
+preparation. It builds on a parent read for that attempt and publishes with a
+compare-and-swap against that parent. If HEAD moved elsewhere, it rechecks the
+selected paths and rebuilds on the new parent, for at most five attempts.</p>
+<h2 id="mcp-transport">MCP Transport</h2>
+<p>The MCP (Model Context Protocol) server exposes daemon command calls through
+the shared dispatcher:</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_execute</code></td>
+<td>Dispatch a daemon command string, subject to the caller's permissions and the command's supported surface</td>
+</tr>
+<tr>
+<td><code>ze_reference</code></td>
+<td>Reference assembled from this binary's registries and schemas; the reference <code>ze help ai '|' json</code> prints</td>
+</tr>
+<tr>
+<td>Generated tools</td>
+<td>Command groups named from their registered paths, with an <code>action</code> enum where the group has named actions</td>
+</tr>
+</tbody>
+</table>
+<p>The server builds generated tools from the live command list at <code>tools/list</code> <!-- doc-links: ignore (MCP method name, not a path) -->
+time. YANG RPC input metadata supplies typed parameters when it is available;
+groups without typed parameters expose a generic <code>arguments</code> string. Tool
+names and grouping depend on the registered command population, so clients
+should read the live tool inventory rather than assume a route-specific tool
+such as <code>ze_announce</code> or <code>ze_withdraw</code> exists.</p>
+<p><code>ze_execute</code> accepts the same daemon command grammar as other command callers.
+It does not turn offline file operations, interactive terminal views or event
+subscriptions into equivalent MCP operations. The presence of notification
+metadata in <code>ze_reference</code> describes the schema, and does not by itself provide
+an event subscription.</p>
+<p>Start with <code>ze start --mcp &lt;port&gt; --mcp-token &lt;token&gt;</code> or configure via YANG
+(<code>environment/mcp</code>). Ze opens no MCP listener without a credential.</p>
+<h2 id="ssh-forwarded-ai-assistant-ze-ai">SSH-Forwarded AI Assistant (<code>ze_ai</code>)</h2>
+<p>Alongside inbound MCP and the shared command reference, default builds of Ze
+include an outbound assistant (<code>ze_ai</code>, compile-out-able by omitting it from
+<code>-tags</code>) for air-gapped routers. Inside an
+interactive <code>ze cli</code> SSH session, <code>request ai prompt &lt;text&gt;</code> and the multi-turn
+<code>request ai chat</code> overlay run a router-side <code>charm.land/fantasy</code> agent
+(<code>openai-compatible</code>, native <code>anthropic</code>, and native <code>openai</code> providers) over a
+per-session reverse SSH channel (<code>ze-ai-forward@ze-software.com</code>) back to the
+engineer's laptop, keeping API keys, outbound internet access, and <code>ai {}</code>
+configuration off the router. The agent uses a compact seven-tool bridge
+(<code>ze_reference</code>, <code>show_skill</code>, gated <code>ze_execute</code>, and candidate staging tools)
+and never commits automatically. Denying <code>request ai</code> under <code>authz</code> <code>edit</code>
+rules blocks turns before opening a reverse SSH channel and names the denying
+profile via <code>Store.AuthorizeWithProfilesDetail</code>; turns and tool calls record
+structured <code>ActionAITurn</code> and <code>ActionAIToolCall</code> audit entries. See
+<a href="../../guides/ssh-ai-assistant/">SSH-Forwarded AI Assistant</a> and
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/ai-assistant.md" target="_blank" rel="noopener">SSH-Forwarded AI Assistant Architecture</a>.</p>
+<h2 id="what-makes-this-different">What Makes This Different</h2>
+<p>Other software adds an API endpoint and expects operators to build separate
+wrappers, UI, documentation, and automation around it. Ze exposes its command
+surface through a self-describing interface that tools can discover at runtime.
+<code>ze help command</code> lists the commands this binary carries with their descriptions.
+<code>ze help ai</code> adds context such as recipes, families and update syntax. Generated
+MCP tools use typed parameters where the registrations provide them and generic
+arguments otherwise. <code>system command list</code> reads the running daemon's builtin
+and plugin-declared command registries; <code>system command help name "&lt;path&gt;"</code>
+reads a command's help, and <code>show command help &lt;path&gt;</code> can resolve both
+registries.</p>
+<p>The useful property is the shared surface: when a plugin or subsystem registers
+commands, YANG, RPCs, or events, the same metadata can feed CLI, web, generated
+references, automation, authorization, audit, and diagnostics.</p>
+<p>See <a href="../../guides/mcp/overview/">MCP Guide</a> for configuration and
+<a href="../../guides/mcp/remote-access/">MCP Remote Access</a> for tunneling.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Feature doc</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related research</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Feature catalog</span>
+                        <small>Return to the generated feature cards.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Browse by learning intent.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../compare/">
+                        <span class="page-sidebar-link-label">Comparisons</span>
+                        <small>Place the feature in external context.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality</span>
+                        <small>See the evidence behind the implementation.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

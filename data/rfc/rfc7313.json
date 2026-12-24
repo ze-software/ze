@@ -2,36 +2,42 @@
   "stem": "rfc7313",
   "title": "Enhanced Route Refresh Capability for BGP-4",
   "walked": true,
-  "requirements": 17,
+  "requirements": 19,
   "implementer": "ze",
   "implemented": true,
   "must": {
     "total": 11,
     "kept": 11,
-    "ze-proven": 11,
+    "ze-proven": 7,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 0,
+    "not-built": 4,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 6,
+    "total": 8,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 6,
+    "not-assessed": 8,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 11
+    "functional": 1,
+    "unit": 6
   },
-  "unmet": []
+  "unmet": [
+    "RFC7313-4-1",
+    "RFC7313-4-13",
+    "RFC7313-4-4",
+    "RFC7313-4-5"
+  ]
 }

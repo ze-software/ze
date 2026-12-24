@@ -9,8 +9,8 @@
     "total": 95,
     "kept": 95,
     "ze-proven": 92,
-    "os-verified": 0,
-    "os-gap": 1,
+    "os-verified": 1,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
@@ -32,6 +32,7 @@
   },
   "proven-by-kind": {
     "functional": 5,
+    "os": 1,
     "unit": 87
   },
   "unmet": [

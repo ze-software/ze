@@ -1,0 +1,984 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>BGP Peering - Ze</title>
+        <meta name="description" content="Ze documentation: guide/bgp-peering.md" />
+        <meta property="og:title" content="BGP Peering - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/bgp-peering.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="BGP Peering - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/bgp-peering.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/bgp-peering/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/bgp-peering/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="bgp-peering">BGP Peering</h1>
+    <p>To try BGP on one Linux host, <a href="../quickstart/#local-two-peer-lab">start r1 and r2</a>.
+If both are running, <a href="../quickstart/#verify-a-session-and-received-routes">check the routes</a>
+or <a href="#stop-and-restore-the-lab-session">stop and restore the session</a>.
+For an external peer, start with the <a href="#minimal-peer">minimal peer</a>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#minimal-peer">Minimal peer</a></li>
+<li><a href="#groups-and-inheritance">Groups and inheritance</a></li>
+<li><a href="#dynamic-peer-groups">Dynamic peer groups</a></li>
+<li><a href="#ttl-security-and-the-path-to-a-peer">TTL security and the path to a peer</a></li>
+<li><a href="#address-families">Address families</a></li>
+<li><a href="#exchange-srv6-routes">Exchange SRv6 routes</a>
+<ol>
+<li><a href="#permit-the-prefix-sid-attribute">Permit the Prefix-SID attribute</a></li>
+<li><a href="#advertise-an-sr-policy-with-an-srv6-binding-sid">Advertise an SR Policy with an SRv6 binding SID</a></li>
+</ol></li>
+<li><a href="#exchange-accumulated-igp-metrics">Exchange accumulated IGP metrics</a></li>
+<li><a href="#prefix-limits-are-per-family">Prefix limits are per family</a></li>
+<li><a href="#message-bus-delivery">Message bus delivery</a></li>
+<li><a href="#add-path">ADD-PATH</a></li>
+<li><a href="#bgp-role">BGP Role</a></li>
+<li><a href="#session-lifecycle">Session lifecycle</a>
+<ol>
+<li><a href="#delay-sending-open">Delay sending OPEN</a></li>
+<li><a href="#hold-timer-expiry">Hold timer expiry</a></li>
+<li><a href="#a-second-open-is-refused">A second OPEN is refused</a></li>
+<li><a href="#the-session-always-ends-when-the-read-loop-ends">The session always ends when the read loop ends</a></li>
+<li><a href="#bgp-identifier-validation-rfc-6286">BGP Identifier validation (RFC 6286)</a></li>
+</ol></li>
+<li><a href="#verify-the-session">Verify the session</a>
+<ol>
+<li><a href="#more-ways-to-inspect-peers">More ways to inspect peers</a></li>
+</ol></li>
+<li><a href="#stop-and-restore-the-lab-session">Stop and restore the lab session</a></li>
+<li><a href="#related-guides">Related guides</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="minimal-peer">Minimal peer</h2>
+<p>This example connects Ze at <code>192.0.2.10</code> in AS 64500 to <code>transit-a</code> at
+<code>192.0.2.1</code> in AS 64496. Replace the addresses and AS numbers on both
+routers to match your lab.</p>
+<p>An EBGP session can establish without policy, but it cannot exchange routes.
+RFC 8212 requires an explicit import policy for received routes and an explicit
+export policy for advertised routes. Without a policy, IBGP accepts received
+routes, but Ze sends a learned route to an IBGP peer only under an export policy
+or through a route-server or reflector role. Automatic filters do not supply
+operator policy.</p>
+<p>This example deliberately permits both directions with <code>final accept</code>. Use
+that choice only when unrestricted exchange is intended, or add the filters
+your routing agreement requires.</p>
+<p>The prefix maximums on this page leave room above a full table. On 10 October
+2026 the weekly routing table reports counted
+<a href="https://seclists.org/nanog/2026/Oct/13" target="_blank" rel="noopener">1,083,585 IPv4 entries</a> and
+<a href="https://thyme.apnic.net/ipv6/au/2026/10/10/weekly" target="_blank" rel="noopener">253,727 IPv6 entries</a>.
+Check the current size before you set a limit for a full-table peer.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.10
+
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.10 }
+            remote { ip 192.0.2.1 }
+        }
+        session {
+            asn { local 64500; remote 64496 }
+            family {
+                ipv4/unicast {
+                    prefix { maximum 1300000 }
+                }
+            }
+        }
+        filter {
+            import {
+                final accept
+            }
+            export {
+                final accept
+            }
+        }
+    }
+}
+</code></pre>
+<p>Add this BGP block to your lab configuration. Keep the
+<a href="../operations/#setup">SSH listener</a> so you can use <code>ze cli</code>.
+If your file is <code>ze.conf</code>, check it before you start Ze or
+<a href="../config-reload/#reload-workflow">reload the configuration</a>.</p>
+<pre><code class="language-bash">ze config validate ze.conf
+ze doctor config ze.conf
+</code></pre>
+<p><a href="#verify-the-session">Verify the session</a> after you apply the configuration.
+This example defines no local announcement. For a test with two advertised
+prefixes, use the <a href="../quickstart/#minimal-config">external peer example</a>.</p>
+<p>BGP runs in the default instance only. Ze refuses a peer whose <code>local ip</code> only an interface
+of a named <a href="../network-instances/">network instance</a> has, and a peer that names such an
+interface.</p>
+<p>Use the generated <a href="../../reference/configuration/">configuration reference</a> for the current leaf names and constraints.</p>
+<h2 id="groups-and-inheritance">Groups and inheritance</h2>
+<p>Put shared settings in a group and override only what differs on each peer:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.10
+
+    group transit {
+        session {
+            asn { local 64500 }
+            family {
+                ipv4/unicast { prefix { maximum 1300000 } }
+                ipv6/unicast { prefix { maximum 300000 } }
+            }
+        }
+        timer { receive-hold-time 90 }
+        filter {
+            import {
+                final accept
+            }
+            export {
+                final accept
+            }
+        }
+
+        peer transit-a {
+            connection {
+                local { ip 192.0.2.10 }
+                remote { ip 192.0.2.1 }
+            }
+            session { asn { remote 64496 } }
+        }
+
+        peer transit-b {
+            connection {
+                local { ip 2001:db8::10 }
+                remote { ip 2001:db8::1 }
+            }
+            session { asn { remote 64497 } }
+        }
+    }
+}
+</code></pre>
+<p>Peer values override group values. Group values override the global BGP block. Inspect the resolved result with <code>show config dump</code> rather than reasoning about inheritance from the source file alone.</p>
+<p>The group explicitly permits import and export for both transit peers. A global
+<code>bgp filter</code> policy also counts as explicit policy for peers that inherit it.
+Filters accumulate from BGP to group to peer. The most-specific configured
+direction supplies the final decision, and an absent child inherits it.</p>
+<h2 id="dynamic-peer-groups">Dynamic peer groups</h2>
+<p>A group with <code>connection { remote { ip dynamic } }</code> accepts a session from any address in its ranges. Use it for an IXP route server or any fabric where the members are not known when you write the configuration.</p>
+<p>A member that connects while Ze is still starting its plugins is held: its session opens only once every plugin is running, the same as a configured peer, so its first UPDATE meets the filters its policy names.</p>
+<pre><code class="language-ze">policy {
+    reject-asn NO-TRANSIT {
+        indirect [ 174 701 3356 ]
+    }
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
+    }
+}
+
+bgp {
+    group ix {
+        connection {
+            remote {
+                ip dynamic
+                connect false
+                range 198.51.100.0/24
+                range 2001:db8:1::/64
+                max-peers 500
+            }
+            local {
+                ip 198.51.100.1
+                accept true
+            }
+        }
+        session {
+            asn {
+                local 64500
+            }
+            router-id 198.51.100.1
+            rs-client true
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 200000
+                    }
+                }
+            }
+        }
+        role {
+            import rs
+        }
+        filter {
+            import {
+                filters [ reject-asn-NO-TRANSIT ];
+                final accept;
+            }
+            export {
+                filters [ reject-asn-NO-TRANSIT ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>The <code>role { import rs }</code> leaf needs no filter of yours beyond RFC 8212's explicit
+policy: the role inserts the RFC 7454 upstream check, <code>bgp-role:upstream-asn</code>, on
+the session's import chain for you. It rejects a route whose AS path carries one of
+your transit providers' ASNs. The check is not required: to run a session without
+it, name the member with the <code>inactive:</code> prefix. The member remains in the chain
+but never executes:</p>
+<pre><code class="language-ze-filter">filter {
+    import {
+        filters [ inactive:bgp-role:upstream-asn ];
+        final accept;
+    }
+}
+</code></pre>
+<p>The prefix goes on the member, inside the brackets. Keep the <code>final accept;</code>
+decision: that explicit final, not the inactive reference, supplies operator
+policy. See <a href="../config-deactivate/">config-deactivate.md</a> for both forms, and
+<a href="../bgp-role/">bgp-role.md</a> for which directions each role checks and how the
+provider set is derived.</p>
+<p><code>ip dynamic</code> is valid at group level only. A peer that states it is refused. Two more statements are required, and the configuration is refused without them: at least one <code>range</code>, and an explicit <code>connect false</code>. Ze only accepts on a dynamic group and never dials one, so an absent <code>connect</code> leaf, which YANG defaults to true, is refused rather than corrected.</p>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connection / remote / ip</code></td>
+<td><code>dynamic</code></td>
+<td>--</td>
+<td>Marks the group as a dynamic peer group.</td>
+</tr>
+<tr>
+<td><code>connection / remote / range</code></td>
+<td>leaf-list of prefixes</td>
+<td>--</td>
+<td>The addresses that can open a session. Overlapping ranges take the longest match among groups accepting on the connection's local address and port.</td>
+</tr>
+<tr>
+<td><code>connection / remote / max-peers</code></td>
+<td>uint32</td>
+<td>1000</td>
+<td>Maximum number of members of this group.</td>
+</tr>
+</tbody>
+</table>
+<p>A member is built from the group's own resolved settings, so it inherits every leaf the group states. That covers:</p>
+<ul>
+<li>address families and their prefix limits</li>
+<li>ADD-PATH require and refuse sets</li>
+<li>import and export filter chains</li>
+<li>static routes</li>
+<li>BFD and capture</li>
+<li><code>bus</code> block overrides</li>
+<li>community send, AS override, route reflector client and cluster ID</li>
+<li>the local-AS options</li>
+</ul>
+<p>A TCP-MD5 password (RFC 2385) on a dynamic group is not enforced yet. A member
+inherits the password, but Ze sets a listen socket's keys from the peers that
+exist, and from the configured ones a commit is replacing at that moment, one
+address each. A member exists only after its connection was accepted. So no listen socket holds the group's password for the group's
+range. A neighbor in the range that sends no password is accepted, and its
+session runs unauthenticated. A neighbor configured with the password cannot
+connect, because Linux drops a signed SYN from an address the listen socket
+holds no key for. Do not rely on
+<code>md5</code> on a dynamic group: configure a neighbor that needs TCP-MD5 as a peer
+with its own address.</p>
+<p>A TCP-MD5 password has at most 80 octets, the room Linux has for the key. Ze
+refuses a longer one on a peer, a group or a dynamic group when it reads the
+configuration. The limit counts octets: <code>é</code> takes two.</p>
+<p>A dynamic group's <code>ttl</code> (GTSM, RFC 5082) is not applied to the listen socket
+either. Ze chooses a listen socket's TTL when it opens the socket. It is 255
+when a peer that exists then sends with TTL 255, or one that a commit is
+replacing at that moment. Otherwise the socket keeps the default TTL, and so
+does the SYN-ACK that answers the first SYN of a group's neighbor. A GTSM peer
+added later does not change a socket that another peer keeps open. Restart Ze
+to open that socket with TTL 255. A lower <code>ttl set</code>, as an eBGP multihop peer has, is never on
+the listen socket. It applies to that peer's own connection.</p>
+<p>When a member connects, Ze gives it the rest of the GTSM protection before it
+sends its OPEN: a route that sends related ICMP errors with TTL 255, and rules
+that drop those that arrive below the member's floor. Both go when the member is
+removed.</p>
+<p>Seven values diverge, and only these seven.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value on a member</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name</td>
+<td><code>dyn-&lt;address&gt;</code></td>
+</tr>
+<tr>
+<td>Group name</td>
+<td>The group's name</td>
+</tr>
+<tr>
+<td>Address</td>
+<td>The address the connection arrived from</td>
+</tr>
+<tr>
+<td>Port</td>
+<td>The canonical BGP port</td>
+</tr>
+<tr>
+<td>Remote AS</td>
+<td>Learned from the peer's OPEN (RFC 4271 Section 4.2)</td>
+</tr>
+<tr>
+<td>Connection mode</td>
+<td>Passive</td>
+</tr>
+<tr>
+<td>Dynamic flag</td>
+<td>Set</td>
+</tr>
+</tbody>
+</table>
+<p>A filter chain on a dynamic group can name a filter per member through a variable: <code>$remote_as</code> (the AS the member announces in its OPEN), <code>$local_as</code> or <code>$remote_ip</code>. With <code>import { filters [ ALLOW-$remote_as ]; final accept; }</code>, a member that announces AS 65010 runs the filter <code>ALLOW-65010</code>. The name is judged twice:</p>
+<ul>
+<li>When the configuration loads, every variable must be one of the three, and at least one filter under <code>policy</code> must match the pattern. Otherwise the configuration is refused. A static peer naming a variable is refused too, because only a dynamic group resolves one.</li>
+<li>When a member establishes, and again when a reload changes its group's chain, the resolved name is judged as a static peer's chain is at load. A member whose resolved name no filter has, or names a filter the attachment refuses, rejects every route in that direction. Ze logs an error naming the member and the reason, and the next reload that defines the filter brings the member back to normal filtering.</li>
+</ul>
+<p>A dynamic group is held to the same rules as a static peer. A family with no prefix maximum is refused (RFC 4486). A hold time RFC 4271 Section 4.2 refuses is refused here too.</p>
+<p>The group opens its own listening socket on <code>connection/local/ip</code> and the group's listen port. A configuration that names no static peer is enough to accept members. Ze selects a dynamic group using the connection's actual local address and port before choosing the longest remote prefix. An <code>auto</code> local address accepts any local address on that listen port. Explicit wildcard addresses <code>0.0.0.0</code> and <code>::</code> keep TCP wildcard binding semantics while still checking the receiving port. A group whose local address or port does not admit the socket cannot create or reuse a member through it. The member keeps the remote address's interface zone in its identity.</p>
+<p>An address belongs to a single peer or to a dynamic group, never to both. Ze refuses a configuration where the address of a single peer is inside a dynamic group's range: otherwise the group would admit the neighbor, without the peer's own password and filters, whenever Ze does not run the peer. <code>ze config validate</code>, a commit and a reload refuse it, <code>create bgp peer</code> refuses an address a running group accepts, and a reload refuses a range that contains the address of a peer <code>create bgp peer</code> added. <code>ze start</code> stops with the same refusal, and <code>ze doctor</code> names the peer and the group. A link-local address counts whatever its interface, because a range names no interface: <code>fe80::1%eth0</code> is inside <code>fe80::/10</code>.</p>
+<p>An earlier configuration always comes back. When a confirmed commit is reverted or aborted, or a reload is rejected, a range of the earlier configuration can contain the address of a peer that <code>create bgp peer</code> added meanwhile. Ze then removes that peer with a Cease and logs <code>doctor-bgp-created-peer-removed</code>, which names the peer, the group and the range, and gives the command that creates the peer again. The peer stays removed until you run that command, which Ze accepts once the range leaves the address out. Add the options the peer was created with.</p>
+<p>For a member of the fabric that needs its own settings, leave its address out of the group. Write the range as prefixes that do not contain it, or name an address group that leaves it out. The refusal names each member of the range that contains the address, so the other members stay as they are:</p>
+<pre><code class="language-ze">policy {
+    address-group ix-members {
+        cidr [ 198.51.100.0/25 198.51.100.128/26 ]
+    }
+}
+bgp {
+    router-id 198.51.100.1
+    session {
+        asn {
+            local 64500
+        }
+        family {
+            ipv4/unicast {
+                prefix {
+                    maximum 200000
+                }
+            }
+        }
+    }
+    filter {
+        import {
+            final accept
+        }
+        export {
+            final accept
+        }
+    }
+    group ix {
+        connection {
+            remote {
+                ip dynamic
+                connect false
+                range [ @ix-members ]
+            }
+            local {
+                ip 198.51.100.1
+                accept true
+            }
+        }
+    }
+    peer customer {
+        connection {
+            remote {
+                ip 198.51.100.200
+            }
+            local {
+                ip 198.51.100.1
+            }
+        }
+        session {
+            asn {
+                remote 65010
+            }
+        }
+    }
+}
+</code></pre>
+<p>A peer written inside a group that has no range is not affected. A deactivated peer or group does not count.</p>
+<p>When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address. The incoming source port is ephemeral; it does not replace the configured remote port in the peer's key.</p>
+<p>A per-peer plugin config that a group states reaches its members. RFC 9234 role checks, the RPKI action, the blackhole block, and the community policy all resolve through the group when the member has no entry of its own. See the <a href="../bgp-role/">BGP Role guide</a>.</p>
+<p>A configuration reload keeps a member's session up when its settings did not change. On a reload, Ze removes a member in three cases only: its group is gone, its address left every range, or the group template would now build different settings for that address. A wider range or a raised <code>max-peers</code> changes no member and bounces no session.</p>
+<p>When a member's session has ended and its address connects again with another AS, Ze accepts it as it accepted the first one: the same member, <code>dyn-&lt;address&gt;</code>, then shows the new remote AS in <code>show bgp peer</code>, its filters are resolved for that AS, and any route Graceful Restart still kept from the previous AS is withdrawn before the new session starts. While the first session is up, a second connection from the address with another AS is refused with Bad Peer AS. Between the two sessions <code>show bgp peer</code> keeps the AS of the one that ended.</p>
+<p>A member with no session is removed one <code>connect-retry</code> of its group (120 seconds by default) after its last session ended, and its place under <code>max-peers</code> is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See <a href="../graceful-restart/">graceful-restart.md</a>, "When the engine ends a retention".</p>
+<h2 id="ttl-security-and-the-path-to-a-peer">TTL security and the path to a peer</h2>
+<p>For each peer to which Ze sends with TTL 255 (<code>ttl max</code>, or <code>ttl set 255</code>), Ze
+adds a host route to the kernel. It is a copy of the path to that peer at that
+moment, and it does not follow a later change of the path. When you
+add, change or remove another peer, a peer keeps its route, with one exception: a
+peer in the subnet of an interface whose route does not go straight to that
+interface gets a new one.</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The path to a multi-hop peer changed, and packets to it still use the old next hop</td>
+<td>Delete the peer and commit, then add it again and commit. This ends its session. A restart of Ze does the same for every peer</td>
+</tr>
+<tr>
+<td>The subnet of a directly connected peer moved to another interface, and packets to it still leave through the old one</td>
+<td>The same: delete the peer and commit, then add it again and commit, or restart Ze. Ze also corrects this at the next commit that adds, changes or removes another peer with TTL security. In each case the new interface must be up</td>
+</tr>
+<tr>
+<td>A directly connected peer does not establish, because its interface was down when Ze started or when you added the peer: <code>ip route get &lt;address&gt;</code> shows a gateway, such as the one of the default route</td>
+<td>Bring the interface up, then do the same as in the row above</td>
+</tr>
+<tr>
+<td>The log says that a route to an IPv6 peer has metric 1, which the GTSM route needs</td>
+<td>Another route to exactly that address is there already. Give it a higher metric or distance: <code>ip -6 route show exact &lt;address&gt;/128</code> shows it. Ze never replaces it. Until then, ICMP errors to that peer leave with the default hop limit</td>
+</tr>
+<tr>
+<td>A static route to exactly the address of an IPv6 peer with TTL security</td>
+<td>Give it a distance above 1, or the kernel cannot hold both routes. The default, 10, is correct</td>
+</tr>
+<tr>
+<td>The log says that a link-local address names no interface</td>
+<td>Write the interface after the address of the peer, as in <code>fe80::1%eth0</code>, or after its <code>local ip</code>. One address on two interfaces is two peers, and then at least one of them needs the interface in its own address, because Ze refuses two peers with the same <code>remote ip</code>. <code>fe80::1</code> with a <code>local ip</code> on <code>eth1</code>, such as <code>fe80::2%eth1</code>, and <code>fe80::1%eth1</code> are one neighbor, so Ze refuses the two together, also with two remote ports. Each peer has its own route and its own <code>ze_gtsm</code> rule, and the rule of one does not judge the packets of the other. Without the interface the peer has neither</td>
+</tr>
+<tr>
+<td>The log or <code>ze show doctor</code> says that no rule protects a link-local peer, or applies to the range of a group, whose interface is a number, as in <code>fe80::1%3</code></td>
+<td>No interface had that index when Ze published the rules. <code>ip link show</code> lists the indexes. Write the name of the interface instead, because an interface that is made again gets another index</td>
+</tr>
+<tr>
+<td>You gave an interface another name, and a link-local peer, or the local address of a group, is written with the old one</td>
+<td>Write the new name and commit. Until then no <code>ze_gtsm</code> rule matches the packets of that peer or group. Ze removes the host route that the peer had under the old name at that commit, or when you remove the peer</td>
+</tr>
+<tr>
+<td>You removed <code>bgp</code></td>
+<td>A running Ze removes the routes and the <code>ze_gtsm</code> rules at that commit. <code>ze show doctor</code> reports what it could not remove, with the command that does</td>
+</tr>
+<tr>
+<td>You removed <code>bgp</code> while Ze was stopped</td>
+<td>Nothing removes what the last run left. Run <code>ip -4 route flush table main proto 249; ip -6 route flush table main proto 249</code>, then <code>nft delete table inet ze_gtsm</code> if that table is there</td>
+</tr>
+</tbody>
+</table>
+<h2 id="address-families">Address families</h2>
+<p>The engine provides IPv4 and IPv6 unicast and multicast. Plugins register VPN, EVPN, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, and SR Policy families. The current encode, decode, and route-configuration status is maintained on the <a href="../../features/bgp-protocol/">BGP protocol page</a>.</p>
+<p>Each enabled family requires an explicit prefix limit. Set it from expected operational volume rather than accepting a migration default. A full-table peer and a customer announcing one aggregate should not share the same limit.</p>
+<h2 id="exchange-srv6-routes">Exchange SRv6 routes</h2>
+<p>For an SRv6 service, agree on the service address family and the
+Segment Routing domain with the peer operator. The egress router must
+already handle the Service SID (segment identifier). On the ingress
+router, make sure the local routing table has an IPv6 route that covers
+the SID. An Established BGP session alone cannot establish that the
+router can reach the SID.</p>
+<h3 id="permit-the-prefix-sid-attribute">Permit the Prefix-SID attribute</h3>
+<p>Start with a <a href="#minimal-peer">configured peer</a> and enable the family
+that carries your service. This example uses IPv6 unicast over an EBGP
+session inside the same SR domain. On an existing peer, add only the
+two Prefix-SID settings to its <code>session</code> block. Keep its AS numbers,
+families, prefix limits and import and export policies in place.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    peer pe1 {
+        connection {
+            local { ip 2001:db8::1 }
+            remote { ip 2001:db8::2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv6/unicast { prefix { maximum 1000 } } }
+            accept-srv6-prefix-sid true
+            propagate-srv6-prefix-sid true
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+</code></pre>
+<p>The first setting lets Ze accept the attribute from that peer. The
+second lets Ze send it to the peer. Leave both unset on EBGP sessions
+outside the domain. IBGP needs neither setting. If a forwarded route
+loses its Service SID, also check whether the next hop changed.</p>
+<p>Validate and <a href="../config-reload/">reload</a> the configuration. Have the
+peer advertise a test service prefix. Replace <code>pe1</code> with the peer name.</p>
+<pre><code class="language-bash">ze cli -c "show bgp peer | limit name pe1 | capabilities"
+ze cli -c "show rib bgp | limit peer pe1 | received"
+ze cli -c "show rib bgp | hidden"
+ze cli -c "show rib"
+</code></pre>
+<p>Check the negotiated family and look for the prefix in the received
+routes. If <code>hidden-reason</code> is <code>srv6-sid-unresolvable</code>, find the missing
+IPv6 locator route in the underlay. Restore it and check the hidden
+routes again. Bypassing the BGP check with <code>ignore true</code> still leaves
+the forwarding check in place. See <a href="../../features/srv6/">SRv6</a> for
+per-family exceptions and explicit Service SID advertisements.</p>
+<h3 id="advertise-an-sr-policy-with-an-srv6-binding-sid">Advertise an SR Policy with an SRv6 binding SID</h3>
+<p>An SR Policy has its own address family. Choose <code>ipv4/sr-policy</code> or
+<code>ipv6/sr-policy</code> to match the policy endpoint. An SRv6 binding SID
+always takes an IPv6 address, even for an IPv4 endpoint. This lab
+example advertises a policy for color 100 to an IBGP peer. Replace
+the addresses and set a prefix limit appropriate to your lab.</p>
+<pre><code class="language-ze">bgp {
+    peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                local 65000
+                remote 65000
+            }
+            router-id 192.0.2.1
+            family {
+                ipv4/sr-policy {
+                    prefix {
+                        maximum 100
+                    }
+                }
+            }
+        }
+        update {
+            attribute {
+                next-hop 192.0.2.1
+            }
+            nlri {
+                ipv4/sr-policy add distinguisher 0 color 100 endpoint 192.0.2.9 preference 100 binding-sid srv6 2001:db8::b5
+            }
+        }
+    }
+}
+</code></pre>
+<p>After applying the example, check that both peers negotiated
+<code>ipv4/sr-policy</code>. On the receiving peer, look for color 100 and
+endpoint <code>192.0.2.9</code>. Check forwarding separately. Receiving a policy
+establishes that BGP delivered it.</p>
+<h2 id="exchange-accumulated-igp-metrics">Exchange accumulated IGP metrics</h2>
+<p>Use the Accumulated IGP Metric (AIGP) when neighboring ASes share an
+administrative domain and agree on the meaning of a path cost. Ze enables
+AIGP on IBGP sessions and disables it on EBGP sessions by default. Leave it
+disabled at the boundary with an unrelated network.</p>
+<p>This example enables AIGP on an EBGP peer called <code>internal-edge</code> inside
+that domain. For an existing peer, merge only <code>aigp { enabled true; }</code>
+into the session. Keep its addresses, AS numbers, families and import
+and export policy.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    peer internal-edge {
+        connection {
+            local { ip 192.0.2.1 }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
+            aigp { enabled true; }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+</code></pre>
+<p>If the commit reports a missing feed for AIGP selection, check
+<a href="#message-bus-delivery">message bus delivery</a>. When you explicitly enable
+AIGP, Ze checks that the selected RIB receives updates and session state
+from every peer.</p>
+<p>Ask the other router to send a test prefix with a known metric. Use
+<code>ze cli -c "show rib bgp | limit peer internal-edge | received"</code> to
+check that the route arrived. Inspect the selected path with
+<code>ze cli -c "show rib"</code>. At the AIGP step, Ze compares the received
+metric plus the interior cost to the next hop. The session setting
+alone does not originate a metric. To restore the EBGP default, remove
+the override.</p>
+<h2 id="prefix-limits-are-per-family">Prefix limits are per family</h2>
+<p>Every leaf in the <code>prefix</code> container belongs to the family that holds it. The family that exceeded its maximum decides what happens next. Another family's value never applies.</p>
+<pre><code class="language-ze-routing-session">session {
+    family {
+        ipv4/unicast {
+            prefix {
+                maximum      1300000
+                warning      1170000
+                teardown         true
+                idle-timeout      300
+                reconnect       timer
+            }
+        }
+        ipv6/unicast {
+            prefix {
+                maximum       300000
+                teardown        false
+            }
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>maximum</code></td>
+<td>uint32</td>
+<td>required</td>
+<td>Hard cap. Exceeding it stops the session with NOTIFICATION Cease / Maximum Number of Prefixes Reached.</td>
+</tr>
+<tr>
+<td><code>warning</code></td>
+<td>uint32</td>
+<td>90% of <code>maximum</code></td>
+<td>Warning threshold. Logged and exported as a metric.</td>
+</tr>
+<tr>
+<td><code>teardown</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Stop the session on exceed. <code>false</code> keeps the session up, logs an error and drops each whole UPDATE that takes the count above <code>maximum</code>, its withdrawals included.</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>enum</td>
+<td><code>offered</code></td>
+<td><code>offered</code> counts each announcement on the wire. <code>installed</code> counts the prefix set this family holds. Every family keeps that set whatever <code>count</code> says, and its size is the peer's <code>routes-received</code> in <code>show bgp peer</code>; <code>count</code> chooses only which number <code>maximum</code> judges. Exported as the <code>mode</code> label on count-derived prefix-limit Prometheus metrics (<code>ze_bgp_prefix_count</code>, <code>ze_bgp_prefix_ratio</code>, <code>ze_bgp_prefix_warning_exceeded</code>, <code>ze_bgp_prefix_maximum_exceeded_total</code>).</td>
+</tr>
+<tr>
+<td><code>idle-timeout</code></td>
+<td>uint16</td>
+<td><code>0</code></td>
+<td>Seconds to wait before reconnect. The wait doubles on each repeat teardown, up to one hour.</td>
+</tr>
+<tr>
+<td><code>reconnect</code></td>
+<td>enum</td>
+<td>see below</td>
+<td><code>never</code>, <code>backoff</code>, or <code>timer</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><code>reconnect</code> with no value means <code>timer</code> when <code>idle-timeout</code> is above zero, and
+<code>never</code> when it is zero. With neither setting configured, the peer stays down
+after a teardown. The peer commands report <code>state: idle</code>,
+<code>peer-state: idle-hold</code>, and <code>state-reason: prefix-limit</code> until an operator
+restarts it. <code>reason-detail</code> names the family, such as <code>ipv4/unicast</code>. A peer
+waiting on a prefix reconnect timer reports the same reason and includes
+<code>next-retry</code>. <code>ze show warnings</code> carries the prefix-hold warning for the
+whole hold.</p>
+<p>Both reconnect waits forget their history after a stable session. Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A <code>timer</code> wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the <code>timer</code> wait from <code>idle-timeout</code>. A session that ends sooner keeps the longer wait, so a peer that flaps is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.</p>
+<p>The teardown NOTIFICATION and the log line name the family that exceeded its maximum.</p>
+<h2 id="message-bus-delivery">Message bus delivery</h2>
+<p>Every BGP peer, BGP group, and configured plugin is a participant on Ze's message bus. With nothing written on a peer, each configured plugin automatically receives and sends the messages it registered for, and <code>show config running | implied</code> shows those defaults beside what you wrote.</p>
+<p>Write a <code>bus { ... }</code> block on a peer or group only when you want to override defaults — to narrow allowed message names, restrict which endpoints receive the peer's events (<code>send { to [ ... ]; }</code>), limit which endpoints may address the peer (<code>receive { from [ ... ]; }</code>), or filter by message tags:</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1;
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session { asn { local 64500; remote 64501; } }
+        filter {
+            import { final accept; }
+            export { final accept; }
+        }
+        bus {
+            receive {
+                allow [ bgp:update ];
+                from  [ /bus/endpoint/bgp-rib ];
+            }
+            send {
+                allow [ bgp:update bgp:state bgp:refresh ];
+                to    [ /bus/endpoint/bgp-rib ];
+            }
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Half</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>receive</code></td>
+<td>Which messages and senders (<code>allow</code>, <code>from</code>, per-message <code>message &lt;name&gt;</code>) may address this peer.</td>
+</tr>
+<tr>
+<td><code>send</code></td>
+<td>Which messages and destinations (<code>allow</code>, <code>to</code>, per-message <code>message &lt;name&gt;</code>) this peer sends on the bus.</td>
+</tr>
+</tbody>
+</table>
+<p><code>send &gt; to</code> replaces the registered destination set whole (there is no add form); <code>none</code> sends to nobody. <code>receive &gt; from</code> defaults to everybody; <code>none</code> accepts from nobody. On a group, each field is inherited item by item, and any field a member peer writes replaces that field from its group whole.</p>
+<p>The peer uses <code>bgp:update</code> in both directions. The <code>send</code> and <code>receive</code> blocks select the direction. The BGP namespace also registers <code>bgp:open</code>, <code>bgp:notification</code>, <code>bgp:keepalive</code>, <code>bgp:refresh</code>, <code>bgp:state</code>, <code>bgp:negotiated</code>, <code>bgp:eor</code>, <code>bgp:raw</code>, <code>bgp:congested</code>, <code>bgp:resumed</code>, <code>bgp:rpki</code>, <code>bgp:listener-ready</code>, <code>bgp:update-notification</code>, <code>bgp:connected</code>, <code>bgp:fsm</code>, and <code>bgp:signal</code>. Plugins can register additional messages. For example, <code>bgp-rpki-decorator</code> sends <code>bgp:update-rpki</code>.</p>
+<p>An operator command is not gated by a peer's <code>bus</code> block. The bus filter governs plugin and participant messages, while AAA checks the operator.</p>
+<h2 id="add-path">ADD-PATH</h2>
+<p>ADD-PATH is configured per family. The peers must negotiate compatible send and receive modes before additional paths can be exchanged. See the <a href="../add-path/">ADD-PATH guide</a> for the mode matrix, path limits, and verification commands.</p>
+<h2 id="bgp-role">BGP Role</h2>
+<p>RFC 9234 roles describe the business relationship between peers and let Ze enforce valid pairings and OTC handling. Configure roles deliberately on eBGP sessions. See the <a href="../bgp-role/">BGP Role guide</a> for valid peer pairs and policy effects.</p>
+<h2 id="session-lifecycle">Session lifecycle</h2>
+<h3 id="delay-sending-open">Delay sending OPEN</h3>
+<p>Set <code>timer { delay-open 5; }</code> inside a peer to hold its local OPEN for up to five
+seconds after TCP connects. An incoming OPEN releases the wait immediately;
+otherwise timer expiry sends OPEN. The range is 0..240 seconds, and the default
+zero keeps immediate OPEN transmission. The setting is inherited from BGP and
+group blocks too.</p>
+<p>While the wait runs, peer detail reports Connect or Active, not OpenSent. A
+second connection waits for its OPEN before collision arbitration; it cannot
+displace the held connection merely by connecting.</p>
+<p>With <code>connection { bfd { enabled true; strict true; } }</code> and strict mode
+negotiated by both peers, an early OPEN sends Ze's OPEN but withholds KEEPALIVE
+until BFD permits the session. <code>show bgp peer</code> reports a Connect or Active
+DelayOpen BFD pending sub-state. A nonzero negotiated HoldTimer bounds that wait;
+zero hold uses the configured BFD <code>hold-time</code> instead.</p>
+<h3 id="hold-timer-expiry">Hold timer expiry</h3>
+<p>When the hold timer expires, Ze runs the full RFC 4271 Section 8.2.2 Event 10 action list. It sends NOTIFICATION Hold Timer Expired (error 4), releases the session resources, moves the FSM to Idle, and increases the ConnectRetryCounter.</p>
+<p>Ze granted one reprieve on a hold expiry until 2026-08-03. That grace is removed. Event 10 does not permit it, and worst-case dead-peer detection falls from two hold times to one. A daemon whose CPU is saturated now drops sessions that the grace used to keep.</p>
+<p>ConnectRetryCounter is mandatory session attribute 2 of RFC 4271 Section 8. Read it as <code>connect-retry-counter</code> in <code>show bgp peer | limit name &lt;name&gt;</code>, or as the <code>ze_bgp_connect_retry_counter</code> gauge. It is a gauge and not a counter, because the RFC resets it to zero on an operator start and on an operator stop.</p>
+<h3 id="a-second-open-is-refused">A second OPEN is refused</h3>
+<p>An OPEN that arrives while the connection is already in Established or OpenConfirm is refused with NOTIFICATION Finite State Machine Error (error 5), subcode 2 in OpenConfirm or 3 in Established (RFC 6608). Ze does not process it, so a peer cannot rewrite the negotiated capability set of a live session. The <code>ze_bgp_open_in_established_total</code> counter names the peer that tried.</p>
+<h3 id="the-session-always-ends-when-the-read-loop-ends">The session always ends when the read loop ends</h3>
+<p>Every exit from the read loop ends the session and closes the connection. An import policy teardown, an OPEN that fails to unpack, an OPEN the validator rejects, and a local capability parse error each close the socket and mark the peer down. A peer marked up with a dead socket cannot happen through these paths.</p>
+<h3 id="bgp-identifier-validation-rfc-6286">BGP Identifier validation (RFC 6286)</h3>
+<p>Ze answers an OPEN with Bad BGP Identifier when the identifier is zero, and when the identifier equals its own and the peer is internal. The same identifier from an external peer is accepted, which is what Section 2.2 requires.</p>
+<p>Both checks now run for a dynamic peer. A dynamic peer has no configured remote AS when the OPEN arrives, so Ze reads the AS the peer advertises in its 4-octet AS capability (RFC 6793). A peer that advertises no such capability is judged on its My AS field.</p>
+<p>The AS-wide uniqueness claim of Section 2.1 reads the same value. A 4-byte-AS speaker sends AS_TRANS (23456) in My AS, so every such peer used to claim in one shared bucket, and two peers in genuinely different 4-byte ASes that share an identifier collided. Section 2.1 scopes uniqueness per AS and licenses no such rejection.</p>
+<h2 id="verify-the-session">Verify the session</h2>
+<p>For the <a href="#minimal-peer">minimal peer</a>, look for an established session with
+<code>transit-a</code> in AS 64496. Ask the other router to advertise a test prefix.
+If Ze runs <code>bgp-rib</code>, check for that prefix in the received routes.</p>
+<pre><code class="language-bash">ze cli -c "show bgp peer | limit name transit-a"
+ze cli -c "show rib bgp | limit peer transit-a | received"
+</code></pre>
+<p>If the peer stays down, check <a href="../production-diagnostics/#1-bgp-session-wont-establish">the BGP connection</a>.
+If the session is established but the prefix is missing, check
+<a href="../production-diagnostics/#3-bgp-routes-not-received">received routes and import policy</a>.</p>
+<h3 id="more-ways-to-inspect-peers">More ways to inspect peers</h3>
+<p>The short form <code>show bgp peer transit-a</code> also selects the peer by name.</p>
+<pre><code class="language-console">ze cli -c "show bgp peer transit-a"
+ze cli -c "show bgp peer"
+ze cli -c "show bgp | summary"
+ze cli -c "show bgp peer | limit ip 192.0.2.1"
+ze cli -c "show bgp peer | limit asn 64496"
+ze cli -c "show bgp peer | limit name transit-a | capabilities"
+ze cli -c "show rib bgp | status"
+ze cli -c "show rib bgp | limit peer transit-a | pre-policy"
+</code></pre>
+<p>Use <code>| limit ip</code> to select peers by remote IPv4 or IPv6 address.
+If two sessions share that address, both appear. Add <code>| limit name transit-a</code>
+to keep only the session named <code>transit-a</code>.</p>
+<p>To see all peers in remote AS 64496, use <code>| limit asn 64496</code>.
+To see the peer named <code>as65001</code>, use <code>| limit name as65001</code>.</p>
+<p>Use <code>show bgp peer | limit family &lt;afi/safi&gt;</code> to inspect all peers configured for one address family, including down sessions. To reset sessions in bulk, use <code>request bgp reset all</code>, <code>request bgp reset external &lt;afi&gt; &lt;safi&gt;</code>, or <code>request bgp reset peer-group hard|soft in|out|both &lt;group&gt; &lt;afi&gt; &lt;safi&gt;</code>.</p>
+<!-- source: internal/component/bgp/plugins/cmd/peer/yang/ze-bgp-reset-cmd.yang -- request > bgp > reset -->
+<p>Check that:</p>
+<ol>
+<li>The session is Established.</li>
+<li>The negotiated families match the intended configuration.</li>
+<li>Prefix counts remain below the configured limits.</li>
+<li>Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.</li>
+<li><code>show warnings</code> and <code>show errors</code> are clean.</li>
+</ol>
+<p>If the session is down, run <code>show bgp peer | limit name transit-a | json</code> and read
+<code>state-reason</code>. For example, <code>connect-refused</code> includes the socket error and
+the deadline while Ze waits to retry. <code>operator-shutdown</code> includes the
+message supplied when the hold began, when one was supplied.
+<code>filter-data-wait</code> means that an import filter does not have the data to judge
+the peer's routes yet, so Ze brings up no session. <code>reason-detail</code> says what is
+missing and the command that fetches it. The peer starts by itself once the
+data is there. If the neighbor connects meanwhile, Ze keeps the connection and
+sends its OPEN when the data arrives. After the neighbor's own OPEN it waits at
+most 30 seconds, then closes the connection without a NOTIFICATION, and the
+neighbor connects again. When the wait lasts more than one minute, <code>show doctor</code>
+reports <code>doctor-bgp-peer-awaits-filter-data</code> with the same reason and command.
+The gauge <code>ze_peer_filter_data_wait</code> is 1 for as long as the peer waits.
+A commit can add such a filter to a running peer, or make the filter need other
+data, for example another <code>session irr as-set</code>. An Established session stays up.
+Ze asks the filter once more just before each new session is Established. When the
+filter has no data for the peer, the session ends with Cease / Other Configuration
+Change, and the peer then waits. The commit does not wait for the filter's answer.
+With a hold time of 3 to 4 seconds and a filter plugin that answers slowly, that last
+question can end in Hold Timer Expired instead, and the neighbor connects again.</p>
+<p>If the daemon reports <code>doctor-bgp-peers-not-started</code> in <code>show doctor</code>, read
+the configured family, the peer list and the editor command in the finding.
+Correct the family or load its decoder, then commit. The accepted correction
+starts eligible peers. Run <code>show doctor</code> again to confirm that the finding
+cleared.</p>
+<h2 id="stop-and-restore-the-lab-session">Stop and restore the lab session</h2>
+<p>Use only the <a href="../quickstart/#local-two-peer-lab">local two-peer lab</a>.
+If you tried the import filter, <a href="../bgp-policy/#restore-the-import-policy">restore the original policy</a>.
+Start with <a href="../quickstart/#verify-a-session-and-received-routes">both prefixes present</a>.</p>
+<p>In the same shell as the checks, disable the BGP session to r2 on r1.
+Both Ze daemons keep running.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "request peer r2 disable lab test"
+</code></pre>
+<p>Inspect r1 after the session closes.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show bgp peer | limit name r2 | json"
+ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "show rib bgp | received"
+</code></pre>
+<p>Look for <code>state</code> of <code>idle</code>, <code>state-reason</code> of <code>operator-shutdown</code> and
+<code>reason-detail</code> of <code>lab test</code>. The route <code>198.51.100.0/24</code> from r2
+disappears. The <a href="../bgp-policy/#reject-one-prefix-on-r1">policy exercise</a>
+removes the same route while the session stays established.</p>
+<p>Release the hold on r1.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab -c "request peer r2 enable"
+</code></pre>
+<p>Repeat the <a href="../quickstart/#verify-a-session-and-received-routes">session and route checks</a>.
+Wait for the session to establish and both prefixes to return.
+If either check fails, <a href="../quickstart/#if-a-check-fails">inspect the lab logs</a>.
+Then <a href="../quickstart/#stop-and-keep-or-remove-the-lab">stop both daemons</a>.</p>
+<h2 id="related-guides">Related guides</h2>
+<ul>
+<li><a href="../configuration-model/">Configuration</a> covers syntax and the full configuration model.</li>
+<li><a href="../bgp-policy/">BGP policy</a> covers import, export, and redistribution.</li>
+<li><a href="../bgp-resilience/">BGP resilience</a> covers route refresh, restart, in-memory reconnect replay, and reflection.</li>
+<li><a href="../route-injection/">Route injection</a> covers on-demand announcements.</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <details>
+                    <summary><span class="page-sidebar-link-label">Segment Routing over IPv6</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="./#exchange-srv6-routes">
+                        <span class="page-sidebar-link-label">Jump to Segment Routing over IPv6</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-segment-routing">
+                        <span class="page-sidebar-link-label">Segment Routing over IPv6 overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#verify-the-session">
+                        <span class="page-sidebar-link-label">Check the session</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../bgp-policy/">
+                        <span class="page-sidebar-link-label">BGP policy</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#fib-programming">
+                        <span class="page-sidebar-link-label">Control the FIB</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/srv6/">
+                        <span class="page-sidebar-link-label">SRv6 capabilities</span>
+                    </a>
+                    </div>
+                </details>
+                <details>
+                    <summary><span class="page-sidebar-link-label">Native BGP Engine</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="../../features/#feature-bgp">
+                        <span class="page-sidebar-link-label">Native BGP Engine overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../production-diagnostics/#1-bgp-session-wont-establish">
+                        <span class="page-sidebar-link-label">BGP session down</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#prefix-limits-are-per-family">
+                        <span class="page-sidebar-link-label">Limit received prefixes</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#exchange-accumulated-igp-metrics">
+                        <span class="page-sidebar-link-label">Exchange AIGP metrics</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../graceful-restart/">
+                        <span class="page-sidebar-link-label">Configure graceful restart</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/bgp-protocol/">
+                        <span class="page-sidebar-link-label">How BGP works in Ze</span>
+                    </a>
+                    </div>
+                </details>
+                <details>
+                    <summary><span class="page-sidebar-link-label">Dynamic BGP Peers</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="./#dynamic-peer-groups">
+                        <span class="page-sidebar-link-label">Jump to Dynamic BGP Peers</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-dynamic-peers">
+                        <span class="page-sidebar-link-label">Dynamic BGP Peers overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../route-reflection/#a-route-server-without-per-peer-entries">
+                        <span class="page-sidebar-link-label">Route server</span>
+                    </a>
+                    </div>
+                </details>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

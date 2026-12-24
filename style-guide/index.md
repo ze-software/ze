@@ -184,7 +184,7 @@ Ask Thomas for approval before starting work on each diagram. Name the page, the
 
 ### Show what the operator can do with Ze
 
-On the [homepage](https://ze-software.net/#features-summary), select **Route policy** and switch from **Listed prefix** to **Unlisted prefix**. The customer’s prefix list stays in place while two results change. Ze rejects the route and drops the packet. Seeing both results together explains why an operator might use the same list for [BGP imports](https://ze-software.net/guides/irr-filtering/) and [source validation](https://ze-software.net/guides/firewall/#per-interface-source-validation).
+On the [homepage](https://ze-software.net/#features-summary), select **Route policy** and switch from **Listed prefix** to **Unlisted prefix**. The customer’s prefix list stays in place while two results change. Ze rejects the route and drops the packet. Seeing both results together explains why an operator might use the same list for [BGP imports](https://ze-software.net/release/master/guides/irr-filtering/) and [source validation](https://ze-software.net/release/master/guides/firewall/#per-interface-source-validation).
 
 ### Choose the form that answers the question
 
@@ -196,7 +196,7 @@ On the [homepage](https://ze-software.net/#features-summary), select **Route pol
 
 Give one or two elements the strongest emphasis. Reuse the site's icons and color roles. Label outcomes in words so the meaning survives without color. Use arrows for direction and keep labels clear of lines.
 
-If the reader has to trace several crossing lines or zoom in to read labels, separate the overview from the detail. Keep the full reference available, as the [component map](https://ze-software.net/architecture/#component-map) does.
+If the reader has to trace several crossing lines or zoom in to read labels, separate the overview from the detail. Keep the full reference available, as the [component map](https://ze-software.net/release/master/architecture/#component-map) does.
 
 ### Review the figure in context
 
@@ -383,7 +383,7 @@ Proof cards share heading, detail and evidence rows. Align every evidence divide
 
 Place the ExaBGP, Peering, Deployment and AI cards in one desktop row before Getting started. Follow the deployment and management examples with testing evidence. Explain how the test layers help catch changes that break existing behavior. Counts show the scale of the test suite; the linked evidence explains its coverage. The RFC card leads with the percentage of tracked MUST requirements tested, shows the tested and total counts together, and links to the requirements and test results. It does not present the RFC count as proof of full support. The management panel opens with the Linux integration paragraph and explains Ze's own SSH service. Do not add a Self-contained management badge or another standalone Why Ze section. Keep the card links on their titles: ExaBGP on steroids, Made for operators, Run it the way you want and Made for AI assistants.
 
-The management section uses two equal columns: compact explanation, interface map and documentation links on the left; a real SSH recording on the right. Keep readable step labels beside the player, show its SSH introduction as the preview, start there on demand, and retain full-screen controls, the full session and the transcript. Stack the columns at widths of 960px or less. Leave 1.5rem below the filled lab/daemon/appliance section so it does not touch the following section.
+The management section uses two equal columns. Put the explanation, interface map and documentation links on the left and a real SSH recording on the right. Keep readable step labels beside the player. Show the SSH introduction as the preview and start with the first command on Play. Retain full-screen controls, the full session and the transcript. Stack the columns at widths of 960px or less. Leave 1.5rem below the filled lab/daemon/appliance section so it does not touch the following section.
 
 ### Dispatch cards
 
@@ -403,9 +403,11 @@ Start with a fresh visit. Ze opens in dark mode unless the reader has saved a th
 
 Use system type for headings and reading text. Keep commands, identifiers and configurations in monospace. Give each reading column one neutral surface. The outline and nearby links have smaller, separate panels. Keep blue for links and emphasis, green for section icons and navigation cues, and the established status colors for evidence.
 
-- Compare the [homepage](https://ze-software.net/), [documentation hub](https://ze-software.net/docs/) and [feature catalogue](https://ze-software.net/features/). Check the introduction, card boundaries, topic badges, filters and keyboard focus.
-- Follow a [guide](https://ze-software.net/guides/bgp-peering/) and an [illustrated article](https://ze-software.net/blog/a-year-of-building-ze-with-ai/). Check line length, in-page anchors, code copying, outline navigation and the space for diagrams.
-- Inspect the [CLI reference](https://ze-software.net/reference/cli/), [command map](https://ze-software.net/reference/command-equivalents/) and [RFC report](https://ze-software.net/quality/rfc-compliance/). Keep long strings readable. Only the table or code region should scroll horizontally.
+- Compare the [homepage](https://ze-software.net/), [documentation hub](https://ze-software.net/release/master/docs/) and [feature catalogue](https://ze-software.net/release/master/features/). Check the introduction, card boundaries, topic badges, filters and keyboard focus.
+- Follow a [guide](https://ze-software.net/release/master/guides/bgp-peering/) and an [illustrated article](https://ze-software.net/blog/a-year-of-building-ze-with-ai/). Check line length, in-page anchors, code copying, outline navigation and the space for diagrams.
+- Keep the Copy button beside the first line of code when there is room. On narrow screens, let long lines wrap around the button. Check that the button leaves all the text readable when its label changes.
+- Show the recording preview until the reader presses Play. Start the action immediately. Keep the opening explanation available from the chapter menu in guided recordings.
+- Inspect the [CLI reference](https://ze-software.net/release/master/reference/cli/), [command map](https://ze-software.net/release/master/reference/command-equivalents/) and [RFC report](https://ze-software.net/release/master/quality/rfc-compliance/). Keep long strings readable. Only the table or code region should scroll horizontally.
 - Visit [Zeledon's family album](https://ze-software.net/zeledon/#album-title). Keep the bird and cable intact when adding a scene. On the 600 × 440 canvas the eye sits around (318, 146), the crown at (325, 89) and the right plug ends at (424, 343). Check the silhouette at full size before shrinking it. Use the same artwork in the thumbnail. Check pause, arrow keys and swipe, and keep automatic rotation off for readers who prefer reduced motion.
 - Check [Zeledon’s voice](https://ze-software.net/zeledon/#voice) against the writing guide and AI instructions linked there. Keep AI drafting and Thomas’s approval visible. Match quoted wording to the archived report, check the date against the Discord post and link the change to its commit.
 - Check both [activity views](https://ze-software.net/project/activity/). Preserve the data scale, units and legends. Use the same title and selected control colors as the rest of the site.
@@ -467,6 +469,8 @@ The menu and related links come from shared data. The footer retains the license
 Use navigation to explain where the reader should go next, not as a dump of every page. The top mega-menu is the global map from `data/nav.json`. The right page menu is the local guide from `data/page-links.json`. The footer is the shared license line and publication stamp from `internal/le/site/footer.go`'s `footerHTML`. Do not hand-code equivalent link lists in page bodies.
 
 ### Top mega-menu
+
+Under Start, group the nightly Linux builds under Downloads. Align the desktop panels with the menu so both columns stay visible.
 
 Every multi-column dropdown must have a label at the top of each column. Group the top menu by reader job: Start, Evaluate, Docs, Examples, Reference, Project. Do not let a dropdown clip outside the viewport.
 

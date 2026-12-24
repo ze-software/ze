@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>BGP Role (RFC 9234) - Ze</title>
+        <meta name="description" content="Ze documentation: guide/bgp-role.md" />
+        <meta property="og:title" content="BGP Role (RFC 9234) - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/bgp-role.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="BGP Role (RFC 9234) - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/bgp-role.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/bgp-role/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/bgp-role/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="bgp-role-rfc-9234">BGP Role (RFC 9234)</h1>
+    <p>BGP Role enables route leak prevention by declaring the relationship between peers. When configured, ze adds the Only To Customer (OTC) path attribute to enforce proper route propagation based on the business relationship.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#config-reference">Config Reference</a></li>
+</ol></li>
+<li><a href="#role-values">Role Values</a>
+<ol>
+<li><a href="#valid-peer-pairs">Valid Peer Pairs</a></li>
+</ol></li>
+<li><a href="#otc-filtering">OTC Filtering</a>
+<ol>
+<li><a href="#what-role-the-procedures-use">What role the procedures use</a></li>
+<li><a href="#on-receipt">On Receipt</a></li>
+<li><a href="#on-send">On Send</a></li>
+<li><a href="#scope">Scope</a></li>
+</ol></li>
+<li><a href="#export-set">Export Set</a></li>
+<li><a href="#groups-and-dynamic-groups">Groups and Dynamic Groups</a></li>
+<li><a href="#config-that-cannot-be-reached">Config That Cannot Be Reached</a></li>
+<li><a href="#strict-mode">Strict Mode</a></li>
+<li><a href="#the-otc-procedures-a-role-inserts">The OTC Procedures a Role Inserts</a></li>
+<li><a href="#the-upstream-check-a-role-inserts">The Upstream Check a Role Inserts</a></li>
+<li><a href="#without-role">Without Role</a>
+<ol>
+<li><a href="#complex-peering-relationships">Complex Peering Relationships</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="configuration">Configuration</h2>
+<pre><code class="language-ze">bgp {
+    router-id 10.0.0.2;
+    peer upstream {
+        connection {
+            remote { ip 10.0.0.1; }
+            local { ip 10.0.0.2; }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family {
+                ipv4/unicast { prefix { maximum 1300000; } }
+            }
+        }
+        role {
+            import customer;
+            strict true;
+        }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
+    }
+}
+</code></pre>
+<p>A role does not replace policy. RFC 8212 rejects every route in a direction of an
+external session that has no explicit policy. This example accepts the routes of
+<code>upstream</code> and announces nothing. To announce your own prefixes, name them in an
+<a href="../bgp-policy/">export policy</a>. The prefix maximum leaves room above a full IPv4
+table, which held
+<a href="https://seclists.org/nanog/2026/Oct/13" target="_blank" rel="noopener">1,083,585 routes on 10 October 2026</a>.</p>
+<h3 id="config-reference">Config Reference</h3>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>role / import</code></td>
+<td>enum</td>
+<td>--</td>
+<td>Declares local role and enables RFC 9234 ingress rules: <code>provider</code>, <code>customer</code>, <code>rs</code>, <code>rs-client</code>, <code>peer</code></td>
+</tr>
+<tr>
+<td><code>role / export</code></td>
+<td>list</td>
+<td>--</td>
+<td>Destination roles that may receive routes: <code>default</code>, <code>unknown</code>, or explicit role names. See <a href="#export-set">Export set</a></td>
+</tr>
+<tr>
+<td><code>role / strict</code></td>
+<td>bool</td>
+<td>false</td>
+<td>Reject peers that don't advertise the Role capability</td>
+</tr>
+</tbody>
+</table>
+<p>Role can be set at the group level and overridden per peer.</p>
+<h2 id="role-values">Role Values</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Code</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>provider</code></td>
+<td>0</td>
+<td>Sells transit to customers</td>
+</tr>
+<tr>
+<td><code>rs</code></td>
+<td>1</td>
+<td>Route server at an IXP</td>
+</tr>
+<tr>
+<td><code>rs-client</code></td>
+<td>2</td>
+<td>Client of a route server</td>
+</tr>
+<tr>
+<td><code>customer</code></td>
+<td>3</td>
+<td>Buys transit from providers</td>
+</tr>
+<tr>
+<td><code>peer</code></td>
+<td>4</td>
+<td>Settlement-free peering</td>
+</tr>
+</tbody>
+</table>
+<h3 id="valid-peer-pairs">Valid Peer Pairs</h3>
+<p>The local and remote roles must form a valid pair:</p>
+<table>
+<thead>
+<tr>
+<th>Local</th>
+<th>Remote</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>provider</td>
+<td>customer</td>
+</tr>
+<tr>
+<td>customer</td>
+<td>provider</td>
+</tr>
+<tr>
+<td>rs</td>
+<td>rs-client</td>
+</tr>
+<tr>
+<td>rs-client</td>
+<td>rs</td>
+</tr>
+<tr>
+<td>peer</td>
+<td>peer</td>
+</tr>
+</tbody>
+</table>
+<p>Mismatched roles cause a Role Mismatch NOTIFICATION (error 2, subcode 11).</p>
+<h2 id="otc-filtering">OTC Filtering</h2>
+<p>The OTC (Only To Customer) attribute (type 35) prevents route leaks:</p>
+<h3 id="what-role-the-procedures-use">What role the procedures use</h3>
+<p>The Section 5 procedures act on what the PEER is to ze, not on what ze is to the peer. Ze resolves that value in one place, for the source peer on ingress and for the destination peer on egress.</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>When it is used</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The Role capability in the peer's OPEN</td>
+<td>Whenever the peer sent one</td>
+</tr>
+<tr>
+<td>The complement of the local <code>import</code> role</td>
+<td>When the peer sent no Role capability</td>
+</tr>
+</tbody>
+</table>
+<p>RFC 9234 Section 4.2 settles the second row: "The locally configured BGP Role is used for the procedures described in Section 5." Section 8 names the non-compliant remote as the case the local AS must still stamp for. The complement is the pair table read the other way: <code>customer</code> means the peer IS a Provider, <code>provider</code> means the peer IS a Customer, <code>rs-client</code> means the peer IS an RS, <code>rs</code> means the peer IS an RS-Client, and <code>peer</code> means the peer IS a Peer.</p>
+<p>These RFC procedures require a locally configured <code>import</code> role on the
+session. A destination that advertises a Role but has no local role config
+does not acquire RFC stamping, suppression or role-pair validation from that
+advertisement alone. Ze still observes its advertised role for the source's
+operator-selected export set.</p>
+<p>The complement feeds the RFC MUST gates only. The <code>export</code> set below still reads the capability, because <code>unknown</code> there is an operator-selected target and not a missing answer.</p>
+<h3 id="on-receipt">On Receipt</h3>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OTC is malformed (its length is not 4)</td>
+<td>Treat-as-withdraw (RFC 7606), also from a peer with no role</td>
+</tr>
+<tr>
+<td>OTC present, peer is Customer or RS-Client</td>
+<td>Route leak, mark ineligible</td>
+</tr>
+<tr>
+<td>OTC present, peer is Peer, OTC value is not the peer's AS</td>
+<td>Route leak, mark ineligible</td>
+</tr>
+<tr>
+<td>OTC absent, peer is Provider, Peer, or RS</td>
+<td>Add OTC with the peer's AS</td>
+</tr>
+</tbody>
+</table>
+<h3 id="on-send">On Send</h3>
+<p>Four checks run in order. The first one that fires decides.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Check</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>The route carries OTC and the destination is a Provider, Peer, or RS</td>
+<td>Suppress (RFC 9234 Section 5, no source config needed)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>The destination is a Provider, Peer, or RS, and ze's role toward the SOURCE is customer, peer, rs-client, or rs (the source is not a Customer)</td>
+<td>Suppress. This is the Gao-Rexford check of RFC 9234 Section 3.1: only a route learned from a Customer, or locally originated, goes upward or sideways</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The source states <code>export</code> and the destination's capability role is outside that set</td>
+<td>Suppress. Operator policy, not an RFC gate</td>
+</tr>
+<tr>
+<td>4</td>
+<td>The destination is a Customer, Peer, or RS-Client, the UPDATE advertises a route, and OTC is absent</td>
+<td>Add OTC with ze's local AS for this session</td>
+</tr>
+</tbody>
+</table>
+<p>Check 2 reads the ingress metadata when the route came through the ingress filter, and falls back to the source peer's own <code>import</code> role when it did not. A stored-route replay carries no ingress metadata, and a missing value used to select the permissive branch.</p>
+<p>Check 4 does not depend on the source. A route from an iBGP peer, a route reflector client, a locally originated route, or an API-injected route reaches a Customer with OTC, because the RFC conditions that rule on the destination only.</p>
+<h3 id="scope">Scope</h3>
+<p>Both tables act on a <em>route</em>, so OTC processing is bounded twice:</p>
+<table>
+<thead>
+<tr>
+<th>Bound</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Address family</td>
+<td>Only AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast). Native IPv4 routes are always in scope, whatever else the UPDATE carries. Without them, the family comes from MP_REACH_NLRI, or from MP_UNREACH_NLRI when the UPDATE only withdraws, so a VPN, EVPN, flowspec or multicast <strong>withdrawal</strong> is excluded exactly as its announcement is, per RFC 9234 Section 5's "MUST NOT be applied to other address families by default"</td>
+</tr>
+<tr>
+<td>Reachable NLRI</td>
+<td>OTC is added only to an UPDATE that advertises a route. A withdraw-only UPDATE, an MP_UNREACH-only UPDATE and an End-of-RIB marker are forwarded untouched. Adding an attribute to them would produce a message RFC 4271 Section 4.3 says must not carry path attributes, which RFC 7606 Section 5.2 lets a conforming peer escalate to a session reset</td>
+</tr>
+</tbody>
+</table>
+<p>A neighbor can send native IPv4 routes and VPN routes in one UPDATE. Ze then
+withdraws a leaked IPv4 route and keeps the VPN routes. In four cases the
+VPN routes share the result of the IPv4 routes, because one UPDATE has one set of
+attributes:</p>
+<ul>
+<li>The UPDATE leaks an IPv4 route and also withdraws IPv4 routes. Ze withdraws all
+its routes, so that no withdrawal is lost.</li>
+<li>The OTC attribute is malformed. RFC 9234 Section 5 applies treat-as-withdraw to
+the whole UPDATE.</li>
+<li>Ze adds OTC. The VPN routes of that UPDATE carry it too.</li>
+<li>On send, Ze suppresses the UPDATE for the OTC value it carries. Ze also withholds
+its VPN routes from that peer.</li>
+</ul>
+<p>Suppression is not bounded by the second rule: a route that already carries OTC
+is withheld from a Provider, Peer, or RS whether or not this particular UPDATE
+advertises it.</p>
+<p>On an external session between two public ASNs, an advertised route carrying
+a Private Use OTC is also withheld. This enforces the Internet-facing boundary
+without rewriting the attribute: a public upstream OTC remains unchanged, as
+do OTC values on internal sessions and sessions involving a private ASN.
+The check reads the declared session kind, so a local-AS migration session
+classified as internal remains internal even when its AS numbers differ.
+Withdrawal-only messages are outside this boundary check.</p>
+<h2 id="export-set">Export Set</h2>
+<p><code>role { export [ ... ] }</code> names the destination roles that can receive routes from this peer. It is operator policy on top of the RFC gates, and it applies only when the SOURCE peer states it.</p>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>default</code></td>
+<td>The RFC 9234 Section 5 defaults for the local role. See the table below</td>
+</tr>
+<tr>
+<td><code>unknown</code></td>
+<td>Also send to a peer whose role ze does not know</td>
+</tr>
+<tr>
+<td>An explicit role name</td>
+<td><code>provider</code>, <code>customer</code>, <code>peer</code>, <code>rs</code>, <code>rs-client</code></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Local <code>import</code></th>
+<th><code>default</code> expands to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>provider</code></td>
+<td><code>customer</code>, <code>rs-client</code></td>
+</tr>
+<tr>
+<td><code>customer</code></td>
+<td><code>provider</code>, <code>rs</code>, <code>peer</code></td>
+</tr>
+<tr>
+<td><code>rs</code></td>
+<td><code>rs-client</code></td>
+</tr>
+<tr>
+<td><code>rs-client</code></td>
+<td><code>rs</code>, <code>provider</code></td>
+</tr>
+<tr>
+<td><code>peer</code></td>
+<td><code>customer</code>, <code>rs-client</code></td>
+</tr>
+</tbody>
+</table>
+<p>An unrecognized token is logged as a warning and kept as written, so it matches no destination.</p>
+<p><code>unknown</code> matches two states of a destination: a peer whose OPEN declared no role, and a peer whose OPEN was never recorded. The two suppress identically and are counted apart, so the drop reason tells an operator which one to look at. An unrecorded role points at validate-open, not at the export policy.</p>
+<h2 id="groups-and-dynamic-groups">Groups and Dynamic Groups</h2>
+<p>A role stated on a group reaches every member. A configured peer already carries its group's role, merged at parse time. A member of a dynamic group has no entry in the configuration document, so ze resolves its role through its group.</p>
+<p>Resolution is by address first and by group second, so a member that states its own role keeps it. Three decisions take that route: the Section 5 OTC gates, the Section 4.2 OPEN pair check with its strict mode, and the Role capability ze advertises to the member.</p>
+<p>A learned role survives a configuration reload while the configuration still names the peer, or names the group a dynamic member belongs to. An established session sends no second OPEN, so a dropped learned role could not be written back.</p>
+<p>A learned role also survives <code>request plugin restart bgp-role</code>. When the plugin starts while sessions are up, after a restart or because a commit added it, Ze gives it the OPEN of each running session before the plugin judges a route. Until then the plugin's filters refuse routes, as they do while the plugin is down, and Ze does not judge a route refused in that time again until its source announces it again. If the plugin started while the session was up and refuses its OPEN, for example because <code>strict</code> was set after the session came up, the session stays up and <code>ze show errors</code> lists <code>doctor-bgp-repeated-open-refused</code>. The peer's next session is then refused, so correct the role on one of the two sides.</p>
+<p>Ze observes OPENs from configured roleless destinations and members of configured dynamic groups even when no source role is active. Their advertised roles serve export-set matching only. Each new OPEN replaces the prior observation, including recording an OPEN with no Role as <code>unknown</code>. Config commits prune removed peers and groups; the registered OPEN observer receives removal events independently of filter membership. Events free a peer's observation in generation order, so an old queued removal cannot delete a newer OPEN. Activating a source's export policy therefore uses the destination's current role without reconnecting it. OPENs for unconfigured roleless identities, including runtime-created peers outside this census, are not recorded.</p>
+<h2 id="config-that-cannot-be-reached">Config That Cannot Be Reached</h2>
+<p>The runtime resolves role config by peer ADDRESS. A peer with no <code>connection &gt; remote &gt; ip</code>, and a name that is not an address, is logged as a warning and its role config is dropped. The group placeholder <code>dynamic</code> on a peer is refused the same way. Both used to be stored under a key nothing could look up, so the role was inert and silent.</p>
+<p>Every drop is counted, and the first one of each reason raises a warning that names the peer. Later drops are counted only, with per-route detail at debug level.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Reason labels</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_role_route_rejects_total</code></td>
+<td><code>leak</code>, <code>malformed-otc</code></td>
+</tr>
+<tr>
+<td><code>ze_role_route_suppressions_total</code></td>
+<td><code>otc-present</code>, <code>private-otc</code>, <code>source-role</code>, <code>export-set</code>, <code>role-unrecorded</code></td>
+</tr>
+</tbody>
+</table>
+<p>The label set is bounded at seven series per metric. Peer identity is in the log line, never in a label.</p>
+<p><code>malformed-otc</code> counts only the UPDATEs that you give to
+<code>show policy test import update</code>. Ze withdraws a malformed OTC received from a peer
+before the role plugin sees it, and logs <code>RFC 9234 Section 5: OTC length &lt;n&gt; is not 4</code>.</p>
+<p><code>private-otc</code> identifies a route withheld at public eBGP egress because its OTC
+still names a Private Use ASN. The route remains available to destinations
+inside that private domain; its attribute is not replaced or removed.</p>
+<p><code>role-unrecorded</code> and <code>export-set</code> both mean the destination was outside the export set. They are counted apart because they call for opposite actions: <code>export-set</code> points at the policy, and <code>role-unrecorded</code> points at validate-open.</p>
+<h2 id="strict-mode">Strict Mode</h2>
+<p>When <code>strict true</code> is set, ze requires the peer to advertise the Role capability in its OPEN message. If the peer does not, ze sends a Role Mismatch NOTIFICATION and rejects the session.</p>
+<p>When strict mode is off (default), ze proceeds even if the peer does not advertise Role. OTC filtering is applied based on the locally configured role.</p>
+<h2 id="the-otc-procedures-a-role-inserts">The OTC Procedures a Role Inserts</h2>
+<p>A peer whose config sets <code>role import</code> carries <code>bgp-role:otc-ingress</code> at the
+head of its import list, with nothing for you to write. While any peer or
+dynamic group declares a role, every peer's export list carries
+<code>bgp-role:otc-egress</code>. Egress must reach destinations with no role too: the
+source's export set still controls whether they receive its routes. The
+plugin declares this through the generic <code>any-peer</code> insertion scope.</p>
+<p>The members run the RFC 9234 Section 5 procedures described above, the same
+way whether <code>bgp-role</code> runs inside Ze or as its own process. On import a
+leaked route is withdrawn, and a
+route that must carry OTC gets it; on export a route that must not reach
+the peer is not sent, and one that must carry OTC gets the local AS.</p>
+<p>Both members are required. RFC 9234 Section 5 says "The operator MUST NOT have
+the ability to modify the procedures defined in this section." So a chain that
+names either member, plain or <code>inactive:</code>, is refused at load with that
+sentence, naming the peer, the list and the member. A peer with no <code>role import</code> has no ingress member, but its required egress member remains while
+any source declares a role. With no roles anywhere, neither member is inserted.</p>
+<h2 id="the-upstream-check-a-role-inserts">The Upstream Check a Role Inserts</h2>
+<p>A declared role puts one more member in the peer's filter list, with nothing
+for you to write: <code>bgp-role:upstream-asn</code>. It rejects a route whose AS path
+carries the ASN of one of your transit providers, at any position, an AS_SET
+member included. RFC 7454 Section 9 recommends it twice: a customer's routes
+"must not be accepted" when their paths hold "upstream transit providers", and
+"Network administrators SHOULD NOT advertise prefixes with upstream AS numbers
+in the AS path to their peering AS".</p>
+<table>
+<thead>
+<tr>
+<th>Your <code>role import</code></th>
+<th>The session is to</th>
+<th>The check runs on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>provider</code></td>
+<td>a customer</td>
+<td>import</td>
+</tr>
+<tr>
+<td><code>peer</code></td>
+<td>a peer</td>
+<td>import and export</td>
+</tr>
+<tr>
+<td><code>rs</code></td>
+<td>an RS-client</td>
+<td>import</td>
+</tr>
+<tr>
+<td><code>rs-client</code></td>
+<td>a route server</td>
+<td>export</td>
+</tr>
+<tr>
+<td><code>customer</code></td>
+<td>a provider</td>
+<td>nowhere: every route a provider sends carries its own ASN</td>
+</tr>
+</tbody>
+</table>
+<p>The providers are derived from the config you already wrote: the remote ASN
+of every peer whose <code>role import</code> is <code>customer</code> (RFC 9234 Section 3.1: "the
+local AS is a transit customer of the remote AS"). A provider this router does
+not peer with, one reached through another router of your network, goes in a
+<code>policy asn-set</code>, named by <code>role transit-asns</code> on any peer or group. The check
+compares the union of the two, and never the session's own remote ASN.</p>
+<p>Provider discovery uses the same role inheritance as the session: a peer
+declaring its own <code>role import</code> overrides its group; a peer with only
+<code>transit-asns</code> or the default <code>strict false</code> still inherits the group's role.
+Transit sets named on the peer and group both contribute to the union.</p>
+<pre><code class="language-ze">policy {
+    asn-set far-transit {
+        asn [ 64700 64701 ];
+    }
+}
+bgp {
+    router-id 192.0.2.1;
+    session { asn { local 65000; } }
+    group customers {
+        role {
+            import provider;
+            transit-asns far-transit;
+        }
+    }
+}
+</code></pre>
+<p>With no provider peer and no <code>transit-asns</code>, the set is empty and the member
+rejects nothing: a network with no transit provider has no upstream ASN that
+can leak. Adding or removing a provider peer, or editing the asn-set, takes
+effect on the next route with no session reset. The member is not required,
+because RFC 7454 is a Best Current Practice: name it as
+<code>inactive:bgp-role:upstream-asn</code> in a chain to run that session without it.</p>
+<h2 id="without-role">Without Role</h2>
+<p>A peer with no role has no OTC ingress procedure and no inserted upstream check: no relationship is declared for that session. Its export list still runs the OTC egress procedure while any peer declares a role, so a source's export set cannot be bypassed by omitting the destination's role. With no roles anywhere, no OTC members are inserted. One rule of RFC 9234 Section 5 needs no role: a route with a malformed OTC is withdrawn on every session.</p>
+<p>ze says so rather than passing in silence. The role plugin writes ONE warning naming how many peers and dynamic groups declare no role and the first few by name, each time it installs a config (at start and at every reload) and when <code>ze config validate</code> checks one. <code>ze doctor</code> reports every one of them under <code>doctor-bgp-peer-no-role</code>. All three read the same set, so they always name the same peers.</p>
+<p>A dynamic group is named with the peers. Its members' AS arrives in the OPEN (RFC 4271 Section 4.2), so ze cannot know a listen range is eBGP, and an IXP route-server range that declares no role is exactly what the report is for. An iBGP peer is left out: a role describes an eBGP relationship, so a route reflector's sessions owe none.</p>
+<h3 id="complex-peering-relationships">Complex Peering Relationships</h3>
+<p>RFC 9234 Section 6 states: "Roles MUST NOT be configured on an eBGP session with a Complex peering relationship." Because a Complex peering relationship mixes customer, provider, or lateral-peer semantics across prefixes on one session, no single BGP Role describes it. Omit the <code>role</code> block on any eBGP session with a Complex peering relationship, or segregate the relationship into multiple eBGP sessions with normal peering relationships and configure BGP Roles on each resulting session.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-bgp-policy">
+                        <span class="page-sidebar-link-label">BGP Policy and Communities</span>
+                        <small>Control what neighbours receive using BGP community policy.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guide</h2>
+                    <a class="page-sidebar-link" href="../bgp-policy/">
+                        <span class="page-sidebar-link-label">BGP Policy and Communities guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

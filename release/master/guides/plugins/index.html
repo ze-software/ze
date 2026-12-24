@@ -1,0 +1,2498 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Plugins - Ze</title>
+        <meta name="description" content="Ze documentation: guide/plugins.md" />
+        <meta property="og:title" content="Plugins - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/plugins.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Plugins - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/plugins.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/plugins/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/plugins/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="plugins">Plugins</h1>
+    <p>Ze uses a plugin architecture for all features beyond core BGP session management. Plugins handle RIB storage, route reflection, graceful restart, RPKI validation, NLRI encoding, and more.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#choosing-plugins">Choosing plugins</a></li>
+<li><a href="#config-driven-loading">Config-Driven Loading</a>
+<ol>
+<li><a href="#add-bgp-to-a-running-router">Add BGP to a running router</a></li>
+<li><a href="#when-a-nested-setting-loads-a-plugin">When a nested setting loads a plugin</a></li>
+</ol></li>
+<li><a href="#loading-plugins">Loading Plugins</a>
+<ol>
+<li><a href="#bus-endpoint-settings">Bus Endpoint Settings</a></li>
+<li><a href="#external-plugins-with-their-own-yang-schema-and-commands">External Plugins with Their Own YANG Schema and Commands</a></li>
+</ol></li>
+<li><a href="#when-a-plugin-fails">When a Plugin Fails</a></li>
+<li><a href="#when-a-reload-changes-a-plugins-config">When a Reload Changes a Plugin&#39;s Config</a></li>
+<li><a href="#when-a-reload-changes-a-plugins-capability">When a Reload Changes a Plugin&#39;s Capability</a></li>
+<li><a href="#message-bus-routing">Message Bus Routing</a>
+<ol>
+<li><a href="#message-types">Message Types</a></li>
+<li><a href="#event-subscriptions">Event subscriptions</a></li>
+<li><a href="#directions-and-tag-filters">Directions and Tag Filters</a></li>
+<li><a href="#groups-and-dynamic-peers">Groups and dynamic peers</a></li>
+<li><a href="#enforcement-at-the-bus">Enforcement at the Bus</a></li>
+<li><a href="#reading-the-delivery-graph">Reading the delivery graph</a></li>
+<li><a href="#changing-delivery-on-a-running-peer">Changing delivery on a running peer</a></li>
+</ol></li>
+<li><a href="#invocation-modes">Invocation Modes</a></li>
+<li><a href="#built-in-plugins">Built-In Plugins</a></li>
+<li><a href="#reporting-a-setup-outcome">Reporting a Setup Outcome</a>
+<ol>
+<li><a href="#storage-and-policy">Storage and Policy</a>
+<ol>
+<li><a href="#migrating-from-bgp-persist">Migrating from bgp-persist</a></li>
+</ol></li>
+<li><a href="#protocol">Protocol</a></li>
+<li><a href="#stop-drain-drain-on-shutdown">Stop Drain (drain-on-shutdown)</a></li>
+<li><a href="#infrastructure">Infrastructure</a></li>
+<li><a href="#l2tp">L2TP</a></li>
+<li><a href="#route-filters">Route Filters</a></li>
+<li><a href="#route-evaluators-at-the-loc-rib">Route Evaluators at the Loc-RIB</a></li>
+<li><a href="#cross-protocol-redistribute-redistribute-orchestrator">Cross-Protocol Redistribute (redistribute-orchestrator)</a></li>
+<li><a href="#prefix-list-data-set-bgp-filter-prefix">Prefix-List Data Set (bgp-filter-prefix)</a></li>
+<li><a href="#as-path-list-data-set-bgp-filter-aspath">AS-Path List Data Set (bgp-filter-aspath)</a></li>
+<li><a href="#reject-asn-filter-bgp-filter-path-asn">Reject-ASN Filter (bgp-filter-path-asn)</a></li>
+<li><a href="#community-match-data-set-bgp-filter-community-match">Community Match Data Set (bgp-filter-community-match)</a></li>
+<li><a href="#as-path-length-filter-bgp-filter-aspath-length">AS-Path Length Filter (bgp-filter-aspath-length)</a></li>
+<li><a href="#remove-private-as-bgp-filter-remove-private-as">Remove Private AS (bgp-filter-remove-private-as)</a></li>
+<li><a href="#nlri-encodersdecoders">NLRI Encoders/Decoders</a></li>
+</ol></li>
+<li><a href="#hub-configuration">Hub Configuration</a></li>
+<li><a href="#writing-external-plugins">Writing External Plugins</a>
+<ol>
+<li><a href="#answering-a-command-with-rows">Answering a command with rows</a></li>
+<li><a href="#declaring-what-your-commands-answer-holds">Declaring what your command&#39;s answer holds</a></li>
+<li><a href="#naming-a-pipe-alias-for-your-own-command">Naming a pipe alias for your own command</a></li>
+</ol></li>
+<li><a href="#dependencies">Dependencies</a>
+<ol>
+<li><a href="#the-policy-dependency">The policy dependency</a></li>
+</ol></li>
+<li><a href="#exclusive-roles">Exclusive Roles</a>
+<ol>
+<li><a href="#a-claim-is-daemon-wide-and-delivery-is-per-peer">A claim is daemon-wide, and delivery is per-peer</a></li>
+</ol></li>
+<li><a href="#peer-up-barrier">Peer-Up Barrier</a></li>
+<li><a href="#session-ready-report">Session-Ready Report</a></li>
+<li><a href="#startup-timing">Startup Timing</a></li>
+<li><a href="#debugging-plugins">Debugging Plugins</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="choosing-plugins">Choosing plugins</h2>
+<table>
+<thead>
+<tr>
+<th>Use case</th>
+<th>Plugins</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Announce your own routes to upstream</td>
+<td><code>bgp-rib</code></td>
+<td>Stores routes and elects the route to advertise, including admitted local origins</td>
+</tr>
+<tr>
+<td>Pass routes between peers (transit)</td>
+<td><code>bgp-rib</code> (loaded with BGP)</td>
+<td>The RIB advertises the elected route through each destination's <a href="../route-reflection/#without-route-reflection">export policy</a>. Keep the registered bus defaults so the RIB sees incoming routes, tracks sent routes and can answer refresh requests.</td>
+</tr>
+<tr>
+<td>Route server (IXP)</td>
+<td><code>bgp-rib</code> + <code>bgp-rs</code> + <code>bgp-adj-rib-in</code></td>
+<td>Forward routes between clients, replay on reconnect</td>
+</tr>
+<tr>
+<td>With RPKI validation</td>
+<td>Add <code>bgp-rpki</code> + <code>bgp-adj-rib-in</code></td>
+<td>Validate origin AS against ROA cache</td>
+</tr>
+<tr>
+<td>With merged RPKI events</td>
+<td>Add <code>bgp-rpki-decorator</code> (+ above)</td>
+<td>Receive UPDATE events pre-merged with RPKI state</td>
+</tr>
+<tr>
+<td>With graceful restart</td>
+<td>Add <code>bgp-gr</code></td>
+<td>Hold routes across restarts (RFC 4724)</td>
+</tr>
+<tr>
+<td>Service healthcheck</td>
+<td><code>bgp-healthcheck</code> + <code>bgp-watchdog</code></td>
+<td>Monitor services, control route announcement via MED or withdraw. <a href="../bgp-healthcheck/">Guide</a></td>
+</tr>
+<tr>
+<td>Monitor only (no route export)</td>
+<td>No optional plugin required</td>
+<td>BGP loads <code>bgp-rib</code>; peer bindings determine which events it stores and whether it may send updates</td>
+</tr>
+<tr>
+<td>Interface-aware BGP</td>
+<td><code>iface</code> + <code>bgp-rib</code></td>
+<td>React to OS interface changes -- start/stop BGP listeners when addresses appear/disappear</td>
+</tr>
+<tr>
+<td>Static routes</td>
+<td>(auto-loaded)</td>
+<td>Config-driven static routes with ECMP, weighted load balancing, BFD failover. A route of the main table or of a network instance competes with other protocols on <code>rib { distance { static } }</code> and the FIB plugin programs the winner; a named-table route is programmed directly. <a href="../static-routes/">Guide</a></td>
+</tr>
+<tr>
+<td>Policy library</td>
+<td><code>policy</code> (auto-loaded)</td>
+<td>Owns <code>policy {}</code>, including address groups. It discovers filter types from the <code>ze:filter</code> YANG marker and defines the route fields filter chains can use. A <code>policy {}</code> section loads it, as does every protocol with a filter attachment through <code>Dependencies</code>. Ze refuses to start if the selected data plane would drop any part of <code>policy {}</code></td>
+</tr>
+<tr>
+<td>OSPFv2 edge plugin</td>
+<td>(auto-loaded)</td>
+<td><code>ospf {}</code> starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding</td>
+</tr>
+</tbody>
+</table>
+<p>NLRI family plugins (bgp-nlri-evpn, bgp-nlri-vpn, etc.) are loaded automatically when you configure the corresponding address family. You don't need to declare them.</p>
+<h2 id="config-driven-loading">Config-Driven Loading</h2>
+<p>You can start Ze to manage interfaces and add BGP later. Configure the
+services you need. Ze finds the plugin for each configuration path,
+resolves its dependencies and loads the plugins for the address families
+you select. You need no separate list of these plugins in <code>bus</code>.</p>
+<table>
+<thead>
+<tr>
+<th>To run</th>
+<th>What to configure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interface management without BGP</td>
+<td>Use an <a href="../configuration-model/#interface-configuration">interface</a> block. Leave out <code>bgp</code> and any explicit BGP endpoints.</td>
+</tr>
+<tr>
+<td>BGP</td>
+<td>Add a <code>bgp</code> block with a <a href="../bgp-peering/#minimal-peer">peer</a>.</td>
+</tr>
+<tr>
+<td>OSPF</td>
+<td>Add an <a href="../configuration-model/#ospf">OSPF</a> block.</td>
+</tr>
+<tr>
+<td>Static routing</td>
+<td>Configure <a href="../static-routes/">static routes</a>. Ze selects the forwarding table writer for the data plane when a route producer needs one. Use <a href="../configuration-model/#fib-programming">FIB settings</a> to configure the writer explicitly.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="add-bgp-to-a-running-router">Add BGP to a running router</h3>
+<p>Use a lab router that already runs Ze from <code>ze.conf</code> and accepts CLI
+connections. Save a copy of the file. Run <code>ze show plugin list</code> to check
+that this binary includes BGP. The list reports what the binary carries.
+To see which endpoints the file implies before starting BGP, use
+<code>ze show config source ze.conf '|' implied</code>.</p>
+<p>Add the <a href="../bgp-peering/#minimal-peer">minimal peer</a> to the active file.
+Use your local and remote addresses, AS numbers, address families and
+route policies. Validate the file before requesting a reload. Run the
+second command only if validation succeeds.</p>
+<pre><code class="language-bash">ze config validate ze.conf
+ze signal reload
+</code></pre>
+<p>Run <code>ze cli -c "show config running | implied"</code> to inspect the settings
+Ze applied. Look for the new BGP endpoints and the reason Ze loaded
+each one. Run <code>ze cli -c "show bgp peer"</code> and
+<a href="../bgp-peering/#verify-the-session">verify the session</a>. If the peer is
+listed but has not reached Established, check its connection settings
+and the remote peer before adding plugin declarations.</p>
+<p>If a required plugin fails to start, Ze refuses the reload and stops
+the plugins it started for that change. Check <code>ze doctor</code> and the reload
+log for the cause. Correct the file before trying again. A refused reload
+leaves your edits on disk.</p>
+<p>To remove BGP, first plan for its sessions to close. Restore the saved
+file if the lab change was the only edit. Otherwise remove the BGP
+block and the settings that depend on it. Validate and reload again.
+Ze stops BGP and keeps the daemon running. A plugin with several
+configuration roots can remain active while another root still needs it.</p>
+<p>This procedure applies to built-in plugins. Changes to the declarations
+of external programs require a restart. See <a href="#loading-plugins">Loading Plugins</a>
+and <a href="../config-reload/">Configuration Reload</a>.</p>
+<h3 id="when-a-nested-setting-loads-a-plugin">When a nested setting loads a plugin</h3>
+<p>A config root can also be a list path. Policy routing registers
+<code>ConfigRoots ["policy/route"]</code>, so it loads only when the config holds a
+<code>policy { route ... }</code> entry; a <code>policy {}</code> block that holds only filters loads
+the <code>policy</code> plugin and leaves policy routing (and the firewall it needs) out.
+The config tree reports the path of every non-empty list beside its
+containers, which is what lets a list path match.</p>
+<h2 id="loading-plugins">Loading Plugins</h2>
+<p>Optional plugins and external programs are declared as endpoints in the <code>bus { }</code>
+block. Built-in plugins set <code>internal &lt;plugin-name&gt;;</code>, and external programs use
+an <code>external { run "..."; }</code> block. BGP loads <code>bgp-rib</code> automatically; an
+explicit endpoint declaration is useful when naming that instance, running it in
+a separate process (<code>process separate;</code>), or attaching bus-side filters:</p>
+<pre><code class="language-ze">bus {
+    endpoint rib {
+        internal bgp-rib;
+    }
+    endpoint adj-rib-in {
+        internal bgp-adj-rib-in;
+    }
+    endpoint gr {
+        internal bgp-gr;
+    }
+}
+</code></pre>
+<p>For an external process, set <code>run</code> to the command that starts your plugin.
+Replace the example paths with your installed programs before you validate
+the configuration. Offline validation starts each program to read its
+declaration.</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint collector {
+        external {
+            run ./collector.py;
+        }
+        encoding json;
+    }
+}
+</code></pre>
+<h3 id="bus-endpoint-settings">Bus Endpoint Settings</h3>
+<p>The system RIB uses the registration name <code>rib</code>. To run it in a separate process
+over TLS connect-back, declare <code>endpoint system-rib { internal rib; process separate; }</code>. The equivalent in-daemon block omits <code>process</code> (default
+<code>in-daemon</code>): <code>endpoint system-rib { internal rib; }</code>. Keep the same route
+policy and distance configuration with either placement. <code>bgp-rib</code> is a
+different plugin: it stores BGP routes. See
+<a href="../route-policy/#internal-and-external-system-rib">Route Policy</a> for the
+forwarding and recovery behavior.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Scope</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>internal</code></td>
+<td>endpoint</td>
+<td>Registry name of a built-in plugin shipped inside the <code>ze</code> binary (mutually exclusive with <code>external</code>)</td>
+</tr>
+<tr>
+<td><code>process</code></td>
+<td><code>internal</code> endpoint</td>
+<td><code>in-daemon</code> (default) runs inside the daemon over an in-memory pipe; <code>separate</code> forks the <code>ze</code> binary over TLS connect-back while keeping the same registration identity and grants</td>
+</tr>
+<tr>
+<td><code>external &gt; run</code></td>
+<td><code>external</code> endpoint</td>
+<td>Command to start an external program. Ze runs it as <code>/bin/sh -c &lt;run&gt;</code>, so quoting, pipes and variable expansion work</td>
+</tr>
+<tr>
+<td><code>external &gt; respawn</code></td>
+<td><code>external</code> endpoint</td>
+<td>Whether Ze restarts the process when it exits. Read the section below before you write it</td>
+</tr>
+<tr>
+<td><code>external &gt; timeout</code></td>
+<td><code>external</code> endpoint</td>
+<td>Startup stall timeout for this endpoint (e.g., <code>10s</code>, <code>1m</code>)</td>
+</tr>
+<tr>
+<td><code>external &gt; on-exit</code></td>
+<td><code>external</code> endpoint</td>
+<td>Disposition of routes originated by this endpoint on exit: <code>withdraw</code> or <code>keep</code>. When written, the operator's leaf wins; when omitted, a running plugin's runtime statement (<code>SetExitDisposition</code>) decides, else <code>withdraw</code>. A stop of ze is not an exit of the endpoint: ze withdraws nothing then, and the routes go when the BGP sessions end</td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td>endpoint</td>
+<td>Wire encoding of delivered events: <code>json</code> (default) or <code>text</code></td>
+</tr>
+<tr>
+<td><code>delivery-queue-max</code></td>
+<td>endpoint</td>
+<td>Optional upper bound (<code>64..1048576</code>) on the bounded lossless FIFO delivery queue; defaults to <code>65536</code> for ordinary endpoints and <code>256</code> for cache-consumer forwarding plugins (<code>bgp-rs</code>, <code>bgp-rr</code>)</td>
+</tr>
+<tr>
+<td><code>rib</code></td>
+<td><code>endpoint</code>, <code>participant</code></td>
+<td>Optional <code>rib { to enable|disable; from enable|disable; }</code> block (both <code>enable</code> by default). Controls whether an endpoint or BGP participant exchanges routes with the RIB; changing a running endpoint's <code>rib to</code> requires restarting <code>ze</code></td>
+</tr>
+<tr>
+<td><code>receive</code>, <code>send</code></td>
+<td>endpoint</td>
+<td>Optional direction-grouped bus filters (<code>allow</code>, <code>from</code>/<code>to</code>, per-message <code>message &lt;name&gt;</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>An <code>external</code> endpoint needs a shell on the host, because the <code>run</code> string is
+given to <code>/bin/sh -c</code>. A gokrazy appliance image carries none, so an appliance
+runs its plugins from <code>internal</code> endpoints. <code>ze doctor</code> reports the missing shell
+under <code>doctor-plugin-shell-missing</code>, and a start that meets it names the shell
+rather than the plugin.</p>
+<p>An endpoint name is 1 to 64 letters, digits and hyphens, the first a letter
+or a digit: <code>collector</code> and <code>looking-glass</code> are accepted, <code>my_plugin</code> and
+<code>feed.v2</code> are not. The forked process authenticates to ze under that name, and
+ze binds the process's token to it, so the commit refuses any other form with
+an error that names the allowed form. A config written before that refusal
+still fails its load, and <code>ze doctor</code> reports each such block under
+<code>doctor-plugin-connect-back-refused</code>. A process that connects back under a
+name the form refuses, or with a token ze did not issue for that name, is
+refused too: the refusal names the claimed name, never the token, and <code>show doctor</code> lists it under the same code.</p>
+<p>A plugin whose registration declares <code>RunsInProcessOnly</code> cannot run with
+<code>process separate;</code> or as an <code>external</code> endpoint: a forked process does not hold
+the daemon state it reaches. The commit refuses
+<code>process separate;</code> for it. <code>ze doctor</code> reports an <code>external</code> block that runs it
+under <code>doctor-plugin-external-unsupported</code>, with the
+in-daemon <code>internal</code> endpoint that runs it instead. <code>ze plugin &lt;name&gt;</code>
+exits 1 for such a plugin and prints why, with the same <code>internal</code> endpoint as
+its fix, and the daemon log carries those lines when an <code>external</code> block runs the
+command. <code>l2tp-pool</code> refuses with a log line of its own once it has connected.</p>
+<h3 id="external-plugins-with-their-own-yang-schema-and-commands">External Plugins with Their Own YANG Schema and Commands</h3>
+<p>An external plugin can bring its own YANG modules in its Stage 1 <code>schemas</code> list: a <code>-conf</code> module for its own configuration root (or an <code>augment</code> of a shared container such as <code>service</code>), a <code>-cmd</code> module for its CLI commands and argument leaves, and an <code>-api</code> module for MCP, REST, and gRPC command parameters. At <code>ze start</code>, the daemon parses the <code>bus</code> and <code>environment</code> blocks first (<code>config.FirstPass</code>), starts every declared external endpoint, reads each plugin's Stage 1 <code>schemas</code> list while holding Stage 1 unanswered, joins and publishes those modules once for the daemon's life, and then parses the full configuration against the combined schema. Each plugin continues its five-stage handshake in its startup tier without being forked a second time, and receives its configuration section at start and on every commit.</p>
+<p>External endpoint declarations and their YANG modules are fixed until <code>ze</code> restarts. A reload (<code>SIGHUP</code> or commit) that adds, removes, or changes a <code>bus { endpoint &lt;name&gt; { external { run ... } } }</code> declaration is refused whole under <code>doctor-config-reload-refused</code>, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under <code>doctor-plugin-schema-changed</code> and its commands are released until <code>ze</code> restarts. Invalid, clashing, or unheld-registration modules refuse startup and record <code>doctor-plugin-schema-refused</code>; a declared plugin that fails to declare records <code>doctor-plugin-schema-undeclared</code>.</p>
+<p>When no <code>ze</code> daemon answers, offline configuration commands (<code>ze config validate</code>, <code>fmt</code>, <code>dump</code>, <code>diff</code>, <code>graph</code>, <code>migrate</code>, <code>completion</code>, and <code>edit</code>) use <code>PublishDeclaredSchemas</code> to start declared external programs in query mode (<code>ZE_PLUGIN_MODE=declare</code>, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (<code>doctor</code>, <code>support</code>, and <code>show plugin declarations</code>) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (<code>ze show ...</code>) forwards to the running daemon and reports the command unavailable when no daemon is running. See <a href="../../developers/plugins/schema/">YANG Schema Authoring</a> and <a href="../../developers/plugins/commands/">Adding Commands</a> for module examples and rules.</p>
+<h2 id="when-a-plugin-fails">When a Plugin Fails</h2>
+<p><code>doctor-plugin-cleanup</code> means a plugin's original resources have no confirmed
+release. Run <code>ze show warnings</code> to read the original cause and exit outcome.
+Repair the reported native condition and confirm the original resources are
+released before restarting service. A healthy replacement does not clear that
+old warning. Plugins without a terminal cleanup declaration keep their existing
+exit behavior.</p>
+<p><strong>The plugin decides, not the configuration.</strong> Every plugin tells ze at startup
+what its own failure means, and ze does that.</p>
+<table>
+<thead>
+<tr>
+<th>The plugin declares</th>
+<th>What ze does when it fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>restart</code></td>
+<td>starts the plugin again, up to 5 times in 60 seconds and 20 in the life of the daemon</td>
+</tr>
+<tr>
+<td><code>ignore</code></td>
+<td>retires the ended process and its commands, families, pipe aliases, and answer shapes, records <code>doctor-plugin-stopped</code>, and carries on without the plugin</td>
+</tr>
+<tr>
+<td><code>fatal</code></td>
+<td>stops ze, which exits 1 so a service manager sees a failure</td>
+</tr>
+<tr>
+<td>nothing</td>
+<td>retires the ended process and carries on, the same as <code>ignore</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>fatal</code> is open to any plugin, including one you wrote or one you downloaded.
+Running a plugin is accepting its terms. If you disagree with a plugin's policy,
+do not configure it, or change its code.</p>
+<p>The <code>respawn</code> leaf states what YOU expect. It can ask for less than the plugin
+permits and never for more:</p>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>The plugin declares</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nothing</td>
+<td>anything</td>
+<td>the plugin's declaration decides</td>
+</tr>
+<tr>
+<td><code>respawn false</code></td>
+<td><code>restart</code></td>
+<td>the ended process is retired and left stopped when it exits</td>
+</tr>
+<tr>
+<td><code>respawn true</code></td>
+<td><code>restart</code></td>
+<td>the plugin is started again, which it already was</td>
+</tr>
+<tr>
+<td><code>respawn true</code></td>
+<td><code>ignore</code>, <code>fatal</code>, or nothing</td>
+<td><strong>ze does not start.</strong> The error names the plugin and the policy it declared</td>
+</tr>
+</tbody>
+</table>
+<p>The last row is deliberate. Honoring the leaf would restart a plugin whose
+author forbade it, and honoring the declaration would leave what you wrote with
+no effect. Ze picks neither in silence: remove the leaf, or run a plugin that
+declares <code>restart</code>.</p>
+<p>The leaf is spelled the way ExaBGP spells it, because an ExaBGP process block
+carries the same option and a migrated configuration keeps working.</p>
+<p>When a plugin ends without a successor (<code>ignore</code>, undeclared policy, <code>respawn false</code>, or past its restart bound), ze retires the ended generation: its dead
+slot and loaded mark are cleared, its commands answer as unknown, and its
+families, pipe aliases, pipe filters, answer shapes, and non-OPEN-policy
+capabilities are released. If the plugin validates per-peer OPEN policy (such as
+<code>bgp-role</code>), ze keeps its per-peer capability declarations so peers with that
+policy still fail closed until the plugin runs again or an accepted reload
+removes it. The plugin stays configured, its <code>doctor-plugin-crashed</code> error event
+remains in <code>show errors</code>, and <code>show doctor</code> / <code>show health</code> report
+<code>doctor-plugin-stopped</code>.</p>
+<p>There are two ways back without restarting ze:</p>
+<ul>
+<li><code>ze request plugin restart &lt;name&gt;</code> starts any configured down plugin again
+and is the only action that lifts a respawn-limit disable
+(<a href="../command-reference/#request-plugin-restart">command reference</a>).</li>
+<li>A configuration reload (<code>ze signal reload</code> or <code>commit</code>) starts a configured
+down plugin that is not disabled by the respawn limit (or removes it cleanly
+if the candidate configuration no longer needs it).</li>
+</ul>
+<h2 id="when-a-reload-changes-a-plugins-config">When a Reload Changes a Plugin's Config</h2>
+<p>A plugin that reads a section of the config is asked to check a reload's
+candidate before anything is applied, then to apply it, and to put its previous
+config back if the commit fails. A plugin that registers those handlers either
+takes the change at commit or refuses the reload at that check, naming the leaf
+and the restart steps. A plugin that registers no apply handler, and does not
+declare that it applies nothing, refuses at that check every reload that
+changes a section it reads: the commit fails, the running config stays in
+force, and the error names the plugin, the changed sections and the restart
+that delivers the change at startup. What each plugin does with a reload, and
+which leaves need a restart, is listed once, in <a href="../config-reload/">config reload</a>,
+under "Plugin config changed" and "What Requires Restart".</p>
+<h2 id="when-a-reload-changes-a-plugins-capability">When a Reload Changes a Plugin's Capability</h2>
+<p>A plugin that adds a capability to ze's OPEN (<code>bgp-softver</code>, <code>bgp-hostname</code>,
+<code>bgp-role</code>, <code>bgp-llnh</code>, <code>bgp-gr</code>) answers each reload with
+the capabilities the new config declares, and ze installs them when the reload
+commits. A reload that does not commit puts the previous ones back.</p>
+<p>The declarations are checked together after every affected plugin has answered.
+One commit may move a capability from one plugin to another when the old owner
+removes it in that same commit. A conflict with an unchanged owner, or two new
+owners claiming the same capability for the same peer, refuses the commit before
+any plugin applies it. Each OPEN built during replacement or rollback sees a
+complete declaration set, never a temporary gap between owners.</p>
+<table>
+<thead>
+<tr>
+<th>Reload</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A peer is added that carries one of these capabilities</td>
+<td>Accepted: its first OPEN carries them</td>
+</tr>
+<tr>
+<td>A capability's value changes, or is added or removed, on a peer that stays configured</td>
+<td>Accepted. The session restarts to send the new OPEN when the peer advertised that capability code in its own OPEN, because the negotiated result can change. Otherwise the session keeps running, and its next OPEN carries the new value</td>
+</tr>
+<tr>
+<td>A session family is added or removed on a <code>graceful-restart</code> peer with no <code>graceful-restart family</code> list</td>
+<td>Accepted, under the row above: the Graceful Restart payload follows the session families. An explicit <code>family</code> list keeps the payload fixed</td>
+</tr>
+<tr>
+<td>A peer is removed, or nothing these plugins declare changes</td>
+<td>Accepted</td>
+</tr>
+</tbody>
+</table>
+<p>The restart steps a refusal ends with give the route for the ze that refused.
+They name <code>sudo systemctl restart ze</code> only when Ze establishes, from its own
+cgroup, that it runs under the <code>ze.service</code> unit the installer writes. A ze
+started another way is told to run <code>ze signal stop</code>, then start ze again the
+way it was started, because no single command restarts it. A ze that cannot
+read its cgroup says so, then gives those same steps. A plugin's refusal
+answers for the daemon: a plugin the daemon forks inherits the daemon's
+cgroup, and an internal plugin is the daemon. The appliance route (<code>request reboot</code> in the ze CLI, <code>ze signal reboot</code> from a shell) is always a line of
+its own, because a plugin cannot tell an appliance: the setting that marks
+one is not linked into every plugin.</p>
+<p><code>sudo systemctl restart ze</code> and <code>ze signal stop</code> end each session with a
+normal teardown, so peers withdraw ze's routes until it is back. The appliance
+routes write the Graceful Restart marker and stop without a NOTIFICATION, so
+peers that negotiated Graceful Restart keep ze's routes for the restart time.
+Under <code>ze.service</code>, the restart that keeps the marker is <code>ze signal restart</code>:
+ze exits with status 75, which the unit restarts. A ze no unit started stays
+stopped after <code>ze signal restart</code>, so it is not one of the routes.</p>
+<h2 id="message-bus-routing">Message Bus Routing</h2>
+<p>Every participant on Ze's message bus — BGP peers (<code>/bgp/peer/&lt;name&gt;</code>), BGP
+groups (<code>/bgp/group/&lt;group&gt;</code>), dynamic peers by remote IP (<code>/bgp/ip/&lt;address&gt;</code>),
+bus endpoints (<code>/bus/endpoint/&lt;name&gt;</code>), and plugins with their own configuration
+section (such as <code>/bgp/route-server</code>) — registers which messages it sends and
+receives. With nothing written by the operator, every configured participant
+automatically sends and receives what it registered for, and <code>show config running | implied</code> prints those registered defaults beside what you wrote.</p>
+<p>Write a <code>bus { ... }</code> block on a participant — or directly inside
+<code>bus { endpoint &lt;name&gt; { ... } }</code> or centrally under
+<code>bus { participant &lt;path&gt; { ... } }</code> — only when you want to override those
+defaults: to narrow allowed message names (<code>allow</code>), restrict destinations
+(<code>to</code>) or senders (<code>from</code>), or filter by message tags (<code>tag</code>).</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint rib {
+        internal bgp-rib;
+    }
+    endpoint watcher {
+        external {
+            run ./watcher;
+        }
+        encoding json;
+        receive {
+            allow [ bgp:update bgp:state ];
+            from [ /bgp/peer/transit-a ];
+            message bgp:update {
+                tag direction { value [ received ]; }
+            }
+        }
+        send {
+            allow [ none ];
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1;
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
+    }
+}
+</code></pre>
+<p>The watcher receives state changes from <code>transit-a</code> and only the UPDATEs
+that Ze receives from that peer. The <code>direction</code> tag describes the BGP
+message on the wire. The endpoint's <code>receive</code> block controls delivery to the
+watcher, so it can also select UPDATEs Ze sent by using <code>value [ sent ];</code>.</p>
+<p>You can also restrict delivery on the peer or group. This example limits the
+peer to receiving UPDATEs from the RIB and sending events to the RIB and watcher.
+It excludes other plugins and blocks refresh requests from the RIB.</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint rib {
+        internal bgp-rib;
+    }
+    endpoint watcher {
+        external {
+            run ./watcher;
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1;
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
+        bus {
+            receive {
+                allow [ bgp:update ];
+                from  [ /bus/endpoint/rib ];
+            }
+            send {
+                to [ /bus/endpoint/rib /bus/endpoint/watcher ];
+            }
+        }
+    }
+}
+</code></pre>
+<p>Two places to write compile into one filter per participant. If the same field
+for the same message is written in both the participant's own section and the
+central <code>bus</code> section with different content, commit refuses the config and
+names both lines.</p>
+<h3 id="message-types">Message Types</h3>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp:update</code></td>
+<td>Route announcements and withdrawals. The <code>direction</code> tag selects <code>received</code> or <code>sent</code>.</td>
+</tr>
+<tr>
+<td><code>bgp:update-filtered</code></td>
+<td>Incoming UPDATE rejected by a route server client's import policy</td>
+</tr>
+<tr>
+<td><code>bgp:open</code></td>
+<td>OPEN message. The <code>direction</code> tag selects <code>received</code> or <code>sent</code>.</td>
+</tr>
+<tr>
+<td><code>bgp:notification</code></td>
+<td>NOTIFICATION message</td>
+</tr>
+<tr>
+<td><code>bgp:keepalive</code></td>
+<td>KEEPALIVE message</td>
+</tr>
+<tr>
+<td><code>bgp:refresh</code></td>
+<td>ROUTE-REFRESH message: a request (<code>refresh</code>) or a marker (<code>borr</code>, <code>eorr</code>), in the <code>received</code> or <code>sent</code> direction</td>
+</tr>
+<tr>
+<td><code>bgp:state</code></td>
+<td>Peer state changes (up/down)</td>
+</tr>
+<tr>
+<td><code>bgp:negotiated</code></td>
+<td>Capability negotiation results</td>
+</tr>
+<tr>
+<td><code>bgp:eor</code></td>
+<td>End-of-RIB marker</td>
+</tr>
+<tr>
+<td><code>bgp:raw</code></td>
+<td>Raw wire BGP message</td>
+</tr>
+<tr>
+<td><code>bgp:rpki</code></td>
+<td>RPKI validation results</td>
+</tr>
+<tr>
+<td><code>bgp:update-rpki</code></td>
+<td>Merged UPDATE + RPKI validation (from <code>bgp-rpki-decorator</code>)</td>
+</tr>
+<tr>
+<td><code>system-rib:route-install</code></td>
+<td>Install or remove routes in the system RIB</td>
+</tr>
+<tr>
+<td><code>cli:&lt;command path&gt;</code></td>
+<td>CLI command path prefixes dispatched through the engine</td>
+</tr>
+</tbody>
+</table>
+<p>A plugin declares its outgoing messages in <code>Sends</code> and the messages it accepts
+in <code>Receives</code>. Each message has a qualified name such as <code>bgp:update</code>. Stage 1
+adds new send declarations to the event registry and checks the tags of a
+message that already exists.</p>
+<h3 id="event-subscriptions">Event subscriptions</h3>
+<p>A Go plugin lists its subscriptions in its Stage 1 <code>Receives</code> declaration.
+Each entry can restrict senders and message tags. At ready, the server
+activates the declared receives using the process’s format, encoding and
+envelope settings. A receive whose sender namespace or event type is absent
+stays dormant.</p>
+<p>The wire protocol also accepts <code>subscribe-events</code> after startup. Its event
+list can contain <code>"*"</code> to select all event types currently registered in the
+requested namespace. An empty namespace selects the protocol default.</p>
+<p>By default, <code>OnEvent</code> receives the original payload string. Call
+<code>SetEnvelope(true)</code> before startup when one handler needs to distinguish events
+from several namespaces or event types. Delivery then wraps the payload:</p>
+<pre><code class="language-json">{
+  "namespace": "vpn-ipsec",
+  "event": "sa-up",
+  "payload": {
+    "peer": "branch-a"
+  }
+}
+</code></pre>
+<p>The envelope sits inside the existing event string, so single-event and batch
+delivery use the same callback. Subscribers that do not opt in remain
+byte-compatible with earlier releases.</p>
+<h3 id="directions-and-tag-filters">Directions and Tag Filters</h3>
+<p>An <code>allow</code> list narrows the registered messages to the names you list.
+Use the message name and a tag filter in the configuration, even if an
+internal event label includes the direction. Here the plugin receives state
+changes from the transit group. For UPDATEs, the message's <code>from</code> overrides
+the group selector so only incoming UPDATEs from <code>transit-a</code> reach the plugin.</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint my-plugin {
+        external {
+            run ./my-plugin.py;
+        }
+        receive {
+            allow [ bgp:update bgp:state ];
+            from [ /bgp/group/transit ];
+            message bgp:update {
+                from [ /bgp/group/transit/peer/transit-a ];
+                tag direction { value [ received ]; }
+            }
+        }
+        send {
+            allow [ bgp:update ];
+            to    [ /bgp/group/customers ];
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1;
+    session {
+        asn { local 65000; }
+    }
+    group transit {
+        connection {
+            local { ip 192.0.2.1; }
+        }
+        peer transit-a {
+            connection {
+                remote { ip 192.0.2.2; }
+            }
+            session {
+                asn { remote 65001; }
+            }
+        }
+        peer transit-b {
+            connection {
+                remote { ip 192.0.2.3; }
+            }
+            session {
+                asn { remote 65002; }
+            }
+        }
+    }
+    group customers {
+        peer customer-a {
+            connection {
+                local { ip 192.0.2.1; }
+                remote { ip 192.0.2.4; }
+            }
+            session {
+                asn { remote 65003; }
+            }
+        }
+    }
+}
+</code></pre>
+<p>The plugin can send UPDATEs only to the customers group. A <code>send &gt; to</code> list
+replaces the registered destinations. Without a <code>receive &gt; from</code> restriction,
+any sender can supply a permitted message. Use <code>none</code> in either list to block
+all destinations or all senders. Both directions support per-message tag
+filters such as <code>tag direction { value [ received ]; }</code>.</p>
+<p>The two directions are independent. A program with <code>send { allow [ bgp:update ]; }</code>
+and <code>receive { allow [ none ]; }</code> announces to peers and receives no events from
+them. A program with <code>send { allow [ none ]; }</code> watches peers and cannot send
+anything on the bus.</p>
+<h3 id="groups-and-dynamic-peers">Groups and dynamic peers</h3>
+<p>Write a <code>bus</code> block once on a group and every peer that group produces inherits
+it item by item. A member that writes a field (<code>send &gt; to</code>, <code>receive &gt; from</code>,
+<code>send &gt; allow</code>, <code>receive &gt; allow</code>, or a specific <code>message &lt;name&gt;</code> entry)
+replaces ONLY that field from its group; fields the member omits still come from
+its group.</p>
+<p>The RIB needs state changes and UPDATEs from each peer. Keep it in both
+destination lists. The looking glass also receives state changes from all
+three peers and incoming UPDATEs from <code>transit-a</code> and <code>transit-b</code>.
+<code>transit-c</code> overrides just the UPDATE destination.</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint bgp-rib {
+        internal bgp-rib;
+    }
+    endpoint looking-glass {
+        external {
+            run ./looking-glass.py;
+        }
+        encoding json;
+        receive {
+            message bgp:update {
+                tag direction { value [ received ]; }
+            }
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1;
+    group transit {
+        connection {
+            local { ip 192.0.2.1; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65001;
+            }
+        }
+        bus {
+            send {
+                message bgp:update {
+                    to [ /bus/endpoint/bgp-rib /bus/endpoint/looking-glass ];
+                }
+                message bgp:state { to [ /bus/endpoint/bgp-rib /bus/endpoint/looking-glass ]; }
+            }
+        }
+
+        peer transit-a {
+            connection {
+                remote { ip 192.0.2.2; }
+            }
+        }
+        peer transit-b {
+            connection {
+                remote { ip 192.0.2.3; }
+            }
+        }
+        peer transit-c {
+            connection {
+                remote { ip 192.0.2.4; }
+            }
+            bus {
+                send {
+                    message bgp:update { to [ /bus/endpoint/bgp-rib ]; }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>A peer a DYNAMIC group creates inherits the group's <code>bus</code> block too. Such a peer
+is named by no config: ze generates <code>dyn-&lt;address&gt;</code> when it accepts the
+connection. You can also target an individual future dynamic peer by its remote
+IP using <code>/bgp/ip/&lt;address&gt;</code> (accepted at commit when <code>&lt;address&gt;</code> falls inside a
+configured dynamic group's <code>range</code>, and dormant until that peer connects):</p>
+<pre><code class="language-ze-bus-external">bus {
+    endpoint looking-glass {
+        external {
+            run ./looking-glass.py;
+        }
+        encoding json;
+        receive {
+            from [ /bgp/group/ix /bgp/ip/198.51.100.7 ];
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    group ix {
+        connection {
+            remote {
+                ip dynamic
+                connect false
+                range 198.51.100.0/24
+            }
+            local {
+                ip 198.51.100.1
+                accept true
+            }
+        }
+    }
+}
+</code></pre>
+<p>Every member that connects from <code>198.51.100.0/24</code> feeds <code>looking-glass</code> its
+registered messages. <code>show event delivery</code> lists them by the address each one
+connected from.</p>
+<h3 id="enforcement-at-the-bus">Enforcement at the Bus</h3>
+<p>The bus enforces every participant's compiled <code>send</code> filter on every engine
+operation, on both the socket rail and DirectBridge. A program that issues
+<code>send bgp * update ...</code> reaches only the peers admitted by its compiled
+<code>send &gt; allow</code> (<code>bgp:update</code>), its <code>send &gt; to</code>, and each destination peer's
+<code>receive &gt; allow</code> and <code>receive &gt; from</code>. A peer not admitted is dropped from the
+command, and ze writes one WARN naming the peer, the process and the message
+type. When the selector names ONLY peers that refuse it, the whole command fails
+and the program is told why.</p>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Permits</th>
+<th>Operations / Commands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp:update</code></td>
+<td>originating routes toward the peer</td>
+<td><code>update-route</code>, <code>forward-cached</code>, <code>relay-stored-route</code>, <code>select-routes</code>, <code>select-refresh</code></td>
+</tr>
+<tr>
+<td><code>bgp:refresh</code></td>
+<td>asking the peer to re-advertise</td>
+<td><code>peer &lt;sel&gt; refresh</code>, <code>borr</code>, <code>eorr</code>, <code>clear soft</code></td>
+</tr>
+<tr>
+<td><code>bgp:raw</code></td>
+<td>writing a whole BGP message the program built itself</td>
+<td><code>inject-wire-route</code>, <code>send bgp &lt;sel&gt; raw ...</code></td>
+</tr>
+<tr>
+<td><code>system-rib:route-install</code></td>
+<td>installing or removing system RIB routes</td>
+<td><code>route-install</code>, <code>route-remove</code></td>
+</tr>
+<tr>
+<td><code>cli:&lt;command path&gt;</code></td>
+<td>dispatching a CLI command path</td>
+<td><code>dispatch-command</code>, <code>dispatch-command-args</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>bgp:raw</code> is the widest BGP message, because the bytes can be any BGP message,
+an OPEN or a NOTIFICATION included. <code>bgp:update</code> does not imply it.</p>
+<p>An operator at the CLI, over SSH or through the REST API is not a plugin
+participant and is not gated by this: their authority is the one AAA checks.</p>
+<p>For <code>cli:show bgp peer</code> reads from external endpoints (including ExaBGP scripts
+running under <code>ze exabgp plugin</code> that issue <code>show neighbor</code>, <code>peer show</code>, or
+<code>status</code>), the peer handler enforces the same canonical per-peer bus
+grant so a restricted endpoint sees only the peers its compiled bus policy
+admits. See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/exabgp-bridge.md#show-neighbor-and-peer-show-are-answered-by-the-bridge" target="_blank" rel="noopener">ExaBGP Compatibility Wrapper — <code>show neighbor</code> and <code>peer show</code></a>
+for the wrapper's reply profiles, configuration allowlist, and standalone
+behavior.</p>
+<p>The counter <code>ze_bus_send_refused_total{participant,message}</code> counts refused bus
+sends. For BGP it increments once per refused peer and the warning names that
+peer. A send command with no identified sender increments once with participant
+<code>unset</code> and reaches no peer.</p>
+<h3 id="reading-the-delivery-graph">Reading the delivery graph</h3>
+<p><code>show event delivery</code> prints the effective participant-to-participant edges the
+running config compiles: one block per peer, one row per endpoint edge, with the
+message types delivered in each direction and any active tag filters.
+<code>show config running | implied</code> prints the registered defaults beside what you
+wrote and shows which line produced each effective entry.</p>
+<p>The daemon builds this from the RESOLVED settings of each participant, so a
+block a peer inherits from its group or receives from a central
+<code>bus { participant &lt;path&gt; { ... } }</code> entry is shown on the peer.</p>
+<p>These compiled edges DECIDE delivery. With nothing written by the operator,
+every configured endpoint receives and sends what it registered for. When an
+override removes a path or causes a runtime mismatch, the daemon reports it via
+<code>show doctor</code> rather than dropping events in silence.</p>
+<h3 id="changing-delivery-on-a-running-peer">Changing delivery on a running peer</h3>
+<p>A reload can widen a peer's receive-only <code>bus</code> filter so an endpoint begins
+receiving from a peer whose session is already up (<a href="../config-reload/">config reload</a>).
+The endpoint then receives a <code>state up</code> for that peer with reason <code>attached</code>. That up
+does not start the session: the peer's initial routing update already went out,
+so the up carries no initial-replay token and holds back no End-of-RIB. A plugin
+that replays routes toward a peer when it comes up must skip that replay on an
+<code>attached</code> up, or it sends the peer routes it already holds. <code>bgp-rib</code>,
+<code>bgp-rr</code>, <code>bgp-rs</code>, <code>bgp-watchdog</code>, <code>redistribute-orchestrator</code> and
+<code>bgp-adj-rib-in</code> skip it. Routes the peer announced before the change reach the
+endpoint through the ROUTE-REFRESH Ze sends after the up.</p>
+<p>A reload that removes an endpoint from a peer's delivery sends it a <code>state down</code>
+for that peer alone, and the session stays up for every other endpoint. The down
+names the still-running session as its <code>session-generation</code>, as a real down
+names the session it ended. The endpoint drops what it holds for the peer. When
+that endpoint is <code>bgp-rs</code>, the other peers lose the routes it forwarded from
+that peer, every one that session wrote included: each is replaced by the best
+remaining route or withdrawn, although the peer's session never went down. An
+endpoint whose effective filter changed receives a down, then an <code>attached</code> up.</p>
+<h2 id="invocation-modes">Invocation Modes</h2>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Config Syntax</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Internal (in-daemon)</td>
+<td><code>bus { endpoint rib { internal bgp-rib; } }</code></td>
+<td>Compiled-in plugin running as a goroutine via <code>net.Pipe</code> for startup and DirectBridge for hot paths</td>
+</tr>
+<tr>
+<td>Internal (separate process)</td>
+<td><code>bus { endpoint rib { internal bgp-rib; process separate; } }</code></td>
+<td>Compiled-in plugin forked from the <code>ze</code> binary over TLS connect-back, keeping its registration identity and grants</td>
+</tr>
+<tr>
+<td>External</td>
+<td><code>bus { endpoint feed { external { run "/usr/local/bin/my-plugin"; } } }</code></td>
+<td>External binary or script using TLS connect-back</td>
+</tr>
+</tbody>
+</table>
+<p>Internal mode (<code>internal &lt;pluginname&gt;;</code>) runs a compiled-in plugin as a goroutine within the ze process by default (<code>process in-daemon;</code>). Startup still uses the same YANG RPC handshake as external plugins, then DirectBridge bypasses socket I/O for supported hot paths. Setting <code>process separate;</code> forks the running <code>ze</code> binary over TLS connect-back while keeping the same compiled registration identity, state grants, and defaults. External mode starts a separate program Ze did not ship; that process connects back to the bus hub over TLS and authenticates with its per-endpoint token.</p>
+<h2 id="built-in-plugins">Built-In Plugins</h2>
+<p>List available plugins:</p>
+<pre><code>ze show plugin list
+</code></pre>
+<h2 id="reporting-a-setup-outcome">Reporting a Setup Outcome</h2>
+<p>A plugin that sets something up in its own <code>init()</code> records what happened, so
+an operator can ask why a feature is absent. The <code>outcome</code> and <code>reason</code> columns
+of <code>show plugin list</code> carry it:</p>
+<pre><code>ze show plugin list
+</code></pre>
+<p>The record is one call, made from the plugin's <code>init()</code> beside its
+registration:</p>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>Meaning</th>
+<th>Effect on the daemon</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>registry.SetupSucceeded</code></td>
+<td>The setup completed</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>registry.SetupFailedSoft</code></td>
+<td>The feature is absent and the daemon runs correctly without it</td>
+<td>The daemon starts</td>
+</tr>
+<tr>
+<td><code>registry.SetupFailedHard</code></td>
+<td>The daemon cannot run without it</td>
+<td>The daemon refuses to start, naming every failing plugin</td>
+</tr>
+</tbody>
+</table>
+<p>The two writes a plugin makes from <code>init()</code>, <code>registry.Register</code> and
+<code>registry.RecordSetup</code>, are keyed by the plugin name and neither reads the
+other, so their order does not matter. Go initializes the files of one package
+in filename order and no plugin author has to know it.</p>
+<p>Recording is optional at the call site, and a plugin that records nothing is
+listed as <code>unknown</code>. That is the signal that the plugin owes a record, not that
+it is absent. <code>memlock</code> is the worked example: it locks the executable in
+<code>init()</code> and records a soft failure carrying the cause and the remedy when
+<code>RLIMIT_MEMLOCK</code> is too small. Its <code>memlock-rlimit</code> doctor check answers the
+question this record cannot: whether the host could lock the executable at all,
+BEFORE ze runs (<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
+<p>A reason string reaches CLI output as data, so never put a secret in one.</p>
+<h3 id="storage-and-policy">Storage and Policy</h3>
+<p>The tables summarize the registered messages. Leave <code>allow</code> unset to keep
+all of them. If you copy a summary into an allow list, Ze can no longer
+deliver messages omitted from the list, such as replay requests.</p>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Purpose</th>
+<th>Selected bus defaults</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp-rib</code></td>
+<td>Mandatory Route Information Base with in-memory sent-history replay on reconnect</td>
+<td>Tracks sent and received UPDATEs, state, negotiated capabilities and End-of-RIB. Receives ROUTE-REFRESH from peers. Sends UPDATEs and ROUTE-REFRESH.</td>
+</tr>
+<tr>
+<td><code>bgp-adj-rib-in</code></td>
+<td>Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for <code>rs-client true</code> peers, reads <code>policy</code> via <code>ConfigReads</code> for <code>community-list</code>/<code>as-path-list</code> inspection, and asks <code>bgp-rib</code> for path selection via <code>request bgp rib query-selected</code>)</td>
+<td>Receives incoming <code>bgp:update</code> and <code>bgp:update-filtered</code> events and peer state changes. Requests path selection and sends UPDATEs.</td>
+</tr>
+<tr>
+<td><code>bgp-rs</code></td>
+<td>Route server (RFC 7947): forwards each UPDATE, and a client without ADD-PATH is sent the <code>bgp-rib</code>-elected route when sources contest a prefix</td>
+<td>Tracks incoming UPDATEs and OPENs, peer state, GR retention and validation events. Sends UPDATEs.</td>
+</tr>
+<tr>
+<td><code>bgp-rr</code></td>
+<td>Route reflector (RFC 4456)</td>
+<td>Tracks incoming UPDATEs and OPENs, peer state, GR retention and validation events. Sends UPDATEs.</td>
+</tr>
+<tr>
+<td><code>bgp-watchdog</code></td>
+<td>Deferred route announcement</td>
+<td>Receives <code>bgp:state</code> and sends <code>bgp:update</code> (declared via <code>bus { endpoint ... }</code>)</td>
+</tr>
+</tbody>
+</table>
+<h4 id="migrating-from-bgp-persist">Migrating from bgp-persist</h4>
+<p><code>bgp-persist</code> has been removed. Delete any <code>bgp-persist</code> endpoint declaration.
+BGP loads <code>bgp-rib</code> automatically with the bus settings it uses for replay.</p>
+<p>If you restrict delivery, keep sent and received UPDATEs, peer state and
+incoming ROUTE-REFRESH messages visible to the RIB. Without sent UPDATEs
+the RIB cannot retain sent history. For replay, allow it to send <code>bgp:update</code>
+to each destination peer. There is no compatibility alias, replacement cache
+command or separate persistence store.</p>
+<p><code>bgp-rib</code> keeps sent history in process memory across a peer disconnect.
+On peer-UP, its initial replay restores only eligible history. Forwarded routes
+must still match their source-Peer incarnation, received path and message
+revision in the authoritative RIB. Replay preserves native NLRI identity and
+ADD-PATH identity rather than treating every route as a prefix. Locally
+originated history is explicitly identified; missing source provenance does
+not make a route local. Config-static routes are sent from the current
+configuration by the reactor, not restored from old sent history.</p>
+<p>Replay and its completion report use the <code>initial-replay</code> session token
+captured from that peer-UP event. A stale or closed Initial replay session
+cannot authorize a write on a replacement session, and restoration cannot
+overwrite a route already accepted on the new session. A readiness report
+means the replay attempts finished, not that every historical route was
+delivered. See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/replay-cursor.md" target="_blank" rel="noopener">replay authority</a>.</p>
+<p>This is reconnect recovery, not durable storage: sent history does not survive
+a daemon or RIB plugin restart. <code>clear bgp rib out</code> performs same-session
+refresh; it does not grant Initial replay authority.</p>
+<p>A peer selector given to bgp-rib by name matches the configured name the
+session's state events carried (<code>selectsPeer</code>), since bgp-rib keys sessions by
+address. A session whose events named it nothing is selected by no name.</p>
+<h3 id="protocol">Protocol</h3>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Purpose</th>
+<th>Selected bus defaults</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp-gr</code></td>
+<td>Graceful Restart (RFC 4724) and Long-Lived GR (RFC 9494)</td>
+<td>Tracks sent and received OPENs, peer state, End-of-RIB and <code>bgp-gr:retention-ended</code>. Sends retention and cleanup events and requests changes to the RIB.</td>
+</tr>
+<tr>
+<td><code>bgp-rpki</code></td>
+<td>RPKI origin validation (RFC 6811)</td>
+<td>Tracks incoming UPDATEs, peer state, retention and cleanup events. Sends <code>bgp:rpki</code>.</td>
+</tr>
+<tr>
+<td><code>bgp-rpki-decorator</code></td>
+<td>Merged UPDATE and RPKI events</td>
+<td>Combines incoming UPDATEs with <code>bgp:rpki</code> and sends <code>bgp:update-rpki</code>.</td>
+</tr>
+<tr>
+<td><code>bgp-route-refresh</code></td>
+<td>Route Refresh (RFC 2918)</td>
+<td>Sends <code>bgp:refresh</code> (declared via <code>bus { endpoint ... }</code>)</td>
+</tr>
+<tr>
+<td><code>bgp-role</code></td>
+<td>BGP Role (RFC 9234)</td>
+<td>No bus messages</td>
+</tr>
+<tr>
+<td><code>bgp-hostname</code></td>
+<td>FQDN capability</td>
+<td>No bus messages</td>
+</tr>
+<tr>
+<td><code>bgp-softver</code></td>
+<td>Software version capability</td>
+<td>No bus messages</td>
+</tr>
+<tr>
+<td><code>bgp-llnh</code></td>
+<td>Link-local next-hop (RFC 2545)</td>
+<td>No bus messages</td>
+</tr>
+<tr>
+<td><code>bgp-bmp</code></td>
+<td>BMP receiver + sender (RFC 7854); collector supports <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>)</td>
+<td>Receives <code>bgp:state</code>, <code>bgp:update</code>, <code>bgp:open</code>, <code>bgp:notification</code>, <code>bgp:keepalive</code>, <code>bgp:refresh</code> (auto-loaded with <code>bmp {}</code>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="stop-drain-drain-on-shutdown">Stop Drain (<code>drain-on-shutdown</code>)</h3>
+<p>Before daemon teardown closes plugin connections, the hub runs one parallel stop
+drain (<code>ze-plugin-callback:drain</code>) across every plugin that declared Stage-1
+<code>DrainBudget</code> and <code>OnDrain</code> (bounded by the 60 s daemon ceiling). The SDK runs
+each drain handler on a dedicated per-connection drain worker so operational
+<code>show</code> commands stay responsive throughout the wait. Every route-producing
+protocol registered with <code>redistevents.RegisterProtocol</code> declares whether it is
+<code>drained by &lt;plugin&gt;</code> (verified against Stage-1 handlers at startup) or carries
+no drain of its own (<code>static</code>, <code>connected</code>, <code>kernel</code>, <code>as112</code>, <code>ipsec</code>, <code>l2tp</code>,
+<code>bmp</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Config Leaf (default <code>0</code>)</th>
+<th>Behavior on <code>stop</code></th>
+<th>Behavior on <code>restart</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp</code></td>
+<td><code>bgp drain-on-shutdown &lt;seconds&gt;</code></td>
+<td>Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, plus <code>LOCAL_PREF 0</code> toward iBGP) at <code>Session.writeUpdateBody</code>, replays <code>bgp-rib</code> <code>ribOut</code>, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; respects <code>session { community { send [ none ]; } }</code>)</td>
+<td>Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart</td>
+</tr>
+<tr>
+<td><code>ospf</code></td>
+<td><code>ospf drain-on-shutdown &lt;seconds&gt;</code></td>
+<td>Originates RFC 6987 <code>MaxLinkMetric</code> (<code>0xffff</code>) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to <code>0xffff</code>, raises Ze-injected externals (Type 5/7 and defaults) to <code>0xfffffe</code> (type 2) and <code>0x7fffff</code> (type 1), and waits</td>
+<td>With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 <code>in-place</code>, reason 2 <code>reboot</code>) and waits for neighbor acknowledgments. Otherwise drains as on <code>stop</code></td>
+</tr>
+<tr>
+<td><code>isis</code></td>
+<td><code>isis drain-on-shutdown &lt;seconds&gt;</code></td>
+<td>Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (<code>0x7f000000</code> wide TLV 135/236, <code>63</code> narrow TLV 128/130), floods, and waits</td>
+<td>Drains as on <code>stop</code> (Ze implements no IS-IS graceful restart)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="infrastructure">Infrastructure</h3>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Description</th>
+<th>Process Binding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>iface</code></td>
+<td>OS interface orchestration: loads backend, dispatches operations</td>
+<td>-- (Bus events, no peer binding)</td>
+</tr>
+<tr>
+<td><code>iface-netlink</code></td>
+<td>Kernel backend for iface: manage, monitor, bridge, sysctl, mirror</td>
+<td>-- (registered as iface backend)</td>
+</tr>
+<tr>
+<td><code>iface-dhcp</code></td>
+<td>DHCP client: DHCPv4/DHCPv6 lease acquisition and renewal</td>
+<td>-- (Bus events)</td>
+</tr>
+<tr>
+<td><code>iface-ra</code></td>
+<td>IPv6 Router Advertisement sender (RFC 4861): advertises prefixes, flags, and RDNSS resolvers (RFC 8106) on a LAN unit. Hosts autoconfigure addresses, learn a default router, and learn resolvers. Linux and kernel backend only. <a href="../configuration-model/#ipv6-router-advertisements">Guide</a></td>
+<td>-- (Config-driven, raw ICMPv6 socket per unit)</td>
+</tr>
+<tr>
+<td><code>rib</code></td>
+<td>System RIB: resolves authoritative routes and publishes forwarding changes</td>
+<td>Internal or external; no peer binding</td>
+</tr>
+<tr>
+<td><code>fib-kernel</code></td>
+<td>FIB kernel: programs OS routes from system RIB via netlink</td>
+<td>-- (Bus events, no peer binding)</td>
+</tr>
+<tr>
+<td><code>fib-dummy</code></td>
+<td>FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. <code>show fib dummy</code>, <code>show fib dummy | counters</code>, <code>ze_fibdummy_*</code> metrics.</td>
+<td>-- (Bus events, no peer binding)</td>
+</tr>
+<tr>
+<td><code>fib-p4</code></td>
+<td>FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend)</td>
+<td>-- (Bus events, no peer binding)</td>
+</tr>
+<tr>
+<td><code>fib-vpp</code></td>
+<td>FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable).</td>
+<td>-- (Bus events, no peer binding)</td>
+</tr>
+<tr>
+<td><code>address-group</code></td>
+<td>Sourced <code>policy address-group</code> owner (<code>url</code>, <code>dns</code>, and <code>country</code> RIR delegated statistics, <code>system address-group</code> defaults, and <code>system rir delegation-source</code> <code>file</code>/<code>verify-md5</code>): downloads HTTP/HTTPS prefix lists with conditional <code>ETag</code>/<code>Last-Modified</code> requests, resolves DNS names through <code>resolve:dns</code> on TTL, fetches or locally imports the five RIR delegated-extended files into chunked <code>statestore</code> keys, persists raw datasets and bounded change history, emits <code>address-group:dataset-stored</code>, enriches <code>show firewall ruleset</code>, and serves <code>show</code>/<code>update</code>/<code>clear policy address-group</code>. Auto-loads only when a <code>url</code>, <code>dns</code>, or <code>country</code> group or <code>system address-group</code> is configured (<code>ConfigReads</code> on <code>policy</code> and <code>system/rir</code>)</td>
+<td>-- (Config-driven, <code>resolve:dns</code>, <code>address-group:dataset-stored</code>)</td>
+</tr>
+<tr>
+<td><code>firewall-vpp</code></td>
+<td>VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs</td>
+<td>-- (registered as firewall backend)</td>
+</tr>
+<tr>
+<td><code>firewall-wireguard</code></td>
+<td>Firewall-enforced <a href="../source-access-lists/#wireguard-source-access-through-the-firewall">source access lists</a> for <code>interface wireguard &lt;name&gt;</code>: augments WireGuard interfaces with <code>allow-from</code>/<code>deny-from</code> (<code>ConfigReads</code> on <code>policy</code>), lowers disjoint winning regions into reserved table <code>ze_wireguard_source_access</code>, holds boot on data-plane mismatch</td>
+<td>-- (Config-driven, depends on firewall, in-process only)</td>
+</tr>
+<tr>
+<td><code>policy-routes</code></td>
+<td>Policy-based routing via nftables packet marking and kernel ip rules. Steers traffic to alternate routing tables or next-hops based on L3/L4 match criteria. <a href="../policy-routing/">Guide</a></td>
+<td>-- (Config-driven, depends on firewall)</td>
+</tr>
+<tr>
+<td><code>sysctl</code></td>
+<td>Kernel tunable management: three-layer precedence (config &gt; transient &gt; default), restore on stop. Named profiles (dsr, router, hardened, multihomed, proxy) for interface units. User-defined profiles.</td>
+<td>-- (Bus events, CLI commands)</td>
+</tr>
+<tr>
+<td><code>dhcpserver</code></td>
+<td>DHCP server (RFC 2131/2132) with PXE boot support (RFC 4578): pool management, lease tracking, static mappings, PXE option injection (options 43/60/66/67/93) for BIOS/UEFI bootfile selection; option 6 from the subnet's <code>dns-source</code> list (default <code>source [ configured received ]</code>: the subnet's <code>dns-server</code>, else the learned resolvers)</td>
+<td>-- (Config-driven, UDP listener)</td>
+</tr>
+<tr>
+<td><code>tftpserver</code></td>
+<td>Read-only TFTP server (RFC 1350): serves bootloader files for PXE provisioning in 512-byte blocks with stop-and-wait ACK, concurrent transfer limiting, path traversal protection, and <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>; refused clients get TFTP <code>ERROR 2</code>)</td>
+<td>-- (Config-driven, UDP listener on port 69)</td>
+</tr>
+<tr>
+<td><code>imageserver</code></td>
+<td>HTTP image server for PXE provisioning: serves gokrazy disk images, installer boot files, and pre-provisioned zefs databases with SSH credentials. One HTTP listener for each <code>listen-interface</code>, which an enabled server must name (<a href="../ze-install/#generated-config">example</a>), path traversal protection, Range request support, and <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>)</td>
+<td>-- (Config-driven, HTTP listener)</td>
+</tr>
+<tr>
+<td><code>geodns</code></td>
+<td>GeoDNS server (RFC 1035): DNS answers selected by client source IP. Client IP from EDNS0 client-subnet (RFC 7871) or packet source; CIDR longest-prefix selects a named host-set (A/AAAA/SRV records); synthesizes SOA/NS/glue; <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>; refused clients get <code>RCODE REFUSED</code>). <code>show geodns</code>, <code>ze_geodns_*</code> metrics, UDP+TCP listeners (default 127.0.0.1:5300); compile-out-able with the <code>ze_geodns</code> build tag</td>
+<td>-- (Config-driven, UDP+TCP listeners)</td>
+</tr>
+<tr>
+<td><code>as112</code></td>
+<td>AS112 anycast DNS node (RFC 7534, RFC 7535): authoritative-only sink for misdirected RFC 1918 / link-local reverse-DNS queries plus the EMPTY.AS112.ARPA DNAME-redirection zone. Four fixed anycast host addresses (never operator-typed) registered via the iface address-ownership registry, <code>IP_FREEBIND</code> listeners, shared <code>allow-from</code>/<code>deny-from</code> <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>; loopback and the four anycast addresses always permitted). <code>show as112</code>, <code>request as112 healthcheck</code> (one-shot DNS probe), <code>ze_as112_*</code> metrics, UDP+TCP listeners on port 53. Now also a BGP redistribute source: <code>redistribute { destination bgp { import as112 } }</code> originates the four covering prefixes into BGP, with <code>asn</code> (origin AS, default 112), <code>community</code>, and a <code>watchdog</code> health-gate under <code>service { as112 }</code>.</td>
+<td>-- (Config-driven, UDP+TCP listeners)</td>
+</tr>
+<tr>
+<td><code>dnsresolver</code></td>
+<td>LAN DNS resolver (RFC 1035, RFC 2181), configured under <code>service { dns-resolver }</code>: UDP and TCP listeners on the addresses the operator names, <a href="../source-access-lists/">source access lists</a> that read address groups from <code>policy</code> through <code>ConfigReads</code>, an ordered <code>forward server</code> list, and a <code>forward dns-source</code> list that chooses the upstreams from those servers and the resolvers Ze learned (default <code>source [ configured received ]</code>, <code>mode first-usable</code>). A commit is refused for a wildcard listener address, for an enabled resolver with no allowed address, and for one with no forward server whose <code>forward dns-source</code> names no <code>received</code> source. A query from an allowed client with RD set is answered from the cache or forwarded to the upstream servers in order, and SERVFAIL is returned when no upstream gives a usable answer within the timeout and the per-query work budget. <span class="ev-src"><span class="ev-ref"><code>docs/features/dns-resolver.md</code></span></span></td>
+<td>-- (Config-driven, UDP+TCP listeners)</td>
+</tr>
+<tr>
+<td><code>traffic-usage</code></td>
+<td>eBPF TCX per-(port, protocol) and opt-in per-IP byte accounting (IPv4 and IPv6, monitoring only). Pure-Go assembled eBPF (cilium/ebpf asm.Instructions, no C/clang). Prometheus <code>ze_traffic_usage_*</code> metrics, `show traffic usage [</td>
+<td>limit name <interface>]`. Linux &gt;= 6.6. <a href="../traffic-usage/">Guide</a></td>
+</tr>
+<tr>
+<td><code>container</code></td>
+<td>OCI containers run by Ze itself, configured under <code>container { network &lt;name&gt;; instance &lt;name&gt;; shell { ... } }</code>. Implements resource limits (<code>memory</code>, <code>shared-memory</code>, <code>cpu</code>, <code>process-limit</code>), execution overrides (<code>entrypoint</code>, <code>argument</code>, <code>environment</code>, <code>hostname</code>), grants and isolation (<code>capability</code>, <code>capability-drop</code>, <code>host-namespace</code> including <code>host-namespace network</code>, <code>user</code>, <code>group</code>, <code>sysctl</code>, <code>device</code>, <code>tmpfs</code>, <code>volume</code>), periodic report-only <code>health-check</code> probes (<code>command</code>, <code>interval</code>, <code>timeout</code>, <code>retries</code>, <code>start-period</code>, live reload without restart, A1 piped entry with bounded capture and <code>-pgid</code> kill, no shell session slot), container networking (<code>network</code> bridges <code>zcn-NAME</code>, <code>port</code> publishing via reserved <code>ze_container</code>/<code>ze_container6</code> tables and <code>destination-local</code>, <code>name-server</code> inheritance, V-9 listener conflict checks), restart supervision with exponential backoff (<code>restart</code>), output capture (<code>log</code>), persistent state under <code>meta/container/state/{name}</code> and <code>meta/container/address/{network}</code>, config-reload diffing, <code>request container restart name &lt;name&gt;</code>, container shells (<code>request container shell name &lt;name&gt;</code>, <code>show container session list</code>, <code>delete container session id &lt;id&gt;</code>, <code>shell</code> limits <code>idle-timeout</code>/<code>absolute-timeout</code>/<code>session-limit</code>, daemon cap <code>16</code>), <code>show container network list</code>, <code>show container interface list</code>, host/runtime doctor checks plus all eight network sibling checks (orders 798–805, including <code>doctor-container-port-policy-indeterminate</code>) and six spanning checks (orders 806–811, including <code>doctor-container-session-process-survived</code>, <code>doctor-container-terminal-refused</code>, and <code>doctor-container-unhealthy</code>), twelve Prometheus metrics (including <code>ze_container_instance_oom_kills_total</code>, <code>ze_container_instance_healthy</code>, <code>ze_container_instance_health_checks_total</code>, and five shell session metrics), and kernel enrolments including <code>container-fib-ipv4</code>, <code>container-fib-ipv6</code>, and <code>CONFIG_CFS_BANDWIDTH</code>. The default daemon build and the appliance build link the image store, answering all ten image store commands (<code>show container image list</code>, <code>show container store</code> with <code>caps-enforced: false</code>, <code>show container volume list</code>, <code>create container image reference</code>, <code>update container image name</code>, <code>update container image rollback name</code>, <code>delete container image digest</code>, <code>delete container image all</code>, <code>delete container volume name</code>, <code>clear container layer name</code>), uncapped volumes, <code>registry trust-anchor</code> (<code>ze:reference "pki-ca"</code>), <code>store largest-image</code> (<code>1..65536</code> MiB, default <code>1024</code> MiB), report-bus fetch events, and non-mutating read-only/unwritable root checks; Phase 6 capped storage is deferred post-release. Compile-out-able with the <code>ze_container</code> build tag</td>
+<td>-- (Config-driven)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="l2tp">L2TP</h3>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>l2tp-auth-local</code></td>
+<td>Static user/password authentication for L2TP PPP sessions (PAP/CHAP-MD5/MS-CHAPv2)</td>
+</tr>
+<tr>
+<td><code>l2tp-auth-radius</code></td>
+<td>RADIUS authentication (Access-Request), accounting (Start/Stop/Interim-Update), CoA/DM listener with <a href="../source-access-lists/">source access lists</a> (<code>ConfigReads</code> on <code>policy</code>, narrowing configured servers only per RFC 5176 Section 6.1), and Access-Accept attribute extraction (Framed-IP-Address, Framed-Pool, Framed-MTU, Session-Timeout, Idle-Timeout, Filter-Id, Acct-Interim-Interval)</td>
+</tr>
+<tr>
+<td><code>l2tp-pool</code></td>
+<td>Bitmap-backed IPv4 address pool with default and named pools; Framed-IP-Address chooses an address and reserves any containing pool, Framed-Pool selects the gateway and DNS profile; IPCP DNS from the pool's <code>dns-source</code> list (default <code>source [ radius configured received ]</code>: the Access-Accept's MS-Primary-DNS-Server and MS-Secondary-DNS-Server, else <code>dns-primary</code>/<code>dns-secondary</code>, else the learned resolvers)</td>
+</tr>
+<tr>
+<td><code>l2tp-shaper</code></td>
+<td>TC traffic shaping (TBF/HTB) on pppN interfaces with configured default rates, RADIUS CoA rate updates, and initial rate from Filter-Id at session establishment</td>
+</tr>
+</tbody>
+</table>
+<p>The pool applies committed range edits while subscribers remain connected.
+It reserves live assignments in the replacement pools and retains an
+assignment whose range was removed until that subscriber ends its session.</p>
+<p>These plugins register via the L2TP handler registry (<code>RegisterAuthHandler</code>,
+<code>RegisterPoolHandler</code>). Auth handlers are ordered by <code>AuthPriority</code> (lower
+non-zero wins): <code>l2tp-auth-local</code> registers <code>AuthPriorityLocal</code> (200) at init,
+and <code>l2tp-auth-radius</code> registers <code>AuthPriorityRemote</code> (50) while configured and
+unregisters it on removal, so configured RADIUS always takes precedence over
+local authentication regardless of registration timing. The pool, the shaper
+and RADIUS accounting subscribe to the <code>subscriber</code> session events on the
+EventBus, which L2TP and PPPoE both publish, so each serves the sessions of
+both transports.</p>
+<p>See <a href="../l2tp/">L2TP guide</a> for configuration details.</p>
+<p>The <code>iface</code> plugin defines a <code>Backend</code> interface and loads a backend by name (YANG
+<code>backend</code> leaf, default <code>kernel</code>). The <code>iface-netlink</code> backend handles all Linux
+interface operations. <code>iface-dhcp</code> is a separate plugin for DHCP client lifecycle.
+BGP reacts to address events by starting/stopping listeners. Uses a JunOS-style
+two-layer model: physical interfaces + logical units (VLANs).</p>
+<p>Bus topics published:</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interface/created</code></td>
+<td>Interface appeared</td>
+</tr>
+<tr>
+<td><code>interface/deleted</code></td>
+<td>Interface removed</td>
+</tr>
+<tr>
+<td><code>interface/up</code></td>
+<td>Link state to up</td>
+</tr>
+<tr>
+<td><code>interface/down</code></td>
+<td>Link state to down</td>
+</tr>
+<tr>
+<td><code>interface/addr/added</code></td>
+<td>IP assigned</td>
+</tr>
+<tr>
+<td><code>interface/addr/removed</code></td>
+<td>IP removed</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>rib</code> plugin consumes the daemon Loc-RIB's selected routes, after import
+policy and administrative-distance selection. It resolves next hops, retains
+equal-cost paths, and publishes forwarding changes through its authenticated
+output lease. <code>show rib</code> queries the daemon's full candidate table,
+including hidden and standby paths, in either placement.</p>
+<p>A separate-process placement runs the same compiled <code>rib</code> implementation over
+TLS connect-back:</p>
+<pre><code class="language-ze">bus {
+    endpoint sysrib-owner {
+        internal rib;
+        process separate;
+        encoding json;
+    }
+}
+</code></pre>
+<p>For in-daemon placement, omit <code>process separate;</code> (<code>endpoint sysrib-owner { internal rib; }</code>). Both placements apply their distance declaration at the daemon;
+an external process never changes a disconnected local copy. Replay requests
+subscribe at startup and wait for the consumer's complete view before output.</p>
+<p>The <code>fib-kernel</code> plugin programs OS routes from the system RIB into the kernel
+via netlink (Linux). Uses a custom rtm_protocol ID (RTPROT_ZE=250) to identify
+ze-installed routes. Crash recovery marks existing ze routes as stale at startup
+and sweeps them after reconvergence. A kernel route monitor restores externally
+deleted Ze routes with their accepted forwarding metadata. Recovery requires
+matching ownership of the prefix, table and priority, so withdrawn routes stay
+withdrawn. Conflicting foreign replacements are retained and reported.</p>
+<p>Repair replays reassert each unchanged, successfully installed IPv4 route after
+a fresh check of its exact kernel identity. The write cannot create a route or
+replace a preferred foreign alias. Missing or modified routes use the full
+ownership check and repair path. IPv6, startup routes, changed forwarding and
+pending failures also retain that full path.</p>
+<!-- test: internal/plugins/fib/kernel/backend_replay_integration_linux_test.go -- TestKernelReplayPlainRoute, TestKernelReplayUnchangedRoute, TestKernelReplayRepairsMissingRoute, TestKernelReplayRepairsModifiedRoute, TestKernelReplayPreservesForeignReplacement, TestKernelReplayForeignAliasOrder, TestKernelReplayIPv6Fallback, TestKernelReplayFullPathCleansPriorities -->
+<p>An IPv4 unicast route whose entire forwarding group names devices without
+gateways uses link scope. It can therefore resolve a recursive gateway outside
+the interface's configured subnet. A gateway in any primary, equal-cost or
+backup path keeps universe scope, including gateways from another address
+family. IPv6 and discard routes retain universe scope.</p>
+<!-- test: internal/plugins/fib/kernel/backend_scope_integration_linux_test.go -- TestKernelDeviceOnlyCoverResolvesGateway, TestBuildRichRouteScope -->
+<p>Every removal of a Ze route (a withdraw, the stale sweep, the stop flush) asks
+the kernel for Ze's route on that prefix and table at any scope. Linux deletes
+an IPv4 route only when the request names its scope or names none, so a delete
+that named universe scope would miss a link-scope route and leave it installed.</p>
+<!-- test: internal/plugins/fib/kernel/flush_scope_integration_linux_test.go -- TestKernelFlushRemovesEveryScope, TestKernelWithdrawRemovesEveryScope -->
+<p>Shutdown closes IP forwarding admission before joining the route monitor. An
+already admitted backend operation can finish, but a replay admits no later
+entries. The writer joins that operation before closing the backend, including
+when forwarding is retained. With <code>flush-on-stop true</code>, it then runs the owned
+route cleanup. Ordinary repair replays still reassert installed routes.</p>
+<!-- test: internal/plugins/fib/kernel/fibkernel_stop_test.go -- TestFIBKernelReplayReassertsInstalledRoutes, TestFIBKernelStopEndsReplayAdmission -->
+<p>The cleanup removes every route the writer installed, from the table it was
+installed in, every route a previous run left that startup retained and
+the sweep has not yet removed, from each table startup listed it in, and any
+superseded Ze route whose delete failed during a metric change. It then
+lists the kernel's Ze routes in every table. A delete the kernel refused, or a
+flushed route the kernel still lists in its table, raises one
+<code>doctor-fib-flush-incomplete</code> error (subject <code>flush</code>) and one WARN log line under the same code,
+both carrying the counts, the first route and its table, and the command that removes what
+is left: <code>ip route flush proto 250 table all; ip -6 route flush proto 250 table all</code>.
+When the listing itself fails, the error says the kernel could not be read and
+carries the listing's error. It reports no count of routes left, because none
+was taken.</p>
+<!-- test: internal/plugins/fib/kernel/fibkernel_flush_test.go -- TestFIBKernelFlushDeletesInTheInstalledTable, TestFIBKernelFlushReportsRoutesTheKernelKept, TestFIBKernelFlushReportsFailedDeletes, TestFIBKernelFlushRemovesRetainedRoutes -->
+<!-- test: internal/plugins/fib/kernel/fibkernel_flush_list_test.go -- TestFIBKernelFlushReportsUnverifiedKernel, TestFIBKernelFlushCountsNothingItCouldNotList, TestFIBKernelSweepDeletesInTheListedTable -->
+<p>A route that fails FIB programming (or leaves a superseded route behind) raises
+<code>fib-sync-failure</code> in both the error ring and the active warning set, degrading
+the <code>fib</code> health probe. The writer parks the change for bounded exponential
+backoff retry on its event-loop goroutine (up to 10 attempts, doubling from
+500ms to 30s) and also makes one immediate retry pass over earlier pending
+routes whenever another route in a later batch installs cleanly. Withdrawing a
+pending prefix cancels retry immediately, and a clean install, replace, retry,
+or withdraw clears the <code>fib-sync-failure</code> warning. A change that names no route
+table is refused under the same code and is never parked.</p>
+<!-- test: internal/plugins/fib/kernel/fibkernel_journal_fixes_test.go -- TestFIBKernelPendingInstallRetriesAndClearsSyncFailure, TestFIBKernelPendingInstallRetriedAfterCoveringRouteInSameBatch, TestFIBKernelPendingRetryIsBoundedByMaxAttempts, TestFIBKernelWithdrawClearsPendingInstallAndSyncFailure -->
+<p>Bus topics in the FIB pipeline:</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Publisher</th>
+<th>Subscriber</th>
+<th>Payload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>system-rib/best-change</code></td>
+<td><code>rib</code>, through its daemon output lease</td>
+<td>FIB plugins</td>
+<td>Batch of system-wide forwarding changes</td>
+</tr>
+<tr>
+<td><code>fib/external-change</code></td>
+<td><code>fib-kernel</code></td>
+<td>monitoring</td>
+<td>Another program's change to a route Ze manages. <code>prefix</code> and <code>table-id</code> name the route: one prefix in two route tables is two routes</td>
+</tr>
+</tbody>
+</table>
+<p>Bus topics in the sysctl pipeline:</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Publisher</th>
+<th>Subscriber</th>
+<th>Payload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sysctl/default</code></td>
+<td><code>fib-kernel</code>, <code>iface</code></td>
+<td><code>sysctl</code></td>
+<td>Plugin-required kernel default (key, value, source)</td>
+</tr>
+<tr>
+<td><code>sysctl/set</code></td>
+<td>CLI</td>
+<td><code>sysctl</code></td>
+<td>Transient value from user (key, value)</td>
+</tr>
+<tr>
+<td><code>sysctl/applied</code></td>
+<td><code>sysctl</code></td>
+<td>any</td>
+<td>Notification after kernel write (key, value, source)</td>
+</tr>
+<tr>
+<td><code>sysctl/show-request</code></td>
+<td>CLI</td>
+<td><code>sysctl</code></td>
+<td>Request active keys table (request-id)</td>
+</tr>
+<tr>
+<td><code>sysctl/show-result</code></td>
+<td><code>sysctl</code></td>
+<td>requester</td>
+<td>Active keys JSON (request-id, entries)</td>
+</tr>
+<tr>
+<td><code>sysctl/list-request</code></td>
+<td>CLI</td>
+<td><code>sysctl</code></td>
+<td>Request known keys table (request-id)</td>
+</tr>
+<tr>
+<td><code>sysctl/list-result</code></td>
+<td><code>sysctl</code></td>
+<td>requester</td>
+<td>Known keys JSON (request-id, entries)</td>
+</tr>
+<tr>
+<td><code>sysctl/clear-profile-defaults</code></td>
+<td><code>iface</code></td>
+<td><code>sysctl</code></td>
+<td>Clear stale profile defaults for an interface before re-emission. The keys in <code>next</code> keep their value until it comes (interface, next)</td>
+</tr>
+<tr>
+<td><code>sysctl/clear-source-defaults</code></td>
+<td><code>iface</code>, <code>firewall</code>, <code>container</code></td>
+<td><code>sysctl</code></td>
+<td>Withdraw every default of one source. The keys in <code>next</code> keep their value until it comes (source, next)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="route-filters">Route Filters</h3>
+<p>Plugins can declare named filters at stage 1 for import and/or export filtering.
+A filter declares the route fields it reads, and the engine sends it exactly
+those fields. See
+<a href="../../developers/plugins/protocol/">The Route Fields of filter-update</a>
+for the names and their value shapes. Filters respond accept, reject, or modify
+(the fields they change). See <a href="../redistribution/">Route Filters and Redistribution</a> for configuration.</p>
+<p>A single plugin can offer multiple named filters. Config references them as
+<code>&lt;plugin&gt;:&lt;filter&gt;</code> (e.g., the built-in <code>bgp-filter-community:ingress</code>, or
+<code>acme:validate</code> for a plugin of your own named <code>acme</code>). <code>&lt;plugin&gt;</code> is
+the plugin's own registration name, not the endpoint alias that runs it: an
+endpoint <code>endpoint gr { internal bgp-gr; }</code> serves <code>bgp-gr:&lt;filter&gt;</code>, and two
+endpoints running the same filter plugin are refused.</p>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Behavior</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mandatory</td>
+<td>Ze inserts it when the peer's configuration needs it, and a chain cannot name, move or deactivate it</td>
+<td><code>bgp-role:otc-ingress</code>, on a peer with <code>role import</code></td>
+</tr>
+<tr>
+<td>Default</td>
+<td>Ze inserts it, and a peer's chain can turn it off with <code>inactive:</code></td>
+<td><code>bgp-rs:transparency</code>, toward a route-server client</td>
+</tr>
+<tr>
+<td>User</td>
+<td>Explicit in <code>filter {}</code> config</td>
+<td><code>bgp-filter-community:ingress</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="route-evaluators-at-the-loc-rib">Route Evaluators at the Loc-RIB</h3>
+<p>The Loc-RIB import chains (<code>isis</code>, <code>ospf</code>, <code>static</code>, <code>connected</code> and <code>rib</code>
+<code>filter { import { ... } }</code>) run in the engine on every route insert, so they
+never call a plugin process. A filter type works there only when its package
+registers an in-process route evaluator with <code>policy.MustRegisterRouteEvaluator</code>
+from its <code>init()</code>. <code>statement</code> and <code>family-filter</code> register one, so their
+instances under <code>policy {}</code> can be named in those chains (with pure-data
+<code>prefix-list</code> sets referenced from <code>statement</code> <code>when</code> blocks). A chain that names
+a type with no evaluator is refused at load, and the message lists the types
+that have one. A plugin whose config holds a Loc-RIB attachment declares it
+with <code>policy.MustRegisterRIBImport</code>. See <a href="../route-policy/">Route Policy at the Loc-RIB</a>.</p>
+<h3 id="cross-protocol-redistribute-redistribute-orchestrator">Cross-Protocol Redistribute (<code>redistribute-orchestrator</code>)</h3>
+<p><code>redistribute-orchestrator</code> sends route changes to each destination protocol
+through its registered <code>RedistConsumer</code>. BGP, OSPF and IS-IS can receive
+routes from other protocols. See <a href="../redistribution/#route-redistribution">Route Redistribution</a>
+for the sources and destinations.</p>
+<p>To redistribute routes into BGP, configure BGP and name it as the
+destination. Here Ze imports all connected and static routes. It imports
+only unicast routes from L2TP.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1;
+    peer core {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn {
+                local 65000;
+                remote 65000;
+            }
+        }
+    }
+}
+policy {
+    statement redistribute-bgp-l2tp {
+        rule allow-unicast {
+            when { family [ ipv4/unicast ipv6/unicast ]; }
+            action accept;
+        }
+    }
+}
+redistribute {
+    destination bgp {
+        import connected;
+        import static;
+        import l2tp {
+            filters [ redistribute-bgp-l2tp ];
+            final deny;
+        }
+    }
+}
+</code></pre>
+<p>Each <code>import &lt;source&gt;</code> applies only to its enclosing <code>destination</code>.
+Use the source name that the protocol registers with
+<code>redistribute.RegisterSource</code>. To select address families, match them
+in a policy statement and reference it in the import's <code>filters</code> list.</p>
+<p>The orchestrator <strong>auto-loads</strong> when <code>redistribute {}</code> appears in the
+config, at the top level or in a
+<a href="../redistribution/#rules-in-a-network-instance">network instance</a>. No <code>bus { endpoint redistribute-orchestrator { internal redistribute-orchestrator; } }</code>
+block is required.</p>
+<p>The rules need no per-peer <code>bus</code> plumbing either: registered bus defaults cover
+both <code>bgp-rib</code> and <code>redistribute-orchestrator</code> automatically. A peer whose own
+<code>bus</code> block narrows delivery keeps its override. When that override excludes a
+message required by a redistribution rule, configuration validation refuses it,
+naming the peer and the endpoint.</p>
+<table>
+<thead>
+<tr>
+<th>The rule</th>
+<th>Effective bus delivery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>import bgp</code></td>
+<td>The Loc-RIB supplies the routes. <code>bgp-rib</code> sees sent and received UPDATEs, peer state and incoming ROUTE-REFRESH messages.</td>
+</tr>
+<tr>
+<td><code>destination bgp</code></td>
+<td><code>redistribute-orchestrator</code> receives <code>bgp:state</code> and sends <code>bgp:update</code> toward peers, because that plugin puts the route on the peer's wire</td>
+</tr>
+</tbody>
+</table>
+<p>Reactor per-peer NEXT_HOP substitution applies: when the producer leaves
+<code>NextHop</code> zero, the reactor stamps each peer's local session address as the
+NEXT_HOP. Producers that have an explicit address pass it through verbatim.</p>
+<p><strong>Late-join replay:</strong> a producer emits once, so whoever arrives after that emit
+holds nothing. Two arrivals are late, and each fires a replay request carrying an
+opaque <code>ReplayID</code> token that every producer echoes on a re-emit of its CURRENT
+set. Producers stay target-agnostic: the orchestrator alone holds the
+<code>ReplayID -&gt; target</code> mapping, and it holds it for a TTL because an
+out-of-process producer re-emits asynchronously.</p>
+<table>
+<thead>
+<tr>
+<th>The late arrival</th>
+<th>What the replay reaches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a BGP peer's down-to-up edge</td>
+<td>that ONE peer, through the BGP consumer. This closes the gap for a dynamic or inbound peer not in the reactor map at injection time</td>
+</tr>
+<tr>
+<td>a destination protocol's consumer becoming registered</td>
+<td>that ONE consumer, with the ordinary all-peers fan-out. Nothing orders the plugin startup tiers, so a producer can emit before the consumer exists</td>
+</tr>
+</tbody>
+</table>
+<p>Counters: <code>ze_bgp_redistribute_events_received</code>, <code>_announcements</code>,
+<code>_withdrawals</code>, <code>_filtered_protocol_total</code>,
+<code>ze_redistribute_chain_rejected_total{destination,source}</code> (routes an import
+rule's chain rejected), <code>ze_bgp_redistribute_replay_total{source}</code> (routes replayed, to a newly
+established peer or to a consumer that registered late).</p>
+<h3 id="prefix-list-data-set-bgp-filter-prefix">Prefix-List Data Set (<code>bgp-filter-prefix</code>)</h3>
+<p><code>bgp-filter-prefix</code> registers the pure-data <code>policy { prefix-list NAME { ... } }</code>
+schema and the <code>prefix-list</code> match condition for both BGP and Loc-RIB/IGP/redistribution
+<code>policy { statement }</code> rules. Each list is an ordered sequence of named
+<code>entry &lt;name&gt; { prefix &lt;cidr&gt;; ge ...; le ...; }</code> blocks carrying no <code>action</code>:
+keying by name allows multiple length ranges on the same base CIDR (such as
+<code>0.0.0.0/0 le 7</code> and <code>0.0.0.0/0 ge 25</code>) to coexist in one list. When neither
+<code>ge</code> nor <code>le</code> is set, an entry matches its exact prefix length only (<code>ge</code> alone
+matches <code>ge..family-max</code>; <code>le</code> alone matches <code>prefix-length..le</code>).</p>
+<p>A chain reaches a list through a <code>statement</code> rule's <code>when { prefix-list CUSTOMERS; }</code>
+condition, then <code>filters [ FROM-CUSTOMERS ]</code>. The daemon evaluates the statement
+in process over the UPDATE or Loc-RIB route, so the plugin answers no
+<code>filter-update</code>. A chain that names the list itself (<code>CUSTOMERS</code>,
+<code>prefix-list:CUSTOMERS</code>, or <code>bgp-filter-prefix:CUSTOMERS</code>) is refused at config
+load/commit. Simple single-prefix or range rules can also use inline
+<code>when { prefix &lt;cidr&gt; { ge; le; } }</code> directly inside a <code>statement</code> rule with no
+<code>prefix-list</code> wrapper (<a href="../route-policy/">Route Policy at the Loc-RIB</a>).</p>
+<p>On BGP chains, a prefix-reading statement judges each prefix of the UPDATE on
+its own, in legacy NLRI / Withdrawn Routes and in <code>MP_REACH_NLRI</code> /
+<code>MP_UNREACH_NLRI</code>. When prefixes in a packed UPDATE hit rules with distinct
+attribute edits, Ze partitions accepted prefixes by identical folded edits and
+emits one rewritten UPDATE per group while dropping denied prefixes. A FlowSpec
+UPDATE with a denied destination is rejected whole, because the engine does not
+rewrite a FlowSpec NLRI (<a href="../bgp-policy/">BGP Policy</a>).</p>
+<h3 id="as-path-list-data-set-bgp-filter-aspath">AS-Path List Data Set (<code>bgp-filter-aspath</code>)</h3>
+<p><code>bgp-filter-aspath</code> registers the pure-data <code>policy { as-path-list NAME { entry REGEX; } }</code>
+schema and the <code>as-path</code> match condition for BGP <code>policy { statement }</code> rules.
+Entries carry no per-entry <code>action</code>: a route matches <code>when { as-path NAME; }</code>
+when any entry's Go RE2 regex (linear time, inherently ReDoS-safe) matches its
+space-separated decimal AS path.</p>
+<p>Config authors should use <code>[0-9]</code> instead of <code>\d</code> in regex strings because
+ze's config parser interprets backslash as an escape character.</p>
+<p>A BGP chain reaches a list only through the <code>as-path</code> condition of a <code>statement</code>
+rule (<code>when { as-path TRANSIT; }</code>), which the plugin registers; a chain naming
+the list itself is refused at commit. Only a BGP chain judges it: a Loc-RIB
+route carries no AS path, so a statement naming <code>as-path</code> there is refused. The
+editor completes the configured lists, and a commit naming any other is refused.</p>
+<p><strong>The AS-path string every pattern matches against.</strong> One reader produces it,
+the route view's <code>ASPathText</code>, and the <code>as-path</code> condition takes it from
+there. It is the
+space-separated decimal ASNs with no brackets, for example <code>65001 65002 65003</code>.
+Two properties of it are load-bearing for a pattern you write:</p>
+<ul>
+<li><strong>Every segment type is flattened into one list with no marker.</strong>
+AS_SEQUENCE, AS_SET, AS_CONFED_SEQUENCE and AS_CONFED_SET all contribute
+their ASNs in order. A pattern therefore cannot ask which segment an ASN came
+from, and an ASN inside an AS_SET is matched like any other.</li>
+<li><strong>It is the path the route traversed, not the AS_PATH attribute as encoded.</strong>
+A peer that did not negotiate the four-octet AS capability puts AS_TRANS
+(23456) in AS_PATH wherever a four-octet AS number belongs and sends the real
+numbers in AS4_PATH. The reactor reconstructs one path from the two before any
+filter sees the text (RFC 6793 Section 4.2.3), so a pattern and a hop count
+read the real AS numbers and never AS_TRANS.</li>
+<li><strong>A route with no AS_PATH gives the empty string</strong>, and a route with one ASN
+gives that ASN alone, with no brackets around it.</li>
+</ul>
+<h3 id="reject-asn-filter-bgp-filter-path-asn">Reject-ASN Filter (<code>bgp-filter-path-asn</code>)</h3>
+<p><code>bgp-filter-path-asn</code> drops a route whose AS_PATH carries a listed ASN at a
+listed position, and leaves the session up. It is the cheap answer to a peer
+leaking its transit, which the max-prefix limit otherwise stops by dropping the
+whole session.</p>
+<pre><code class="language-ze">policy {
+    reject-asn NO-TRANSIT {
+        indirect [ 174 3356 ];
+    }
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
+    }
+}
+
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer peer-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+        }
+        filter {
+            import {
+                filters [ reject-asn-NO-TRANSIT ];
+                final accept;
+            }
+            export {
+                filters [ reject-asn-NO-TRANSIT ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>A list is an unordered reject SET. A route matching any leaf-list is rejected,
+and there is no first-match-wins, which is what keeps the type different from
+<code>as-path-list</code>. Both types stay and can sit in one chain.</p>
+<p>A list carries seven keywords, and the one an ASN is written under says WHERE in
+the path it is unacceptable.</p>
+<table>
+<thead>
+<tr>
+<th>Keyword</th>
+<th>Rejects the ASN when it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>direct</code></td>
+<td>the peer you are talking to, prepends collapsed</td>
+</tr>
+<tr>
+<td><code>indirect</code></td>
+<td>anywhere it is NOT that peer: <code>transit</code> or <code>origin</code></td>
+</tr>
+<tr>
+<td><code>transit</code></td>
+<td>between the peer and the route's origin</td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td>the last ASN of the path</td>
+</tr>
+<tr>
+<td><code>anywhere</code></td>
+<td>anywhere in the path</td>
+</tr>
+<tr>
+<td><code>nth &lt;n&gt;</code></td>
+<td>at collapsed position n, counted from you, 1-based</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td>not an ASN at all. The values are Go RE2 patterns matched against the whole AS-path string</td>
+</tr>
+</tbody>
+</table>
+<p>Six are plain leaf-lists. <code>nth</code> takes a number, so it is written
+<code>nth 2 [ 3491 ];</code>, and it counts RUNS rather than tokens: a run of consecutive
+identical ASNs advances the count once, so a peer cannot move your rule by
+prepending.</p>
+<p><code>indirect</code> is the everyday keyword, and it is worth the sentence it says: do not
+give me anything you reached through a transit provider, and peering with that
+provider directly is still fine. <code>direct</code> is the sending PEER's ASN, not the
+first ASN in the path: a path <code>[3356 65001]</code> from AS65001 carries 3356 at index
+zero and is still a leak, which is the route-server case RFC 7454 Section 9
+names. <code>nth 1</code> asks the positional question instead, and catches that same 3356.</p>
+<p>On an export chain the filter is told the DESTINATION peer, not who sent the
+route, so nothing is <code>direct</code> there and <code>indirect</code> covers the whole path. That is
+the export half of RFC 7454 Section 9: do not advertise a path through your
+upstream to a peer you do not sell transit to.</p>
+<p>The same ASN written under two keywords unions, so <code>indirect</code> plus <code>direct</code> is
+<code>anywhere</code>.
+A list that names nothing at all, whether its leaf-lists are absent or written
+empty, is REFUSED at load: an empty reject set accepts every route while reading
+in the config file like a safety filter. So is an <code>nth</code> entry with no ASN. A
+pattern that does not compile and one longer than 512 characters are refused too,
+naming the list. The ASN leaf-lists are <code>uint32</code>, an <code>nth</code> index is bounded
+1..255, and the keywords are the schema's own, so a word where a number belongs
+and a keyword nobody declared are both refused by the config parser.</p>
+<p>Every reject logs the offending ASN or pattern, the position it matched at, the
+list, the peer and the direction.</p>
+<p>A BGP chain reaches a list through the <code>reject-asn</code> condition of a <code>statement</code>
+rule (<code>when { reject-asn NO-TRANSIT; }</code>, which holds for clean routes not
+rejected by the list; pair <code>action continue;</code> with <code>default deny;</code>), then
+<code>filters [ NO-TRANSIT-IN ]</code>. A chain naming the list itself is refused at
+commit.</p>
+<p>Every reject also increments <code>ze_filter_path_asn_rejects_total</code>, labeled with
+the direction, the position that matched and the reason. The peer stays in the
+log line: a peer address in a label would grow the series count with the session
+count.</p>
+<p>Ze ships no ASN set. The operator lists the ASNs, and the list means exactly
+what it says. <code>show bgp reject-asn known transit-free</code> prints the well-known
+transit-free ASNs as a <code>indirect [ ... ];</code> block to paste, with the sources and the
+curated date as comments, and after the paste the config holds the numbers.
+<code>show bgp reject-asn</code> lists what each list holds, and
+<code>show bgp reject-asn | limit name &lt;name&gt;</code> answers for one of them.</p>
+<h3 id="community-match-data-set-bgp-filter-community-match">Community Match Data Set (<code>bgp-filter-community-match</code>)</h3>
+<p><code>bgp-filter-community-match</code> registers the pure-data
+<code>policy { community-match NAME { entry COMMUNITY { type standard|large|extended; } } }</code>
+schema and the <code>community-match</code> condition for BGP <code>policy { statement }</code> rules.
+Entries carry no per-entry <code>action</code>: a route matches <code>when { community-match NAME; }</code>
+when any listed community value is present in the matching attribute type
+(<code>standard</code> by default).</p>
+<p>Separate from the tag/strip community plugin (<code>bgp-filter-community</code>) because
+intent differs: <code>community-match</code> supplies named pure-data sets for statement
+matching (and <code>show rib bgp | limit community-list</code>), while <code>bgp-filter-community</code>
+enforces ingress community hygiene and RFC 7999 agreement checks. They coexist
+in the same deployment.</p>
+<p>A BGP chain reaches a list through <code>when { community-match NAME; }</code> inside a
+<code>statement</code> rule (<code>docs/guide/route-policy.md</code>, "Composable <code>statement</code> rules
+and <code>when</code> conditions"). A chain naming the list itself is refused at commit.
+Attribute modification (<code>set</code>, <code>del</code>, <code>increment</code>, <code>decrement</code>) runs in process
+inside <code>policy { statement }</code> rules rather than in a separate modifier plugin
+(<a href="../configuration-model/#policy-statements">Configuration guide</a>).</p>
+<p>Well-known community names (<code>no-export</code>, <code>no-advertise</code>, <code>blackhole</code>, etc.)
+work as match values.</p>
+<h3 id="as-path-length-filter-bgp-filter-aspath-length">AS-Path Length Filter (<code>bgp-filter-aspath-length</code>)</h3>
+<p><code>bgp-filter-aspath-length</code> checks routes based on AS_PATH hop count.
+Configure named bounds with <code>min</code> and/or <code>max</code>:
+<code>policy { as-path-length REJECT-LONG { max 30; } }</code>.
+At least one of <code>max</code> or <code>min</code> is required. Path length counts every ASN of the
+path: a member of an AS_SET and an ASN of a confederation segment each count as
+one hop. That is the filter's own count, not the RFC 4271 Section 9.1.2.2 path
+length best-path selection uses, which counts an AS_SET as 1.</p>
+<p>A BGP chain reaches an instance only through the <code>as-path-length</code> condition of
+a <code>statement</code> rule (<code>when { as-path-length REJECT-LONG; }</code>, which holds when the
+hop count lies within the configured <code>min</code>/<code>max</code> bounds; pair <code>action continue;</code>
+with <code>default deny;</code>); a chain naming the instance itself is refused at commit.
+Only a BGP chain judges it: a Loc-RIB route carries no AS path, so a statement
+naming <code>as-path-length</code> there is refused. The editor completes the configured
+instances, and a commit naming any other is refused.</p>
+<h3 id="remove-private-as-bgp-filter-remove-private-as">Remove Private AS (<code>bgp-filter-remove-private-as</code>)</h3>
+<p><code>bgp-filter-remove-private-as</code> removes RFC 6996 Private Use ASNs from AS path
+attributes in an import or export policy chain. Define named actions in
+<code>policy { remove-private-as NAME { ... } }</code> and reference them from a
+peer, group, or global filter chain by their unique name.</p>
+<p>Default mode strips private ASNs from <code>AS_PATH</code> and <code>AS4_PATH</code>. The optional
+<code>replace-with peer-as</code> mode replaces each private ASN with the destination peer
+AS on export, or the source peer AS on import.</p>
+<pre><code class="language-ze">policy {
+    remove-private-as STRIP {
+    }
+    remove-private-as REPLACE {
+        replace-with peer-as
+    }
+}
+
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer transit-a {
+        connection {
+            local { ip 192.0.2.1; }
+            remote { ip 192.0.2.2; }
+        }
+        session {
+            asn { remote 65001; }
+        }
+        filter {
+            export {
+                filters [ STRIP ];
+                final accept;
+            }
+        }
+    }
+}
+</code></pre>
+<p>Filter instance names are globally unique under the <code>policy</code> root. When a name is
+unique, reference it directly (e.g. <code>STRIP</code>). The prefixed forms
+<code>remove-private-as:STRIP</code> and <code>bgp-filter-remove-private-as:STRIP</code> remain
+accepted for disambiguation or advanced use.</p>
+<p>The plugin emits policy intent only: for a route whose AS_PATH or AS4_PATH
+carries a Private Use ASN it answers the <code>as-path</code> remove intent (<code>private</code>,
+or <code>private-peer-as</code> in <code>peer-as</code> mode), read from the route's declared
+<code>as-path</code> field and raw body, through one evaluator whether it runs internal
+or forked. A chain naming it runs on the in-process library chain, which
+applies the intent. The reactor performs the wire rewrite so
+AS_SEQUENCE, AS_SET, and confederation segment structure is preserved. On export
+to EBGP peers, private-AS removal runs before the normal local-AS prepend. On
+export to an IBGP peer (peer AS equals local AS, or equals the configured
+migration AS, which RFC 7705 Section 4.2 makes internal) the removal is not applied:
+RFC 4271 Section 5.1.2 forbids modifying the AS_PATH of a route advertised to
+an internal peer, so the route leaves with its AS_PATH unchanged.</p>
+<p>To test what a filter would do without sending traffic, use <code>show policy test</code>:</p>
+<pre><code>ze cli -c "show policy test export filter STRIP update &lt;BGP-UPDATE-HEX&gt; | limit peer upstream1"
+</code></pre>
+<p>This returns per-filter trace output showing accept/reject/modify decisions and
+changed attributes. See the <a href="../command-reference/">command reference</a> for full syntax.</p>
+<h3 id="nlri-encodersdecoders">NLRI Encoders/Decoders</h3>
+<p>NLRI plugins register address family support at init time via <code>family.MustRegister(afi, safi, afiStr, safiStr)</code>. The four base families (<code>ipv4/unicast</code>, <code>ipv6/unicast</code>, <code>ipv4/multicast</code>, <code>ipv6/multicast</code>) live in <code>internal/core/family/registry.go</code> itself; everything else is owned by its plugin's <code>types.go</code>. Plugins are loaded automatically when the corresponding family is configured.</p>
+<table>
+<thead>
+<tr>
+<th>Plugin</th>
+<th>Families</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp-nlri-vpn</code></td>
+<td>ipv4/mpls-vpn, ipv6/mpls-vpn</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-evpn</code></td>
+<td>l2vpn/evpn</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-vpls</code></td>
+<td>l2vpn/vpls</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-flowspec</code></td>
+<td>ipv4/flow, ipv6/flow, ipv4/flow-vpn, ipv6/flow-vpn</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-labeled</code></td>
+<td>ipv4/mpls-label, ipv6/mpls-label</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-mup</code></td>
+<td>ipv4/mup, ipv6/mup</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-mvpn</code></td>
+<td>ipv4/mvpn, ipv6/mvpn</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-rtc</code></td>
+<td>ipv4/rtc</td>
+</tr>
+<tr>
+<td><code>bgp-nlri-ls</code></td>
+<td>bgp-ls/bgp-ls, bgp-ls/bgp-ls-vpn</td>
+</tr>
+</tbody>
+</table>
+<p><code>bgp-nlri-mup</code> also registers receive-side validation for Direct Segment
+Discovery (<code>draft-ietf-bess-mup-safi</code> Section 3.3.6) and Interwork Segment
+Discovery (Section 3.3.3) routes: routes arriving without a Prefix-SID attribute
+(including after RFC 8669 Section 4 EBGP discard when <code>accept-srv6-prefix-sid</code>
+is off) or whose next hop / ISD Address disagrees with the IS-IS SRv6 locator
+originator published over <code>locator-origin:snapshot</code> are treated as withdrawn
+(<code>doctor-bgp-mup-locator-mismatch</code>). When no IGP locator originator can be
+resolved (for example, when IS-IS is not running or has no covering locator),
+<code>bgp-nlri-mup</code> keeps the route unverified and warns with
+<code>doctor-bgp-mup-locator-unresolved</code> (<code>ze show warnings</code> / <code>ze show doctor</code>).</p>
+<h2 id="hub-configuration">Hub Configuration</h2>
+<p>For external or separate-process endpoints that connect over TLS, configure the bus hub:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        server local {
+            ip 127.0.0.1;
+            port 0;                               # auto-assign port
+            secret change-this-token-to-at-least-32-chars;  # TLS auth token
+        }
+    }
+}
+</code></pre>
+<p>Ze validates an explicit hub configuration before starting its components.
+An invalid block stops startup with its name, the reason and a repair command.
+Removing the hub settings selects automatic local transport when a plugin needs it.</p>
+<h2 id="writing-external-plugins">Writing External Plugins</h2>
+<p>External plugins communicate with Ze through the same newline-framed YANG RPC
+protocol as internal plugins: <code>#&lt;id&gt; &lt;verb&gt; [json]</code>. External processes connect
+to the bus hub over TLS with the <code>ZE_PLUGIN_*</code> environment supplied by the
+engine. That environment carries the hub address, a per-plugin token, and in
+<code>ZE_PLUGIN_CA_PEM</code> the certificate authority root that issued the hub's
+certificate. A plugin validates the hub's chain against that root and dials no
+hub without it. The Go SDK in <code>pkg/plugin/sdk</code> is the reference implementation. A
+plugin written in another language implements the same documented wire
+protocol; no first-party Python launcher or helper is required.</p>
+<p>An external plugin brings its own YANG modules in its Stage 1 declaration, as
+a compiled-in plugin registers its own: a <code>-conf</code> module for its config
+section, a <code>-cmd</code> module for its commands and their arguments, and an <code>-api</code>
+module for the parameters MCP, REST and gRPC publish. Ze joins them when
+<code>ze start</code> runs the plugin, and checks a command's arguments against the
+module before it asks the plugin.</p>
+<p>See <a href="../../developers/plugins/protocol/">plugin-development/protocol.md</a> for the
+protocol, <a href="../../developers/plugins/commands/">plugin-development/commands.md</a>
+for defining a command in YANG, and <a href="https://github.com/ze-software/ze/tree/main/examples/plugin/go" target="_blank" rel="noopener"><code>examples/plugin/go</code></a>
+(Go SDK) or <a href="https://github.com/ze-software/ze/tree/main/examples/plugin/python" target="_blank" rel="noopener"><code>examples/plugin/python</code></a> (no SDK)
+for a complete plugin.</p>
+<h3 id="answering-a-command-with-rows">Answering a command with rows</h3>
+<p>A command handler returns <code>(status string, data any, error)</code>. When <code>data</code> is a
+built value, the operator gets that value. When the command walks a large
+collection, return an <code>sdk.Records</code> instead. The SDK then writes one line for
+each row past the first 256, and neither the plugin nor the engine holds the
+whole answer. A walk that ends inside those 256 rows collapses to the one
+document the command answered with before it produced rows at all.</p>
+<pre><code class="language-go">p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+	return "done", sdk.Records{
+		Key:  "sessions",
+		Rows: sessionRows(),
+	}, nil
+})
+</code></pre>
+<p><code>Key</code> names the envelope the rows belong under. <code>Rows</code> is an
+<code>iter.Seq[sdk.Record]</code>, and each record carries one <code>Item</code> the command produced
+or one <code>Fault</code> it rejected. A <code>Row</code> appends its own JSON into the buffer the
+writer owns, so a walk of a million rows allocates for none of them. The row is
+appended before the yield that carried it returns and nothing keeps a reference
+to it, so a producer can hand back one row value for every row of the walk and
+refill it in place.</p>
+<p><code>Fields</code> names the columns when every row of the walk shares one schema. Declare
+them and each row is a JSON array of values in that order, so the names travel
+once on the head instead of on every row:</p>
+<pre><code class="language-go">return "done", sdk.Records{
+	Key:    "sessions",
+	Fields: []string{"peer", "state", "uptime"},
+	Rows:   sessionColumnRows(),
+}, nil
+</code></pre>
+<p>An operator sees the same objects either way. The engine reads the names off the
+head and puts each value back under its own name. Declaring a schema therefore
+changes what the wire carries and never what the command answers.</p>
+<p>A row MUST then carry exactly one value for each name, in the same order. The two
+are read against each other by POSITION. A short row would gain a column it never
+carried, and a long one would lose a value, so such a row is refused rather than
+repaired.</p>
+<p>Three rules bind a handler that answers this way.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The walk is read before the handler's call returns. Do not store the sequence</td>
+<td>It is the answer being written, not a collection that can be read again</td>
+</tr>
+<tr>
+<td>Keep whatever the walk reads alive until that call returns</td>
+<td>The SDK pulls a row at a time, so a released buffer reaches the operator as zeros</td>
+</tr>
+<tr>
+<td>Do not name the envelope <code>errors</code></td>
+<td>That name holds the rejected rows, and both producers refuse the collision</td>
+</tr>
+</tbody>
+</table>
+<p>A row that no wire message can carry is reported as a rejected row and the walk
+continues. The operator then reads the rows that were applied under <code>Key</code>, and
+the row that was refused under <code>errors</code> beside them. A short walk whose rows
+each fit and whose one collapsed document does not is refused the same way, and
+the operator reads that rejection alone.</p>
+<p>A plugin also READS a record answer. <code>Plugin.DispatchCommandAnswer</code> runs an
+engine command and yields each row as it arrives, which is what bounds the memory
+of a walk over a large table. <code>Plugin.DispatchCommand</code> reads the same answer as
+one document for a caller that wants the whole payload.</p>
+<h3 id="declaring-what-your-commands-answer-holds">Declaring what your command's answer holds</h3>
+<p>Each <code>CommandDecl</code> carries an optional <code>Shape</code>, <code>Columns</code> and <code>AddressFields</code>.
+Declare them and the CLI publishes the pipe operators your command supports, and
+refuses the others BY NAME before your handler runs. Declare nothing and the CLI
+waits for the answer, then refuses from what it has in hand.</p>
+<p>The command is the path of a <code>ze:command</code> node in the <code>-cmd</code> module the same
+<code>Registration</code> sends in <code>Schemas</code>; a declared command with no node fails
+startup
+(<a href="../../developers/plugins/commands/#declaring-and-handling-commands">plugin-development/commands</a>).</p>
+<pre><code class="language-go">Commands: []sdk.CommandDecl{{
+	Name:          "show my-plugin peers", // a ze:command node of the -cmd module in Schemas
+	Shape:         "tab",
+	Columns:       []string{"address", "state", "up"},
+	AddressFields: []string{"address"},
+}},
+</code></pre>
+<p>The shape MUST be <code>doc</code>, <code>map</code>, <code>tab</code> or <code>blob</code>, and a column or address-field list MUST
+come with a shape. One command path carries one declaration, so make every
+branch of your handler answer the same shape whatever argument it takes. The
+field list, the bounds and the four refusals are in
+<a href="../../developers/plugins/commands/#declaring-what-your-answer-holds">plugin-development/commands</a>.</p>
+<h3 id="naming-a-pipe-alias-for-your-own-command">Naming a pipe alias for your own command</h3>
+<p>A plugin declares a CLI pipe alias in the <code>Pipes</code> list of the same
+<code>Registration</code>. An alias is the word an operator types after the pipe character,
+and it stands for an operator chain. For standard catalog operators such as
+<code>summary</code>, declare a pipe operation override (<code>Argument: "none"</code>) instead of an
+alias. The BGP RPKI plugin declares a <code>summary</code> override on <code>show bgp rpki</code>, so
+<code>show bgp rpki | summary</code> returns the seven counters directly and skips
+<code>cache-servers</code> serialization.</p>
+<pre><code class="language-go">Pipes: []sdk.PipeDecl{{
+	Command:     "my-plugin status",
+	Name:        "totals",
+	Description: "The counters, without the per-session rows",
+	Expansion:   "select sessions-total sessions-established",
+}},
+</code></pre>
+<p>The pipe layer selects and re-sequences. It renames no key, adds no numbers and
+counts no matching rows. So your handler MUST emit the aggregate fields beside
+the detail rows, as siblings at one level. A command whose second view needs
+computed data stays a subcommand, and so does one that takes a value.</p>
+<p><code>Command</code> MUST be one of the commands you declare in the same message. Three
+holders refuse the name:</p>
+<ul>
+<li>a built-in pipe operator that carries it.</li>
+<li>a pipe filter on an overlapping command path that carries it.</li>
+<li>an alias on the exact same command path that carries it.</li>
+</ul>
+<p>One refusal fails your whole startup, and the daemon log names the plugin, the
+path and the name.</p>
+<p>A declared alias resolves over <code>ze cli -c "&lt;command&gt;"</code> and in the interactive
+session a plain ssh client reaches. It does NOT resolve in <code>ze cli</code> with no
+command argument, which expands the chain in the client process and answers
+<code>pipe error: unknown pipe operator: totals</code>.</p>
+<h2 id="dependencies">Dependencies</h2>
+<p>Plugins can declare dependencies on other plugins. The engine starts plugins in dependency order and delivers state/EOR events to dependents first.</p>
+<pre><code># bgp-gr depends on bgp-rib and policy
+# bgp-rpki depends on bgp-adj-rib-in
+# bgp-rs optionally uses bgp-adj-rib-in
+</code></pre>
+<p>Dependencies are declared in the plugin's registration, not in config. The engine resolves them automatically. Two kinds:</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Field</th>
+<th>Behavior if missing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hard</td>
+<td><code>Dependencies</code></td>
+<td>Ze refuses to start, before any plugin runs, at boot, at a config reload and for an explicit <code>bus { endpoint ... }</code> block. <code>ze config validate</code> and a commit refuse the same config with the same message, so a config that validates is one the daemon can start. The message names the plugin, the dependency and the build tags to rebuild with (or says the name is unknown to every build), and ends with the fix on its own line: rebuild with the tags, or remove the configuration that loads the plugin. A dependency an external program declares that nothing loads is refused at its startup, with the <code>bus { endpoint ... }</code> block to add as the fix.</td>
+</tr>
+<tr>
+<td>Optional</td>
+<td><code>OptionalDependencies</code></td>
+<td>Silently skipped. Plugin owner handles runtime absence (typically a one-shot WARN + feature disabled).</td>
+</tr>
+</tbody>
+</table>
+<p>A block whose whole plugin was compiled out of the binary, such as <code>mrt { }</code>
+or <code>bgp { }</code> in a build without <code>ze_bgp</code>, fails at parse, because the build has
+no schema for it. The refusal says the keyword belongs to a plugin this build
+lacks and names the build tag to rebuild with, on a <code>fix:</code> line. The same holds
+for a nested block a compiled-out plugin owns, such as <code>fib { vpp { } }</code> in a
+build without <code>ze_vpp</code>. A keyword no build knows (a typo) keeps the
+closest-keyword hint.</p>
+<h3 id="the-policy-dependency">The <code>policy</code> dependency</h3>
+<p>Every protocol that attaches filter chains lists <code>policy</code> in its hard
+<code>Dependencies</code>: <code>bgp</code>, <code>isis</code>, <code>ospf</code>, <code>static</code>, <code>connected</code>, <code>rib</code> and the
+redistribute orchestrator. Each filter-type plugin lists it too. Loading any of
+them loads the policy library, and a build without it refuses the config with
+the missing-dependency message rather than ignoring a <code>filter</code> block.
+<code>TestFilterAttachmentOwnersDependOnPolicy</code> derives the set from the attachment
+registrations and the registered filter types, so a new attachment without the
+edge fails by name.</p>
+<p>The BGP filter-type plugins (<code>bgp-filter-prefix</code>, <code>bgp-filter-family</code>,
+<code>bgp-filter-aspath</code>, <code>bgp-filter-aspath-length</code>,
+<code>bgp-filter-community-match</code>, <code>bgp-filter-remove-private-as</code> and
+<code>bgp-filter-path-asn</code>) own the <code>bgp</code> root
+(<code>ConfigRoots ["bgp"]</code>) and read the <code>policy</code> root (<code>ConfigReads ["policy"]</code>),
+where their named instances live. They serve BGP chains only, so a <code>bgp { }</code>
+block loads them, and a config holding <code>policy</code> with no <code>bgp</code> block loads
+none of them: policy routing, or an IS-IS or OSPF import chain, starts without
+BGP. Their configure and reload deliveries carry both sections, which
+<code>bgp-filter-family</code> and <code>bgp-filter-path-asn</code> need for
+their BGP settings. A Loc-RIB chain naming a <code>statement</code> (with any referenced
+<code>prefix-list</code>) or <code>family-filter</code> does not need these plugins running: its
+evaluators are linked in and run inside the <code>policy</code> plugin (see
+<a href="../route-policy/">Route policy</a>).
+<code>TestPolicyOnlyConfigLoadsNoBGP</code> derives the plugins a policy-only config
+selects from the registry and refuses one that depends on <code>bgp</code>.
+<code>bgp-filter-irr</code> owns the <code>bgp</code> root and depends on the <code>irr</code> plugin, which
+fetches, schedules and stores the IRR prefix lists it enforces, so a config
+using the filter starts <code>irr</code> before it; the filter fetches nothing itself and
+reads the stored lists
+(see <a href="../irr-filtering/">IRR filtering</a>, "After a restart"). A peer that runs the
+filter starts only once its lists are stored. A chain names it
+alone, <code>bgp-filter-irr</code>, for each session's own AS-SET, or with one,
+<code>bgp-filter-irr:AS-CUSTOMER</code>.</p>
+<p><code>StartAfter</code> is separate from either kind of dependency. It orders two plugins
+only when both are already selected and never activates its target. BFD starts
+after <code>interface</code> when interface configuration is present, so its logical names
+bind before sessions start; a BFD-only configuration does not load an interface
+backend. Cycles among selected plugins are refused for order-only edges too.</p>
+<p><code>bgp-rs</code> uses <code>bgp-adj-rib-in</code> optionally: when both are loaded, replay-on-peer-up works; when <code>bgp-adj-rib-in</code> is absent, forwarding still works and a single WARN log announces that replay is disabled. <code>bgp-rs</code> forwards via the typed <code>Plugin.ForwardCached</code> / <code>ReleaseCached</code> fast path (rs-fastpath-3) instead of the legacy text-RPC <code>send bgp &lt;sel&gt; cached &lt;id&gt;</code> pipeline. See <a href="../../architecture/api/commands/#fast-path-typed-sdk-rs-fastpath-3">architecture/api/commands</a> for the full SDK surface. At config load (<code>ze config validate</code>, commit, boot, and reload), <code>bgp-rs</code> refuses attaching an active import <code>policy { statement }</code> carrying <code>as-path-prepend</code> to any peer or dynamic group whose effective <code>session { rs-client }</code> is <code>true</code> (RFC 7947 Section 2.2.2.1), while non-RS peers, peers overriding <code>rs-client false</code>, export-chain <code>as-path-prepend</code>, and deactivated (<code>inactive</code>) import references remain allowed.</p>
+<h2 id="exclusive-roles">Exclusive Roles</h2>
+<p>When two plugins both implement a behavior but only one should run it, the plugin that takes over declares the role in its static registration (<code>Claims</code>), and the other stands down. The engine unions the claims of every plugin in the startup set and delivers the union on each plugin's Stage-2 configure callback; the standing-down plugin reads it with <code>sdk.Plugin.ClaimActive(role)</code> from its <code>OnConfigure</code> handler.</p>
+<p>Stage 2 is part of the sequential handshake, so the decision is recorded before any plugin sends Stage-5 ready and therefore before the engine starts peers. A handler reading it during a runtime event always sees the final answer.</p>
+<p><code>bgp-rs</code> claims <code>bgp-peer-up-replay</code>; <code>bgp-adj-rib-in</code> stands its own replay down when that claim is active. The decision must not be re-derived from <code>OnAllPluginsReady</code>: that callback is fanned out on detached goroutines that race session establishment, and when the ownership decision was taken there both plugins replayed, so a peer received a byte-identical duplicate UPDATE. An unclaimed or unresolvable role reads <code>false</code>, which is the fail-closed direction: nobody promised to do this, so keep doing it yourself.</p>
+<h3 id="a-claim-is-daemon-wide-and-delivery-is-per-peer">A claim is daemon-wide, and delivery is per-peer</h3>
+<p>A claim says a role has an owner in this daemon. It cannot say the owner will act on a given peer, because Stage 2 runs before any session exists. Two things make the claim wrong for one peer, and the plugin that stood down can see neither: the claimant takes no delivery of that peer's events because a <code>bus</code> filter override excludes it, or the claimant never reached Running at all.</p>
+<p>So the engine RETRACTS the claim, per event, for the peers it does not cover. Each peer-scoped event carries the claimed roles that no process being fed this event holds: <code>StructuredEvent.UnheldRoles</code> for a plugin on the direct bridge, and the <code>unheld-roles</code> member of the state event for a JSON one. A plugin that stood a role down MUST run its own default behavior for an event that names it, because nothing else will. The list is absent whenever every claim holds, which is the common case and costs no bytes.</p>
+<p><code>bgp-adj-rib-in</code> reads it at peer-up: it replays a peer that <code>bgp-rs</code> is not fed, and stands down for the peers <code>bgp-rs</code> drives. Without the retraction such a peer was served by nobody, because <code>bgp-rs</code> replays and forwards only peers it takes <code>state</code> delivery of.</p>
+<h2 id="peer-up-barrier">Peer-Up Barrier</h2>
+<p>A plugin that decides on the peer-up event whether a peer may receive traffic declares <code>PeerUpBarrier: true</code>. The engine then holds that peer's initial-sync End-of-RIB until every barrier-declaring plugin subscribed to state events has taken delivery of the peer-up event, so "End-of-RIB sent" means "every barrier plugin has registered this peer".</p>
+<p><code>bgp-rs</code> declares it: it registers the peer as a forward target on that event, and an UPDATE arriving before that is forwarded nowhere. The engine delivers the peer-up event to one plugin at a time and waits for each delivery's result before the peer's initial sync starts. A plugin whose delivery fails or is refused does not delay the End-of-RIB: the engine lowers the count to the acknowledgements it received and logs a WARN naming the peer and the shortfall. A barrier the sync still finds shut is bounded by a 2 second timeout, which logs its own WARN. The expected count is taken over the plugins the event is actually delivered to, so declaring the field without subscribing to state events does not stall anything. It is separate from the session-ready report below: merging them would let a route sender's report satisfy a registrar's obligation.</p>
+<h2 id="session-ready-report">Session-Ready Report</h2>
+<p>A plugin that reports completion of its peer-up route replay declares <code>SignalsSessionReady: true</code> and dispatches <code>request peer &lt;addr&gt; plugin session ready session &lt;captured-token&gt;</code> when its replay attempts finish, including an empty replay. Capture the nonzero uint64 <code>initial-replay</code> token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery and does not delay the peer's End-of-RIB marker.</p>
+<p>A plugin that pushes routes on its own schedule can omit the declaration. Permission to send <code>bgp:update</code> alone does not make the plugin a session-ready reporter.</p>
+<p>An external plugin has the same declaration under a different name. It is registered nowhere in this tree, so it declares <code>signals-session-ready</code> in its Stage-1 <code>declare-registration</code> instead, and the engine reads it off the running process. Declaring nothing stays the default there too.</p>
+<p>The name your report is credited to is the endpoint name in <code>bus { endpoint &lt;name&gt; { ... } }</code>, whatever your plugin is called. <code>bus { endpoint rs { internal bgp-rs; } }</code> runs the endpoint as <code>rs</code>, and the engine resolves that alias back to the <code>bgp-rs</code> registration identity before it asks whether you declared. Your report carries the endpoint name, so it is credited to <code>rs</code> as well. Running the same compiled-in plugin with <code>process separate;</code> preserves the same registration identity and grants.</p>
+<p>Three facts have to hold before a peer names your endpoint in its barrier, and each one is something you can check in your own config. The compiled bus filter admits <code>bgp:update</code> or <code>bgp:raw</code> toward the peer. The plugin declares the field. The compiled bus filter admits <code>bgp:state</code> from the peer, because the report answers the peer-up event: an endpoint the peer never tells about the session cannot push into that session's initial update, so it is never named.</p>
+<p>Report once per establishment, from your peer-up handler, and report even when you had nothing to replay: completion accounting must distinguish "finished with nothing to send" from "still working".</p>
+<p><strong>Your report does not hold the peer's End-of-RIB.</strong> A process that creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. The marker follows the routes Ze owns, after the separate peer-up registration barrier. Routes a process pushes after the marker are ordinary updates.</p>
+<p>Replay ordering is a separate obligation. A reporter whose registration also declares <code>FencesLiveForwards</code> holds live forwarding behind its peer-up replay. Once all fence owners report, the engine releases those live forwards. A reporter without that declaration does not hold the forwarding fence, but a fence owner that never reports can leave live forwards held; neither case holds End-of-RIB.</p>
+<h2 id="startup-timing">Startup Timing</h2>
+<p>Each handshake stage is bounded by progress, not by wall clock. A stage fails only when the whole startup tier goes <code>ze.plugin.stage.timeout</code> (default 5s) without any plugin completing a stage; every completion re-arms the window. A BGP config puts twenty or more plugins in one tier (<code>bgp</code>, <code>bgp-bmp</code>, <code>bgp-rpki</code>, every <code>bgp-filter-*</code>), and a flat per-tier budget meant a CPU-starved or slow-disk host could lose all of them at once and come up with its BGP plugins missing.</p>
+<p>The wait stays bounded three ways: a repeated stage completion is ignored, so a looping plugin cannot hold the window open; a wedged tier trips within one timeout of the last progress; and shutdown ends the wait. Worst case is <code>(plugins + 1) x timeout</code> per stage.</p>
+<h2 id="debugging-plugins">Debugging Plugins</h2>
+<p>The plugin debug shell lets you manually interact with the engine using the plugin protocol. This is useful when debugging plugin code -- you can send individual commands and inspect responses.</p>
+<pre><code>ze bgp plugin cli
+</code></pre>
+<p>The debug shell:</p>
+<ol>
+<li>Asks about handshake parameters (plugin name, families) with defaults -- hit Enter to accept</li>
+<li>Connects to the daemon via SSH</li>
+<li>Runs the 5-stage plugin handshake over the SSH channel</li>
+<li>Enters interactive command mode</li>
+</ol>
+<p>Available post-handshake commands:</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dispatch-command &lt;cmd&gt;</code></td>
+<td>Dispatch an engine command</td>
+</tr>
+<tr>
+<td><code>subscribe-events &lt;events&gt;</code></td>
+<td>Subscribe to events</td>
+</tr>
+<tr>
+<td><code>unsubscribe-events</code></td>
+<td>Unsubscribe from events</td>
+</tr>
+<tr>
+<td><code>decode-nlri &lt;family&gt; &lt;hex&gt;</code></td>
+<td>Decode NLRI from hex. The text command carries no ADD-PATH token, so the hex holds no Path Identifier</td>
+</tr>
+<tr>
+<td><code>encode-nlri &lt;family&gt; &lt;args&gt;</code></td>
+<td>Encode NLRI</td>
+</tr>
+<tr>
+<td><code>bye</code></td>
+<td>Disconnect</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>--name &lt;name&gt;</code> to set a custom plugin name for the session.</p>
+<p>The engine assigns each SSH plugin connection its own authorization identity.
+An SDK client can dispatch <code>system command list</code> from its <code>OnStarted</code> callback
+when it declares <code>cli:system command list</code> in its Stage 1 sends and the bus
+policy permits it. The command permission lasts for that connection.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="./#reporting-a-setup-outcome">
+                        <span class="page-sidebar-link-label">Plugin startup</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../cli/#pipe-aliases-and-command-views">
+                        <span class="page-sidebar-link-label">Command views</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../debugging-tools/#5-granular-debug-runtime">
+                        <span class="page-sidebar-link-label">Narrow a trace</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-reload/">
+                        <span class="page-sidebar-link-label">Reload configuration</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../ubuntu-build-install/#2-build-ze">
+                        <span class="page-sidebar-link-label">Build Ze</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overviews</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-plugins">
+                        <span class="page-sidebar-link-label">Plugin System</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-modular">
+                        <span class="page-sidebar-link-label">Modular Deployment</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-plugins">
+                        <span class="page-sidebar-link-label">Plugins</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-plugin-setup-results">
+                        <span class="page-sidebar-link-label">Plugin Setup Results</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-modular-deployment">
+                        <span class="page-sidebar-link-label">Modular Deployment</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

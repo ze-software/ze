@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Operational Reports (`show warnings`, `show errors`) - Ze</title>
+        <meta name="description" content="Ze documentation: guide/operational-reports.md" />
+        <meta property="og:title" content="Operational Reports (`show warnings`, `show errors`) - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/operational-reports.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Operational Reports (`show warnings`, `show errors`) - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/operational-reports.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/operational-reports/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/operational-reports/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="operational-reports-show-warnings-show-errors">Operational Reports (<code>show warnings</code>, <code>show errors</code>)</h1>
+    <p>Ze surfaces operator-visible issues from every subsystem through a single
+<strong>report bus</strong> backed by two CLI commands. This page describes the operator
+workflow. For the internal API and push contract used by subsystem authors,
+see the <a href="../../architecture/api/commands/#operational-report-bus-ze-cmdshow-warnings-ze-cmdshow-errors">operational report bus</a>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#when-to-use-which">When to use which</a></li>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#entry-fields">Entry fields</a></li>
+<li><a href="#bgp-vocabulary">BGP vocabulary</a>
+<ol>
+<li><a href="#warnings-bgp">Warnings (BGP)</a></li>
+<li><a href="#errors-bgp">Errors (BGP)</a></li>
+</ol></li>
+<li><a href="#cross-subsystem-runtime-faults">Cross-subsystem runtime faults</a></li>
+<li><a href="#common-operator-workflows">Common operator workflows</a>
+<ol>
+<li><a href="#is-anything-wrong-right-now">&#34;Is anything wrong right now?&#34;</a></li>
+<li><a href="#what-happened-to-peer-10001-in-the-last-few-minutes">&#34;What happened to peer 10.0.0.1 in the last few minutes?&#34;</a></li>
+<li><a href="#what-triggered-my-alert">&#34;What triggered my alert?&#34;</a></li>
+<li><a href="#clear-a-warning-i-already-fixed">&#34;Clear a warning I already fixed&#34;</a></li>
+</ol></li>
+<li><a href="#login-banner">Login banner</a></li>
+<li><a href="#capacity-limits">Capacity limits</a></li>
+<li><a href="#field-length-limits">Field length limits</a></li>
+<li><a href="#see-also">See also</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="when-to-use-which">When to use which</h2>
+<p>Two severities, different meanings:</p>
+<table>
+<thead>
+<tr>
+<th>You want to know...</th>
+<th>Command</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"Is anything approaching a problem state right now?"</td>
+<td><code>ze show warnings</code></td>
+<td><code>warning</code> (state)</td>
+</tr>
+<tr>
+<td>"What just broke?" or "What went wrong recently?"</td>
+<td><code>ze show errors</code></td>
+<td><code>error</code> (event)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Warnings</strong> are state-based. They reflect a current condition. When the
+condition resolves (prefix count drops back, peer is updated, etc.), the
+warning disappears from the list automatically.</p>
+<p><strong>Errors</strong> are event-based. Each occurrence is a distinct entry. Errors
+do not "resolve"; they age out of a bounded ring buffer. Operators
+typically read errors chronologically from the top.</p>
+<h2 id="quick-start">Quick start</h2>
+<pre><code class="language-sh">ze show warnings                      # JSON of active warnings (newest-updated first)
+ze show errors                        # JSON of recent error events (newest first)
+ze show errors '|' limit operation &lt;id&gt;     # Filter recent errors to one operation ID
+</code></pre>
+<p><code>show errors</code> accepts <code>| limit source &lt;name&gt;</code>, <code>| first &lt;N&gt;</code>, and the <code>| limit operation &lt;id&gt;</code> pipe filter to correlate error events with one reload or command operation.</p>
+<p>Both commands work against a running daemon and return JSON. Example:</p>
+<pre><code class="language-json">{
+  "warnings": [
+    {
+      "source": "bgp",
+      "code": "doctor-bgp-prefix-threshold",
+      "severity": "warning",
+      "subject": "10.0.0.1/ipv4/unicast",
+      "message": "ipv4/unicast prefix count 8500 at or above warning threshold 8000 (max 10000)",
+      "detail": {
+        "family": "ipv4/unicast",
+        "count": 8500,
+        "warning": 8000,
+        "maximum": 10000
+      },
+      "raised": "2026-04-07T14:22:11Z",
+      "updated": "2026-04-07T14:58:03Z"
+    }
+  ],
+  "count": 1
+}
+</code></pre>
+<h2 id="entry-fields">Entry fields</h2>
+<p>Every entry, regardless of severity or source, has the same shape:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it tells you</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>Which subsystem raised it (<code>bgp</code>, <code>config</code>, <code>iface</code>, ...). Use this to filter or join with other diagnostics.</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>Stable identifier of the condition or event. Scripts should match on <code>code</code>, not <code>message</code>.</td>
+</tr>
+<tr>
+<td><code>severity</code></td>
+<td><code>"warning"</code> or <code>"error"</code>. Same as the verb used to query.</td>
+</tr>
+<tr>
+<td><code>subject</code></td>
+<td>What the issue is about: usually a peer address, file path, or transaction id. Used as the primary "which thing is affected" key.</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>A one-line human-readable description. Safe for banners and dashboards.</td>
+</tr>
+<tr>
+<td><code>detail</code></td>
+<td>Optional structured context. Depends on the producer. See the code-specific tables below.</td>
+</tr>
+<tr>
+<td><code>fix</code></td>
+<td>Optional: the command that fixes the subject, when the producer knows one. <code>show doctor</code> shows it as the fix line of the event's row.</td>
+</tr>
+<tr>
+<td><code>raised</code></td>
+<td>RFC 3339 UTC timestamp of the first observation.</td>
+</tr>
+<tr>
+<td><code>updated</code></td>
+<td>For warnings, the most recent re-raise. For errors, equals <code>raised</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><code>detail</code> and <code>fix</code> are omitted entirely when empty, so consumers should treat
+an absent key and an empty one as equivalent. An entry with no <code>fix</code> is still
+listed by <code>show doctor</code>, with <code>show errors</code> or <code>show warnings</code> as its fix line.</p>
+<h2 id="bgp-vocabulary">BGP vocabulary</h2>
+<p>The tables below hold the BGP codes. Other subsystems push their own
+(FIB, firewall, plugin, interface): <a href="../system-readiness/">Health Checks</a> lists
+every code. Any subsystem can add its own by calling the push API documented
+in the architecture reference.</p>
+<h3 id="warnings-bgp">Warnings (BGP)</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Subject</th>
+<th>Detail keys</th>
+<th>Raised when</th>
+<th>Cleared when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-bgp-prefix-threshold</code></td>
+<td><code>&lt;peer-addr&gt;/&lt;afi&gt;/&lt;safi&gt;</code></td>
+<td><code>family</code>, <code>count</code>, <code>warning</code>, <code>maximum</code></td>
+<td>Per-family received prefix count crosses the configured warning threshold (set via <code>peer { session { family { ipv4/unicast { prefix { warning N ; } } } } }</code>)</td>
+<td>Per-family count drops back below the threshold</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-prefix-stale</code></td>
+<td>peer address</td>
+<td><code>updated</code> (ISO date of last refresh)</td>
+<td><code>peer { prefix { updated YYYY-MM-DD ; } }</code> is older than 180 days, checked at peer add time</td>
+<td>Peer is removed, or peer is re-added with a fresher <code>updated</code> date (e.g., after a PeeringDB refresh)</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-prefix-hold</code></td>
+<td>peer address</td>
+<td><code>family</code>, <code>reconnect</code></td>
+<td>A prefix limit stopped the session and the family asks for no reconnect, so the peer is held down until an operator acts</td>
+<td>The peer stops or is recreated</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-session-stuck</code></td>
+<td>peer address</td>
+<td><code>state</code> (the FSM state the session waits in)</td>
+<td>The peer has not reached Established for 5 minutes</td>
+<td>The peer reaches Established, stops, or is held down</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-session-flap</code></td>
+<td>peer address</td>
+<td><code>transitions</code></td>
+<td>The session left Established 3 times within 5 minutes</td>
+<td>A later transition finds the last 3 older than 5 minutes, or the peer stops</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-eor-timeout</code></td>
+<td>peer address</td>
+<td><code>restart_time</code>, <code>pending</code>, <code>expected</code></td>
+<td>Not every negotiated family sent End-of-RIB within the Graceful Restart restart-time after Established</td>
+<td>The last End-of-RIB arrives, the session leaves Established, or the peer stops</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-router-id-shared</code></td>
+<td>peer address</td>
+<td><code>router-id</code>, <code>other-peer</code>, <code>peer-as</code></td>
+<td>The peer opened with a router-id that another peer of the same AS already used, and <code>bgp { session { allow-shared-router-id } }</code> is absent</td>
+<td>The peer's session ends, or a reload sets the leaf to <code>true</code></td>
+</tr>
+<tr>
+<td><code>doctor-bgp-op-queue-full</code></td>
+<td>peer address</td>
+<td><code>operation</code>, <code>queue-size</code>, <code>queue-max</code></td>
+<td>The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown, or route-refresh marker. The fix names live-reloadable <code>behavior { op-queue-size }</code>.</td>
+<td>No clear path exists in the reactor today</td>
+</tr>
+</tbody>
+</table>
+<h3 id="errors-bgp">Errors (BGP)</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Subject</th>
+<th>Detail keys</th>
+<th>Raised when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-bgp-prefix-threshold</code></td>
+<td><code>&lt;peer-addr&gt;/&lt;afi&gt;/&lt;safi&gt;</code></td>
+<td>—</td>
+<td>A received UPDATE took the prefix count above the maximum. The incident gives the count, the maximum and the action Ze took. Repeated refusals for that peer and family produce one incident per minute.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-notification-sent</code></td>
+<td>peer address</td>
+<td><code>code</code>, <code>subcode</code>, <code>direction=sent</code></td>
+<td>Ze sends any BGP NOTIFICATION (RFC 4271 §4.5) to the peer. Includes all causes: operator teardown, hold-timer expiry, protocol error, prefix-max exceeded.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-notification-received</code></td>
+<td>peer address</td>
+<td><code>code</code>, <code>subcode</code>, <code>direction=received</code></td>
+<td>The peer sends a NOTIFICATION to ze.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-session-dropped</code></td>
+<td>peer address</td>
+<td><code>reason</code> (string: "tcp-failure" when the transport ended, "local-close" when ze closed the session and no NOTIFICATION reached the peer, "adj-rib-in-invalid" when ze could not publish some UPDATE the peer sent and no NOTIFICATION reached the peer)</td>
+<td>An Established session ends WITHOUT a NOTIFICATION exchange (TCP loss, peer FIN, internal teardown without wire notification). Suppressed when a notification-sent or notification-received was already raised in the same session, when the session closed on a write budget expiry, which is raised as <code>doctor-bgp-peer-not-reading</code>, when its close met a held write path, which is raised as <code>doctor-bgp-write-path-held</code>, and when ze refused the session on its entry to Established, which is raised under the code of that refusal.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-send-hold-expired</code></td>
+<td>peer address</td>
+<td><code>duration</code></td>
+<td>The RFC 9687 Send Hold Timer expired: ze could send nothing to the peer for the whole duration, so it ended the session</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peer-not-reading</code></td>
+<td>peer address</td>
+<td><code>budget</code> (the write budget that passed, such as "30s")</td>
+<td>Ze closes a session because the peer accepted no data for a whole write budget with its connection open. The event carries its fix. Raised in place of <code>doctor-bgp-session-dropped</code>, so one close gives one event.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-write-path-held</code></td>
+<td>peer address</td>
+<td><code>notification</code> ("not-sent") when a NOTIFICATION was due and the write path was held for its whole wait; otherwise <code>waited</code> (how long the close waited for the write path, such as "10s")</td>
+<td>Ze closes a session while another writer still holds its write path: a route write blocked on a peer that stopped reading, or a writer that waits on a plugin. Ze fails that writer's socket write and closes the connection; what the writer had not sent is dropped. The event carries its fix.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-route-count-anomaly</code></td>
+<td>peer address</td>
+<td><code>before</code>, <code>after</code></td>
+<td>The peer's received prefix count drops by more than half in a single UPDATE</td>
+</tr>
+</tbody>
+</table>
+<p>If a plugin submits a malformed forwarding request, <code>doctor-plugin-request-refused</code>
+identifies the caller. Use <code>ze show system subsystem list</code> to inspect it. An internal
+buffer or encoder error appears under <code>doctor-internal-defect</code> in <code>ze show errors</code>.
+Repeated incidents from the same failure site or the same plugin are limited
+to one per minute. Output requested with a policy dry run or a status signal
+is logged at Info.</p>
+<!-- test: internal/component/bgp/reactor/doctor_engine_events_test.go TestBGPBufferDefectRaisesOnce, TestBGPPluginRequestRefusalRaisesOnce -->
+<h2 id="cross-subsystem-runtime-faults">Cross-subsystem runtime faults</h2>
+<p>In addition to protocol-specific events, core runtime guards raise structured issues on the report bus:</p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Source</th>
+<th>Severity</th>
+<th>Trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-internal-defect</code></td>
+<td><code>&lt;component&gt;</code></td>
+<td>error</td>
+<td>A network-input task boundary (<code>taskguard</code>) recovered a panic. The affected unit ends while Ze keeps running. The fix names <code>ze show crashes | limit name &lt;record&gt;</code> (or <code>ze show log recent | limit level err</code> if Ze failed to write a crash file).</td>
+</tr>
+<tr>
+<td><code>doctor-daemon-stall-detected</code></td>
+<td>watchdog</td>
+<td>error</td>
+<td>The liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (<code>config-tx-lock</code> held past 45 seconds or active hung handlers). Fix: <code>ze show system watchdog</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-command-handler-hung</code></td>
+<td>command</td>
+<td>error</td>
+<td>A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines | limit mode blocked</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Two warning behaviors are shared across <code>show warnings</code> and <code>show doctor</code>:</p>
+<ul>
+<li><strong>Stopped plugins owing cleanup.</strong> When a stopped plugin owes runtime cleanup from its predecessor, <code>show warnings</code> and <code>show doctor</code> print the same <code>doctor-plugin-stopped</code> cleanup-owed text. The text includes the daemon-restart last resort, and the <code>fix</code> field stays <code>ze request plugin restart &lt;name&gt;</code>.</li>
+<li><strong>PPPoE and L2TP counter-read failures.</strong> When a PPPoE or L2TP accounting record omits traffic counters after a counter read fails, <code>show warnings</code> raises a session warning (<code>pppoe:&lt;iface&gt;-&lt;sid&gt; &lt;acct-id&gt;</code> or <code>l2tp:&lt;tunnel&gt;-&lt;session&gt; &lt;acct-id&gt;</code>). The warning clears when a later accounting record carries counters again.</li>
+</ul>
+<h2 id="common-operator-workflows">Common operator workflows</h2>
+<h3 id="is-anything-wrong-right-now">"Is anything wrong right now?"</h3>
+<pre><code class="language-sh">ze show warnings
+</code></pre>
+<p>If <code>count</code> is 0, no active operational concerns. If non-zero, look at each
+entry's <code>source</code>, <code>code</code>, and <code>subject</code>. The <code>message</code> field gives you
+enough context to act without needing to look up the producer.</p>
+<h3 id="what-happened-to-peer-10001-in-the-last-few-minutes">"What happened to peer 10.0.0.1 in the last few minutes?"</h3>
+<pre><code class="language-sh">ze show errors '|' json | jq '.errors[] | select(.subject == "10.0.0.1")'
+</code></pre>
+<p>The ring buffer retains the most recent <code>errorCap</code> events (default 256).
+For a specific peer's event history use the filter above.</p>
+<h3 id="what-triggered-my-alert">"What triggered my alert?"</h3>
+<p>If an alert fires on <code>ze_peer_notifications_received_total</code> or the
+login banner count, both read from the same bus. Correlate with:</p>
+<pre><code class="language-sh">ze show errors '|' json | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
+</code></pre>
+<h3 id="clear-a-warning-i-already-fixed">"Clear a warning I already fixed"</h3>
+<p>Warnings are cleared automatically when their condition resolves.
+For <code>doctor-bgp-prefix-threshold</code>: withdraw routes until the count drops below
+threshold. For <code>doctor-bgp-prefix-stale</code>: update the peer config with a fresh
+<code>updated</code> date and reload. There is no manual "acknowledge" command;
+the bus is state-driven, not operator-driven.</p>
+<h2 id="login-banner">Login banner</h2>
+<p>The Ze CLI login banner reads the same report bus, filtered by source <code>bgp</code>.</p>
+<ul>
+<li>0 warnings -&gt; banner is silent.</li>
+<li>1 warning -&gt; banner shows the detail line.</li>
+<li>2+ warnings -&gt; banner shows <code>"N warnings"</code> and points to <code>show warnings</code>.</li>
+</ul>
+<p>This is the same code path as <code>ze show warnings</code> (the banner just applies
+a source filter and a formatting rule). One source of truth, one answer.</p>
+<h2 id="capacity-limits">Capacity limits</h2>
+<p>The bus is bounded to prevent any producer bug (infinite raise loop,
+runaway string) from exhausting memory.</p>
+<table>
+<thead>
+<tr>
+<th>Env var</th>
+<th>Default</th>
+<th>Maximum</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze.report.warnings.max</code></td>
+<td>1024 active warnings</td>
+<td>10000</td>
+</tr>
+<tr>
+<td><code>ze.report.errors.max</code></td>
+<td>256 retained events</td>
+<td>10000</td>
+</tr>
+</tbody>
+</table>
+<p>Operator values above the maximum are clamped with a warn log at daemon
+startup. Zero or negative values fall back to the default.</p>
+<p>At cap, new warnings evict the oldest-by-<code>Updated</code> entry, and each eviction is
+logged at warn level under the code <code>doctor-report-bus-full</code>. New errors
+overwrite the oldest event in the ring buffer. Both losses are counted:
+<code>show doctor</code> reports <code>doctor-report-bus-full</code> with the cap, how many entries
+were lost and the export that raises the cap, and a health row whose warning
+may have been evicted reads degraded "report bus full" instead of healthy.</p>
+<h2 id="field-length-limits">Field length limits</h2>
+<p>Per-field length caps prevent multi-megabyte entries from reaching the
+bus. Over-limit raise calls are rejected at the boundary and logged at
+debug level.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Max bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>subject</code></td>
+<td>256</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>1024</td>
+</tr>
+<tr>
+<td><code>detail</code> keys</td>
+<td>16 entries (no per-value length check; pass only primitive types)</td>
+</tr>
+<tr>
+<td><code>fix</code></td>
+<td>256</td>
+</tr>
+</tbody>
+</table>
+<h2 id="see-also">See also</h2>
+<ul>
+<li><a href="../../architecture/api/commands/#operational-report-bus-ze-cmdshow-warnings-ze-cmdshow-errors">Operational report bus</a> covers the RPC contract, push API, lock ordering and concurrency model.</li>
+<li><a href="../../reference/feature-status/"><code>docs/features.md</code></a> -- where the report bus sits in the feature list.</li>
+<li><code>internal/core/report/</code> -- the source of truth. Read the package godoc in <code>report.go</code> before adding a new producer.</li>
+</ul>
+<p>A <code>doctor-bgp-path-id-release</code> event means Ze could not decode the withdrawn
+paths from the named ADD-PATH peer. Some path identifiers may remain allocated.
+Inspect the peer's address families and codecs. Removing that source peer from
+the configuration releases its mappings.</p>
+<p>A <code>doctor-bgp-forward-write-refused</code> event identifies a forwarding worker
+that could not arm its socket deadline or admit a pending write. Inspect the
+named destination and its worker log. A subsequent batch can succeed on the
+same connection. A failed socket write that retires the stream leaves a
+<code>doctor-bgp-peer-congested</code> finding for that connection.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../system-readiness/#runtime-show-health">
+                        <span class="page-sidebar-link-label">Check runtime health</span>
+                        <small>Find a component reporting a failure.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../logging/">
+                        <span class="page-sidebar-link-label">Review logs</span>
+                        <small>Choose a logging destination and level.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../production-diagnostics/#quick-reference">
+                        <span class="page-sidebar-link-label">Diagnose a symptom</span>
+                        <small>Find the first check for a specific failure.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-reports">
+                        <span class="page-sidebar-link-label">Operational Reports</span>
+                        <small>Find warnings and errors across router components in one place.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-operational-report-bus">
+                        <span class="page-sidebar-link-label">Operational Report Bus</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Authentication - Ze</title>
+        <meta name="description" content="Ze documentation: guide/authentication.md" />
+        <meta property="og:title" content="Authentication - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/authentication.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Authentication - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/authentication.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/authentication/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/authentication/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-secure">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="authentication">Authentication</h1>
+    <p>Ze supports local operator users defined in the daemon configuration, in
+addition to the bootstrap super-admin written to the <code>database/</code> store by <code>ze init</code>.
+This guide covers adding configured users, hashing their passwords, and
+connecting with the <code>ze</code> CLI.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#two-sources-of-users">Two sources of users</a>
+<ol>
+<li><a href="#diagnosing-bootstrap-credentials">Diagnosing bootstrap credentials</a></li>
+<li><a href="#disabling-the-super-admin">Disabling the super-admin</a></li>
+</ol></li>
+<li><a href="#a-backend-that-will-not-build-is-dropped-and-the-others-still-answer">A backend that will not build is dropped, and the others still answer</a></li>
+<li><a href="#adding-a-user">Adding a user</a>
+<ol>
+<li><a href="#step-1-hash-a-password">Step 1: hash a password</a></li>
+<li><a href="#step-2-declare-the-user-in-yang">Step 2: declare the user in YANG</a></li>
+<li><a href="#migrated-accounts-keep-their-sha-crypt-hash">Migrated accounts keep their SHA-crypt hash</a></li>
+<li><a href="#weak-passwords-are-named-never-refused">Weak passwords are named, never refused</a></li>
+<li><a href="#passwords-in-a-config-file">Passwords in a config file</a></li>
+<li><a href="#step-3-reload">Step 3: reload</a></li>
+</ol></li>
+<li><a href="#login-service-authorization">Login-service authorization</a>
+<ol>
+<li><a href="#refused-login-rate-limiting">Refused-login rate limiting</a></li>
+</ol></li>
+<li><a href="#logging-in-as-a-yang-user">Logging in as a YANG user</a>
+<ol>
+<li><a href="#the-stored-hash-is-a-credential-only-over-a-local-connection">The stored hash is a credential only over a local connection</a></li>
+<li><a href="#copy-or-compare-a-login-password-in-configuration-mode">Copy or compare a login password in configuration mode</a></li>
+<li><a href="#remote-management-listener-guard">Remote management listener guard</a>
+<ol>
+<li><a href="#upgrading-from-a-release-without-the-guard">Upgrading from a release without the guard</a></li>
+</ol></li>
+<li><a href="#authentication-on-reload">Authentication on reload</a></li>
+<li><a href="#tab-completion-ze-completion">Tab completion (ze completion)</a></li>
+</ol></li>
+<li><a href="#ssh-public-key-authentication">SSH public key authentication</a>
+<ol>
+<li><a href="#adding-a-public-key">Adding a public key</a></li>
+<li><a href="#supported-key-types">Supported key types</a></li>
+<li><a href="#connecting-with-a-key">Connecting with a key</a></li>
+<li><a href="#password-and-key-coexistence">Password and key coexistence</a></li>
+<li><a href="#scope">Scope</a></li>
+</ol></li>
+<li><a href="#why-two-leaves-instead-of-auto-detecting-the-format">Why two leaves instead of auto-detecting the format</a></li>
+<li><a href="#notes-on-plaintext-lifetime">Notes on plaintext lifetime</a></li>
+<li><a href="#things-that-do-not-work">Things that do NOT work</a></li>
+<li><a href="#reference">Reference</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="two-sources-of-users">Two sources of users</h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Where stored</th>
+<th>Created by</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bootstrap super-admin</td>
+<td><code>database/</code> store (<code>meta/auth/local/{username,password,authorized-keys}</code>)</td>
+<td><code>ze init</code> or named appliance initialization</td>
+<td>Bootstrap and recovery -- the operator who set the box up</td>
+</tr>
+<tr>
+<td>YANG users</td>
+<td><code>system.authentication.user &lt;name&gt;</code></td>
+<td>Config edit</td>
+<td>Day-to-day operators, auditors, scripts</td>
+</tr>
+</tbody>
+</table>
+<p>At boot, the daemon resolves both sources and publishes the merged users with
+their authorization policy as one accepted generation. SSH, web, REST, gRPC,
+gNMI (<code>auth-mode user</code>), and looking glass (<code>auth-mode user</code>) read that live
+generation. During reload, the old generation remains active through every
+fallible step; a failed candidate is never published.</p>
+<p>When a YANG user has the same name as the zefs super-admin, the YANG entry
+takes precedence and the zefs entry is dropped. This lets operators override
+the bootstrap password via configuration without a stale zefs hash remaining
+as a backdoor.</p>
+<p>Named appliances accept SSH public keys in <code>credentials.ssh-authorized-keys</code>.
+Each value is a complete plain OpenSSH public-key line for the bootstrap username.
+Assembly stores them with the local recovery credential, and the daemon reads
+them into the same accepted identity as its password. A missing or comment-only
+key file leaves password recovery available.</p>
+<p>Bootstrap keys must have no <code>authorized_keys</code> options. Ze refuses malformed
+lines, SSH certificates and restrictions such as <code>from=</code>, <code>command=</code> or <code>restrict</code>.
+Bootstrap login does not validate certificate expiry, permitted users or critical
+options. Generate a dedicated plain public key with
+<code>ssh-keygen -y -f &lt;recovery-private-key&gt;</code> and supply its complete output.</p>
+<h3 id="diagnosing-bootstrap-credentials">Diagnosing bootstrap credentials</h3>
+<p><code>ze doctor</code> reports <code>doctor-local-admin-credentials</code> when the same credential
+reader used at boot refuses the local recovery account. An explicitly disabled
+account is not a fault. Boot also logs the code and repair command and keeps one
+active warning until a successful read or explicit disable clears it.</p>
+<p>Keep console access or another working login while repairing credentials.
+Restore the affected <code>meta/auth/local/</code> frame from a known backup, then
+restart the daemon. Select the device's database explicitly:</p>
+<pre><code class="language-sh">ze data --path &lt;database&gt; write &lt;credential-key&gt; &lt;credential-backup-file&gt;
+</code></pre>
+<p>The daemon need not be stopped for the write. While it runs, <code>ze data write</code>
+sends the frame to it as <code>update data key &lt;key&gt; content &lt;base64&gt;</code>, which
+writes it through the daemon's own store and records <code>&lt;redacted&gt;</code> in place of
+the bytes in the audit log and the SSH exec log. That route needs a login the
+daemon still accepts, and carries at most 195,840 bytes, far more than a
+credential frame holds. With no working login, stop the daemon and run the
+same command: it then writes the store directly.</p>
+<p>The password frame contains a bcrypt hash, not a plaintext password. Restoring
+an unrelated frame does not repair the reported credential. A store that could
+not be opened is reported as unchecked rather than as a usable recovery account.</p>
+<h3 id="disabling-the-super-admin">Disabling the super-admin</h3>
+<p>Setting <code>meta/instance/admin-disabled</code> to <code>"true"</code> in the <code>database/</code> store
+(via <code>admin-enabled: false</code> in the appliance config) disables the super-admin
+on all surfaces: SSH, web, API, and serial console. The serial console
+returns "local admin login disabled" and denies access (fail-closed), unlike
+the missing-database case which grants access for emergency recovery.</p>
+<h2 id="a-backend-that-will-not-build-is-dropped-and-the-others-still-answer">A backend that will not build is dropped, and the others still answer</h2>
+<p>The table above is about who CAN log in. This is about a backend that never
+starts. A RADIUS <code>source-address</code> that Ze cannot bind is one case, and any
+error while the AAA chain is built is another.</p>
+<p><strong>That backend is dropped and the rest of the chain composes without it.</strong> A
+user who exists locally still logs in, against the local backend, and the local
+authorization profiles still govern what they run. The daemon logs the drop at
+ERROR and keeps running.</p>
+<p>Which backend answers is the chain's ordinary rule, and it does not change here:</p>
+<ul>
+<li>The remote backend is asked first, because it sits ahead of local in priority.</li>
+<li>A REJECT stops the chain. A wrong password at a reachable server does not fall
+through to your local hash.</li>
+<li>Any other failure tries the next backend, so an unreachable or unbuildable
+server reaches the local account.</li>
+<li>The local password must be right. The fallback is an ACCOUNT, never an open
+door.</li>
+</ul>
+<p><strong>No user, no login.</strong> Where every backend fails to build there is no chain at
+all, so nothing can authenticate. ssh is not started: a listener that
+authenticates nobody is a port rather than a service. Every command is refused
+for the same reason.</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>commit now</code> in the configuration editor, with a chain already running</td>
+<td>If the new chain fails to build, Ze refuses the commit and keeps the running chain</td>
+</tr>
+<tr>
+<td><code>commit now</code> after a boot that built no chain</td>
+<td>Ze skips the rebuild. Restart Ze after you correct the configuration</td>
+</tr>
+<tr>
+<td>Boot</td>
+<td>Ze logs and drops the broken backend. The remaining backends handle logins</td>
+</tr>
+</tbody>
+</table>
+<p>So a config error you commit is caught, while the same error already in the file
+at boot is not. Keep a local account that works on a box whose logins come from
+a central server.</p>
+<p><code>ze doctor</code> says so before you find out the hard way:</p>
+<pre><code>ze doctor config router.conf '|' json
+ze show diagnostic doctor-aaa-no-local-fallback
+</code></pre>
+<p>It warns where a RADIUS or TACACS+ server is configured and no
+<code>system.authentication.user</code> is. <code>docs/architecture/aaa-tacacs.md</code> carries the
+mechanism.</p>
+<h2 id="adding-a-user">Adding a user</h2>
+<h3 id="step-1-hash-a-password">Step 1: hash a password</h3>
+<p><code>ze passwd</code> takes plaintext on stdin or via interactive prompt and prints
+a bcrypt hash to stdout. The hash uses cost 10 (the same as <code>ze init</code>).</p>
+<pre><code>$ echo "secret" | ze passwd
+$2a$10$abcdefghijklmnopqrstuABCDEFGHIJKLMNOPQRSTUVWXYZ012345678
+</code></pre>
+<p>Interactive use prompts twice for confirmation.</p>
+<p><code>ze passwd</code> writes a warning to stderr when the password is weak, and prints the
+hash to stdout anyway with exit code 0:</p>
+<pre><code>$ echo "secret" | ze passwd
+warning: weak password (shorter than 8 characters)
+$2a$10$abcdefghijklmnopqrstuABCDEFGHIJKLMNOPQRSTUVWXYZ012345678
+</code></pre>
+<h3 id="step-2-declare-the-user-in-yang">Step 2: declare the user in YANG</h3>
+<p>Three ways to set the password:</p>
+<table>
+<thead>
+<tr>
+<th>Form</th>
+<th>When to use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>password "$2a$10$..."</code></td>
+<td>You already have a hash (from <code>ze passwd</code>, fleet automation, or a backup)</td>
+</tr>
+<tr>
+<td><code>password "$6$..."</code></td>
+<td>You migrate an account from another system and keep its SHA-crypt hash (see below)</td>
+</tr>
+<tr>
+<td><code>plaintext-password "secret"</code></td>
+<td>You want to type the plaintext and let Ze hash it (Junos style)</td>
+</tr>
+</tbody>
+</table>
+<p>Example using the plaintext form:</p>
+<pre><code class="language-ze">system {
+    authentication {
+        user alice {
+            plaintext-password "secret"
+        }
+    }
+}
+</code></pre>
+<p>After <code>commit</code> (or <code>ze config set</code>), the persisted file contains
+only the bcrypt hash; the <code>plaintext-password</code> leaf is removed and never
+written to disk. This matches Junos's <code>plain-text-password</code> behavior.</p>
+<h3 id="migrated-accounts-keep-their-sha-crypt-hash">Migrated accounts keep their SHA-crypt hash</h3>
+<p>An account copied from another system keeps the password its user already
+has. Put the system's stored hash on <code>password</code> as it is:</p>
+<pre><code class="language-ze-security-sha">system {
+    authentication {
+        user alice {
+            password "$6$rounds=656000$examplesalt$..."
+        }
+    }
+}
+</code></pre>
+<p>Ze recognises the format by the hash's prefix:</p>
+<table>
+<thead>
+<tr>
+<th>Prefix</th>
+<th>Format</th>
+<th>Ze writes it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>$2a$</code>, <code>$2b$</code>, <code>$2y$</code></td>
+<td>bcrypt</td>
+<td>yes, from <code>plaintext-password</code> and <code>ze passwd</code></td>
+</tr>
+<tr>
+<td><code>$6$</code></td>
+<td>SHA-crypt with SHA-512, the format of a Linux shadow file</td>
+<td>no, it only verifies it</td>
+</tr>
+<tr>
+<td><code>$5$</code></td>
+<td>SHA-crypt with SHA-256</td>
+<td>no, it only verifies it</td>
+</tr>
+</tbody>
+</table>
+<p>A SHA-crypt hash has the form <code>$6$[rounds=N$]salt$digest</code>. Without a
+<code>rounds=</code> field the hash uses 5000 rounds. With one, N is between 1000 and
+999999999, the salt holds at most 16 characters, and the digest holds 86
+characters for <code>$6$</code> and 43 for <code>$5$</code>. That is the form crypt(3) writes, so a
+hash copied from a shadow file fits it. Ze stores the hash as given and never
+hashes it again. <code>ze config validate</code> warns about a value that is neither a
+bcrypt hash nor a well-formed SHA-crypt hash, and that account cannot log in.</p>
+<p>Each login runs all of the hash's rounds. A hash with a very high <code>rounds=</code>
+value costs that much CPU for every login attempt, wrong passwords included.</p>
+<p>The login time of a migrated account also differs from that of a name that
+does not exist. Ze hides which names exist by running one bcrypt comparison
+for an unknown name, and a SHA-crypt account takes the time of its rounds
+instead. Someone who measures login times can tell that such an account
+exists, more easily the higher its rounds, until its password is set again.</p>
+<p>When the user sets a new password through <code>plaintext-password</code>, Ze stores it
+as bcrypt and the SHA-crypt hash is gone, and with it the timing difference.
+Every <code>ze:bcrypt</code> leaf accepts both formats, the telemetry exporter's
+<code>basic-auth/password</code> included, because the config check and every consumer
+of such a leaf use the same verifier.</p>
+<h3 id="weak-passwords-are-named-never-refused">Weak passwords are named, never refused</h3>
+<p>Ze judges the plaintext before it hashes it, and warns when the password is
+shorter than 8 characters or is one of eight passwords an attacker tries first:
+<code>password</code>, <code>123456</code>, <code>12345678</code>, <code>qwerty</code>, <code>admin</code>, <code>letmein</code>, <code>root</code> and
+<code>changeme</code>. The comparison ignores case and matches the whole value, so
+<code>LetMeIn</code> warns and <code>password-of-the-day</code> does not.</p>
+<p>The warning is advisory at every surface. The password is hashed and set, the
+commit succeeds, and the exit code stays 0, so a config Ze accepted before this
+check existed still commits. Each surface says it where the operator is looking:</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Where the warning appears</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze config set</code> and <code>ze config deactivate</code></td>
+<td>stderr, before the <code>set ...</code> line</td>
+</tr>
+<tr>
+<td>The CLI editor <code>commit</code></td>
+<td>the commit status line, as <code>(warning: ...)</code></td>
+</tr>
+<tr>
+<td>A config file the daemon loads</td>
+<td>the daemon log, at WARN</td>
+</tr>
+<tr>
+<td>REST, gRPC and gNMI config commits</td>
+<td>the daemon log, at WARN, with the user name</td>
+</tr>
+<tr>
+<td><code>ze passwd</code></td>
+<td>stderr, before the hash on stdout</td>
+</tr>
+</tbody>
+</table>
+<pre><code>$ ze config set ze.conf system authentication user alice plaintext-password "secret"
+warning: system.authentication.user.alice.password: weak password (shorter than 8 characters)
+set system authentication user alice plaintext-password /* SECRET-DATA */
+</code></pre>
+<p>The warning names the leaf and the rule the password failed. It never carries
+the password, so it is safe in a log an operator can read. The <code>set</code> line that
+follows masks the value too, because <code>plaintext-password</code> is a sensitive leaf.</p>
+<!-- test: test/parse/password-weakness-warning.ci -- weak warns and sets, strong is silent -->
+<h3 id="passwords-in-a-config-file">Passwords in a config file</h3>
+<p>An operator, a template, or a lab tool can also write <code>plaintext-password</code> straight
+into a config file. Ze hashes that leaf when it loads the file, at daemon start and at
+every SIGHUP reload. The running tree then holds the bcrypt hash and no
+<code>plaintext-password</code> leaf, which is the same tree the editor produces. The user
+authenticates with the password as written.</p>
+<p><strong>The load path does not rewrite your file.</strong> <code>LoadConfig</code> writes nothing, so the secret
+stays readable on disk exactly as you typed it. The daemon says so once per load, naming
+the file:</p>
+<pre><code>plaintext password in /etc/ze/ze.conf: ze hashed it at load, and the file still holds the secret
+</code></pre>
+<p>The warning names the leaf paths in a log attribute and never the password. Replace the
+plaintext with a hash from <code>ze passwd</code>, or protect the file, or accept the risk if the
+file is a throwaway lab render (see <a href="../netlab/">netlab</a>).</p>
+<p>A weak password in that file gets its own log line, one for each leaf, and the
+load continues:</p>
+<pre><code>system.authentication.user.alice.password: weak password (shorter than 8 characters)
+</code></pre>
+<p>Two later steps DO rewrite that file, and both replace the plaintext with the hash. A
+schema evolution makes <code>applyEvolutions</code> serialize the loaded tree back to the config
+path, and a rollback makes <code>RecoverConfig</code> do the same. <code>applyEvolutions</code> archives the
+current file first, so the archived version keeps the plaintext.</p>
+<h3 id="step-3-reload">Step 3: reload</h3>
+<p>The daemon picks up the new user on the next config reload. A session
+already open for a user the reload KEEPS is not interrupted.</p>
+<p>Removal is the same reload, in the other direction. A user the reload
+deletes stops authenticating at once on every credential surface:</p>
+<ul>
+<li>the web password</li>
+<li>the web session cookie (<code>ze-session</code>) the browser still holds</li>
+<li>the looking-glass login form, HTTP Basic Auth, and session cookie (<code>ze-lg-session</code>)</li>
+<li>the SSH password</li>
+<li>the SSH public key</li>
+<li><code>Bearer &lt;user&gt;:&lt;pass&gt;</code> over REST and gRPC</li>
+<li><code>username</code>/<code>password</code> gRPC metadata on gNMI (<code>auth-mode user</code>)</li>
+</ul>
+<p>The daemon does not restart. The 24h session TTL is a ceiling, never the
+only test. An open SSH session, gRPC stream, or web SSE stream outlives the
+removal until it closes; an open gNMI <code>Subscribe</code> <code>STREAM</code> or looking-glass
+<code>/lg/events</code> SSE stream for a removed or credential-rotated local user is
+terminated promptly without delivering post-reload updates.</p>
+<h2 id="login-service-authorization">Login-service authorization</h2>
+<p>A <code>login-service</code> set under <code>system authorization</code> limits which doors an account can authenticate through. Ze checks this set at authentication, before command authorization runs. When a set excludes the door, authentication fails with the same response as a wrong credential.</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Service name</th>
+<th>Applies to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SSH password and public key</td>
+<td><code>ssh</code></td>
+<td>Local users, TACACS+, and RADIUS</td>
+</tr>
+<tr>
+<td><code>ze cli</code></td>
+<td><code>ssh</code></td>
+<td>Loopback SSH login (<code>ze cli</code> is an SSH login, so excluding <code>ssh</code> closes <code>ze cli</code>)</td>
+</tr>
+<tr>
+<td>Web login form, HTTP Basic Auth, and session cookie (<code>ze-session</code>)</td>
+<td><code>web</code></td>
+<td>Local users, TACACS+, and RADIUS</td>
+</tr>
+<tr>
+<td>Looking glass login form, HTTP Basic Auth, and session cookie (<code>ze-lg-session</code>)</td>
+<td><code>looking-glass</code></td>
+<td>Local users, TACACS+, and RADIUS in <code>auth-mode user</code> (<code>open</code> and <code>secret</code> carry no named account)</td>
+</tr>
+<tr>
+<td>REST per-user credentials</td>
+<td><code>rest</code></td>
+<td>Local users (the shared token carries no account)</td>
+</tr>
+<tr>
+<td>gRPC per-user credentials</td>
+<td><code>grpc</code></td>
+<td>Local users (the shared token carries no account)</td>
+</tr>
+<tr>
+<td>gNMI <code>username</code>/<code>password</code> metadata</td>
+<td><code>gnmi</code></td>
+<td>Local users, TACACS+, and RADIUS in <code>auth-mode user</code> (<code>secret</code> carries no named account)</td>
+</tr>
+<tr>
+<td>MCP named principals (<code>secret-list</code>, <code>oauth</code>)</td>
+<td><code>mcp</code></td>
+<td>Principals matching a <code>system authentication user</code> record (a single <code>secret</code> names nobody)</td>
+</tr>
+</tbody>
+</table>
+<p>Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.</p>
+<p>Omitting <code>login-service</code> on a user, <code>tacacs-profile</code>, or <code>radius</code> block admits that account on every door. Referencing a <code>login-service</code> set with no <code>service</code> entries denies every checked door.</p>
+<pre><code class="language-ze-security-password">system {
+    authorization {
+        login-service api-only {
+            service [ rest grpc gnmi ]
+        }
+        login-service disabled {
+        }
+    }
+    authentication {
+        user monitor {
+            password "$2a$10$..."
+            profile [ read-only ]
+            login-service api-only
+        }
+    }
+}
+</code></pre>
+<p>Remote accounts follow the same check without local shadow users. Set <code>login-service</code> on <code>system authentication tacacs-profile &lt;level&gt;</code> for TACACS+ or on <code>system authentication radius</code> for RADIUS. A refusal is terminal (<code>ErrAuthRejected</code>) and never falls through to the next backend or the web fallback.</p>
+<p>The stored recovery account stays exempt from <code>login-service</code> checks while no config user takes its name. If a config user uses the recovery username, Ze treats it as an ordinary account and enforces its <code>login-service</code> set. The appliance serial console reads no config and stays open for recovery.</p>
+<p>Editing a <code>login-service</code> set or changing an account's <code>login-service</code> reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web <code>ze-session</code> cookie or looking-glass <code>ze-lg-session</code> cookie is refused on the next request, an open gNMI <code>Subscribe</code> <code>STREAM</code> or looking-glass <code>/lg/events</code> SSE stream for a newly excluded user is terminated promptly, and the next MCP POST is refused at once.</p>
+<p><code>ze doctor</code> reports <code>doctor-aaa-all-accounts-excluded</code> when every configured account is excluded from every registered door. Each refused attempt logs the account, service, and reason and increments <code>ze_aaa_login_service_refused_total{service}</code> (<code>ssh</code>, <code>web</code>, <code>looking-glass</code>, <code>rest</code>, <code>grpc</code>, <code>gnmi</code>, <code>mcp</code>, or <code>unknown</code>).</p>
+<h3 id="refused-login-rate-limiting">Refused-login rate limiting</h3>
+<p>SSH password logins, the web interface, the gRPC API, MCP (<code>auth-mode secret</code> and <code>secret-list</code>), gNMI (<code>auth-mode user</code> and <code>secret</code>), the looking glass (<code>auth-mode user</code> and <code>secret</code>) and Prometheus HTTP Basic Authentication limit refused logins: 10 per minute for each client, with up to 4,096 clients tracked. An IPv4 client is one address. An IPv6 client is one /64 prefix, because a host chooses its own address inside that prefix; a link-local address counts alone. Clients that share one address, behind NAT for example, share one limit, so one of them can use it up for all.</p>
+<p>An IPv4 client that reaches Ze through a NAT64 translator on the standard prefix <code>64:ff9b::/96</code> is counted by its IPv4 address. A translator that uses another prefix makes all its clients share the limit of one /64. A client that holds a larger IPv6 block than a /64 can move to another /64 of it and start with a new limit there. To keep such a client out, restrict the service with a <a href="../source-access-lists/">source access list</a>.</p>
+<p>SSH, the web interface, gRPC, MCP and Prometheus never limit a loopback client, because every process on the router and every tunnel into it shares that address. gNMI and the looking glass limit loopback like any other address. REST listens on loopback only and has no limit of its own.</p>
+<p><strong>Behind a reverse proxy, limit logins on the proxy.</strong> Ze sees the address of the proxy and not the address of the client behind it, and it does not read <code>X-Forwarded-For</code>. All the clients of a proxy on another host therefore share one limit, and refused logins from one of them can lock out all of them until the minute ends. A proxy or a tunnel that ends on the router connects from loopback. SSH, the web interface, gRPC, MCP and Prometheus do not limit the clients behind it, REST has no limit, and gNMI and the looking glass give them one shared limit. In each case, set a limit on refused logins for each client in the proxy, and let only the networks you manage the router from reach the proxy.</p>
+<p>A successful login does not count. Once a client reaches the limit, Ze refuses its next attempts without checking the credential, a correct one included, until the minute ends.</p>
+<p>A login that is still being checked holds a place in the limit until its check ends, so a client cannot try more passwords by sending them all at once. Its refused logins of the minute and its logins being checked together never pass 10. A login that finds every place held by logins still being checked waits up to 2 seconds for one. Each check that ends well makes room at once for the login that has waited longest. If no place becomes free, Ze refuses the login and asks the client to try again after 1 second instead of after the minute. Ze does the same at once when 64 logins of that client, or 1,024 of all clients, wait already. When refused logins reach the limit, Ze refuses every login of that client that still waits.</p>
+<p>Correct logins sent together can therefore be refused too, when there are too many of them or when their checks are slow. A script that sends many requests should log in once and reuse its session: one SSH connection, or the web session cookie. A script that gets a refusal should wait for the time in <code>Retry-After</code>, or in the gRPC message, before it tries again.</p>
+<p>A login counts when its password or secret was judged wrong. When a RADIUS or TACACS+ server does not answer, Ze asks the local user list. If the local list refuses the password, the login counts like any other refused login. If nothing could judge the password, for example because the local list cannot be read either, the login is refused and does not count.</p>
+<p><strong>When a RADIUS or TACACS+ server stops answering, the first logins wait for it.</strong> With the default settings, the login that finds the server silent waits 21 seconds for a RADIUS server, or 5 seconds for a TACACS+ server. All RADIUS servers together cost it at most 2 minutes. Ze then marks the server down, and later logins skip it. When every server is down, they go straight to the local user list. Ze checks the server at once, then every 30 seconds, and uses it again when it answers. <code>show aaa servers</code> lists the state of each one.</p>
+<p>A login holds its place in the limit while it waits. Ten logins from one address that arrive before the server is marked down hold every place. The next login from that address to the same interface is refused after 2 seconds, even with a correct local password. The places are free again when those logins end. If Ze has no local user, there is no other method to ask, so every login still waits for the servers. The super-admin that <code>ze init</code> creates counts as a local user.</p>
+<p>During that first wait, these ways in still work:</p>
+<ul>
+<li>An SSH public key of a local user. Ze asks no server about it.</li>
+<li>SSH and the web interface over loopback, <code>ze cli</code> on the router included. The limit does not apply there, but a password still waits for a server that is not marked down yet.</li>
+<li>A login from another client address. It waits for such a server too.</li>
+</ul>
+<p>To shorten that first wait, lower <code>timeout</code> and <code>retries</code> for RADIUS, or <code>timeout</code> for TACACS+. These values cost a login 3 seconds for each silent RADIUS server and 2 seconds for each silent TACACS+ server. A server that needs longer than that to answer is then marked down.</p>
+<pre><code class="language-ze">set system authentication radius timeout 1
+set system authentication radius retries 2
+set system authentication tacacs timeout 2
+</code></pre>
+<p>The <a href="../radius/#server-order">RADIUS</a> and <a href="../tacacs/#when-the-servers-are-silent">TACACS+</a> guides say which requests still ask a server that is down.</p>
+<p>When all 4,096 places are held by clients whose logins are being checked at that moment, Ze also asks a new client to try again after 1 second.</p>
+<p>Each interface keeps its own limit, and answers past it as follows:</p>
+<ul>
+<li><strong>SSH</strong> refuses the password. SSH has no message for the time left, so the client sees the same refusal as for a wrong password. Public keys are never counted or limited, so an SSH agent that offers several keys before the right one logs in, and so does a key from an address whose passwords are refused.</li>
+<li><strong>gRPC</strong> answers <code>ResourceExhausted</code> with the time to wait. A call with no <code>authorization</code> metadata is not counted.</li>
+<li><strong>Web interface</strong> answers HTTP <code>429 Too Many Requests</code> with <code>Retry-After</code> and <code>Cache-Control: no-store</code>. The sign-in form and Basic Auth share one count, and the form shows a notice to wait a minute, or a second when other logins are still being checked. An open session keeps working, and a browser that sends no credential still gets the sign-in page.</li>
+<li><strong>MCP</strong> answers HTTP <code>429</code> with the same two headers. A request with no bearer token is not counted, and neither is a refused OAuth token.</li>
+<li><strong>Prometheus</strong> answers HTTP <code>429</code> with the same two headers. A request with no credential is not counted.</li>
+<li><strong>gNMI</strong> answers gRPC <code>ResourceExhausted</code> and increments <code>ze_gnmi_login_refused_total{reason="limit"}</code> (invalid credentials increment <code>reason="credential"</code>). A request that offers no credential is refused but not counted.</li>
+<li><strong>Looking glass</strong> answers HTTP <code>429 Too Many Requests</code> with <code>Retry-After</code> and <code>Cache-Control: no-store</code> (on <code>/lg/login</code>, <code>/api/looking-glass/*</code>, and <code>/.well-known/looking-glass/*</code>) and increments <code>ze_lg_login_refused_total{reason="limit"}</code> (invalid credentials increment <code>reason="credential"</code>). A request that offers no credential is refused but not counted.</li>
+</ul>
+<p>Every interface in this list logs the logins it refuses this way with the code <code>doctor-login-limited</code>, the client, the time left, and the username when the login names one. Each writes at most one line a minute for each client. The next line for that client gives the number of refusals since the last line that were not logged, as <code>suppressed</code>. Clients that found no place among the 4,096 share one line. <code>show errors</code> lists the same code, at most once a minute for each interface.</p>
+<p>The refused logins that used up the limit are in the <a href="../audit/">audit log</a>, except those of Prometheus, which keeps no audit record. A login refused at the limit has no audit entry of its own on any interface.</p>
+<h2 id="logging-in-as-a-yang-user">Logging in as a YANG user</h2>
+<p>Any <code>ze</code> CLI tool accepts a <code>--user</code>/<code>-u</code> flag to override the zefs
+super-admin username. The password is read from <code>ze.ssh.password</code> (env
+var) or, if stdin is a terminal, prompted interactively.</p>
+<pre><code># As super-admin (default)
+ze cli
+
+# As alice, password from env (CI / scripts)
+ZE_SSH_PASSWORD=secret ze cli --user alice
+
+# As alice, password prompted (interactive)
+ze cli -u alice
+
+# Single command, then exit
+ze cli -u alice -c "show version"
+</code></pre>
+<p>The same flag works on <code>ze bgp plugin cli</code>, <code>ze signal</code>, <code>ze config set</code>,
+<code>ze config edit</code>, and <code>ze interface migrate</code>.</p>
+<h3 id="the-stored-hash-is-a-credential-only-over-a-local-connection">The stored hash is a credential only over a local connection</h3>
+<p>Over a local SSH connection, Ze accepts the stored password hash itself as the
+password. This is by design: the on-box <code>ze</code> CLI logs in this way with the hash
+that <code>ze init</code> stored. It applies to <strong>every local user</strong>, the super-admin and
+each <code>system authentication user</code> alike, whether the stored value is a bcrypt or
+a SHA-crypt hash.</p>
+<p>A connection is local when its peer is a loopback TCP address (<code>127.0.0.1</code> or
+<code>::1</code>, the default <code>ze</code> dial) or a unix socket. Every other login refuses the
+hash: SSH from another address, all web logins, and the REST and gRPC bearer
+path. Those need the real password, which works from anywhere.</p>
+<p>The consequence is that a stored hash is a working credential on the router
+itself. Anyone who can read the hashes and open a connection to the SSH port
+from the router can log in as any local user. A tunnel or proxy that ends on
+the router's loopback address counts as local too. A copied hash alone is not a
+login from another machine.</p>
+<p>These measures protect the hashes:</p>
+<ul>
+<li>Ze writes the configuration and the <code>database/</code> store with mode 0600, so
+other accounts on the host cannot read them. A configuration file you create
+yourself keeps the mode you gave it, so set it to 0600.</li>
+<li>Read-only displays show <code>/* SECRET-DATA */</code> in place of the hash. An account
+permitted to edit the configuration can read it, and so can a gNMI caller
+permitted to <code>Get</code> the user's configuration.</li>
+<li>Backups and exported copies carry the hashes. Store them as you store
+passwords, and change the passwords if a copy leaks.</li>
+</ul>
+<h3 id="copy-or-compare-a-login-password-in-configuration-mode">Copy or compare a login password in configuration mode</h3>
+<p>In a session with permission to commit the configuration, enter
+<code>configure</code> and run <code>show system authentication user lab</code>. The <code>password</code>
+line contains the full stored verifier, including its algorithm, cost and salt.
+Ze generates bcrypt for a new login password and preserves an imported
+SHA-crypt verifier verbatim.</p>
+<p>To restore the login, copy the entire <code>password</code> line into the user's
+configuration on the destination and commit it. The original password then
+works there. You can compare that line across the source and the restored
+configuration byte for byte. Independently setting the same plaintext password
+on two machines can produce different hashes because each uses a fresh salt.</p>
+<p>Read-only displays mask the verifier as <code>/* SECRET-DATA */</code>. Ze rejects this
+marker if pasted into a configuration. The edit-authorized raw configuration
+download is also available at <code>GET /config/download</code>.</p>
+<h3 id="remote-management-listener-guard">Remote management listener guard</h3>
+<p>MCP, REST, gRPC and gNMI give no access to a caller that did not log in, on
+loopback too, reads included. Ze starts MCP, REST and gRPC only when they have a
+credential to check. gNMI in <code>auth-mode user</code> starts without a local user,
+because the login server may be remote, and refuses every call until a login
+succeeds. Two services can still answer without a login: the web interface in
+insecure mode, on loopback only, and the looking glass in <code>auth-mode open</code>.</p>
+<p>Off loopback, Ze also refuses to start gNMI, MCP or gRPC without TLS. REST has no
+TLS and stays on loopback. The guard runs before any covered listener binds:</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>What permits a remote listener</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Web in insecure mode</td>
+<td>Disable insecure mode and configure users</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>Configure <code>auth-mode</code> (<code>secret</code> with <code>secret</code>, <code>secret-list</code> with <code>identity</code>, or <code>oauth</code>) and TLS (<code>environment mcp tls cert</code> and <code>key</code>). A secret alone permits a loopback listener only, whether it comes from the config, <code>--mcp-token</code>, or <code>ze.mcp.secret</code></td>
+</tr>
+<tr>
+<td>gNMI</td>
+<td>Configure <code>auth-mode</code> (<code>user</code>, the default, or <code>secret</code> with <code>environment gnmi secret</code> / <code>ze.gnmi.secret</code>) and TLS (<code>ze.gnmi.tls.cert</code>/<code>key</code> or <code>environment gnmi tls</code>). Authentication alone without TLS does not permit a remote listener</td>
+</tr>
+<tr>
+<td>Looking glass</td>
+<td>Configure an explicit <code>auth-mode</code> (<code>open</code>, <code>secret</code> with <code>secret</code>, or <code>user</code>; no default). In <code>secret</code> or <code>user</code> mode, every non-loopback endpoint requires TLS (both <code>tls false</code> and storeless HTTP fallback are refused off loopback)</td>
+</tr>
+<tr>
+<td>REST API</td>
+<td>None. REST carries credentials in clear text, so it listens on loopback only, with or without a token. For remote access, use a TLS reverse proxy or a tunnel on the router. REST does not limit refused logins, so <a href="#refused-login-rate-limiting">limit them on the proxy</a></td>
+</tr>
+<tr>
+<td>gRPC API</td>
+<td>Configure an API token, run <code>ze init</code>, or configure a <code>system.authentication.user</code>, and configure TLS (<code>environment api-server grpc tls-cert</code> and <code>tls-key</code>). Authentication alone does not permit a remote listener</td>
+</tr>
+</tbody>
+</table>
+<p>Literal addresses in <code>127.0.0.0/8</code> and <code>::1</code> count as loopback. Wildcard
+addresses (<code>0.0.0.0</code>, <code>::</code>, or <code>:port</code>), empty addresses, DNS names, and even
+the name <code>localhost</code> are treated as non-loopback because the guard fails closed
+when it cannot prove an address is local.</p>
+<p>Per-service <a href="../source-access-lists/">source access lists</a> (<code>allow-from</code> and
+<code>deny-from</code>) are an additional transport gate checked at <code>Accept</code> before TLS
+or login, never a replacement for authentication or TLS. Adding <code>allow-from</code> to
+a non-loopback management listener never relaxes the exposure guard above; the
+same authentication and TLS rules still apply.</p>
+<p>An unsafe web, MCP, REST, or gRPC listener migration on reload is rejected
+before any listener changes; the service keeps its previous addresses. The
+Looking Glass requires an explicit <code>auth-mode</code>: <code>auth-mode open</code> is an
+intentionally public read-only service whose listeners may migrate to public
+addresses, whereas <code>secret</code> and <code>user</code> modes require TLS on every non-loopback
+endpoint. Its deployment guidance is in <a href="../looking-glass/">Looking Glass</a> and
+<a href="../public-looking-glass/">Public looking glass</a>.</p>
+<p><code>ze doctor '|' json</code> and <code>ze config validate</code> report the same exposure offline,
+so you find it before you deploy. They apply the same rule as the boot guard
+and print the same problem and reason. A non-loopback gNMI listener without TLS
+gives <code>config-gnmi-invalid</code>, a looking-glass
+config with missing/inconsistent <code>auth-mode</code> or non-loopback plaintext in
+<code>secret</code>/<code>user</code> mode gives <code>config-lg-invalid</code>, and an MCP block with no
+credential, or with a remote bind and no TLS, gives
+<code>config-mcp-invalid</code>. A REST or gRPC server with no credential gives
+<code>config-api-credential</code>. <code>ze doctor</code> also judges the gNMI listener as the daemon
+resolves it, environment variables included, and reports an exposure that only
+the environment creates under <code>doctor-gnmi-tls-material</code>.</p>
+<p>A check that runs outside the daemon reads its own environment, not the
+daemon's, so a listener published only in the daemon's environment is caught at
+startup. It also cannot see <code>--mcp-token</code>. For an MCP block with no credential
+it prints this reason:</p>
+<pre><code>this check cannot see --mcp-token, so the secret has to be in the configuration or in ZE_MCP_SECRET
+</code></pre>
+<p>A running daemon counts its own <code>--mcp-token</code>. <code>ze doctor</code> asks the daemon first
+and checks by itself only when no daemon answers. <code>ze config validate</code> asks the
+daemon only about a config that declares an external plugin.</p>
+<p>A configuration that enables REST or gRPC with no token and no user is reported
+under <code>config-api-credential</code>. A user that <code>ze init</code> stored is a credential too,
+but only the daemon can see it, so the answer depends on where the check runs:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A running daemon, for each commit and for <code>ze doctor</code></td>
+<td>Refused, unless the daemon has a stored user</td>
+</tr>
+<tr>
+<td><code>ze config validate</code> and <code>ze doctor</code>, outside the daemon</td>
+<td>A warning. Ignore it if the router has a stored user</td>
+</tr>
+<tr>
+<td>A commit in an editor that runs outside the daemon</td>
+<td>Accepted with no warning. Check the file with <code>ze config validate</code></td>
+</tr>
+</tbody>
+</table>
+<p>An MCP block with no credential is refused by every check in this table.</p>
+<h4 id="upgrading-from-a-release-without-the-guard">Upgrading from a release without the guard</h4>
+<p>The guard leaves exposed management listeners down at start while ze keeps
+running, so a listener that served unauthenticated yesterday will not bind
+today. Four changes affect an upgrade. Read them before you upgrade.</p>
+<p><strong>A management listener with no credential to check is not started.</strong> For MCP,
+REST and gRPC, that includes a listener on <code>127.0.0.1</code> or <code>::1</code>. ze starts
+normally so networking stays reachable, leaves only the refused listener down,
+and logs and prints one block of three lines per breach under
+<code>doctor-service-not-started</code>: the problem with the service and the address, the
+reason, and the fix. Other listeners and services keep running. For example,
+<code>ze start --mcp 9718</code> with no MCP credential prints:</p>
+<pre><code>refusing to start MCP on listener "127.0.0.1:9718" without authentication
+a management listener serves nobody who did not log in, on 127.0.0.1 and ::1 too, and this one has no credential to check
+fix: set environment mcp auth-mode secret and set environment mcp secret &lt;secret&gt;, or start ze with --mcp-token &lt;secret&gt; or ZE_MCP_SECRET=&lt;secret&gt;, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start &lt;config-file&gt;)
+</code></pre>
+<p>When systemd runs Ze, the fix ends with <code>then restart ze: sudo systemctl restart ze</code> instead.</p>
+<p>Apply the fix, then give the credential to each client. For REST and gRPC, set
+<code>environment api-server token</code> or create a user with <code>ze init</code>. The setting
+<code>auth-mode none</code> no longer exists for MCP or gNMI. <code>ze config validate</code> refuses a
+config that uses it, as it refuses any unknown value: choose another mode.</p>
+<p><strong>A remote MCP listener without TLS is not started.</strong> A non-loopback MCP
+listener with a shared <code>secret</code>, a <code>secret-list</code> or <code>oauth</code>, and no TLS stays down
+at start while ze keeps running, reported under <code>doctor-service-not-started</code>
+with the same block (<code>refusing to start MCP on non-loopback listener ... without TLS</code>) and the fix <code>set environment mcp tls cert &lt;cert.pem&gt; and set environment mcp tls key &lt;key.pem&gt;</code>. <code>ze config validate</code> and <code>ze doctor</code> print
+the same block for the same config, and a live reload refuses the migration.</p>
+<p><strong>The looking glass serves TLS by default.</strong> A <code>looking-glass</code> server entry
+with no <code>tls</code> leaf now serves <code>https://</code>, so a plaintext client fails the
+handshake. Write <code>tls false</code> on each <code>server</code> entry that should keep
+plaintext. One case still serves plaintext on its own: a box with no blob
+storage that only inherited the default gets a warning naming <code>ze init</code> instead
+of a failure, because a hardening default must not remove a working looking
+glass. An explicit <code>tls true</code> on such a box is an error.</p>
+<p><strong>A listener an env var starts now binds the address its block names.</strong> An
+<code>environment</code> block without <code>enabled true</code> supplies the address, the token and
+the TLS settings of a service that <code>ze.web.enabled</code>, <code>ze.gnmi.enabled</code>,
+<code>ze.looking-glass.enabled</code>, or <code>ze.api-server.rest.enabled</code> starts. Such a
+listener bound <code>0.0.0.0</code> yesterday and binds the address the block names today,
+so a service you reached from off-box through the wildcard default now answers
+only where the block says. Name the address you want in the <code>server</code> entry to
+publish the web, gNMI or looking-glass service off-box again. REST answers on
+loopback only, whatever address the block names.</p>
+<p><code>environment.web insecure</code> is the one exclusion, because it removes
+authentication. The block decides web authentication only when the block also
+starts the server and names the listen address. In every other case the daemon
+keeps authentication on and logs a WARN that names the leaf. Set
+<code>ze.web.insecure=1</code> to remove web authentication from the environment.</p>
+<p>Run <code>ze config validate</code> or <code>ze doctor '|' json</code> over the config first. Both
+report the same exposure offline. Offline, neither reads the daemon's environment, so
+check <code>ze.gnmi.listen</code>, <code>ze.mcp.listen</code>, and <code>ze.web.insecure</code> by hand.</p>
+<h3 id="authentication-on-reload">Authentication on reload</h3>
+<p>A config reload rebuilds the credentials of the running REST and gRPC servers.
+Add a token, rotate it, remove it, or edit the user list, and the change takes
+effect on the next reload. The daemon does not restart and the listeners do not
+rebind, so open connections keep working.</p>
+<p>The web, MCP, gNMI, and looking-glass servers choose their authentication
+settings once, when they are built. A reload that changes web or MCP
+authentication mode, a running gNMI server's <code>auth-mode</code>, <code>secret</code>, <code>tls.cert</code>,
+<code>tls.key</code>, or config-driven <code>enabled</code> state, or a running looking glass's
+<code>auth-mode</code> or <code>secret</code>, fails the whole commit before anything is applied and
+names the restart remedy:</p>
+<pre><code>&lt;service&gt; cannot change its authentication while running: it is serving
+&lt;mode&gt; and the config asks for &lt;mode&gt;; restart ze to apply it
+</code></pre>
+<p>The reload is refused before anything is applied. No listener moves and no
+credential changes. Restart ze to apply that edit. An unchanged <code>open</code>-mode
+looking glass can still migrate its listen addresses live, and live user,
+profile, and <code>login-service</code> edits apply on reload to every surface without
+restarting.</p>
+<p>A reload that removes the last MCP credential is refused too, but its fix is not
+a restart, because Ze would then not start MCP again. The fix keeps the
+credential MCP checks now. For a shared secret it is:</p>
+<pre><code>fix: keep the secret MCP checks now: set environment mcp auth-mode secret and set environment mcp secret &lt;secret&gt;
+</code></pre>
+<p>For <code>secret-list</code> the fix names an identity, and for <code>oauth</code> the authorization
+server. When MCP uses a shared secret from <code>--mcp-token</code> or <code>ZE_MCP_SECRET</code>,
+removing the configured secret changes nothing, and the reload is accepted.</p>
+<p>The MCP <code>enabled</code> leaf is fixed in the same way when the config block started
+MCP: a reload that flips it fails with <code>mcp enabled cannot change while running</code>.
+When <code>--mcp</code>, <code>ze.mcp.listen</code>, or <code>ze.mcp.enabled</code> started MCP, the leaf did not
+decide whether MCP runs, and a reload does not compare it. A reload that then
+adds a block with a non-loopback address is judged by the listener guard below.</p>
+<p>A transport the config does not enable is never built, and a server that does
+not run cannot refuse a reload. An <code>api-server</code> block that enables REST alone
+reloads on the REST server, and says nothing about gRPC.</p>
+<p>The listener guard runs again over the pair each service holds once the reload
+applies, and it reads the rebuilt authentication rather than the mode the server
+started with. A reload that would leave a running REST, gRPC or MCP server with
+no credential is refused for that reason, on loopback too. The refusal restores the
+credentials the reload had already installed, so the daemon keeps serving the
+config it rolled back to.</p>
+<h3 id="tab-completion-ze-completion">Tab completion (<code>ze completion</code>)</h3>
+<p>Tab completion runs silently in the shell and does not accept flags. To
+have completions resolve as a non-super-admin user, set the env vars in
+your shell profile:</p>
+<pre><code>export ZE_SSH_USERNAME=alice
+export ZE_SSH_PASSWORD=...
+</code></pre>
+<p>Set <strong>both</strong>, or neither. Completion never prompts for a password: it runs while
+you are typing, so a prompt would block the shell instead of asking a question
+you could answer. With a username but no password there is no usable credential,
+so completion stays silent and returns no peer completions. Other completion
+still works; only dynamic peer names are missing.</p>
+<p>If you would rather not keep a password in the environment, leave both unset and
+completion resolves as the zefs super-admin, which needs no password.</p>
+<h2 id="ssh-public-key-authentication">SSH public key authentication</h2>
+<p>Users can authenticate to the SSH server with public keys instead of (or in
+addition to) passwords. Each user can have multiple named keys.</p>
+<h3 id="adding-a-public-key">Adding a public key</h3>
+<p>Extract the base64 key data from an existing SSH public key file. Given a
+key file like:</p>
+<pre><code>ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtK... alice@laptop
+</code></pre>
+<p>The three parts are: type, base64 data, comment. Configure the type and
+base64 data in the user's <code>public-keys</code> block:</p>
+<pre><code class="language-ze-security-keys">system {
+    authentication {
+        user alice {
+            password "$2a$10$..."
+            profile admin
+            public-keys laptop {
+                type ssh-ed25519
+                key AAAAC3NzaC1lZDI1NTE5AAAAIGtK...
+            }
+            public-keys workstation {
+                type ssh-rsa
+                key AAAAB3NzaC1yc2EAAAADAQABAAAB...
+            }
+        }
+    }
+    authorization {
+        profile admin {
+            run { default-action allow }
+            edit { default-action allow }
+        }
+    }
+}
+</code></pre>
+<p>The key name (<code>laptop</code>, <code>workstation</code>) is an identifier only. It appears in
+no protocol exchange but helps distinguish multiple keys for the same user.</p>
+<p>The user's <code>profile</code> must name a profile defined under <code>system authorization</code>;
+<code>admin</code> is not an implicit allow-all profile. Key authentication and permission
+to run a command are separate checks.</p>
+<h3 id="supported-key-types">Supported key types</h3>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Algorithm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ssh-ed25519</code></td>
+<td>Ed25519 (recommended)</td>
+</tr>
+<tr>
+<td><code>ssh-rsa</code></td>
+<td>RSA</td>
+</tr>
+<tr>
+<td><code>ecdsa-sha2-nistp256</code></td>
+<td>ECDSA P-256</td>
+</tr>
+<tr>
+<td><code>ecdsa-sha2-nistp384</code></td>
+<td>ECDSA P-384</td>
+</tr>
+<tr>
+<td><code>ecdsa-sha2-nistp521</code></td>
+<td>ECDSA P-521</td>
+</tr>
+<tr>
+<td><code>ssh-mldsa-44</code></td>
+<td>ML-DSA-44 (post-quantum)</td>
+</tr>
+<tr>
+<td><code>ssh-mldsa-65</code></td>
+<td>ML-DSA-65 (post-quantum)</td>
+</tr>
+<tr>
+<td><code>ssh-mldsa-87</code></td>
+<td>ML-DSA-87 (post-quantum)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="connecting-with-a-key">Connecting with a key</h3>
+<p>Standard SSH clients work directly:</p>
+<pre><code>ssh -i ~/.ssh/id_ed25519 -p 2222 alice@router
+</code></pre>
+<h3 id="password-and-key-coexistence">Password and key coexistence</h3>
+<p>A user can have both a password and public keys. The SSH server tries public
+key authentication first; if no key matches, it falls back to password
+authentication. The web UI uses passwords only; public keys are
+SSH-specific.</p>
+<h3 id="scope">Scope</h3>
+<p>The <code>public-keys</code> list applies to users in the configuration only. The
+super-admin created by <code>ze init</code> logs in with its password, or with a bootstrap
+public key if one is stored under <code>meta/auth/local/authorized-keys</code>.</p>
+<h2 id="why-two-leaves-instead-of-auto-detecting-the-format">Why two leaves instead of auto-detecting the format</h2>
+<p>The canonical <code>password</code> leaf is marked <code>ze:bcrypt</code> -- the parser stores
+the value verbatim and never tries to apply the <code>$9$</code> reversible
+obfuscation used for other sensitive fields. A password hash is one-way;
+mixing it with <code>$9$</code> would let an operator recover the password from the file.</p>
+<p>If you write a literal plaintext directly on <code>password</code>:</p>
+<pre><code class="language-text">user alice {
+    password "secret"     # WRONG -- not a password hash
+}
+</code></pre>
+<p>then <code>ze config validate</code> emits a warning, the daemon logs a warning at
+load, and the user cannot authenticate (the value is neither a bcrypt hash
+nor a SHA-crypt hash, so no comparison can match). Use
+<code>plaintext-password</code> (auto-hashed) or <code>ze passwd</code> (manual) instead.</p>
+<h2 id="notes-on-plaintext-lifetime">Notes on plaintext lifetime</h2>
+<p>While an interactive <code>ze config edit</code> session is open, the plaintext value
+of <code>plaintext-password</code> is held in-memory by the editor and persisted to a
+zefs draft blob (mode 0o600) by <code>SaveDraft</code>. The plaintext is converted to
+the bcrypt hash and the ephemeral leaf is removed at commit; the draft is
+deleted afterward. Plaintext never appears in the canonical config file
+nor in commit metadata, but does briefly live in the local <code>database/</code> store
+during the editing session.</p>
+<p>A config file you write yourself is the other path. Ze hashes it at load and leaves
+your file as you wrote it, so the plaintext stays on disk until you replace it. Refer
+to <a href="#passwords-in-a-config-file">Passwords in a config file</a>.</p>
+<p>bcrypt takes 72 bytes at most. The vendored library refuses a longer input with
+<code>ErrPasswordTooLong</code> and hashes nothing, so no path stores a hash that matches
+only a prefix. Every path reports the refusal as an error, and none of them warns
+and continues.</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What an oversize password does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze passwd</code></td>
+<td>Prints <code>error: password too long (&lt;n&gt; bytes; bcrypt limit is 72)</code> and exits 1</td>
+</tr>
+<tr>
+<td><code>ze config edit</code>, at commit</td>
+<td><code>hashPlaintextSibling</code> returns <code>&lt;leaf&gt;: password too long (&lt;n&gt; bytes; bcrypt limit is 72)</code>. The commit wraps it as <code>hash password: ...</code> and fails. The config file is not rewritten</td>
+</tr>
+<tr>
+<td><code>plaintext-password</code> in a config file</td>
+<td><code>LoadConfig</code> wraps the same error as <code>hash password: ...</code>. If the config stamp is newer than the binary, <code>RecoverConfig</code> tries a compatible rollback version first. Otherwise, if an earlier configuration has run on this router and validates, Ze runs that earlier configuration under <code>doctor-config-rescue</code>; it exits 1 only when none can run. A SIGHUP reload fails with <code>reload: parse config: hash password: ...</code> and the running configuration stays in place</td>
+</tr>
+</tbody>
+</table>
+<h2 id="things-that-do-not-work">Things that do NOT work</h2>
+<table>
+<thead>
+<tr>
+<th>Attempt</th>
+<th>Why it fails</th>
+<th>Use this instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze cli --user alice</code> from a non-TTY script with no <code>ZE_SSH_PASSWORD</code></td>
+<td>No password source, error message names the env var</td>
+<td>Set <code>ZE_SSH_PASSWORD</code> in CI</td>
+</tr>
+<tr>
+<td><code>--password</code> flag on <code>ze cli</code></td>
+<td>Not implemented -- passwords in argv leak to <code>ps</code> and shell history</td>
+<td>Env var or interactive prompt</td>
+</tr>
+<tr>
+<td>Passing a stored password hash as <code>ZE_SSH_PASSWORD</code> from another machine</td>
+<td>Ze accepts a hash only over <a href="#the-stored-hash-is-a-credential-only-over-a-local-connection">a local connection</a>, where it works for every local user</td>
+<td>Use the plaintext password</td>
+</tr>
+<tr>
+<td>Forgetting to add the user, then trying to log in as them</td>
+<td>Daemon authenticator has no entry, returns <code>SSH auth failure source=local</code></td>
+<td>Add user, reload config</td>
+</tr>
+</tbody>
+</table>
+<h2 id="reference">Reference</h2>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base user and authorization YANG</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/yang/ze-authz-conf.yang</code></span></span></td>
+</tr>
+<tr>
+<td>SSH listener and public-key augmentation YANG</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/ssh/yang/ze-ssh-conf.yang</code></span></span></td>
+</tr>
+<tr>
+<td>Public key matching</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/ssh/pubkey.go</code></span></span></td>
+</tr>
+<tr>
+<td>Commit-time hashing helper</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/config/password_hash.go</code></span></span></td>
+</tr>
+<tr>
+<td>Validator</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/cli/validator.go</code></span></span></td>
+</tr>
+<tr>
+<td>SSH server password handler</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/ssh/ssh.go</code></span></span></td>
+</tr>
+<tr>
+<td>Local authenticator</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/authz/auth.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service registry</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/config/loginservice/registry.go</code></span></span></td>
+</tr>
+<tr>
+<td>Login-service gate and refusal counter</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/aaa/login_profiles.go</code></span></span></td>
+</tr>
+<tr>
+<td>Client credential resolver</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/cli/sshclient/client.go</code></span></span></td>
+</tr>
+<tr>
+<td><code>ze passwd</code></td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/plugins/passwd/main.go</code></span></span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="./#ssh-public-key-authentication">
+                        <span class="page-sidebar-link-label">Set up SSH keys</span>
+                        <small>Add a key and connect with it.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../authorization/#defining-profiles">
+                        <span class="page-sidebar-link-label">Define access profiles</span>
+                        <small>Choose which commands a user may run.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../audit/">
+                        <span class="page-sidebar-link-label">Review audit records</span>
+                        <small>Find login failures and configuration changes.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-authentication">
+                        <span class="page-sidebar-link-label">Operator Authentication</span>
+                        <small>Manage local accounts and control which services each user can access.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-login-service-authorization">
+                        <span class="page-sidebar-link-label">Login-Service Authorization</span>
+                        <small>This status and test coverage apply to the whole feature.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-live-credential-revocation">
+                        <span class="page-sidebar-link-label">Live Credential Revocation</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-password-weakness-warning">
+                        <span class="page-sidebar-link-label">Password Weakness Warning</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

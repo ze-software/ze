@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Config Archive - Ze</title>
+        <meta name="description" content="Ze documentation: guide/config-archive.md" />
+        <meta property="og:title" content="Config Archive - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/config-archive.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Config Archive - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/config-archive.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/config-archive/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/config-archive/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="config-archive">Config Archive</h1>
+    <p>Ze archives configuration files to local or remote destinations. Archives can be triggered manually from the CLI, automatically on every editor commit, or on a schedule.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#fields">Fields</a></li>
+<li><a href="#location-schemes">Location Schemes</a></li>
+<li><a href="#validation">Validation</a></li>
+<li><a href="#triggers">Triggers</a></li>
+<li><a href="#filename-tokens">Filename Tokens</a></li>
+</ol></li>
+<li><a href="#system-identity">System Identity</a></li>
+<li><a href="#cli-usage">CLI Usage</a>
+<ol>
+<li><a href="#exit-codes">Exit Codes</a></li>
+</ol></li>
+<li><a href="#editor-integration">Editor Integration</a></li>
+<li><a href="#fan-out-behavior">Fan-Out Behavior</a></li>
+<li><a href="#pruning-old-archives">Pruning Old Archives</a></li>
+<li><a href="#change-detection">Change Detection</a></li>
+<li><a href="#examples">Examples</a>
+<ol>
+<li><a href="#local-backup-on-every-commit">Local backup on every commit</a></li>
+<li><a href="#daily-offsite-with-change-detection">Daily offsite with change detection</a></li>
+<li><a href="#authenticated-https-archive">Authenticated HTTPS archive</a></li>
+<li><a href="#multiple-destinations">Multiple destinations</a></li>
+<li><a href="#http-receiver">HTTP receiver</a></li>
+</ol></li>
+<li><a href="#facts">Facts</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="configuration">Configuration</h2>
+<p>Under <code>system</code>, define one <code>archive &lt;name&gt;</code> block per destination. Each destination has its own trigger, filename format and timeout.</p>
+<pre><code class="language-ze">system {
+    host router1;
+    domain dc1.example.com;
+
+    archive local-backup {
+        location file:///var/backups/ze;
+        trigger commit;
+    }
+
+    archive offsite {
+        location https://archive.example.com/configs;
+        source-address auto;
+        trigger daily;
+        on-change true;
+        timeout 10s;
+        filename "{host}-{date}-{time}";
+    }
+}
+</code></pre>
+<h3 id="fields">Fields</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>location</code></td>
+<td>string</td>
+<td>(required)</td>
+<td>Destination URL (<code>file://</code>, <code>https://</code>, or loopback <code>http://</code>; credentials are never placed in the URL)</td>
+</tr>
+<tr>
+<td><code>source-address</code></td>
+<td><code>auto</code> or IP address</td>
+<td>(required for HTTP(S))</td>
+<td>Outbound source address for <code>http://</code> and <code>https://</code> uploads. Not needed for <code>file://</code> destinations</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>string</td>
+<td>(none)</td>
+<td>Optional HTTP Basic username (1..255 characters; no colon or control characters, RFC 7617 Section 2). Stored, shown, and archived in clear; put a single secret in <code>password</code> instead. Ignored on <code>file://</code> destinations</td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td>string (<code>ze:sensitive</code>)</td>
+<td>(none)</td>
+<td>Optional HTTP Basic password or secret (1..4096 characters; no control characters, RFC 7617 Section 2; colons allowed). Stored <code>$9$</code>-encoded on disk, in <code>ze config fmt</code>, gNMI Get, and archived copies; masked as <code>/* SECRET-DATA */</code> in <code>ze config show</code>, <code>show config running</code>, and the web UI. Ignored on <code>file://</code> destinations</td>
+</tr>
+<tr>
+<td><code>trigger</code></td>
+<td>enum</td>
+<td><code>manual</code></td>
+<td>When to archive: <code>commit</code>, <code>manual</code>, <code>daily</code>, <code>hourly</code></td>
+</tr>
+<tr>
+<td><code>filename</code></td>
+<td>string</td>
+<td><code>{name}-{host}-{date}-{time}</code></td>
+<td>Filename format with token substitution</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>duration</td>
+<td><code>30s</code></td>
+<td>HTTP upload timeout, a positive Go duration such as <code>30s</code> or <code>2m</code></td>
+</tr>
+<tr>
+<td><code>on-change</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Time-based triggers only: skip if config is unchanged since last archive</td>
+</tr>
+</tbody>
+</table>
+<h3 id="location-schemes">Location Schemes</h3>
+<table>
+<thead>
+<tr>
+<th>Scheme</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>file:///path</code></td>
+<td>Writes to local filesystem atomically. Creates parent directories if needed. Files written with <code>0600</code> permissions.</td>
+</tr>
+<tr>
+<td><code>https://host/path</code></td>
+<td>HTTPS POST with <code>text/plain</code> content type. Filename sent in <code>X-Archive-Filename</code> header. Required for all remote HTTP archive servers.</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>http://127.0.0.1/path</code></span></span></td>
+<td>Plain HTTP POST accepted only for loopback hosts (<code>127.0.0.1</code>, <code>::1</code>, or <code>localhost</code>, with or without a port). Remote plain HTTP uploads are refused.</td>
+</tr>
+</tbody>
+</table>
+<p>Use absolute paths for <code>file://</code> locations. <code>file://./relative</code> does not work correctly in Go's URL parser. Never put credentials in <code>location</code> (<code>user:pass@</code> or <code>secret@</code> userinfo is refused); configure the <code>username</code> and <code>password</code> leaves instead.</p>
+<p>An HTTP or HTTPS upload follows no redirect, to the same host included. The
+upload carries the whole config with its reversible <code>$9$</code> secrets, so it goes
+only to the location the config names, never to one a server answers with.
+When the server answers a 3xx with a <code>Location</code>, the upload fails with an error
+that names the status and that <code>Location</code> (any userinfo redacted), and ends
+with the command that configures it:</p>
+<pre><code>archive offsite: the archive server at https://archive.example.com/configs answered HTTP 308, a redirect to https://backup.example.com/configs, and Ze did not follow it
+the upload carries the whole config with its reversible $9$ secrets, so Ze sends it only to the location you configured, never to one a server names
+fix: set system archive offsite location https://backup.example.com/configs
+</code></pre>
+<p>Run that command only when you trust the server the redirect names. <code>ze doctor</code>
+probes each valid HTTP or HTTPS location the same way (sending unauthenticated
+<code>HEAD</code> requests) and reports one that redirects as <code>doctor-archive-redirected</code>,
+with the same fix. Invalid archive entries are reported individually as
+<code>doctor-archive-invalid</code> without probing them, and HTTP(S) archive entries
+missing or using an unusable <code>source-address</code> are skipped without probing and
+reported under <code>doctor-service-not-started</code>, while valid sibling destinations
+continue to be probed.</p>
+<h3 id="validation">Validation</h3>
+<p><code>ze config validate</code>, editor commit, and reload check every archive entry
+strictly, so an entry the uploader cannot use safely never enters a newly
+committed configuration:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Refused when</th>
+<th>Example refusal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>location</code></td>
+<td>Its scheme is not <code>file</code>, <code>https</code> or <code>http</code>, or it has no scheme; an <code>https://</code> or <code>http://</code> URL has no host; the URL carries any userinfo (<code>user:pass@</code>, <code>:pass@</code>, <code>user:@</code>, <code>secret@</code>, or empty <code>@</code>); or an <code>http://</code> URL targets any host outside loopback (<code>127.0.0.1</code>, <code>::1</code>, <code>localhost</code>)</td>
+<td><code>archive location "https://&lt;redacted&gt;@archive.example.com/configs" carries a username and a password in the URL</code> / <code>archive location "http://archive.example.com/configs" uploads to archive.example.com over plain http</code></td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>Length is outside <code>1..255</code>, or it holds a colon (<code>:</code>) or a control character (<code>%x00-1F</code>, <code>%x7F</code>, or C1 <code>U+0080-U+009F</code>, RFC 7617 Section 2)</td>
+<td><code>archive username "backup:ops" holds a colon</code> / <code>archive username "back\tup" holds the control character U+0009</code></td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td>Length is outside <code>1..4096</code>, or it holds a control character (<code>%x00-1F</code>, <code>%x7F</code>, or C1 <code>U+0080-U+009F</code>, RFC 7617 Section 2); colons are allowed</td>
+<td><code>archive password holds a control character</code> (never echoes the password, its length, or character position)</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>It is not a Go duration, or it is not above zero</td>
+<td><code>archive timeout "5 minutes" is not a Go duration; write a number and a unit, such as 30s or 2m</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each refusal names the entry and ends with the exact fix or accepted forms. A
+refused <code>location</code> redacts all userinfo (including bare secrets), and a refused
+<code>password</code> never prints the password value. An entry with no <code>timeout</code> uses
+<code>30s</code>; an invalid <code>timeout</code> is refused rather than replaced by <code>30s</code>.</p>
+<p>At daemon startup (<code>ze start</code>), <code>system/archive[*]</code> is registered as a
+start-time service block so an invalid legacy archive entry (for example, a
+remote plain <code>http://</code> or userinfo <code>location</code> already on disk before an
+upgrade) never blocks boot or networking. Ze isolates that entry individually
+under <code>doctor-service-not-started</code>, reports its name and fix in the log and
+<code>ze doctor</code>, keeps healthy sibling archive destinations running against the
+accepted running configuration (with the excluded block omitted and named in
+diagnostics), and leaves the original file or stored input untouched for repair.
+<code>ze config validate</code>, commit, and reload still refuse the invalid entry until
+corrected.</p>
+<h3 id="triggers">Triggers</h3>
+<table>
+<thead>
+<tr>
+<th>Trigger</th>
+<th>When it fires</th>
+<th>Fires on boot</th>
+<th>Respects <code>on-change</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>commit</code></td>
+<td>After every editor commit</td>
+<td>No</td>
+<td>No (always archives)</td>
+</tr>
+<tr>
+<td><code>manual</code></td>
+<td><code>ze config archive &lt;name&gt;</code> CLI command</td>
+<td>No</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>daily</code></td>
+<td>Every 24 hours from daemon start</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>hourly</code></td>
+<td>Every hour from daemon start</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table>
+<p>Time-based triggers (<code>daily</code>, <code>hourly</code>) always fire once on daemon boot regardless of <code>on-change</code>, establishing a baseline. Subsequent ticks respect the <code>on-change</code> flag.</p>
+<p>Shutdown and reload cancel future scheduled runs, then wait for the current
+configuration read or archive to finish before releasing or replacing its
+store. An upload already running retains its configured archive timeout.</p>
+<p>A scheduled archive has no command to answer, so its failure is reported in two
+places: a warning in the log, and an error event in <code>ze show errors</code> that the
+recent-events row of <code>ze show doctor</code> also lists. Both carry the code
+<code>doctor-archive-scheduled-failed</code>, the archive block (or <code>config</code> when the
+config file could not be read), the error, and the command that fixes it:
+<code>ze config validate &lt;file&gt;</code> for a config that could not be read or parsed, and
+<code>ze config archive &lt;name&gt;</code> for a copy that could not be written or old copies
+that could not be removed. The next scheduled run tries again.</p>
+<h3 id="filename-tokens">Filename Tokens</h3>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Value</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{name}</code></td>
+<td>Config file basename without extension</td>
+<td><code>router</code></td>
+</tr>
+<tr>
+<td><code>{host}</code></td>
+<td><code>system.host</code> value</td>
+<td><code>router1</code></td>
+</tr>
+<tr>
+<td><code>{domain}</code></td>
+<td><code>system.domain</code> value</td>
+<td><code>dc1.example.com</code></td>
+</tr>
+<tr>
+<td><code>{date}</code></td>
+<td>Date as <code>YYYYMMDD</code></td>
+<td><code>20260329</code></td>
+</tr>
+<tr>
+<td><code>{time}</code></td>
+<td>Time as <code>HHMMSS</code></td>
+<td><code>143045</code></td>
+</tr>
+<tr>
+<td><code>{archive}</code></td>
+<td>Archive block name</td>
+<td><code>local-backup</code></td>
+</tr>
+</tbody>
+</table>
+<p>The <code>.conf</code> extension is always appended. With the default format <code>{name}-{host}-{date}-{time}</code>, a file named <code>router.conf</code> on host <code>router1</code> produces <code>router-router1-20260329-143045.conf</code>.</p>
+<h2 id="system-identity">System Identity</h2>
+<p>The <code>system</code> block provides hostname and domain values used in archive filenames and elsewhere.</p>
+<pre><code class="language-ze">system {
+    host router1;
+    domain dc1.example.com;
+}
+</code></pre>
+<p>Both <code>host</code> and <code>domain</code> support <code>$ENV</code> variable expansion. If the value starts with <code>$</code>, the remainder is looked up as an OS environment variable:</p>
+<pre><code class="language-ze">system {
+    host $HOSTNAME;
+    domain $DOMAIN;
+}
+</code></pre>
+<p>If the environment variable is empty or unset, the literal string is kept (e.g., <code>$HOSTNAME</code> stays as-is). When <code>host</code> is not configured, it defaults to the machine's host name (<code>os.Hostname()</code>), or <code>unknown</code> when that cannot be read.</p>
+<h2 id="cli-usage">CLI Usage</h2>
+<p>Trigger a manual archive on the running daemon by destination name:</p>
+<pre><code class="language-bash">ze config archive &lt;name&gt;
+</code></pre>
+<p>Use the name of an <code>archive</code> block in the daemon's active <code>system</code>
+configuration, such as <code>local-backup</code> in the example above. The CLI sends <code>request config archive &lt;name&gt;</code> to
+the running daemon over SSH; the daemon selects the backup source itself:</p>
+<ul>
+<li><strong>Stored configuration start:</strong> reads the active stored configuration version.</li>
+<li><strong>Explicit-file start (<code>ze -f &lt;file&gt;</code>):</strong> reads that selected file.</li>
+<li><strong>Upgrade boot with an excluded archive block:</strong> archives the immutable
+accepted running configuration snapshot (omitting the excluded block) and
+reports the omitted archive block name in the command answer. A subsequent
+clean reload returns archiving to the daemon's selected source.</li>
+<li><strong>Stdin start (<code>-</code>):</strong> refused, because a stdin start has no rereadable
+source.</li>
+</ul>
+<pre><code class="language-bash">ze config archive local-backup
+ze config archive offsite
+</code></pre>
+<p>The command takes the destination name alone. A config file named after it is
+refused before the daemon is asked, exit code 2, because the daemon archives
+the source it selected above and would ignore the file.</p>
+<p>If the named block does not exist, the command prints the available valid
+archive names and exits with a non-zero status. If the named block is invalid or
+was excluded at startup, the command reports its redacted validation error.</p>
+<h3 id="exit-codes">Exit Codes</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Archive succeeded</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Error (missing arguments, daemon unreachable, block not found or invalid, unavailable source, upload failure)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="editor-integration">Editor Integration</h2>
+<p>When the editor starts, it reads archive blocks from the config. Blocks with <code>trigger commit</code> are wired into the editor's commit path. After every successful <code>commit</code>, the editor archives the current config content to all <code>trigger commit</code> destinations.</p>
+<p>Archive errors during commit are non-fatal. The commit succeeds and the editor reports the number of archive failures in the status line. Other trigger types (<code>manual</code>, <code>daily</code>, <code>hourly</code>) are not fired by the editor.</p>
+<p>Archive locations are read from the config at editor startup. Adding an <code>archive</code> block during an editing session requires restarting the editor for it to take effect.</p>
+<h2 id="fan-out-behavior">Fan-Out Behavior</h2>
+<p>All configured destinations are attempted regardless of individual failures. Errors are collected per destination. A failure uploading to one location does not prevent archiving to other locations.</p>
+<h2 id="pruning-old-archives">Pruning Old Archives</h2>
+<p><code>commit-revisions</code> caps the number of archive files a <code>file://</code> location keeps.
+It is a <code>system</code> leaf, so one value applies to every archive block.</p>
+<pre><code class="language-ze">system {
+    host router1;
+    commit-revisions 20;
+    archive local {
+        location file:///var/backups/ze;
+        trigger commit;
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Range</td>
+<td>0 to 1000. The default is 0, which keeps every file</td>
+</tr>
+<tr>
+<td>When</td>
+<td>After each successful write by an archive block: an editor commit, <code>ze config archive &lt;name&gt;</code>, and each <code>daily</code> or <code>hourly</code> archive, the boot archive included</td>
+</tr>
+<tr>
+<td>What counts</td>
+<td>The files in the block's <code>file://</code> directory whose whole name matches the block's filename format plus <code>.conf</code>: <code>{date}</code> as 8 digits, <code>{time}</code> as 6 digits, every other token as its value. Subdirectories and files of another name are not counted. A copy lands in a subdirectory, and is never counted, when the format or a token value holds <code>/</code></td>
+</tr>
+<tr>
+<td>What goes</td>
+<td>The files with the oldest modification time, until the count is down to the cap. Files with the same time go in name order</td>
+</tr>
+<tr>
+<td>Failure</td>
+<td>A filename format, host, domain, block name or config file name that is not valid UTF-8, a directory that cannot be read, and a file that cannot be removed are each reported: as an error of the archive block for an editor commit and <code>ze config archive &lt;name&gt;</code>, and, for a scheduled archive, as a warning in the log and an event in <code>ze show errors</code>, both under <code>doctor-archive-scheduled-failed</code>. The copy just written stays</td>
+</tr>
+<tr>
+<td>HTTP</td>
+<td>An <code>http://</code> or <code>https://</code> location is never pruned. The receiving server decides what to keep</td>
+</tr>
+</tbody>
+</table>
+<p>Two blocks that write to the same directory with the same filename format share
+one count. Put <code>{archive}</code> in the format to give each block its own count.</p>
+<p>A format that starts with <code>{date}</code> or <code>{time}</code> is matched the same way, so a
+<code>.conf</code> file whose name differs from the format is never counted or removed. A
+file you name in the same shape, such as <code>20260101.conf</code> beside the format
+<code>{date}</code>, counts as one of the block's copies and can be removed.</p>
+<h2 id="change-detection">Change Detection</h2>
+<p>For time-based triggers with <code>on-change true</code>, ze tracks config changes using SHA-256 hashes in memory. Each named archive block has its own hash. The first check after daemon start always reports "changed" (no baseline yet), so the boot archive fires unconditionally. Subsequent checks compare the current config hash against the last successfully archived hash and skip the archive if unchanged; a failed delivery does not update the baseline so the next run retries.</p>
+<p>The tracker resets on daemon restart since hashes are in-memory only.</p>
+<h2 id="examples">Examples</h2>
+<h3 id="local-backup-on-every-commit">Local backup on every commit</h3>
+<pre><code class="language-ze">system {
+    host $HOSTNAME;
+    archive local {
+        location file:///var/backups/ze;
+        trigger commit;
+    }
+}
+</code></pre>
+<p>Every editor <code>commit</code> writes a timestamped copy to <code>/var/backups/ze/</code>.</p>
+<h3 id="daily-offsite-with-change-detection">Daily offsite with change detection</h3>
+<pre><code class="language-ze">system {
+    host router1;
+    domain dc1.example.com;
+    archive offsite {
+        location https://archive.example.com/upload;
+        source-address auto;
+        trigger daily;
+        on-change true;
+        timeout 10s;
+        filename "{host}-{domain}-{date}";
+    }
+}
+</code></pre>
+<p>On daemon boot, archives immediately. Every 24 hours, archives again only if the config has changed. Filename: <code>router1-dc1.example.com-20260329.conf</code>.</p>
+<h3 id="authenticated-https-archive">Authenticated HTTPS archive</h3>
+<pre><code class="language-ze">system {
+    host router1;
+    archive offsite {
+        location "https://archive.example.com/configs";
+        source-address auto;
+        username "backup";
+        password "s3cret";
+        trigger commit;
+    }
+}
+</code></pre>
+<p><code>ze config show</code>, <code>show config running</code>, and the web UI mask <code>password</code> as
+<code>/* SECRET-DATA */</code> while showing <code>username</code> in clear. <code>ze config fmt</code>,
+gNMI Get, and every archived copy encode <code>password</code> in
+<code>$9$</code> form so plaintext passwords are never written to disk or sent in archive
+bodies. When uploading to <code>https://archive.example.com/configs</code>, Ze sends the
+decoded credentials in the <code>Authorization: Basic</code> header without following any
+redirect.</p>
+<h3 id="multiple-destinations">Multiple destinations</h3>
+<pre><code class="language-ze">system {
+    host edge-01;
+    archive local {
+        location file:///var/backups/ze;
+        trigger commit;
+    }
+    archive central {
+        location https://hub.example.com/configs;
+        source-address auto;
+        trigger hourly;
+        on-change true;
+    }
+}
+</code></pre>
+<p>Local backup on every commit. Central server receives a copy hourly (skipped if unchanged). Manual archive to either destination via <code>ze config archive local</code> or <code>ze config archive central</code>.</p>
+<h3 id="http-receiver">HTTP receiver</h3>
+<p>The HTTP endpoint receives a POST with:</p>
+<table>
+<thead>
+<tr>
+<th>Header</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Content-Type</code></td>
+<td><code>text/plain</code></td>
+</tr>
+<tr>
+<td><code>X-Archive-Filename</code></td>
+<td>Generated filename (e.g., <code>edge-01-router1-20260329-143045.conf</code>)</td>
+</tr>
+<tr>
+<td><code>Authorization</code></td>
+<td><code>Basic &lt;base64(username:password)&gt;</code> when <code>username</code> or <code>password</code> is set; omitted when both are absent</td>
+</tr>
+</tbody>
+</table>
+<p>The body is a restorable, secret-aware serialization of the configuration in its
+source format (hierarchical, <code>set</code>, or <code>set</code> with metadata), preserving comments
+and session metadata while encoding every <code>ze:sensitive</code> leaf in <code>$9$</code> form.
+When a source file contains a plaintext password, the delivered bytes therefore
+differ from the raw file because Ze encodes the secret before writing local
+<code>file://</code> copies, uploading over HTTP(S), or emitting <code>config:archive</code> bus
+events; all three receive the exact same restorable payload. If Ze started with
+an excluded invalid archive block, every healthy destination receives the
+accepted running configuration with that excluded block omitted.</p>
+<p>Any HTTP 2xx response is treated as success. A 3xx redirect is a failure, never
+followed (see "Location Schemes"), so neither the config body nor the
+<code>Authorization</code> header ever leaves the configured URL.</p>
+<h2 id="facts">Facts</h2>
+<p>What the libraries and the other implementations the archive design rests on
+do, read at the versions named.</p>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go's HTTP client sends the userinfo of a request URL as HTTP Basic authentication: when <code>req.URL.User</code> is set and the request has no <code>Authorization</code> header, <code>send</code> sets <code>Authorization: Basic</code> from the URL's username and password. An archive <code>location</code> with userinfo therefore puts its credentials on the wire as a Basic header, and a header set with <code>Request.SetBasicAuth</code> takes precedence over the URL.</td>
+<td>Go 1.27.4 (the <code>go</code> directive of <code>go.mod</code>) <code>src/net/http/client.go</code> <code>send</code> and <code>basicAuth</code></td>
+<td>verified: read the <code>req.URL.User</code> branch of <code>send</code> and <code>basicAuth</code> in the go1.27.4 toolchain source</td>
+<td>2026-11-29</td>
+</tr>
+<tr>
+<td>VyOS T6304 (vyos-1x commit <code>575f265da</code>, 2026-09-25) replaces the free-form <code>commit-archive location &lt;url&gt;</code> with a named location per destination that selects one protocol, and nests the credentials in an <code>authentication</code> node under it, with <code>username</code> and <code>password</code> leaves as its children: they are not flat leaves of the location. The commit verify requires <code>username</code> whenever <code>authentication</code> is present, except for <code>ftp</code> and <code>ftps</code>, and leaves <code>password</code> optional. Its <code>username</code> constraint is <code>[[:ascii:]]{1,128}</code>, which refuses no colon and no control character.</td>
+<td>vyos-1x <code>575f265da</code> <code>interface-definitions/include/config-management/remote-auth.xml.i</code>, <code>interface-definitions/include/generic-username.xml.i</code>, <code>src/conf_mode/system_config-management.py</code></td>
+<td>verified: read the three files at <code>575f265da</code></td>
+<td>2026-11-29</td>
+</tr>
+<tr>
+<td>From Go 1.27, <code>crypto/x509</code> on macOS honours <code>SSL_CERT_FILE</code> and <code>SSL_CERT_DIR</code>: when either is set, <code>loadSystemRoots</code> loads the roots from disk and the platform verifier is not used, unless <code>GODEBUG=x509sslcertoverrideplatform=0</code> restores the old behavior. Before Go 1.27 macOS ignored both variables. Ze's <code>go.mod</code> declares <code>go 1.27.4</code> and sets no <code>godebug</code>, so a test CA named by <code>SSL_CERT_FILE</code> is trusted on macOS as on Linux.</td>
+<td>Go 1.27.4 <code>src/crypto/x509/root.go</code> <code>loadSystemRoots</code>, <code>src/crypto/x509/cert_pool.go</code> <code>SystemCertPool</code> doc comment ("This changed in Go 1.27"), <code>src/crypto/x509/root_darwin.go</code></td>
+<td>verified: read <code>loadSystemRoots</code> and the <code>SystemCertPool</code> comment in the go1.27.4 toolchain source; not run on a macOS host</td>
+<td>2026-11-29</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../config-editor/#rollback">
+                        <span class="page-sidebar-link-label">Roll back a change</span>
+                        <small>Return to a previous configuration.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../operations/#offline-data-access">
+                        <span class="page-sidebar-link-label">Back up the store</span>
+                        <small>Choose a configuration restore or a full recovery.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../lifecycle/">
+                        <span class="page-sidebar-link-label">Plan a recovery</span>
+                        <small>Follow the recovery order for the running system.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-archive">
+                        <span class="page-sidebar-link-label">Configuration Archives</span>
+                        <small>Keep a history of committed configurations outside the live store.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-archive-pruning">
+                        <span class="page-sidebar-link-label">Archive Pruning</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

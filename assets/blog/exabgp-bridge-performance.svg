@@ -53,15 +53,15 @@
     <text x="215" y="78" text-anchor="middle" class="mono" fill="#5b2ec2">14 65000 65001 42</text>
 
     <rect x="336" y="52" width="322" height="40" rx="10" fill="#e1f8f2" stroke="#13a688" stroke-width="2"/>
-    <text x="497" y="78" text-anchor="middle" class="mono" fill="#0a6d59">8:10.0.0.1 8:10.0.0.2 7:1.1.1.1</text>
+    <text x="497" y="78" text-anchor="middle" class="mono" fill="#0a6d59">10.0.0.1 10.0.0.2 1.1.1.1 -</text>
 
     <rect x="670" y="52" width="326" height="40" rx="10" fill="#fff5d8" stroke="#c97d00" stroke-width="2"/>
-    <text x="833" y="78" text-anchor="middle" class="mono" fill="#8c5400">36:AAAbQAEBAAJAAgAEAA...</text>
+    <text x="833" y="78" text-anchor="middle" class="mono" fill="#8c5400">40:AAAAFEABAQBAAgYCAQ...</text>
 
     <text x="59" y="118" text-anchor="middle" class="tag" fill="#0069b4">4B WORD</text>
     <text x="215" y="118" text-anchor="middle" class="tag" fill="#6b3cd6">FUSED UINTS · 3.2 NS</text>
-    <text x="497" y="118" text-anchor="middle" class="tag" fill="#0a7d66">NETSTRING LENGTH-SLICED</text>
-    <text x="833" y="118" text-anchor="middle" class="tag" fill="#9c5e00">RAW BASE64 WIRE BODY</text>
+    <text x="497" y="118" text-anchor="middle" class="tag" fill="#0a7d66">SPACE-DELIMITED TOKENS</text>
+    <text x="833" y="118" text-anchor="middle" class="tag" fill="#9c5e00">LENGTH-PREFIXED BASE64 BODY</text>
   </g>
 
   <g transform="translate(90 362)">

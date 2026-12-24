@@ -1,0 +1,2984 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Plugin Protocol - Ze</title>
+        <meta name="description" content="Ze documentation: plugin-development/protocol.md" />
+        <meta property="og:title" content="Plugin Protocol - Ze" />
+        <meta property="og:description" content="Ze documentation: plugin-development/protocol.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Plugin Protocol - Ze" />
+        <meta name="twitter:description" content="Ze documentation: plugin-development/protocol.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/developers/plugins/protocol/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/developers/plugins/protocol/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Documentation</span>
+    <h1 id="plugin-protocol">Plugin Protocol</h1>
+    <p>Ze plugins communicate with the engine via newline-framed YANG RPCs over a single
+bidirectional connection. Internal plugins use <code>net.Pipe()</code> for startup; external
+plugins connect back via TLS.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#wire-format">Wire Format</a></li>
+<li><a href="#protocol-stages">Protocol Stages</a>
+<ol>
+<li><a href="#stage-1-registration-plugin-to-engine">Stage 1: Registration (Plugin to Engine)</a></li>
+<li><a href="#stage-2-config-engine-to-plugin">Stage 2: Config (Engine to Plugin)</a></li>
+<li><a href="#stage-3-capabilities-plugin-to-engine">Stage 3: Capabilities (Plugin to Engine)</a></li>
+<li><a href="#stage-4-registry-engine-to-plugin">Stage 4: Registry (Engine to Plugin)</a></li>
+<li><a href="#stage-5-ready-plugin-to-engine">Stage 5: Ready (Plugin to Engine)</a></li>
+</ol></li>
+<li><a href="#query-mode-answering-without-starting">Query Mode: Answering Without Starting</a>
+<ol>
+<li><a href="#what-you-call">What you call</a></li>
+<li><a href="#what-the-sdk-guarantees">What the SDK guarantees</a></li>
+<li><a href="#what-it-does-not-guarantee">What it does not guarantee</a></li>
+<li><a href="#write-the-declaration-line-alone">Write the declaration line alone</a></li>
+</ol></li>
+<li><a href="#runtime-callbacks-engine-to-plugin">Runtime Callbacks (Engine to Plugin)</a>
+<ol>
+<li><a href="#the-filter-update-batch">The filter-update batch</a></li>
+<li><a href="#the-route-fields-of-filter-update">The Route Fields of filter-update</a></li>
+<li><a href="#the-sets-of-a-filter-update-answer">The Sets of a filter-update answer</a></li>
+<li><a href="#filter-run-occasions">Filter Run Occasions</a></li>
+</ol></li>
+<li><a href="#runtime-rpcs-plugin-to-engine">Runtime RPCs (Plugin to Engine)</a>
+<ol>
+<li><a href="#batch-validation-decisions">Batch validation decisions</a></li>
+<li><a href="#applied-event-completion">Applied event completion</a></li>
+<li><a href="#selected-output-receipts">Selected output receipts</a></li>
+<li><a href="#system-routing-views">System routing views</a></li>
+<li><a href="#owned-interface-devices-and-firewall-tables">Owned interface devices and firewall tables</a></li>
+<li><a href="#interactive-command-sessions">Interactive command sessions</a></li>
+</ol></li>
+<li><a href="#message-flow-example">Message Flow Example</a></li>
+<li><a href="#error-handling">Error Handling</a></li>
+<li><a href="#batched-event-delivery">Batched Event Delivery</a>
+<ol>
+<li><a href="#the-routing-table-of-a-redistributed-route">The routing table of a redistributed route</a></li>
+<li><a href="#original-accepted-redistribution-records">Original accepted redistribution records</a></li>
+<li><a href="#scoped-origin-intake">Scoped origin intake</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<p>All messages use newline-delimited framing with the wire format <code>#&lt;id&gt; &lt;verb&gt; [&lt;json&gt;]\n</code>.</p>
+<h2 id="wire-format">Wire Format</h2>
+<p>Every message is a single newline-terminated line:</p>
+<table>
+<thead>
+<tr>
+<th>Message type</th>
+<th>Format</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Request</td>
+<td><code>#&lt;id&gt; &lt;method&gt; [&lt;json-params&gt;]\n</code></td>
+</tr>
+<tr>
+<td>Success response</td>
+<td><code>#&lt;id&gt; ok [&lt;json-result&gt;]\n</code></td>
+</tr>
+<tr>
+<td>Error response</td>
+<td><code>#&lt;id&gt; error [&lt;json-error&gt;]\n</code></td>
+</tr>
+<tr>
+<td>Record answer</td>
+<td><code>#&lt;id&gt; &lt;kind&gt; &lt;positional fields&gt;\n</code>: a head, one line for each record, and a terminator</td>
+</tr>
+</tbody>
+</table>
+<p>The record answer applies to three methods. It replaces the single success line
+with a head, zero or more records, and a terminator. Every other method keeps
+the three forms above.</p>
+<p>An answer line carries no verb and no key name. The field after the id is a
+three-byte word saying what the line IS:</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>The line is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>top</code></td>
+<td>the head, which opens the answer</td>
+</tr>
+<tr>
+<td><code>row</code></td>
+<td>one record the command produced</td>
+</tr>
+<tr>
+<td><code>bad</code></td>
+<td>one record it rejected. The walk goes on</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td>the terminator, which ends the answer</td>
+</tr>
+<tr>
+<td><code>wrn</code></td>
+<td>the terminator of a command that completed and states a warning</td>
+</tr>
+<tr>
+<td><code>sum</code></td>
+<td>the terminator of a streamed answer that states scalars beside its rows, such as a count of them</td>
+</tr>
+<tr>
+<td><code>nay</code></td>
+<td>the whole answer to a command text naming no command</td>
+</tr>
+</tbody>
+</table>
+<p>The head carries a second three-byte word saying how the records read:</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>The records are</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doc</code></td>
+<td>one document. The whole answer is that one value</td>
+</tr>
+<tr>
+<td><code>map</code></td>
+<td>one map of names to values for each record</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>one positional row for each record, read against the column names</td>
+</tr>
+</tbody>
+</table>
+<p>Every field after those is positional and takes one of two shapes. A NUMBER is
+decimal digits closed by a space or by the end of the line. A TEXT is decimal
+digits, a colon, then that many BYTES. <strong>The count is a BYTE count, never a count
+of characters.</strong> A text of zero bytes is written <code>0:</code>, so a line's field count
+never varies:</p>
+<pre><code>#43 top doc 0: 0:
+|   |   |   |  |
+|   |   |   |  +----- column names, 0 BYTES, so the records are not positional
+|   |   |   +-------- envelope name, 0 BYTES, so the document carries its own
+|   |   +------------ item type doc: the whole answer is one document
+|   +---------------- kind top: the head, always the first line
++-------------------- correlation id 43, echoed from the request
+
+#43 row 26:{"running":true,"peers":1}
+|   |   |  |
+|   |   |  +----- those 26 bytes, the handler's value byte for byte
+|   |   +-------- 26, the payload's BYTE count, then its colon
+|   +------------ kind row: one record the command produced
++---------------- correlation id 43
+
+#43 end 1 0 0:
+|   |   | | |
+|   |   | | +----- message, 0 BYTES, so the command stated none
+|   |   | +------- 0 rows rejected
+|   |   +--------- 1 record produced
+|   +------------- kind end: the terminator, always the last line
++----------------- correlation id 43
+</code></pre>
+<p>Neither the head nor the terminator states an outcome. The verdict is DERIVED
+from what the terminator carries:</p>
+<table>
+<thead>
+<tr>
+<th>The terminator</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no rejected row and no message</td>
+<td><code>done</code></td>
+</tr>
+<tr>
+<td><code>wrn</code>, no rejected row and no message</td>
+<td><code>warning</code></td>
+</tr>
+<tr>
+<td>records and rejected rows, no message</td>
+<td><code>partial</code></td>
+</tr>
+<tr>
+<td>a message over no record</td>
+<td><code>error</code></td>
+</tr>
+<tr>
+<td>a message over records</td>
+<td><code>aborted</code></td>
+</tr>
+<tr>
+<td>no terminator at all</td>
+<td><code>truncated</code></td>
+</tr>
+</tbody>
+</table>
+<p>When the engine cannot build the answer to a <code>dispatch-command</code>, for example
+because the command's payload is not a JSON object or array, it still writes a
+head and a terminator whose message names the reason. Your plugin reads
+<code>error</code> with that message rather than waiting for its timeout.</p>
+<p><a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/ipc_protocol.md" target="_blank" rel="noopener">ipc_protocol.md</a>, "Answer Protocol",
+carries the same grammar with the buffering threshold and the failure cases
+beside it.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>The plugin</th>
+<th>The engine</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dispatch-command</code></td>
+<td>reads the answer</td>
+<td>writes it</td>
+</tr>
+<tr>
+<td><code>dispatch-command-args</code></td>
+<td>reads the answer</td>
+<td>writes it</td>
+</tr>
+<tr>
+<td><code>execute-command</code></td>
+<td>writes the answer</td>
+<td>reads it</td>
+</tr>
+</tbody>
+</table>
+<p>One encoding covers both columns, on every connection. Nothing is declared and
+nothing is negotiated, so a plugin author sets no field and reaches no option.</p>
+<p>A plugin READS an engine answer in one of two ways, and both read the same
+frame. <code>Plugin.DispatchCommandAnswer</code> yields each row as it arrives, which is
+what bounds the memory of a walk over a large table. <code>Plugin.DispatchCommand</code>
+and <code>Plugin.DispatchCommandArgs</code> collapse the same answer into the one document
+a caller that wants the whole payload reads.</p>
+<p>A plugin WRITES its own answer to <code>execute-command</code>, and the frame is the same
+whatever the payload is. A handler that returns a <code>plugin.Records</code> writes one
+line for each row of the walk. A handler that returns a built value writes that
+value as the one record of a <code>doc</code> answer, byte for byte.</p>
+<ul>
+<li><code>&lt;id&gt;</code> is a monotonically increasing uint64 correlation ID</li>
+<li><code>&lt;method&gt;</code> uses YANG-style <code>&lt;module&gt;:&lt;rpc-name&gt;</code> naming (e.g., <code>ze-plugin-engine:declare-registration</code>)</li>
+<li>JSON payloads are optional (omitted when empty or null)</li>
+<li>Responses use <code>ok</code> or <code>error</code> as the verb; requests use the method name</li>
+</ul>
+<p><strong>Routing:</strong> <code>MuxConn</code> multiplexes a single connection for concurrent RPCs. A background
+reader goroutine routes incoming lines by verb: <code>ok</code>/<code>error</code> responses go to the waiting
+<code>CallRPC</code> caller by <code>#&lt;id&gt;</code>, while method-name requests go to the <code>Requests()</code> channel.</p>
+<p><strong>Examples:</strong></p>
+<pre><code># Plugin sends declare-registration (Stage 1)
+#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}]}
+
+# Engine answers the protocol version both sides speak
+#1 ok {"protocol-version":1,"plugin-name":"flow-export"}
+
+# Engine sends configure to plugin (Stage 2)
+#1 ze-plugin-callback:configure {"sections":[{"root":"bgp","data":"{...}"}]}
+
+# Plugin responds OK
+#1 ok
+
+# Engine sends event at runtime
+#42 ze-plugin-callback:deliver-event {"event":"{\"type\":\"state\",...}"}
+
+# Plugin responds OK
+#42 ok
+
+# Error response with payload
+#5 error {"code":"error","message":"unknown family: ipv4/unknown"}
+</code></pre>
+<h2 id="protocol-stages">Protocol Stages</h2>
+<p>The SDK handles the 5-stage startup protocol automatically via <code>Plugin.Run()</code>.</p>
+<h3 id="stage-1-registration-plugin-to-engine">Stage 1: Registration (Plugin to Engine)</h3>
+<p>Plugin sends <code>ze-plugin-engine:declare-registration</code> with a <code>DeclareRegistrationInput</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>protocol-version</code></td>
+<td><code>int</code></td>
+<td>REQUIRED. The highest plugin protocol version the plugin speaks (this engine speaks <code>1</code>)</td>
+</tr>
+<tr>
+<td><code>exit-confirms-cleanup</code></td>
+<td><code>bool</code></td>
+<td>Declare only when exit zero confirms release of this original engine's native resources. The daemon reserves protected warning capacity at accepted Stage 1, before <code>OnStarted</code>.</td>
+</tr>
+<tr>
+<td><code>families</code></td>
+<td><code>[]FamilyDecl</code></td>
+<td>Address families the plugin handles (name, mode, AFI, and SAFI)</td>
+</tr>
+<tr>
+<td><code>commands</code></td>
+<td><code>[]CommandDecl</code></td>
+<td>Commands the plugin provides</td>
+</tr>
+<tr>
+<td><code>dependencies</code></td>
+<td><code>[]string</code></td>
+<td>Plugin names that must also be loaded</td>
+</tr>
+<tr>
+<td><code>optional-dependencies</code></td>
+<td><code>[]string</code></td>
+<td>Plugins this one starts after when both run. It loads nothing</td>
+</tr>
+<tr>
+<td><code>start-after</code></td>
+<td><code>[]string</code></td>
+<td>Plugins this one starts after when both run, as an ordering edge alone. It loads nothing</td>
+</tr>
+<tr>
+<td><code>wants-config</code></td>
+<td><code>[]string</code></td>
+<td>Config roots the plugin wants to receive. <code>network/instance/*/&lt;block&gt;</code> asks for that block in each network instance</td>
+</tr>
+<tr>
+<td><code>config-operations</code></td>
+<td><code>[]ConfigOperationDecl</code></td>
+<td>Config operation callbacks the plugin supports, and the operation labels it emits for each root. The labels are the plugin's own: the engine keeps no list of them</td>
+</tr>
+<tr>
+<td><code>config-completion</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers <code>config-complete</code>, the acknowledged cleanup after a whole reload was published or restored. The Go SDK sets it from <code>OnConfigComplete</code></td>
+</tr>
+<tr>
+<td><code>source-policy-owner</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin retains source state, declared apart from <code>source-policy</code></td>
+</tr>
+<tr>
+<td><code>source-policy</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers the acknowledged source-policy lifecycle callbacks</td>
+</tr>
+<tr>
+<td><code>origin-intake</code></td>
+<td><code>bool</code></td>
+<td>Declares the scoped-origin mutation callback and joined cancellation. The SDK derives this flag from <code>OnOriginIntake</code>.</td>
+</tr>
+<tr>
+<td><code>current-selection</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers the desired-selection snapshot callback</td>
+</tr>
+<tr>
+<td><code>current-export-offer</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers <code>ze-plugin-callback:current-export-offer</code> on its original connection for renewed export authority after a cut gap. The Go SDK sets it from <code>OnCurrentExportOffer</code>; it grants no peer send permission</td>
+</tr>
+<tr>
+<td><code>origin-admission-lookup</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers read-only original accepted-record lookup</td>
+</tr>
+<tr>
+<td><code>event-settlement</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin acknowledges when its asynchronous work on an event is complete</td>
+</tr>
+<tr>
+<td><code>verify-budget</code></td>
+<td><code>int</code></td>
+<td>Estimated verify time in seconds (<code>0</code> means trivial)</td>
+</tr>
+<tr>
+<td><code>apply-budget</code></td>
+<td><code>int</code></td>
+<td>Estimated apply time in seconds (<code>0</code> means trivial)</td>
+</tr>
+<tr>
+<td><code>schemas</code></td>
+<td><code>[]SchemaDecl</code></td>
+<td>The YANG modules the plugin brings, one entry for each module: a config module, a <code>-cmd</code> command module, an <code>-api</code> rpc module. Ze joins an external plugin's modules when it starts (<code>schema.md</code>)</td>
+</tr>
+<tr>
+<td><code>wants-validate-open</code></td>
+<td><code>bool</code></td>
+<td>Whether plugin wants OPEN validation callbacks</td>
+</tr>
+<tr>
+<td><code>cache-consumer</code></td>
+<td><code>bool</code></td>
+<td>Whether plugin consumes cached events</td>
+</tr>
+<tr>
+<td><code>cache-consumer-unordered</code></td>
+<td><code>bool</code></td>
+<td>Whether unordered cache delivery is acceptable</td>
+</tr>
+<tr>
+<td><code>filters</code></td>
+<td><code>[]FilterDecl</code></td>
+<td>Named route filters the plugin provides: each a <code>name</code> or a <code>name-pattern</code>, and the route fields it <code>reads</code> (<code>raw</code> for the UPDATE body) and <code>sets</code>, and whether an export filter also runs on two extra occasions, <code>readvertise</code> and <code>judges-final</code> ("Filter Run Occasions"); Stage 1 and config load judge them (<code>docs/architecture/api/process-protocol.md</code>, "Filter Declaration")</td>
+</tr>
+<tr>
+<td><code>filter-insertions</code></td>
+<td><code>[]FilterInsertion</code></td>
+<td>Members the plugin asks the config loader to insert into a peer's filter list where the peer's config needs them (<code>docs/architecture/api/process-protocol.md</code>, "Filter Insertion")</td>
+</tr>
+<tr>
+<td><code>doctor-checks</code></td>
+<td><code>[]DoctorCheckDecl</code></td>
+<td>Doctor checks the plugin provides, each with a <code>phase</code>: <code>pre-config</code>, <code>missing-config</code>, <code>parsed-config</code>, <code>post-config</code>, or <code>runtime</code>. Declare <code>runtime</code> (<code>sdk.DoctorPhaseRuntime</code>) for a check that reads your plugin's live state: only <code>show doctor</code> on the running daemon runs it, never a local <code>ze doctor</code> process, which holds no live state. A <code>runtime</code> check only reads; it changes nothing</td>
+</tr>
+<tr>
+<td><code>resolver-caches</code></td>
+<td><code>[]string</code></td>
+<td>Resolver caches the plugin holds clients for: <code>peeringdb</code>, <code>irr</code>, <code>cymru</code>. Set by <code>OnResolverCacheClear</code>; any other name is refused</td>
+</tr>
+<tr>
+<td><code>enrichers</code></td>
+<td><code>[]EnricherDecl</code></td>
+<td>Show enrichers the plugin provides</td>
+</tr>
+<tr>
+<td><code>pipes</code></td>
+<td><code>[]PipeDecl</code></td>
+<td>CLI pipe aliases the plugin names for its own commands, and the pipe operations its handler runs</td>
+</tr>
+<tr>
+<td><code>protocol-providers</code></td>
+<td><code>[]ProtocolProviderDecl</code></td>
+<td>The protocols the plugin answers on a command another owner opened to providers (<code>show rib</code>): each names the <code>command</code>, the <code>protocol</code> (a name ze registered), the <code>hidden-command</code> a selecting line is forwarded to (a command of this message whose node carries <code>ze:hidden</code>), and the <code>keys</code>, <code>views</code>, <code>families</code> and <code>redirect</code> it adds. At most 16 providers, 16 keys, 32 views, 16 families and 16 redirect entries each; a view description is one line of at most 256 bytes; each <code>why</code> 1 to 512 bytes with no control character. A view argument a pipe operation does not state, a protocol, kind, redirect key or family ze does not know, or a hidden command this message does not declare or does not hide, fails Stage 1 (the <code>protocol-providers</code> check); a second provider of one command and protocol, or a name the command already holds, fails it when ze registers the provider. Ze removes the providers when the plugin stops. An operator line that selects the protocol is forwarded to the hidden command (<code>docs/plugin-development/commands.md</code>, "Declaring a provider from an external plugin")</td>
+</tr>
+<tr>
+<td><code>claims</code></td>
+<td><code>[]string</code></td>
+<td>Exclusive runtime roles the plugin takes over</td>
+</tr>
+<tr>
+<td><code>participant-nodes</code></td>
+<td><code>[]ParticipantNodeDecl</code></td>
+<td>YANG schema nodes whose configured entries are participants of this plugin's kind on the message bus (empty means <code>/bus/endpoint/&lt;name&gt;</code>)</td>
+</tr>
+<tr>
+<td><code>sends</code></td>
+<td><code>[]MessageSendDecl</code></td>
+<td>Bus messages (<code>&lt;namespace&gt;:&lt;name&gt;</code> or <code>cli:&lt;prefix&gt;</code>) this participant may send, with tags and default destinations</td>
+</tr>
+<tr>
+<td><code>receives</code></td>
+<td><code>[]MessageReceiveDecl</code></td>
+<td>Bus messages (<code>&lt;namespace&gt;:&lt;name&gt;</code>) this participant is willing to receive, with default senders and registered tag filters</td>
+</tr>
+<tr>
+<td><code>dissemination</code></td>
+<td><code>[]DisseminationDecl</code></td>
+<td>Peer-output roles and the explicit source/destination grants each needs; declaring a role grants no permission</td>
+</tr>
+<tr>
+<td><code>failure-policy</code></td>
+<td><code>string</code></td>
+<td>What ze does when this plugin fails: <code>restart</code>, <code>ignore</code> or <code>fatal</code>. Omitting it means <code>ignore</code></td>
+</tr>
+<tr>
+<td><code>drain-budget</code></td>
+<td><code>int</code></td>
+<td>The longest time, in seconds, the plugin's drain handler takes to answer the stop drain. The engine stops waiting for this plugin's answer at that budget, counted from the start of the drain, or at the daemon's drain deadline when that is earlier; the drain request's <code>deadline</code> carries the moment that applies. Declared only with <code>drain-handler</code>; a budget above the ceiling <code>rpc.DrainCeilingSeconds</code>, or one with no handler, fails Stage 1</td>
+</tr>
+<tr>
+<td><code>drain-handler</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers the stop drain. The Go SDK sets it from <code>OnDrain</code></td>
+</tr>
+<tr>
+<td><code>started-handler</code></td>
+<td><code>bool</code></td>
+<td>You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted</td>
+</tr>
+<tr>
+<td><code>signals-session-ready</code></td>
+<td><code>bool</code></td>
+<td>Your routes belong to a peer's initial routing update, and you report <code>plugin session ready</code> once they are out ("The session-ready report")</td>
+</tr>
+<tr>
+<td><code>fences-live-forwards</code></td>
+<td><code>bool</code></td>
+<td>Hold live changes behind initial replay until the session-ready report; requires <code>signals-session-ready</code></td>
+</tr>
+<tr>
+<td><code>routing-distance-key</code></td>
+<td><code>string</code></td>
+<td>Optional <code>rib distance</code> key for routing protocol apply ordering (lowercase identifier <code>[a-z][a-z0-9-]*</code>, length 1 to 64). Stage 1 refuses malformed or unknown keys fail-closed against the linked <code>rib distance</code> YANG schema</td>
+</tr>
+<tr>
+<td><code>defer-routing-activate</code></td>
+<td><code>bool</code></td>
+<td>Wait for <code>ze-plugin-callback:routing-activate</code> until the engine opens this protocol's slot for sockets or sessions. Requires <code>routing-distance-key</code> (or a compiled <code>RoutingDistance</code> declaration). The Go SDK sets it automatically when <code>OnRoutingActivate</code> is registered</td>
+</tr>
+</tbody>
+</table>
+<p>Stage 1 validation (<code>validateRoutingDistanceDecl</code>) refuses malformed or unknown
+<code>routing-distance-key</code> values against the linked <code>rib distance</code> schema, and
+refuses <code>defer-routing-activate: true</code> when no routing distance key is declared.</p>
+<p><strong>Ze reads every key of a declaration, and refuses one it does not know.</strong> A
+key ze skipped would start your plugin without what the key declares, so a key
+outside the tables of this section, at the top of the declaration or inside
+any entry the tables define, fails Stage 1 with an error that names your
+plugin and this section. The daemon, <code>show plugin declarations</code> and the
+conformance check read a declaration the same way. A declaration that carries
+no <code>protocol-version</code> gets the version refusal instead, the one that names its
+real problem ("The protocol version", below).</p>
+<p><strong>Replay settlement and <code>current-export-offer</code> negotiate in opposite directions.</strong>
+In its Stage 1 answer (<code>DeclareRegistrationOutput</code>), a host whose <code>update-route</code>
+operation serves typed <code>replay-result</code> settlement includes optional
+<code>"replay-result-version": 1</code>. Older hosts and non-engine hub hosts omit it
+(zero), which <code>sdk.Plugin.SupportsReplayResult()</code> reports as false so a plugin
+never sends extended replay controls to a host that cannot settle them; older
+plugins that do not read <code>replay-result-version</code> ignore the extra JSON member
+and keep working unchanged. In the plugin-to-engine direction, a role exporter
+declares <code>"current-export-offer": true</code> only when it registers
+<code>OnCurrentExportOffer</code>; an older strict host refuses the unknown declaration
+key at Stage 1 instead of starting the exporter without the callback, while
+plugins that omit <code>current-export-offer</code> work unchanged on both old and new
+hosts.</p>
+<p><strong>The failure policy is what your plugin asks ze to do when your plugin fails.</strong>
+It is voluntary, and a plugin that omits it is carried on without. A value that
+is none of the three fails the whole registration, so ze never guesses.</p>
+<table>
+<thead>
+<tr>
+<th>You declare</th>
+<th>ze does</th>
+<th>May ze start your plugin again?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>restart</code></td>
+<td>starts the plugin again, bounded at 5 in 60 seconds and 20 in the life of the daemon</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>ignore</code></td>
+<td>logs it and carries on without the plugin</td>
+<td>No</td>
+</tr>
+<tr>
+<td><code>fatal</code></td>
+<td>stops ze, which exits 1</td>
+<td>No</td>
+</tr>
+</tbody>
+</table>
+<p><code>fatal</code> is open to any plugin, whether ze ships it or you wrote it (owner
+directive, 2026-09-06). An operator who configures your plugin accepts its
+terms.</p>
+<p>Declaring anything other than <code>restart</code> also says your plugin must NOT be
+started again. An operator whose <code>bus { endpoint &lt;name&gt; { external { ... } } }</code> block writes
+<code>respawn true</code> for such a plugin gets a daemon that refuses to start, with an
+error naming your plugin and the policy it declared. Declare <code>restart</code> when
+your plugin can come back from a crash, which usually means its state lives
+outside the process.</p>
+<p><strong>The session-ready report says your share of a peer's initial routing update
+is out.</strong> It is voluntary. Declare <code>signals-session-ready</code> only when your
+plugin pushes routes into a peer from that peer's peer-up event. A plugin that
+pushes on its own schedule leaves it false and owes no report.</p>
+<p>A peer counts your plugin only when three facts hold: its compiled bus filter
+admits <code>bgp:update</code> or <code>bgp:raw</code> from your endpoint toward the peer, you
+declared <code>signals-session-ready</code>, and your endpoint receives <code>bgp:state</code> from
+the peer, so you see the peer-up event. Once your routes for that session are
+sent, dispatch:</p>
+<pre><code>request peer &lt;address&gt; plugin session ready session &lt;initial-replay&gt;
+</code></pre>
+<p><code>&lt;initial-replay&gt;</code> is the token from that peer-up event's <code>initial-replay</code>
+field (<code>docs/architecture/api/json-format.md</code>). Send one report per peer-up,
+even when you had nothing to send.</p>
+<p>What the report does:</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>What ze does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You report</td>
+<td>ze credits the report to your process for that session, once. A second report is not credited again</td>
+</tr>
+<tr>
+<td>You report with a token from an older session, or for a session that is going down</td>
+<td>ze refuses it with an error naming the problem</td>
+</tr>
+<tr>
+<td>You report for a peer ze does not have</td>
+<td>ze credits it to nothing and logs a WARN naming the peer</td>
+</tr>
+<tr>
+<td>You never report</td>
+<td>Ze sends its End-of-RIB marker once its own table is out. For a peer covered by your live-forward fence, live changes remain held until every fence owner reports for the captured session or that session ends</td>
+</tr>
+</tbody>
+</table>
+<p>To hold live forwarded changes behind your initial replay, also declare
+<code>fences-live-forwards: true</code>. Stage 1 refuses that flag without
+<code>signals-session-ready: true</code>. Send the captured session-ready report after
+replay is out; it releases the hold for that session. End-of-RIB still waits
+for no report. Without the fence opt-in, your existing non-fencing behavior
+remains. Neither flag grants an attachment, a receive subscription or send
+permission. Removal or replacement ends the old process's declaration.
+Ze uses your current authenticated Stage-1 flags even when your process name
+also names a compiled plugin. Forked in-tree programs declare the flags too.
+Only an Internal runner can use its compiled defaults.</p>
+<p>Each <code>CommandDecl</code> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>Command path the plugin serves</td>
+</tr>
+<tr>
+<td><code>completable</code></td>
+<td><code>bool</code></td>
+<td>Whether the command supports tab completion</td>
+</tr>
+<tr>
+<td><code>instance</code></td>
+<td><code>bool</code></td>
+<td>Whether the command answers in a network instance. Ze then sends <code>instance</code> and <code>instance-table</code> in <code>execute-command</code> for a line that names one, and refuses the line when this is absent (<a href="../commands/#answering-for-one-network-instance">commands.md</a>)</td>
+</tr>
+<tr>
+<td><code>shape</code></td>
+<td><code>string</code></td>
+<td>What the answer holds: <code>doc</code>, <code>map</code>, <code>tab</code> or <code>blob</code></td>
+</tr>
+<tr>
+<td><code>columns</code></td>
+<td><code>[]string</code></td>
+<td>The answer's keys, in the order a person reads them. Needs a <code>shape</code> that has rows. Maximum 64</td>
+</tr>
+<tr>
+<td><code>address-fields</code></td>
+<td><code>[]string</code></td>
+<td>The keys whose value holds an IP address or a prefix. Needs a <code>shape</code>. Maximum 16</td>
+</tr>
+<tr>
+<td><code>failures</code></td>
+<td><code>[]CommandFailureDecl</code></td>
+<td>Optional operational failure modes (<code>omitempty</code>). Each entry carries required <code>message</code>, optional <code>why</code> (<code>omitempty</code>), and required <code>fix</code> (the exact command or action alone, without a leading <code>fix: </code> prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in <code>ZE_PLUGIN_MODE=declare</code></td>
+</tr>
+<tr>
+<td><code>examples</code></td>
+<td><code>[]CommandExampleDecl</code></td>
+<td>Each example gives a command line without a leading <code>ze </code> and a one-line summary</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td><code>int</code></td>
+<td>The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the <code>command-timeouts</code> check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end</td>
+</tr>
+<tr>
+<td><code>interactive</code></td>
+<td><code>bool</code></td>
+<td>Declares that this command holds a bidirectional session with input, resize, signals, and ordered output. Requires <code>interactive-one-shot</code></td>
+</tr>
+<tr>
+<td><code>interactive-one-shot</code></td>
+<td><code>string</code></td>
+<td>One-shot answer form derived for an interactive command on non-terminal surfaces. Must be <code>"bounded"</code> when <code>interactive</code> is true and empty when <code>interactive</code> is false</td>
+</tr>
+<tr>
+<td><code>default-selector</code></td>
+<td><code>string</code></td>
+<td>What one word typed after the command stands for: a key of the command's <code>| limit</code> operation (<code>show l2tp session 7</code> runs as <code>| limit id 7</code>), or <code>first</code> for the count of <code>| first &lt;n&gt;</code>. A selector naming neither, or one on a command whose <code>| limit</code> operation declares no keys, fails Stage 1 (the <code>command-declarations</code> check)</td>
+</tr>
+<tr>
+<td><code>default-selector-choices</code></td>
+<td><code>[]SelectorChoiceDecl</code></td>
+<td>In place of <code>default-selector</code>, list two or more typed keys in order. The first key whose type accepts the word takes its value</td>
+</tr>
+<tr>
+<td><code>leftover-redirect</code></td>
+<td><code>[]RedirectEntryDecl</code></td>
+<td>Where a word left over after the command goes: each entry names a <code>| limit</code> key, a value kind or both, and a one-line <code>why</code>. The first entry that takes the word decides the key the refusal's fix names. At most 16 entries; each <code>why</code> 1 to 512 bytes with no control character; each key one of the command's <code>| limit</code> keys; each key and kind a lowercase token, no key twice, every entry naming a key or a kind, and each kind one ze registers. A longer list, a bad <code>why</code>, an undeclared key, a malformed entry or an unknown kind fails Stage 1 (the <code>command-declarations</code> check). Ze records the redirect under the plugin's name and removes it when the plugin stops</td>
+</tr>
+</tbody>
+</table>
+<p>If <code>| limit</code> has keys, supply either <code>default-selector</code> or
+<code>default-selector-choices</code>. Omit both when there are no keys.</p>
+<p>Help, visibility and arguments are declared on the command's node in its
+<code>-cmd</code> module: <code>ze:help</code> for the one-line summary, <code>description</code> for the
+explanation, <code>ze:hidden true</code> to hide the command and its descendants, and a
+leaf for each argument with its type and constraints. Stage 1 decodes the
+declaration strictly: a key it does not know in a <code>commands</code> entry gets the
+ordinary unknown-key refusal, which names the key and the section of this
+page that lists the keys.</p>
+<p>The <code>help-texts</code> check requires a nonblank summary on each external command
+and each parent container that no compiled-in module defines. Use at most
+256 bytes and no control characters. The explanation can include newlines
+but no other control characters. Its limit is 4096 bytes.</p>
+<p>The pipe alias description also fits on one line. The <code>command-failures</code>
+check enforces the one-line rule and byte limits for each failure field
+and refuses duplicate entries or more than 64 entries.</p>
+<p>Each <code>PipeDecl</code> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>command</code></td>
+<td><code>string</code></td>
+<td>Command path the alias sits on. MUST be one of this plugin's own declared commands</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>The word an operator types after the pipe character (kebab-case, 1-64 chars)</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td><code>string</code></td>
+<td>The one-line summary completion and <code>command help</code> show beside the name. At most 256 bytes, no control character</td>
+</tr>
+<tr>
+<td><code>expansion</code></td>
+<td><code>string</code></td>
+<td>An alias: the operator chain the name stands for, as an operator would type it</td>
+</tr>
+<tr>
+<td><code>argument</code></td>
+<td><code>string</code></td>
+<td>An operation: what the words after the name may be, one of <code>none</code>, <code>optional</code>, <code>text</code>, <code>count</code> (a positive whole number), <code>fields</code> (field names) or <code>path</code></td>
+</tr>
+<tr>
+<td><code>keys</code></td>
+<td><code>[]string</code></td>
+<td>Keyed operation: 1-16 unique lowercase ASCII tokens (<code>[a-z][a-z0-9-]*</code>, 1-64 bytes) accepted as <code>&lt;key&gt;</code> in <code>| &lt;name&gt; &lt;key&gt; &lt;value&gt;</code>. Permitted only when <code>argument</code> is <code>text</code></td>
+</tr>
+<tr>
+<td><code>key-values</code></td>
+<td><code>[]KeyValueDecl</code></td>
+<td>The value kind of each key, <code>{key, kind}</code> (<code>{"key":"prefix","kind":"ip-prefix"}</code>): the check the daemon runs on <code>| &lt;name&gt; &lt;key&gt; &lt;value&gt;</code> before your command runs. Permitted only where <code>keys</code> is; when present it types every key. An undeclared key, a key named twice and a kind no package in the build registers fail Stage 1 (the <code>command-declarations</code> check)</td>
+</tr>
+<tr>
+<td><code>replaces-answer</code></td>
+<td><code>boolean</code></td>
+<td>Set to <code>true</code> for a custom operation that replaces the answer with a view, such as totals. This is the last operation sent to the handler. Later generic operators run on that view. Stage 1 refuses the flag on an alias, <code>limit</code> or a generic override. Defaults to <code>false</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>An entry states exactly one of <code>expansion</code> and <code>argument</code>; both, or neither,
+is refused by name. With <code>argument</code> the entry is a pipe OPERATION the
+plugin's handler runs: the daemon validates the typed words against the kind
+and sends the operation in the <code>pipe</code> list of <code>execute-command</code>
+(<code>[{"name":"top-talkers","args":["5"]}]</code>, in the order typed, <code>args</code> absent
+for an operation typed with none), which the Go SDK hands the
+<code>OnExecuteCommand</code> handler as its <code>pipe</code> parameter. The words never reach
+<code>args</code>, and the daemon runs every generic operation after them over the
+answer. A command may override a generic operator only where the catalog
+allows it. The override must keep the generic's argument kind and answer
+shape and cannot declare keys. The catalog determines which overrides
+replace the answer. A name an alias of an overlapping path or a
+global alias holds, a command path that already holds another owner's
+operations, one name twice in one message, and an operation or alias named
+like a child command of its command (a word typed after the command runs the
+child first, so the view would answer only through the pipe) are refused too,
+and nothing of the list is recorded.</p>
+<p>A pipe alias SELECTS and re-sequences the answer the command already returned.
+It renames no key, sums no numbers and counts no rows, so the command MUST emit
+the aggregate fields beside the detail rows. One bad entry refuses the whole
+list and fails the plugin's startup. Read
+<code>docs/architecture/api/commands.md</code> for the collision rules and the payload
+obligation.</p>
+<p>Each <code>FamilyDecl</code> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>Canonical <code>afi/safi</code> name</td>
+</tr>
+<tr>
+<td><code>mode</code></td>
+<td><code>string</code></td>
+<td><code>encode</code>, <code>decode</code>, or <code>both</code></td>
+</tr>
+<tr>
+<td><code>afi</code></td>
+<td><code>uint16</code></td>
+<td>RFC 4760 Address Family Identifier</td>
+</tr>
+<tr>
+<td><code>safi</code></td>
+<td><code>uint8</code></td>
+<td>RFC 4760 Subsequent Address Family Identifier</td>
+</tr>
+</tbody>
+</table>
+<p>Set <code>afi</code> and <code>safi</code> for a custom family. A built-in family can omit both numeric fields.</p>
+<p>Each <code>SchemaDecl</code> is one YANG module. A plugin that brings several modules
+sends one entry for each (<code>schema.md</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>module</code></td>
+<td><code>string</code></td>
+<td>The module's name, as its text states it</td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td><code>string</code></td>
+<td>The module's namespace, as its text states it</td>
+</tr>
+<tr>
+<td><code>yang-text</code></td>
+<td><code>string</code></td>
+<td>The text of the module, which holds that one module</td>
+</tr>
+<tr>
+<td><code>handlers</code></td>
+<td><code>[]string</code></td>
+<td>Handler prefixes, read only by the subsystem handler</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>ConfigOperationDecl</code> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>root</code></td>
+<td><code>string</code></td>
+<td>The config root the entry is about</td>
+</tr>
+<tr>
+<td><code>decompose</code></td>
+<td><code>bool</code></td>
+<td>Whether the plugin answers <code>config-operation-decompose</code> for the root (<code>OnConfigOperationDecompose</code> in the Go SDK). The question carries this root alone: an entry cannot name further roots. For <code>network/instance/*/&lt;block&gt;</code> there is one question for each network instance that changed, and <code>network-instance</code> names it</td>
+</tr>
+<tr>
+<td><code>operations</code></td>
+<td><code>[]string</code></td>
+<td>The operation labels the plugin emits for the root</td>
+</tr>
+</tbody>
+</table>
+<p>A plugin that a reload starts, and that declares operations for a root whose
+changes are planned, gets the config from before the reload at Stage 2. Its root is
+absent there when the reload adds it, and the plugin MUST accept that. The new
+config then comes through <code>config-verify</code> and the operations. A plugin that defers
+its routing activation gets the new config at Stage 2.</p>
+<p>Each <code>FilterDecl</code> has these fields (<code>docs/architecture/api/process-protocol.md</code>,
+"Filter Declaration"):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>The filter's name; config refers to it as <code>&lt;plugin&gt;:&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>name-pattern</code></td>
+<td><code>string</code></td>
+<td>An RE2 expression a whole filter name matches, in place of <code>name</code></td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>string</code></td>
+<td><code>import</code>, <code>export</code> or <code>both</code></td>
+</tr>
+<tr>
+<td><code>reads</code></td>
+<td><code>[]string</code></td>
+<td>The route fields the filter reads; <code>raw</code> for the UPDATE body</td>
+</tr>
+<tr>
+<td><code>sets</code></td>
+<td><code>[]string</code></td>
+<td>The route fields the filter may set</td>
+</tr>
+<tr>
+<td><code>on-error</code></td>
+<td><code>string</code></td>
+<td><code>reject</code> (fail closed) or <code>accept</code> (fail open)</td>
+</tr>
+<tr>
+<td><code>overrides</code></td>
+<td><code>[]string</code></td>
+<td>The default filters this filter replaces</td>
+</tr>
+<tr>
+<td><code>readvertise</code></td>
+<td><code>bool</code></td>
+<td>An export filter also runs when a graceful-restart retention re-advertises its stale routes ("Filter Run Occasions")</td>
+</tr>
+<tr>
+<td><code>peers-wait</code></td>
+<td><code>bool</code></td>
+<td>A peer that imports through the filter starts only once the plugin says it may (<code>docs/architecture/api/process-protocol.md</code>, "Peer readiness", which states what is in effect). The plugin MUST answer <code>peer-ready</code>. Refused on an export-only filter</td>
+</tr>
+<tr>
+<td><code>judges-final</code></td>
+<td><code>bool</code></td>
+<td>An export filter runs again over the body the export chain rewrote, so a member behind it cannot undo what it owes the route ("Filter Run Occasions")</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>FilterInsertion</code> has these fields (<code>docs/architecture/api/process-protocol.md</code>,
+"Filter Insertion"):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>filter</code></td>
+<td><code>string</code></td>
+<td>The chain reference the plugin serves: <code>&lt;plugin&gt;:&lt;filter&gt;</code> or <code>&lt;type&gt;:&lt;instance&gt;</code></td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>string</code></td>
+<td><code>import</code> or <code>export</code>, exactly one</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td><code>int</code></td>
+<td>0 to 9999: a lower one runs first among inserted members</td>
+</tr>
+<tr>
+<td><code>config</code></td>
+<td><code>[]string</code></td>
+<td>The path words under the peer's entry whose leaf places the member</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td><code>[]string</code></td>
+<td>The leaf equals one of these; empty means present</td>
+</tr>
+<tr>
+<td><code>session</code></td>
+<td><code>[]FilterSessionFact</code></td>
+<td>Session facts that all hold, in place of <code>config</code>. Each has a <code>fact</code> and <code>values</code>, which the fact equals one of; empty means present</td>
+</tr>
+<tr>
+<td><code>scope</code></td>
+<td><code>string</code></td>
+<td>Whose condition places the member: empty for the peer itself, <code>any-peer</code> for any peer</td>
+</tr>
+<tr>
+<td><code>required</code></td>
+<td><code>bool</code></td>
+<td>The operator cannot name, move or deactivate the member</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td><code>string</code></td>
+<td>Why the member is required; owed with <code>required</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>DoctorCheckDecl</code> has these fields:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>The check's name, in kebab-case</td>
+</tr>
+<tr>
+<td><code>phase</code></td>
+<td><code>string</code></td>
+<td>When it runs: <code>pre-config</code>, <code>missing-config</code>, <code>parsed-config</code>, <code>post-config</code> or <code>runtime</code></td>
+</tr>
+<tr>
+<td><code>order</code></td>
+<td><code>int</code></td>
+<td>Its order within the phase, 0 to 9999</td>
+</tr>
+<tr>
+<td><code>dependencies</code></td>
+<td><code>[]string</code></td>
+<td>The checks that run before it</td>
+</tr>
+<tr>
+<td><code>platforms</code></td>
+<td><code>[]string</code></td>
+<td>The platforms it runs on; empty means any</td>
+</tr>
+<tr>
+<td><code>codes</code></td>
+<td><code>[]string</code></td>
+<td>The diagnostic codes it reports, each starting <code>doctor-</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>EnricherDecl</code> has a <code>command</code>, the show command path it enriches, and a
+<code>key</code>, its kebab-case key, unique within that command.</p>
+<p>Each <code>DisseminationDecl</code> has a <code>namespace</code> and a <code>role</code>, and the grants the
+role needs: <code>source-receive</code>, <code>destination-receive</code> and <code>destination-send</code>,
+each a <code>[]string</code>.</p>
+<p><strong>Wire example:</strong></p>
+<pre><code>#1 ze-plugin-engine:declare-registration {"protocol-version":1,"families":[{"name":"ipv4/flow","mode":"both","afi":1,"safi":133}],"schemas":[{"module":"flow-export-cmd","namespace":"urn:example:flow-export:cmd","yang-text":"module flow-export-cmd { namespace \"urn:example:flow-export:cmd\"; prefix fe; import ze-extensions { prefix ze; } container show { config false; container flowspec { config false; ze:help \"Inspect FlowSpec.\"; description \"Check the FlowSpec service and its rules.\"; container status { config false; ze:command \"flow-export:show-flowspec-status\"; ze:help \"Show FlowSpec status.\"; description \"Check whether the FlowSpec service is running.\"; } } } }"}],"commands":[{"name":"show flowspec status"}],"wants-config":["bgp"]}
+#1 ok {"protocol-version":1,"plugin-name":"flow-export"}
+</code></pre>
+<p>The <code>schemas</code> entry is the plugin's <code>-cmd</code> module, whose <code>ze:command</code> node is
+the path of the command it declares: Stage 1 refuses a declared command that
+is the path of no <code>ze:command</code> node (<a href="../commands/">commands.md</a>).</p>
+<p><strong>The protocol version.</strong> The engine answers Stage 1 with the version both
+sides speak from then on: the lower of the plugin's <code>protocol-version</code> and its
+own. A plugin declaring a version above the engine's speaks the answered
+version. A declaration with no <code>protocol-version</code> is from the text era, before
+filters declared the route fields they read, and the engine refuses it with
+one error that names the plugin and the version to declare; the startup tier
+then stops, as for any plugin failure. Version <code>1</code> is the first versioned
+contract. The Go SDK declares it and refuses an engine that answers any other.</p>
+<p>The answer also includes <code>plugin-name</code>, the configured instance name of the
+authenticated process. It can differ from the implementation's name. The Go
+SDK exposes this through <code>Plugin.InstanceName()</code> before <code>OnConfigure</code> runs;
+before the Stage 1 answer it is empty. Use that configured identity in recovery
+commands that restart the plugin.</p>
+<h3 id="stage-2-config-engine-to-plugin">Stage 2: Config (Engine to Plugin)</h3>
+<p>Engine sends <code>ze-plugin-callback:configure</code> with a <code>ConfigureInput</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sections</code></td>
+<td><code>[]ConfigSection</code></td>
+<td>Config sections (root name + JSON data)</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>ConfigSection</code> has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>root</code></td>
+<td><code>string</code></td>
+<td>Config root name (e.g., <code>"bgp"</code>)</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td><code>string</code></td>
+<td>JSON-encoded config data</td>
+</tr>
+<tr>
+<td><code>resolved</code></td>
+<td><code>string</code></td>
+<td>JSON array of resolved references for a projected root. Omitted for other roots</td>
+</tr>
+<tr>
+<td><code>network-instance</code></td>
+<td><code>string</code></td>
+<td>Network instance that holds the block. Omitted for the default instance</td>
+</tr>
+<tr>
+<td><code>table</code></td>
+<td><code>uint32</code></td>
+<td>Kernel routing table of that instance. Omitted for the default instance</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td><code>[]string</code></td>
+<td>Interfaces of that instance, sorted. Omitted for the default instance, and when the instance has none</td>
+</tr>
+</tbody>
+</table>
+<p>A plugin that asked for <code>network/instance/*/&lt;block&gt;</code> receives one section for
+each instance that has the block, all with the same <code>root</code>. Find a section by
+<code>root</code> and <code>network-instance</code> together. When the block of an instance goes, a
+reload delivers its section with the data <code>{}</code>.</p>
+<p>If your external module uses a projected type, request the enclosing root
+in <code>wants-config</code>. Keep the tokens in <code>data</code> unchanged. Read <code>resolved</code> as a
+complete replacement for this root, including on verify and apply. An empty
+array clears previous answers. Refuse the callback if a required answer is
+missing or malformed. Never infer permission from the original token.</p>
+<p>Each record has a <code>source</code>, a <code>path</code> and ordered <code>values</code>. Each path segment
+gives <code>module</code> and <code>name</code>. List segments also give <code>keys</code> in schema order,
+each with <code>module</code>, <code>name</code> and <code>value</code>. Records follow schema path order,
+then instance order. Each selected token keeps its original zero-based
+<code>position</code>, including when other union branches have no record.</p>
+<p>The <code>policy-address-group</code> source gives each value a <code>token</code>, a <code>kind</code>
+(<code>literal</code>, <code>literal-none</code>, <code>group</code>, <code>group-none</code> or <code>empty-group</code>) and
+ordered <code>ipv4</code> and <code>ipv6</code> prefix arrays. The <code>has-ipv4</code> and <code>has-ipv6</code>
+flags describe membership before inversion. If <code>inverted</code> is true the
+arrays already hold the complement for each represented family.</p>
+<!-- test: internal/component/policy/address_projection_test.go TestAddressProjectionMixed -->
+<p><strong>Wire example:</strong></p>
+<pre><code>#1 ze-plugin-callback:configure {"sections":[{"root":"bgp","data":"{\"bgp\":{\"peer\":{...}}}"}]}
+#1 ok
+</code></pre>
+<p><strong>Refusing the configuration.</strong> Answer with <code>#1 error</code> and the reason when you
+cannot take what you were sent. That answer is a refusal: ze stops your plugin,
+and ze itself stops when your registration carries <code>FatalOnConfigError</code>, so an
+operator who mistyped a value is told rather than left with a router silently
+missing your feature. Return an error from your <code>OnConfigure</code> handler and the
+Go SDK writes that response for you.</p>
+<pre><code>#1 ze-plugin-callback:configure {"sections":[...]}
+#1 error {"code":"error","message":"address family \"ipv6-unicat\" is not a family"}
+</code></pre>
+<p>Never answer <code>ok</code> for a configuration you rejected, and never just close the
+connection: a lost connection is a transport failure, which says nothing about
+the configuration and so never stops ze.</p>
+<h3 id="stage-3-capabilities-plugin-to-engine">Stage 3: Capabilities (Plugin to Engine)</h3>
+<p>Plugin sends <code>ze-plugin-engine:declare-capabilities</code> with a <code>DeclareCapabilitiesInput</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capabilities</code></td>
+<td><code>[]CapabilityDecl</code></td>
+<td>BGP capabilities for OPEN injection</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>CapabilityDecl</code> has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td><code>uint8</code></td>
+<td>Capability code (e.g., 64 for Graceful Restart)</td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td><code>string</code></td>
+<td><code>"hex"</code>, <code>"b64"</code>, or <code>"text"</code></td>
+</tr>
+<tr>
+<td><code>payload</code></td>
+<td><code>string</code></td>
+<td>Encoded capability value</td>
+</tr>
+<tr>
+<td><code>peers</code></td>
+<td><code>[]string</code></td>
+<td>Peer addresses to inject into (empty = all peers)</td>
+</tr>
+</tbody>
+</table>
+<p>Do not declare code 65 (four-octet AS number). Ze writes it from the session's
+local AS, and refuses the whole declaration when a plugin names it, whatever the
+value. <code>session asn local</code> sets the AS Ze announces.</p>
+<p><strong>Wire example:</strong></p>
+<pre><code>#2 ze-plugin-engine:declare-capabilities {"capabilities":[{"code":64,"encoding":"hex","payload":"0078","peers":["192.168.1.1"]}]}
+#2 ok
+</code></pre>
+<h3 id="stage-4-registry-engine-to-plugin">Stage 4: Registry (Engine to Plugin)</h3>
+<p>Engine sends <code>ze-plugin-callback:share-registry</code> with a <code>ShareRegistryInput</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>commands</code></td>
+<td><code>[]RegistryCommand</code></td>
+<td>Registered commands from all plugins</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code>RegistryCommand</code> has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><code>string</code></td>
+<td>Command name</td>
+</tr>
+<tr>
+<td><code>plugin</code></td>
+<td><code>string</code></td>
+<td>Plugin that registered it</td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td><code>string</code></td>
+<td>Encoding format</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Wire example:</strong></p>
+<pre><code>#2 ze-plugin-callback:share-registry {"commands":[{"name":"rib adjacent status","plugin":"bgp-adj-rib-in"},{"name":"peer","plugin":"bgp"}]}
+#2 ok
+</code></pre>
+<h3 id="stage-5-ready-plugin-to-engine">Stage 5: Ready (Plugin to Engine)</h3>
+<p>Plugin sends <code>ze-plugin-engine:ready</code> with an optional <code>ReadyInput</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>transport</code></td>
+<td><code>string</code></td>
+<td><code>"bridge"</code> for internal plugins; pipe closed after ack</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td><code>string</code></td>
+<td>Wire event format preference (<code>"full"</code>, <code>"parsed"</code>, <code>"json"</code>)</td>
+</tr>
+<tr>
+<td><code>encoding</code></td>
+<td><code>string</code></td>
+<td>Wire event encoding preference (<code>"json"</code> or <code>"text"</code>)</td>
+</tr>
+<tr>
+<td><code>envelope</code></td>
+<td><code>bool</code></td>
+<td>Wrap delivered events in <code>rpc.EventEnvelope</code> (<code>{namespace, event, payload}</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>format</code>, <code>encoding</code>, and <code>envelope</code> fields carry the per-process wire
+delivery parameters applied when the plugin's Stage 1 <code>receives</code> declarations
+activate atomically before <code>SignalAPIReady</code>.</p>
+<p>When <code>transport</code> is <code>"bridge"</code>, the engine publishes bridge callbacks on the
+<code>PluginConn</code> before acknowledging ready. The SDK activates that bridge, runs
+<code>OnStarted</code>, then closes the startup pipe and begins its bridge event loop.
+Subsequent generic callbacks flow through <code>bridge.CallbackCh()</code> instead of the
+MuxConn, so bridge activation alone is not initialization completion.</p>
+<p><strong>Wire example:</strong></p>
+<pre><code>#3 ze-plugin-engine:ready {"format":"json","encoding":"json","transport":"bridge"}
+#3 ok
+</code></pre>
+<p>After the ready acknowledgement, the SDK activates the DirectBridge for internal
+plugins, initializes local resources through <code>OnStarted</code>, then enters its event
+loop. If Stage 1 declared <code>started-handler</code>, the engine sends the empty
+<code>ze-plugin-callback:runtime-ready</code> callback and waits for its answer before
+starting a dependent tier. The ordinary callback queue can answer only after
+initialization succeeds, including when the bridge already reports activated.</p>
+<p>For an internal bridge, the engine also joins this answer when no initializer
+was declared. The SDK default answers through its active bridge loop.
+The final ready response alone does not prove that the SDK activated its typed
+slots. This receipt joins activation before startup succeeds.</p>
+<p>An initializer may make ordinary engine calls during that wait; socket startup
+serves them through the same operation registry as the runtime connection.
+Cross-plugin commands still belong in <code>OnAllPluginsReady</code>.</p>
+<h2 id="query-mode-answering-without-starting">Query Mode: Answering Without Starting</h2>
+<p>Ze can start your plugin to ask what it declares, with no hub to connect to.
+These requests do it:</p>
+<ul>
+<li><code>ze show plugin conformance run '&lt;run string&gt;'</code>, which needs no daemon, and
+<code>request plugin conformance name &lt;endpoint&gt;</code> in a running Ze.</li>
+<li><code>show plugin declarations config &lt;file&gt;</code>, with a running Ze or with none. Your
+plugin's row carries the commands and pipes it declared, or why it gave no
+declaration.</li>
+<li>Every other command that parses a config with no daemon running, such as
+<code>ze config validate</code>, which needs the config schema you declare.</li>
+</ul>
+<p>Each time, Ze sets <code>ZE_PLUGIN_MODE=declare</code> in your process's environment and
+starts it in the directory of the config file, or in your own directory for
+<code>conformance run</code>. Your plugin writes its Stage 1 declaration to stdout, exits 0, and
+does none of a live start's work: no data initialization, no connection, no
+bind, no listener, no timer.</p>
+<h3 id="what-you-call">What you call</h3>
+<p><code>sdk.RunOrDeclare</code> takes your declaration and your start function as two
+arguments and returns the exit code:</p>
+<pre><code class="language-go">// declaration is what this plugin provides. It is a pure value: no file, no
+// socket, no goroutine. cmdYANG is a -cmd module whose one ze:command node is
+// the path of the declared command, `show acme-monitor status`: Stage 1
+// refuses a command with no node, and a node no declared command reaches.
+func declaration() *sdk.Registration {
+    return &amp;sdk.Registration{
+        Schemas:  []sdk.SchemaDecl{{Module: "acme-monitor-cmd", Namespace: "urn:acme:monitor:cmd", YANGText: cmdYANG}},
+        Commands: []sdk.CommandDecl{{Name: "show acme-monitor status"}},
+    }
+}
+
+func main() {
+    os.Exit(sdk.RunOrDeclare(declaration(), start))
+}
+
+// start does everything a live start does, and query mode never calls it.
+func start() int {
+    p, err := sdk.NewFromEnv("acme-monitor")
+    if err != nil {
+        return 1
+    }
+    defer p.Close()
+    // ... register callbacks, open files, dial, start timers ...
+    if err := p.Run(context.Background(), declaration()); err != nil {
+        return 1
+    }
+    return 0
+}
+</code></pre>
+<p>The declaration is the same <code>*sdk.Registration</code> you pass to <code>Plugin.Run</code>,
+so query mode reads nothing new and adds no second list to keep in step.</p>
+<h3 id="what-the-sdk-guarantees">What the SDK guarantees</h3>
+<ul>
+<li>Your start function is NOT called under the mode. Side-effecting code inside
+it is unreachable during a query, not merely discouraged.</li>
+<li>The line written is the Stage 1 <code>declare-registration</code> message in the
+protocol's own framing, so the reader parses one format.</li>
+<li>A declaration naming no command and no pipe still writes the line. "Declared
+nothing" and "sent nothing" are different answers.</li>
+</ul>
+<h3 id="what-it-does-not-guarantee">What it does not guarantee</h3>
+<ul>
+<li>Work your <code>main</code> does BEFORE the call runs under a query too. The SDK cannot
+reach it. Put every side effect inside the start function.</li>
+<li><code>Plugin.Run</code> derives <code>wants-validate-open</code> from the callbacks you registered.
+A query has no <code>Plugin</code>, so state that field in the declaration you pass here
+when you want it in the answer.</li>
+<li>A plugin that adopts neither this entry point nor the <code>ze plugin</code> route is
+reported as having sent nothing. Ze cannot make a binary it does not compile
+inert, so for third-party code this is enforcement for adopters and convention
+for everyone else.</li>
+<li><code>QueryModeRequested()</code> reports the mode for a plugin that has its own reason
+to branch. It is a reader, not a guarantee: the branch is yours to place, and
+anything above it has already run.</li>
+</ul>
+<h3 id="write-the-declaration-line-alone">Write the declaration line alone</h3>
+<p>In declare mode, write nothing to stdout except the declaration line. Send
+every diagnostic, banner and log line to stderr.</p>
+<p>The line is <code>#1 ze-plugin-engine:declare-registration</code>, one space, and the
+declaration as compact JSON, ended by one line feed (LF). A carriage return, a
+second line, a blank line and white space between the JSON tokens each break
+the rule. <code>sdk.RunOrDeclare</code> writes the line in this form.</p>
+<p>Two readers apply the rule differently. The reader behind <code>show plugin declarations</code> finds the declaration line and skips each other line on stdout,
+so the daemon side still reads a plugin that writes a banner. The conformance
+checker is strict: its <code>declaration-line</code> row fails when stdout holds more than
+the one line, and the row names the rule the output broke. A plugin that passes
+the strict check is read correctly by every reader.
+<code>ze show plugin conformance run "&lt;run string&gt;"</code> runs the check
+(<a href="../testing/">testing.md</a>, "Checking That a Program Is a Valid Plugin").</p>
+<h2 id="runtime-callbacks-engine-to-plugin">Runtime Callbacks (Engine to Plugin)</h2>
+<p>After startup, the engine sends runtime RPCs to the plugin. The SDK dispatches
+each wire method to its registered handler.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>SDK handler</th>
+<th>Input</th>
+<th>Output</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze-plugin-callback:deliver-event</code></td>
+<td><code>OnEvent</code></td>
+<td><code>DeliverEventInput</code></td>
+<td>None</td>
+<td>Deliver one event</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:deliver-batch</code></td>
+<td><code>OnEvent</code></td>
+<td><code>{"events":[]}</code></td>
+<td>None</td>
+<td>Deliver an event batch</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:execute-command</code></td>
+<td><code>OnExecuteCommand</code>, or <code>OnExecuteInstanceCommand</code> for commands that answer in a network instance</td>
+<td><code>ExecuteCommandInput</code></td>
+<td>a record answer</td>
+<td>Run a command</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:encode-nlri</code></td>
+<td><code>OnEncodeNLRI</code></td>
+<td><code>EncodeNLRIInput</code></td>
+<td><code>EncodeNLRIOutput</code></td>
+<td>Encode NLRI</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:decode-nlri</code></td>
+<td><code>OnDecodeNLRI</code></td>
+<td><code>DecodeNLRIInput</code></td>
+<td><code>DecodeNLRIOutput</code></td>
+<td>Decode NLRI</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-verify</code></td>
+<td><code>OnConfigVerify</code></td>
+<td><code>ConfigVerifyInput</code></td>
+<td><code>ConfigVerifyOutput</code></td>
+<td>Verify candidate config</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-apply</code></td>
+<td><code>OnConfigApply</code></td>
+<td><code>ConfigApplyInput</code></td>
+<td><code>ConfigApplyOutput</code></td>
+<td>Apply a config diff</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-rollback</code></td>
+<td><code>OnConfigRollback</code></td>
+<td><code>{"transaction-id":"..."}</code></td>
+<td>None</td>
+<td>Roll back a config transaction. Reaches the handler only while an apply this plugin accepted is neither committed nor rolled back</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-committed</code></td>
+<td><code>OnConfigCommitted</code></td>
+<td><code>{"transaction-id":"..."}</code></td>
+<td>None</td>
+<td>The transaction committed; the SDK stops owing a rollback for its apply. Reaches the handler only while an apply this plugin accepted is neither committed nor rolled back</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-operation-decompose</code></td>
+<td><code>OnConfigOperationDecompose</code></td>
+<td><code>ConfigOperationDecomposeInput</code></td>
+<td><code>ConfigOperationDecomposeOutput</code></td>
+<td>Decompose a config transaction</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-operation-verify</code></td>
+<td><code>OnConfigOperationVerify</code></td>
+<td><code>ConfigOperationVerifyInput</code></td>
+<td><code>ConfigOperationVerifyOutput</code></td>
+<td>Verify a config operation</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-operation-apply</code></td>
+<td><code>OnConfigOperationApply</code></td>
+<td><code>ConfigOperationApplyInput</code></td>
+<td><code>ConfigOperationApplyOutput</code></td>
+<td>Apply a config operation</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-operation-rollback</code></td>
+<td><code>OnConfigOperationRollback</code></td>
+<td><code>ConfigOperationRollbackInput</code></td>
+<td><code>ConfigOperationRollbackOutput</code></td>
+<td>Roll back config operations</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-operation-commit</code></td>
+<td><code>OnConfigOperationCommit</code></td>
+<td><code>ConfigOperationCommitInput</code></td>
+<td><code>ConfigOperationCommitOutput</code></td>
+<td>Commit reversible operation state; retain undo through whole-reload acceptance</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:config-complete</code></td>
+<td><code>OnConfigComplete</code></td>
+<td><code>ConfigCompleteInput</code></td>
+<td><code>ConfigCompleteOutput</code></td>
+<td>Acknowledge cleanup for the named original transaction after acceptance or completed abort</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:source-policy</code></td>
+<td><code>OnSourcePolicy</code></td>
+<td><code>rpc.SourcePolicyInput</code></td>
+<td><code>rpc.SourcePolicyOutput</code></td>
+<td>Settle prepare/apply/abort/finalize for a captured retained source</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:origin-intake</code></td>
+<td><code>OnOriginIntake</code></td>
+<td><code>rpc.OriginIntakeInput</code></td>
+<td><code>rpc.UpdateRouteOutput</code></td>
+<td>Retain or remove one exact engine-authorized local contribution, joining cancellation and output barriers</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:event-settlement</code></td>
+<td><code>OnEventSettlement</code></td>
+<td><code>rpc.EventSettlementInput</code></td>
+<td><code>rpc.EventSettlementOutput</code></td>
+<td>Await asynchronous work after prior events were applied</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:origin-admission-lookup</code></td>
+<td><code>OnOriginAdmissionLookup</code></td>
+<td><code>rpc.OriginAdmissionLookupInput</code></td>
+<td><code>rpc.OriginAdmissionLookupOutput</code></td>
+<td>Read the exact original accepted redistribution record</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:validate-open</code></td>
+<td><code>OnValidateOpen</code></td>
+<td><code>ValidateOpenInput</code></td>
+<td><code>ValidateOpenOutput</code></td>
+<td>Validate an OPEN pair. With <code>provisional: true</code>, check policy without changing peer-scoped learned state. Selection repeats the retained pair once with false before peer-up; ordinary selected validation uses false initially. <code>repeated: true</code> marks the OPEN of a session that was up before the plugin started: a refusal does not end that session</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:peer-ready</code></td>
+<td><code>OnPeerReady</code></td>
+<td><code>PeerReadyInput</code></td>
+<td><code>PeerReadyOutput</code></td>
+<td>Say whether a peer may start, for a filter that declared <code>peers-wait</code>. The engine waits <code>rpc.PeerReadyTimeout</code> (5 s), and no answer means the peer waits</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:filter-update</code></td>
+<td><code>OnFilter</code></td>
+<td><code>FilterUpdateBatchInput</code> (<code>routes</code>, each a <code>FilterUpdateInput</code>)</td>
+<td><code>FilterUpdateBatchOutput</code> (<code>verdicts</code>, each a <code>FilterUpdateOutput</code>)</td>
+<td>Filter a batch of routes, one verdict per route in request order ("The filter-update batch"). The engine waits <code>rpc.FilterUpdateTimeout</code> (5 s) for the whole batch, then applies the filter's <code>on-error</code> policy to each of its routes, so a handler MUST NOT wait on its own data: it answers from what it holds, and a route it could not judge yet is re-judged later (for an import filter, by asking the peer with <code>request peer &lt;peer&gt; refresh &lt;family&gt;</code>, as <code>bgp-filter-irr</code> does)</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:doctor-check</code></td>
+<td><code>OnDoctorCheck</code></td>
+<td><code>DoctorCheckInput</code></td>
+<td><code>DoctorCheckOutput</code></td>
+<td>Run a doctor check. Each answered diagnostic carries <code>code</code>, <code>severity</code>, <code>message</code>, and <code>fix</code>: the command or config statement that clears the problem, alone and with no label (<code>show rpki cache</code>, not <code>fix: show rpki cache</code>). Set <code>fix</code> on every finding a command can clear; ze draws it on a line of its own under the message on every surface, and omits the key when you leave it empty</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:resolver-cache-clear</code></td>
+<td><code>OnResolverCacheClear</code></td>
+<td><code>ResolverCacheClearInput</code></td>
+<td><code>ResolverCacheClearOutput</code></td>
+<td>Clear a declared resolver cache of the plugin's current clients, answering the entries removed</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:enrich-show</code></td>
+<td><code>OnEnrichShow</code></td>
+<td><code>EnrichShowInput</code></td>
+<td><code>EnrichShowOutput</code></td>
+<td>Add data to show output</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:routing-activate</code></td>
+<td><code>OnRoutingActivate</code></td>
+<td><code>rpc.RoutingActivateInput</code> (empty)</td>
+<td><code>rpc.RoutingActivateOutput</code> (empty)</td>
+<td>Activate a deferred routing protocol in ascending <code>rib distance</code> order after Stage 2 management and Stage 3 handshakes complete</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:post-startup</code></td>
+<td><code>OnAllPluginsReady</code></td>
+<td>None</td>
+<td>None</td>
+<td>Signal that all plugins are ready</td>
+</tr>
+<tr>
+<td>No wire method (DirectBridge only)</td>
+<td><code>OnStructuredEvent</code></td>
+<td><code>[]any</code> of <code>*rpc.StructuredEvent</code></td>
+<td>None</td>
+<td>Deliver structured events without JSON</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:drain</code></td>
+<td><code>OnDrain</code></td>
+<td><code>rpc.DrainInput</code></td>
+<td><code>rpc.DrainOutput</code></td>
+<td>Pre-stop routing drain before daemon teardown (<code>kind</code>: <code>stop</code> or <code>restart</code>, optional <code>restart-cause</code>: <code>in-place</code> or <code>reboot</code>, and <code>deadline</code>). Runs on a dedicated per-connection drain worker so the event loop keeps answering commands; a second stop-kind <code>drain</code> in state <code>stopping</code> is refused by the event loop</td>
+</tr>
+<tr>
+<td><code>ze-plugin-callback:bye</code></td>
+<td><code>OnBye</code></td>
+<td><code>ByeInput</code></td>
+<td>None</td>
+<td>Notify the plugin of its live removal or a subsystem stop. A daemon stop sends none: it closes the connection</td>
+</tr>
+</tbody>
+</table>
+<p>No runtime callback decodes a BGP capability. A plugin decodes capabilities
+only for <code>ze bgp decode --plugin</code>, which runs it with <code>--decode</code> and writes
+<code>decode capability &lt;code&gt; &lt;hex&gt;</code> lines to its stdin; it answers each with
+<code>decoded json &lt;json&gt;</code> or <code>decoded unknown</code> on stdout. A plugin ze does not
+carry is named by its path. The request and answer formats are in
+<code>docs/architecture/api/process-protocol.md</code>, "Capability Decode API".</p>
+<p>An <code>OnConfigComplete</code> handler automatically declares <code>config-completion</code> in
+Stage 1. Its context carries the absolute <code>deadline-ms</code> work bound. Complete
+cleanup before returning: callback queue admission is not a receipt. Keep
+operation journals through <code>OnConfigOperationCommit</code>; discard only the matching
+transaction on accepted completion. Rejected completion follows original undo,
+after section-owned configuration and filters have been restored. A completion
+error after acceptance reports an active candidate, not a rollback.
+Requests and receipts MUST carry an explicit JSON boolean <code>accepted</code>, including
+<code>false</code> for rejection. Missing or <code>null</code> decisions never invoke SDK cleanup and
+never acknowledge completion to the engine; they are malformed messages.</p>
+<p>Plugins retaining source state MUST declare <code>source-policy-owner</code> in Stage 1,
+even if they do not implement the lifecycle yet. That unsupported declaration
+refuses policy changes before publication; pure observers are not owners.
+In Go, a plugin with no handler sets <code>SourcePolicyOwner: true</code> in the
+<code>sdk.Registration</code> it passes to <code>Run</code>; the engine then refuses the change and
+tells the operator to take the peer down around it.</p>
+<p>Plugins that defer work after returning from an event handler register
+<code>OnEventSettlement(func(context.Context) error)</code> before <code>Run</code>. The SDK derives
+the <code>event-settlement</code> declaration and starts one independent worker with at
+most 16 waiting requests. The handler MUST finish downstream work before it
+returns, honor its request deadline and synchronize shared state. Ordinary
+callbacks and current-selection lookups remain live during this wait. The
+engine first awaits event application; settlement never replaces that FIFO
+receipt. A plugin written in another language declares the same support and
+answers <code>event-settlement</code> with the echoed <code>deadline-ms</code>, explicit <code>status</code>
+and a cause for failure. An error or missing outcome never confirms completion.
+<code>OnSourcePolicy(func(context.Context, rpc.SourcePolicyInput) error)</code> automatically
+declares both ownership and <code>source-policy</code> handler support. All four operations
+use one registered callback on both transports, not the shutdown <code>OnDrain</code> path.</p>
+<p>Requests carry a transaction, operation, captured source identity, target epoch
+and absolute deadline. The engine sends the earlier of its caller's budget and
+the request deadline, so the handler's context never outlives the caller. The
+source identity comprises peer, peer incarnation,
+session generation, original policy epoch, receive frontier and template
+generation. Every field MUST be present and non-null; the last two may be zero.
+Prepare/finalize require explicit target zero. Apply requires a fresh target
+newer than the captured epoch. Abort carries target zero when the transaction was
+prepared and never applied: release your prepare pins and change nothing else (no
+restamp, no eligibility change, no downstream write). After apply, abort carries a
+fresh target newer than the captured epoch, and you restamp restored state to it.
+Refuse a zero abort after apply. The coordinator enforces monotonicity between calls.
+The SDK rejects malformed, unknown and expired requests before calling the owner.</p>
+<p>The engine strictly drains event application before prepare, but the handler
+MUST additionally fence its own workers and downstream writes. It MUST honor the
+context deadline and return only after the requested work settles. Keep prepare
+pins through apply; abort restores them (a zero-target abort only releases them),
+while finalize releases accepted pins.
+The SDK returns an exact identity/target receipt only after the handler returns.
+The engine checks the captured process and connection again after acknowledgement.
+Neither this callback transport nor copied epoch fields alone invalidate routes.</p>
+<p>The handler does not run on the callback loop. The Go SDK starts one
+source-policy worker for the plugin's connection and stops it with the plugin,
+on both transports, so a handler may wait for events delivered after its
+request, or call the engine during prepare or apply, without blocking the loop
+that delivers them. What that means for your handler:</p>
+<ul>
+<li>It runs concurrently with <code>OnEvent</code> and the other callbacks. Protect the
+state they share. Every event delivered before the request has already been
+applied when it starts.</li>
+<li>Calls never overlap and arrive in the order the engine sent them, so one
+source's prepare, apply, abort and finalize reach you in order.</li>
+<li>Its context ends at the request deadline or when the plugin stops. A request
+that expired while queued fails without calling you.</li>
+<li>At most 16 requests wait behind the running one. A request beyond that is
+answered at once with an error receipt saying the queue is full, and your
+handler never sees it.</li>
+<li>A panic fails the request, and nothing runs after it: every request already
+queued gets a failed receipt, then the plugin's connection ends with that
+error.
+A plugin written in another language owes the same: answer <code>source-policy</code>
+without stopping its event delivery.</li>
+</ul>
+<p>Retained/replayed received routes MUST preserve their original
+<code>StoredRoute.SourcePolicyEpoch</code> (<code>source-policy-epoch</code>), never stamp the current
+epoch onto old work. Zero is unrecorded, independently of session generation.</p>
+<p>A peer's AS is not always known when an event is written. A dynamic peer's AS
+comes from its OPEN, so the OPEN Ze sends, a NOTIFICATION Ze sends in
+OpenSent and the FSM changes before OpenConfirm carry none. The JSON peer
+object then omits <code>remote.as</code>, a text line says <code>remote as unknown</code>, and
+<code>StructuredEvent.PeerAS</code> is the zero <code>rpc.RemoteAS</code>, which means "not yet
+known" and never AS 0. Read it with <code>PeerAS.ASN()</code>, which answers
+<code>(uint32, bool)</code>, and branch on the bool. An UPDATE always names the AS.
+Rendered without a branch, it writes the number or <code>unknown</code> through <code>%v</code>, <code>%s</code>
+and <code>log/slog</code>, and the number or <code>null</code> through <code>encoding/json</code>, where a field
+tagged <code>omitzero</code> is omitted while the AS is unknown.</p>
+<p>Every peer event also carries the engine's stable Peer incarnation as numeric
+<code>peer-owner</code> in JSON, <code>peer-owner &lt;uint64&gt;</code> in text, and
+<code>StructuredEvent.PeerOwner</code> internally. It agrees with
+<code>SourcePolicyIdentity.PeerOwner</code>. A reconnect retains that owner but receives
+another <code>source-receipt</code>; removing and recreating a peer changes the owner.
+The address, AS number and socket ports cannot identify the Peer incarnation.
+Zero is unrecorded and supplies no source authority. A sent event's peer owner
+identifies its recipient; its original route source remains separate provenance.</p>
+<p>A session-down event names the session it ended: <code>session-generation</code> in the
+JSON and text forms, <code>StructuredEvent.SessionGeneration</code> in the structured
+one, a nonzero number captured when that session closed. An up carries none.
+A forwarding plugin that asks the engine to withdraw or replace a departed
+peer's routes (<code>recovery-source</code> meta on its <code>update</code> command) MUST name that
+session as <code>recovery-generation</code> meta, a decimal string: the engine refuses a
+departure without it, and with it owes only routes that session or an older
+one wrote, so a down handled after the peer reconnected never takes the newer
+session's routes (<code>docs/architecture/plugin/rib-storage-design.md</code>,
+"Source-DOWN replacement and sent ordering").</p>
+<h3 id="the-filter-update-batch">The filter-update batch</h3>
+<p>One <code>filter-update</code> exchange carries a batch of routes. The request is
+<code>{"routes":[...]}</code>, each entry one route as <code>FilterUpdateInput</code> describes it
+(<code>filter</code>, <code>direction</code>, <code>peer</code>, <code>peer-as</code>, <code>fields</code>, <code>raw</code>). The
+answer is <code>{"verdicts":[...]}</code>, one <code>FilterUpdateOutput</code> per route, at the
+position of its route.</p>
+<pre><code>#7 ze-plugin-callback:filter-update {"routes":[{"filter":"lp","direction":"import","peer":"192.0.2.1","peer-as":65001,"fields":{"prefix":{"ipv4/unicast":["10.0.0.0/24"]}}},{"filter":"lp","direction":"import","peer":"192.0.2.1","peer-as":65001,"fields":{"prefix":{"ipv4/unicast":["10.0.1.0/24"]}}}]}
+#7 ok {"verdicts":[{"action":"reject"},{"action":"modify","sets":[{"field":"med","action":"set","value":50}]}]}
+</code></pre>
+<ul>
+<li><strong>What a batch holds.</strong> Ze sends the routes queued for the plugin when the
+exchange starts, at most <code>rpc.FilterUpdateBatchMax</code> (64), and splits that
+FIFO group into contiguous exchanges that each fit the 16 MiB RPC request
+frame, including its JSON envelope, method and request ID. A lone route goes
+at once in a batch of one; routes that queue while an exchange is in flight
+go in the next group. Routes from one source stay in order within and across
+exchanges, and each verdict stays paired with its original route. A route
+whose serialized input cannot fit a frame even alone fails only itself
+under its filter's <code>on-error</code>, not its queued neighbors.</li>
+<li><strong>One timeout per batch.</strong> <code>rpc.FilterUpdateTimeout</code> (5 s) bounds the whole
+exchange. When it expires, or the plugin answers an error, each route of the
+batch takes its filter's <code>on-error</code>, one outcome per route.</li>
+<li><strong>Queue admission and the typed slot.</strong> Only the encoded transport creates a
+per-route <code>rpc.FilterUpdateTimeout</code> (5 s) deadline, before encoding the route
+and waiting for room in the bounded batch queue. An earlier caller deadline
+or cancellation still wins. Once admitted, the route waits behind the
+bounded queue's predecessors and any exchange in flight, then its own
+exchange, each bounded separately by the batch timeout. An activated typed
+slot calls the evaluator synchronously under the
+fast-path contract, with no unused route context or timer. A closed slot
+fails the route; it never falls back to the queue.</li>
+<li><strong>One verdict per route.</strong> A reply with more or fewer verdicts than the
+request held routes is malformed: no verdict of it is applied, and each
+route of the batch takes its filter's <code>on-error</code>. The next batch is judged
+normally.</li>
+<li><strong>A route the filter cannot judge.</strong> A verdict carrying <code>error</code> (a string)
+fails that route alone under its filter's <code>on-error</code>; the other routes of
+the batch keep their verdicts. A nonempty <code>error</code> takes precedence over
+every other verdict field: no action, sets, raw rewrite or teardown is
+applied. The Go SDK answers this way when the evaluator fails:
+<code>answerFilterBatch</code> calls the evaluator <code>OnFilter</code> installed once per route,
+in request order, and an error it returns or a nil verdict fails that route
+alone, so a Go filter is written for one route. The same evaluator run
+internal, through the typed slot, gets the same answer: a returned error,
+nil verdict or nonempty verdict <code>error</code> fails that route alone, before raw
+ownership processing, and counts no completed typed judgment. The
+conformance harness compares these consumer-visible failures rather than
+the ignored fields of a failed verdict.</li>
+</ul>
+<h3 id="the-route-fields-of-filter-update">The Route Fields of filter-update</h3>
+<p><code>FilterUpdateInput.Fields</code> (<code>fields</code> on the wire) is one JSON object holding the
+route fields the filter declared in <code>reads</code>, and no other. Each key is the
+vocabulary field name, never the UPDATE event's <code>attr</code> key: <code>community</code>, not
+<code>communities</code>. Each value takes the shape the event's <code>attr</code> map gives that
+attribute (<code>docs/architecture/api/json-format.md</code>, "Attributes"), written by
+the same formatter. The fields the <code>attr</code> table has no row for take these
+shapes:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Shape</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prefix</code></td>
+<td>object: family to the list of announced NLRI, in the event's NLRI shapes (ADD-PATH adds <code>path-id</code>)</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"ipv4/unicast":["10.0.0.0/24"]}</code></span></span></td>
+</tr>
+<tr>
+<td><code>withdrawn</code></td>
+<td>object: family to the list of withdrawn NLRI (the body Withdrawn Routes, then MP_UNREACH_NLRI), in the event's withdrawal shapes (ADD-PATH adds <code>path-id</code>); the sections as received, whatever an earlier filter dropped. Read-only: no attachment lets a filter set it</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"ipv4/unicast":["10.9.0.0/24"]}</code></span></span></td>
+</tr>
+<tr>
+<td><code>family</code></td>
+<td>list of the announced families</td>
+<td><code>["ipv4/unicast","ipv6/unicast"]</code></td>
+</tr>
+<tr>
+<td><code>next-hop</code></td>
+<td>object: family to the next hop of its announced routes</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"ipv4/unicast":"192.0.2.1"}</code></span></span></td>
+</tr>
+<tr>
+<td><code>protocol</code></td>
+<td><code>"ebgp"</code> or <code>"ibgp"</code>: the session the route came from (import) or goes to (export)</td>
+<td><code>"ebgp"</code></td>
+</tr>
+<tr>
+<td><code>origin-as</code></td>
+<td>the origin AS number, or <code>"none"</code> for RFC 6811's NONE</td>
+<td><code>65002</code></td>
+</tr>
+</tbody>
+</table>
+<p>A filter may also declare the facts of the session the route is judged on.
+The plain names describe the session's peer: the peer the route came from on
+import, the peer it goes to on export. The <code>source-</code> names describe, on
+export, the peer a forwarded route came from; a route Ze originated has none.
+A fact the session does not hold is left out, never sent as a zero or an
+empty string.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Shape</th>
+<th>Left out when</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>peer-name</code>, <code>source-peer-name</code></td>
+<td>string: the peer's config name</td>
+<td>never, once the peer is known</td>
+<td><code>"edge"</code></td>
+</tr>
+<tr>
+<td><code>peer-group</code>, <code>source-peer-group</code></td>
+<td>string: the peer's group</td>
+<td>the peer is in no group</td>
+<td><code>"clients"</code></td>
+</tr>
+<tr>
+<td><code>peer-address</code>, <code>source-peer-address</code></td>
+<td>string: the peer's address</td>
+<td>never, once the peer is known</td>
+<td><code>"192.0.2.1"</code></td>
+</tr>
+<tr>
+<td><code>local-as</code></td>
+<td>the local AS number on this session</td>
+<td>the session has none yet</td>
+<td><code>65000</code></td>
+</tr>
+<tr>
+<td><code>peer-as</code>, <code>source-peer-as</code></td>
+<td>the peer's AS number</td>
+<td>a dynamic peer still resolving its AS</td>
+<td><code>65001</code></td>
+</tr>
+<tr>
+<td><code>route-server-as</code></td>
+<td>the AS the route server acts on for a route-server client</td>
+<td>the peer is not a route-server client</td>
+<td><code>64999</code></td>
+</tr>
+<tr>
+<td><code>ibgp</code>, <code>source-ibgp</code></td>
+<td>boolean: an internal session, an RFC 7705 migration session included</td>
+<td>never, once the peer is known</td>
+<td><code>false</code></td>
+</tr>
+<tr>
+<td><code>rs-client</code>, <code>source-rs-client</code></td>
+<td>boolean: the peer is a configured route-server client</td>
+<td>never, once the peer is known</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>llgr-advertised</code></td>
+<td>boolean: the OPEN Ze sent this session carried the Long-Lived Graceful Restart Capability (RFC 9494 Section 3)</td>
+<td>on export: only the received path knows it</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>source-llgr-advertised</code></td>
+<td>boolean: the OPEN Ze sent the session an exported route came from carried the Long-Lived Graceful Restart Capability (RFC 9494 Section 3)</td>
+<td>on import, and on export unless the route was rebuilt from storage (<code>rebuilt</code> is true): the live export rails carry the stale level in <code>stale</code> instead</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>src-role</code>, <code>src-peer-role</code></td>
+<td>string: route metadata <code>bgp-role</code> registers, Ze's role toward the route's source peer and that peer's role toward Ze. <span class="ev-src"><span class="ev-ref"><code>docs/architecture/meta/README.md</code></span></span></td>
+<td>no ingress step set it</td>
+<td><code>"customer"</code></td>
+</tr>
+<tr>
+<td><code>stale</code></td>
+<td>the route's stale level, route metadata <code>bgp-gr</code> registers (0 to 255; 2 marks an LLGR-stale route)</td>
+<td>no ingress step set it</td>
+<td><code>2</code></td>
+</tr>
+<tr>
+<td><code>rebuilt</code></td>
+<td>boolean: route metadata the engine registers, set on a route rebuilt from storage</td>
+<td>a live route</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>otc</code></td>
+<td>the route's Only to Customer attribute (RFC 9234 Section 5), an AS number, registered by <code>bgp-role</code>; a value that is not 4 octets fails the filter that reads it</td>
+<td>the UPDATE carries no OTC</td>
+<td><code>65001</code></td>
+</tr>
+</tbody>
+</table>
+<p>A route metadata field is also a set: a filter at <code>bgp import</code> that declared
+it answers <code>{"field":"stale","action":"set","value":2}</code>, with the value in the
+field's type (a string, an integer from 0 to 255, or <code>true</code> or <code>false</code>).
+The engine writes it into the route's metadata map, so a later member of the
+chain reads it and the received event carries it in <code>route-meta</code>. A filter at
+<code>bgp export</code> reads the received route's map and may not set it: every
+destination shares that map.</p>
+<p><code>otc</code> is a set only for a filter of <code>bgp-role</code>, the plugin that owns it: it
+answers <code>{"field":"otc","action":"set","value":65001}</code> at either attachment.
+A set of <code>otc</code> from any other plugin's filter fails the route.</p>
+<p>For example, a filter that declared <code>community</code>, <code>as-path</code> and
+<code>local-preference</code> reads
+<code>"fields":{"community":["65001:100"],"as-path":[65001,65002],"local-preference":100}</code>.</p>
+<ul>
+<li>A declared field the route does not carry is left out of the object.</li>
+<li>A filter that declared no route field (a raw-only filter) is sent no
+<code>fields</code> member, and <code>raw</code> is sent only to a filter that declared <code>raw</code>.</li>
+<li>A field Ze cannot read, such as a malformed attribute, is never sent empty:
+the filter's <code>on-error</code> decides the route instead of the filter.</li>
+<li>Stage 1 refuses a declared BGP field this binary cannot write: the
+community fields need <code>bgp-filter-community</code>, <code>originator-id</code> and
+<code>cluster-list</code> need <code>bgp-rr</code>, and <code>aigp</code> needs <code>bgp-aigp</code>.</li>
+<li>The values are the route as the earlier members of the chain left it: a
+local-preference, med or community an earlier member set, in process or in
+a plugin, is what this filter reads. <code>raw</code> is still the received body. A
+filter that declared no <code>reads</code> fails the route under its <code>on-error</code>.</li>
+</ul>
+<h3 id="the-sets-of-a-filter-update-answer">The Sets of a filter-update answer</h3>
+<p>A filter answers its changes in <code>FilterUpdateOutput.Sets</code> (<code>sets</code> on the wire), with <code>"action":"modify"</code>.
+Each entry names one field the filter declared in <code>sets</code>, how it changes, and
+the value in the field's shape:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Actions</th>
+<th>Value</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>local-preference</code></td>
+<td><code>set</code>, <code>increment</code>, <code>decrement</code></td>
+<td>a number from 0 to 4294967295</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"local-preference","action":"set","value":200}</code></span></span></td>
+</tr>
+<tr>
+<td><code>med</code></td>
+<td><code>set</code>, <code>increment</code>, <code>decrement</code></td>
+<td>a number from 0 to 4294967295</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"med","action":"increment","value":10}</code></span></span></td>
+</tr>
+<tr>
+<td><code>community</code></td>
+<td><code>add</code>, <code>remove</code></td>
+<td>one community string</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"community","action":"add","value":"65000:100"}</code></span></span></td>
+</tr>
+<tr>
+<td><code>med</code></td>
+<td><code>remove</code></td>
+<td><code>null</code>; honored on an import chain only (RFC 4271 Section 5.1.4), so on an export chain the route fails</td>
+<td><code>{"field":"med","action":"remove","value":null}</code></td>
+</tr>
+<tr>
+<td><code>aigp</code></td>
+<td><code>set</code>, <code>increment</code>, <code>decrement</code></td>
+<td>a number from 0 to 4294967295; an increment or decrement of a route with no AIGP changes nothing</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"aigp","action":"increment","value":10}</code></span></span></td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>set</code></td>
+<td><code>"igp"</code>, <code>"egp"</code> or <code>"incomplete"</code></td>
+<td><code>{"field":"origin","action":"set","value":"egp"}</code></td>
+</tr>
+<tr>
+<td><code>next-hop</code></td>
+<td><code>set</code></td>
+<td><code>"self"</code>, <code>"unchanged"</code>, <code>"auto"</code>, one IPv4 address, or one global IPv6 address (validated via <code>attribute.ValidateGlobalNextHop</code>); <code>"self"</code>, <code>"unchanged"</code>, and <code>"auto"</code> are egress-only and refused on an import chain</td>
+<td><code>{"field":"next-hop","action":"set","value":"192.0.2.1"}</code>, <code>{"field":"next-hop","action":"set","value":"2001:db8::1"}</code>, <code>{"field":"next-hop","action":"set","value":"self"}</code></td>
+</tr>
+<tr>
+<td><code>large-community</code></td>
+<td><code>add</code>, <code>remove</code></td>
+<td>one large community string</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"large-community","action":"add","value":"65000:1:2"}</code></span></span></td>
+</tr>
+<tr>
+<td><code>extended-community</code></td>
+<td><code>add</code>, <code>remove</code></td>
+<td>one extended community string, in the form the UPDATE event writes</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"extended-community","action":"add","value":"target:65000:100"}</code></span></span></td>
+</tr>
+<tr>
+<td><code>as-path</code></td>
+<td><code>prepend</code></td>
+<td>a count of local AS copies, 1 to 32</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"as-path","action":"prepend","value":2}</code></span></span></td>
+</tr>
+<tr>
+<td><code>as-path</code></td>
+<td><code>remove</code></td>
+<td><code>"private"</code> removes the private-use AS numbers; <code>"private-peer-as"</code> replaces each with the peer AS</td>
+<td><code>{"field":"as-path","action":"remove","value":"private"}</code></td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td><code>remove</code></td>
+<td>one announced unicast, multicast or labeled-unicast NLRI, in the shape the <code>prefix</code> field is sent: the prefix string, under ADD-PATH <code>{"prefix":...,"path-id":...}</code>, and for labeled unicast <code>{"labels":[[label,entry],...],"prefix":...}</code>, with <code>"path-id"</code> between them under ADD-PATH</td>
+<td><span class="ev-src"><span class="ev-ref"><code>{"field":"prefix","action":"remove","value":"10.0.9.0/24"}</code></span></span></td>
+</tr>
+<tr>
+<td><code>family</code></td>
+<td><code>remove</code></td>
+<td>one family name</td>
+<td><code>{"field":"family","action":"remove","value":"ipv6/unicast"}</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A later filter of the chain is sent the value an earlier filter's sets
+left, not the received one.</li>
+<li>An increment or decrement starts from the route's value, or from
+<code>bgp defaults attribute</code> when the route carries none, and stays within 0 and
+4294967295. The changes fold in chain order and produce the same UPDATE
+bytes.</li>
+<li>The route fails under the filter's <code>on-error</code>, logged and counted, with none
+of its sets applied, when an entry names a field the filter did not declare,
+a field the chain's attachment does not let a filter set, or a field no BGP
+chain sets; when the action is not one the field takes; or when the value has
+the wrong shape. The other routes are judged on their own.</li>
+<li>A <code>prefix</code> remove needs only that the filter declares it reads <code>prefix</code>, and
+a <code>family</code> remove that it reads <code>family</code>. Each drops only what the filter
+was shown, so neither is a set the filter declares, and both work at a BGP
+attachment, which lets no filter set <code>prefix</code> or <code>family</code>.</li>
+<li>The <code>as-path</code>, <code>prefix</code> and <code>family</code> entries are intents Ze resolves with
+state the plugin does not hold: a prepend uses the local AS and the
+session's AS number width, <code>"private-peer-as"</code> the peer AS, a prefix remove
+drops the entry from the body NLRI and from MP_REACH_NLRI (an MP_REACH_NLRI
+left empty leaves the UPDATE), and a family remove drops that family's
+MP_REACH_NLRI and MP_UNREACH_NLRI (the body NLRI and withdrawn routes for
+<code>ipv4/unicast</code>). Prepends add up across the chain to at most 32. A labeled
+remove drops the entry whose prefix and whole label stack match, label
+field included (RFC 8277 Section 2.3). A prefix the route does not
+announce, one with host bits set, or a value whose shape names another
+kind of NLRI (a label stack for a unicast entry, a plain prefix for a
+labeled one) fails the route.</li>
+<li><code>"action":"withdraw"</code> removes the route rather than only stopping it: on
+import the engine treats the route's announcements as withdrawn by the peer
+that sent them, so a version accepted earlier leaves the RIB; on export the
+route is withdrawn toward that destination. Every route of the UPDATE is
+withdrawn: one whose MP_REACH_NLRI and MP_UNREACH_NLRI name two families is
+withdrawn as two UPDATEs, one per family, because one UPDATE carries one
+MP_UNREACH_NLRI. Both generated withdrawals carry the original policy
+decision: import does not run the filter again on the attribute-free
+follow-up. The later filters of the chain are not called.</li>
+<li>A filter that declares no <code>reads</code> is never called: Ze has no field to send
+it, so every route the chain asks it to judge fails, and the chain treats
+the failure as <code>on-error</code> <code>reject</code> whatever the filter declared. Declare at
+least one field the filter reads, or <code>raw</code>.</li>
+<li>The route fails the same way when the answer carries <code>sets</code> beside <code>accept</code>,
+<code>reject</code> or <code>withdraw</code>.</li>
+<li>A filter that declares <code>raw</code> among its reads may answer <code>"action":"modify"</code>
+with a whole-body <code>raw</code> rewrite and no <code>sets</code>. A valid rewrite is terminal:
+the later filters of the chain are not called, the chain's final still
+decides the route, and the rewrite is sent in place of the received body.
+Before it can end the chain, Ze checks the UPDATE section framing and
+applies the receive path's mandatory RFC 9012 Section 13 tunnel checks and
+normalization. A malformed rewrite is a named member failure, logged and
+counted on a live run, under that filter's <code>on-error</code>: <code>reject</code> drops the
+route; <code>accept</code> discards the failed rewrite and continues to later members
+with the route unchanged. A dry run follows the same decisions and records
+the member failure without logging or counting it. The same failure rule
+applies when the filter did not declare <code>raw</code>, when the body is shorter than
+its two 2-octet length fields or a section extends beyond it, and when an
+earlier member already set a field: a rewrite made from the received body
+would discard that change. It also applies when a filter answers <code>raw</code> on a
+pass over a body that differs from the chain's input ("Filter Run Occasions").</li>
+<li><code>teardown</code> on an import route closes the session; on export it is ignored
+and the action stands.</li>
+</ul>
+<h3 id="filter-run-occasions">Filter Run Occasions</h3>
+<p>An export chain calls a filter once for each route. Two fields of the filter's
+declaration add occasions, and both default to false. Stage 1 refuses each one
+on an import-only filter. The request does not name the occasion: the same
+<code>filter-update</code> message arrives each time.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>When the filter also runs</th>
+<th>Which members run</th>
+<th>What decides the route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>readvertise</code></td>
+<td>A graceful-restart retention re-advertises its stale routes (the stale readvertise rail)</td>
+<td>Only the external members that declare it. The route's <code>stale</code> metadata is set</td>
+<td>A route that reaches the end of those members is sent: the chain's final is not read. A <code>raw</code> answer ends the run and the final decides it, so a chain whose final is reject withholds a raw answer where it would send a set answer</td>
+</tr>
+<tr>
+<td><code>judges-final</code></td>
+<td>The export chain rewrote the body, by a set or by a <code>raw</code> answer</td>
+<td>Only the external members that declare it, in chain order</td>
+<td>The answer of the pass replaces the answer of the chain. A route that reaches the end of the pass is accepted, because the chain's final already decided it. A <code>raw</code> answer, allowed only when the rewritten body equals the chain's input, ends the pass and the final decides it</td>
+</tr>
+</tbody>
+</table>
+<p>A member whose declaration Ze cannot read, because its plugin has gone or no
+longer declares the filter, runs on both occasions and fails under
+<code>on-error</code>. Whether it opted in is unknown, and it may be the filter that
+withholds the route.</p>
+<p><strong>The stale readvertise rail.</strong> The rail takes its body from what Ze already
+sent, so the route has passed the chain once. If the destination's export policy
+changed after the route was sent, the policy of that first run no longer
+applies. Ze then runs every member that does not declare <code>readvertise</code>, then the
+chain's final, then the members that declare it over that result, with <code>raw</code>
+holding the body the rail started from.</p>
+<p><strong>The pass over a rewritten body.</strong> The pass reads <code>raw</code> as the route the chain
+received, and every other field from the rewritten body. A filter that declares
+<code>raw</code> compares the two to see what the chain took off. The pass may reject,
+withdraw or set. A raw answer is refused when the pass runs over a body that
+differs from the chain's input, because it would discard the rewrite. The refusal
+is a member failure under that filter's <code>on-error</code>. <code>show policy test</code> shows the
+pass.</p>
+<p>The pass protects a member's answer from a member that does not declare
+<code>judges-final</code>. It does not protect that answer from a member that does: the
+last one in chain order has the last word.</p>
+<p>On the stale rail, a member must declare both fields to run in the pass, unless
+the policy changed, in which case every member that declares <code>judges-final</code>
+runs. The rail skips the pass when it has one member and that member is the
+chain's only <code>judges-final</code> member, because it already ran last.</p>
+<p><strong>What repeats.</strong> A <code>judges-final</code> filter that ran in the chain runs again on
+every rewritten route. A <code>readvertise</code> filter answers again on bytes it already judged when the route was
+first sent. A filter that declares both can run more times than that on one
+route.</p>
+<p><strong>What a filter author makes safe to repeat.</strong> The filter MUST answer correctly
+on a route it already changed:</p>
+<ul>
+<li>A verdict MUST hold on the rewritten body, not only on the body the filter
+first saw. Read <code>raw</code> to see the route before the chain changed it.</li>
+<li>A set that adds to the route applies again. A <code>prepend</code> of the AS path in the
+pass doubles the copies. Compare first, or set a value that the second run
+leaves as it is.</li>
+<li>A side effect in the filter (a counter, a log line, a lookup) happens on each
+run, so it cannot count routes.</li>
+</ul>
+<h2 id="runtime-rpcs-plugin-to-engine">Runtime RPCs (Plugin to Engine)</h2>
+<p>Full update-route result methods preserve explicit retained/suppressed admission
+with zero announced routes, warning reasons and partial failure counts. The
+legacy count methods keep their count/error answer. A missing receipt cannot
+be inferred from zero counts; direct origination and control commands may
+return explicit count-only results. See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#update-route-command-and-admission-results" target="_blank" rel="noopener">Update-route results</a>
+for the numeric result fields and the separation from selected-output authority.</p>
+<p>Plugins call the engine during runtime through these SDK methods:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>SDK method</th>
+<th>Input</th>
+<th>Output</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze-plugin-engine:update-route</code></td>
+<td><code>UpdateRoute</code>, <code>UpdateRouteWithMeta</code>, <code>UpdateRouteSel</code>, <code>UpdateRouteSelWithMeta</code></td>
+<td><code>UpdateRouteInput</code></td>
+<td><code>UpdateRouteOutput</code></td>
+<td>Send a route update</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:forward-cached</code></td>
+<td><code>ForwardCached</code></td>
+<td><code>ForwardCachedInput</code></td>
+<td>None</td>
+<td>Forward cached UPDATEs</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:release-cached</code></td>
+<td><code>ReleaseCached</code></td>
+<td><code>ReleaseCachedInput</code></td>
+<td>None</td>
+<td>Release cached UPDATEs</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:relay-stored-route</code></td>
+<td><code>RelayStoredRoute</code></td>
+<td><code>RelayStoredRouteInput</code></td>
+<td>None</td>
+<td>Relay stored routes</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:select-routes</code></td>
+<td><code>SelectRoutes</code></td>
+<td><code>SelectRoutesInput</code></td>
+<td><code>SelectRoutesOutput</code></td>
+<td>Join final selected-output writes for one captured destination session</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:select-refresh</code></td>
+<td><code>SelectRefresh</code></td>
+<td><code>SelectRefreshInput</code></td>
+<td><code>SelectRefreshOutput</code></td>
+<td>Join one enhanced marker on the same captured selected-output destination</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:cancel-request</code></td>
+<td>Used by <code>SelectRoutes</code> cancellation</td>
+<td><code>CancelRequestInput</code></td>
+<td><code>CancelRequestOutput</code></td>
+<td>Join an opt-in request on this connection</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:route-install</code></td>
+<td><code>RouteInstall</code></td>
+<td><code>RouteInstallInput</code></td>
+<td><code>RouteInstallOutput</code></td>
+<td>Install routes in the Loc-RIB of the table each entry names (<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#forked-route-install-route-install--route-remove" target="_blank" rel="noopener"><code>table-id</code></a>)</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:route-remove</code></td>
+<td><code>RouteRemove</code></td>
+<td><code>RouteRemoveInput</code></td>
+<td><code>RouteRemoveOutput</code></td>
+<td>Remove the plugin's own routes from the Loc-RIB of the table each entry names</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:inject-wire-route</code></td>
+<td><code>InjectWireRoute</code></td>
+<td><code>InjectWireRouteInput</code></td>
+<td>None</td>
+<td>Inject a raw BGP UPDATE</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:batch-validate</code></td>
+<td><code>BatchValidate</code></td>
+<td><code>BatchValidateInput</code></td>
+<td><code>BatchValidateResult</code></td>
+<td>Submit route validation decisions</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:metrics-publish</code></td>
+<td><code>MetricsRegistry</code>, <code>SetMetricsInterval</code>, <code>FlushMetrics</code></td>
+<td><code>MetricsPublishInput</code></td>
+<td><code>MetricsPublishOutput</code></td>
+<td>Declare metrics and publish their changes, at the plugin's interval. <span class="ev-src"><span class="ev-ref"><code>docs/plugin-development/metrics.md</code></span></span></td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:report-issue</code></td>
+<td><code>RaiseIssue</code>, <code>ClearIssue</code></td>
+<td><code>ReportIssueInput</code></td>
+<td>None</td>
+<td>Raise or clear a problem on the daemon's report bus, where <code>show doctor</code> reads it (<code>docs/architecture/api/process-protocol.md</code>, "Plugin problems")</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:dispatch-command</code></td>
+<td><code>DispatchCommand</code></td>
+<td><code>DispatchCommandInput</code></td>
+<td><code>DispatchCommandOutput</code></td>
+<td>Dispatch a command string</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:dispatch-command-args</code></td>
+<td><code>DispatchCommandArgs</code></td>
+<td><code>DispatchCommandArgsInput</code></td>
+<td><code>DispatchCommandOutput</code></td>
+<td>Dispatch a command and pre-tokenized arguments</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:emit-event</code></td>
+<td><code>EmitEvent</code>, <code>EmitEventApplied</code></td>
+<td><code>EmitEventInput</code></td>
+<td><code>EmitEventOutput</code></td>
+<td>Queue an event or join captured subscribers</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:subscribe-events</code></td>
+<td>None</td>
+<td><code>SubscribeEventsInput</code></td>
+<td>None</td>
+<td>Subscribe to events</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:unsubscribe-events</code></td>
+<td><code>UnsubscribeEvents</code></td>
+<td>None</td>
+<td>None</td>
+<td>Unsubscribe from events</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:decode-nlri</code></td>
+<td><code>DecodeNLRI</code></td>
+<td><code>DecodeNLRIInput</code></td>
+<td><code>DecodeNLRIOutput</code></td>
+<td>Decode NLRI through the registry</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:encode-nlri</code></td>
+<td><code>EncodeNLRI</code></td>
+<td><code>EncodeNLRIInput</code></td>
+<td><code>EncodeNLRIOutput</code></td>
+<td>Encode NLRI through the registry</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:decode-mp-reach</code></td>
+<td><code>DecodeMPReach</code></td>
+<td><code>DecodeMPReachInput</code></td>
+<td><code>DecodeMPReachOutput</code></td>
+<td>Decode MP_REACH_NLRI</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:decode-mp-unreach</code></td>
+<td><code>DecodeMPUnreach</code></td>
+<td><code>DecodeMPUnreachInput</code></td>
+<td><code>DecodeMPUnreachOutput</code></td>
+<td>Decode MP_UNREACH_NLRI</td>
+</tr>
+<tr>
+<td><code>ze-plugin-engine:decode-update</code></td>
+<td><code>DecodeUpdate</code></td>
+<td><code>DecodeUpdateInput</code></td>
+<td><code>DecodeUpdateOutput</code></td>
+<td>Decode a BGP UPDATE</td>
+</tr>
+</tbody>
+</table>
+<h3 id="batch-validation-decisions">Batch validation decisions</h3>
+<p>Validators answering a received UPDATE event MUST pass the event's non-zero
+message ID (<code>bgp.message.id</code> in JSON events, <code>StructuredEvent.MessageID</code> on
+<code>DirectBridge</code>), together with paired <code>peer-owner</code> and <code>connection-id</code> for an
+owned peer, in every <code>ValidationDecision</code> (and in optional trailing
+<code>&lt;msgID&gt; &lt;peerOwner&gt; &lt;connectionID&gt;</code> arguments on <code>accept-routes</code> /
+<code>reject-routes</code>). A decision carrying a non-zero message ID buffers ahead of
+its UPDATE if the validator runs ahead of <code>bgp-adj-rib-in</code> ingestion.</p>
+<p>A decision with <code>MsgID</code> zero is unversioned: it applies only to a pending or
+installed route currently stored for that source. When no route is stored, it is
+not buffered, is dropped, and is counted in <code>BatchValidateResult.Dropped</code>
+(<code>dropped</code>) and in <code>show rib bgp | adj-rib-in | status</code> (<code>validation-decisions-dropped</code>);
+any route arriving later resolves on its own verdict or the fail-open timeout.</p>
+<h3 id="applied-event-completion">Applied event completion</h3>
+<p>Use <code>EmitEventApplied</code> for lifecycle coordination that requires subscriber
+application and declared deferred work. Supply a context deadline and release
+locks the recipients need. A matching subscription on the emitter refuses the
+operation before publication. Ordinary <code>EmitEvent</code> retains queue-only behavior.</p>
+<p>The same <code>emit-event</code> RPC carries <code>await-applied: true</code> and <code>deadline-ms</code>.
+Success requires <code>applied: true</code> and the exact request deadline. A failed or
+canceled call can leave partial application. It cannot authorize source cleanup
+or confirm downstream output. Resolve the named failure before retrying.</p>
+<h3 id="selected-output-receipts">Selected output receipts</h3>
+<p><code>SelectRoutes</code> is the selected-owner operation; <code>RelayStoredRoute</code> keeps its
+existing source-owned behavior. Supply the destination's exact UP
+<code>initial-replay</code> token as <code>destination-session</code>, a monotonic nonzero revision,
+and native <code>key-nlri</code> advertisement bytes without the source ADD-PATH prefix.
+The engine derives semantic identity through the registered family codec.</p>
+<p>Use kind <code>1</code> with a received <code>StoredRoute</code> and engine-issued source receipt,
+kind <code>2</code> with an admitted origin and origin receipt, or kind <code>3</code> for selected
+absence. The engine authenticates these handles; sending a number does not
+create authority. Received paths preserve original message/policy provenance
+and the explicit ADD-PATH distinction, including path identifier zero. Stale
+levels are <code>1</code> fresh, <code>2</code> stale and <code>3</code> LLGR; absence has no stale level.
+The complete field and validation contract is in
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#selected-route-output" target="_blank" rel="noopener"><code>Selected-route output</code></a>.</p>
+<p>Keep the input unchanged until return and bound each exchange by
+<code>rpc.SelectRoutesExchangeSize(input) &lt;= rpc.MaxMessageSize</code>. This reserves
+both request and worst-case final answer; absence receipts can be larger than
+their input. <code>SelectRoutesFrameSize</code> continues to measure the request alone.
+Both transports return one ordered final receipt per route. Outcome <code>1</code>
+records a physical announcement. Outcome <code>5</code> records an ordinary local
+origin whose identical output remains installed at the requested revision.
+Keep that route eligible for withdrawal and refresh. Outcomes <code>2</code> (suppressed)
+and <code>3</code> (absent) confirm retirement. Outcome <code>4</code> (stale revision) requires
+reconciliation. Outcome <code>7</code> (refused) says that Ze cannot send this route to this
+peer and has withdrawn the earlier version. Its <code>refusal</code> field gives the cause:
+<code>1</code> size, <code>2</code> next hop, <code>3</code> build. Do not send the route again until it changes.
+Success must follow final writer
+completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
+callback may already hold that plugin delivery loop. An unsupported reactor
+returns an error.</p>
+<p>When the destination's session has ended, <code>SelectRoutes</code> and <code>SelectRefresh</code>
+answer <code>failure-cause</code> <code>1</code> in place of their receipts. The Go SDK also returns
+an error that answers <code>errors.Is(err, rpc.ErrSelectedSessionEnded)</code>. Whatever
+was written to that session ended with it and you owe it nothing more, so send
+it no retry. Do not
+wait for the peer's DOWN event either: the engine can end a session before that
+event reaches you, and the event can be waiting for the work you are doing.
+Retry any other refusal, because the session can still be established.</p>
+<p>Use <code>SelectRefresh</code> to bracket a selected replay on that same owner's stream.
+Preserve the captured address, <code>peer-owner</code> and <code>destination-session</code>, and name
+one negotiated family. Action <code>1</code> begins and action <code>2</code> ends the replay. Await
+Begin, every final route receipt, then End. Send the route batches with
+<code>SelectRoutesInput.Refresh</code> set to <code>true</code>, including when Begin reports that
+enhanced markers were not negotiated. Ordinary announcements and policy
+reoffers omit <code>refresh</code>. Measure each batch with its actual flag.
+The marker receipt echoes those
+identities and action; outcome <code>1</code> means the marker was written, while <code>2</code>
+means enhanced markers were not negotiated. A zero or missing receipt fails.
+This uses the effective selecting role and its existing update send grant;
+it grants no right to send a normal refresh request. If our own OPEN advertised GR, Begin
+requires this connection's actual completed EOR for that family.</p>
+<p>The SDK sets the absolute <code>deadline-ms</code> from the caller's context, capped at
+thirty seconds per batch. When that context ends, the socket form sends
+<code>cancel-request</code> for its original correlation ID and method, and joins the
+remote handler and final writer before returning cancellation. The separate
+cancellation receipt budget is five seconds. A broken transport or failed join
+returns <code>rpc.CancellationUnsettledError</code>; report the unresolved destination
+instead of treating it as settled. A cancellation during a partial request
+write ends that connection. Typed handlers receive the caller's bounded
+context and must also finish their writer before returning.</p>
+<h3 id="system-routing-views">System routing views</h3>
+<p>Each selected path's <code>ecmp</code> list retains the owning source of every member.
+The optional member <code>protocol</code> is a registered name for an owner different from
+the primary. Omission means the primary's protocol owns that member. Consumers
+resolve supplied names from existing registrations and reject an unknown name.
+The authority keeps same-target members with different owners until the
+consumer applies each owner's FIB permission, then renders the target group.
+Member ownership never changes the primary protocol credited with the prefix.</p>
+<p>The system RIB owns the <code>ze-sysrib</code> namespace. Its routing view transfers the
+daemon's selected routes as values to either an internal or an external
+consumer. The daemon remains the authority for route admission, import policy,
+administrative distance and selection.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>SDK method</th>
+<th>Input/output types</th>
+<th>Available</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze-sysrib:route-view-open</code></td>
+<td><code>RouteViewOpen</code></td>
+<td><code>RouteViewOpenInput</code> / <code>RouteViewOpenOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+<tr>
+<td><code>ze-sysrib:route-view-read</code></td>
+<td><code>RouteViewRead</code></td>
+<td><code>RouteViewReadInput</code> / <code>RouteViewReadOutput</code></td>
+<td>Runtime</td>
+</tr>
+<tr>
+<td><code>ze-sysrib:route-view-candidates</code></td>
+<td><code>RouteViewCandidates</code></td>
+<td><code>RouteViewCandidatesInput</code> / <code>RouteViewCandidatesOutput</code></td>
+<td>Runtime</td>
+</tr>
+<tr>
+<td><code>ze-sysrib:route-view-distances</code></td>
+<td><code>RouteViewDistances</code></td>
+<td><code>RouteViewDistancesInput</code> / <code>RouteViewDistancesOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+<tr>
+<td><code>ze-sysrib:route-view-publish</code></td>
+<td><code>RouteViewPublish</code></td>
+<td><code>RouteViewPublishInput</code> / <code>RouteViewPublishOutput</code></td>
+<td>Runtime</td>
+</tr>
+<tr>
+<td><code>ze-sysrib:route-view-close</code></td>
+<td><code>RouteViewClose</code></td>
+<td><code>RouteViewCloseInput</code> / <code>RouteViewCloseOutput</code></td>
+<td>Runtime</td>
+</tr>
+</tbody>
+</table>
+<p><code>open</code> accepts an optional <code>reader</code>: <code>selected-feed</code> or <code>local-authority</code>.
+An empty input selects <code>selected-feed</code>. The authenticated process generation owns
+the returned session token. Subsequent requests carry that token and cannot choose
+another plugin's identity. A selected page carries the server epoch, cursor, explicit
+<code>snapshot</code>, <code>delta</code> or <code>reset</code> phase, and completion flag. The consumer MUST finish
+the initial snapshot before forwarding and MUST discard its projection on reset.
+An empty delta preserves the current projection.
+An explicit reset can advance the cursor to a newer fenced marker. It clears
+readiness and authorizes no forwarding. Older reset cursors remain invalid.</p>
+<p>Each selected entry carries <code>table-id</code>, the route table that holds the route,
+and one prefix in two tables is two entries: a consumer MUST key its projection
+by table, family and prefix. <code>next-hop-table-id</code> on a path or an equal-cost next
+hop names the table that next hop is looked up in, and its absence means the
+route's own table. Every entry names its
+table, <code>254</code> for the main one. A candidate request or a published entry without
+<code>table-id</code> is refused.</p>
+<p>A refused publication does not by itself authorize reopening. For a benign
+selected-feed retention reset, a subsequent read on the exact refused session
+may return <code>rejected-publication</code>, a positive operation identity. The consumer
+MUST require its exact refused operation and validate the complete Reset page
+before rebuilding. The proof cannot carry entries, a snapshot or completion.
+Omission grants no proof; explicit zero and null are invalid. The daemon
+retains one fully validated refused batch, and only its exact operation,
+cursor and values can repeat that proof. Malformed attempts, output delivery
+errors and foreign or replaced leases cannot acquire it. Internal local readers
+do not use selected-feed publication recovery.</p>
+<p><code>local-authority</code> requires an authenticated internal system RIB with direct access
+to the daemon's Loc-RIB. It retains no selected snapshot or delta journal.
+Its direct reader is ready at logical cursor zero. Distance acknowledgment follows
+authoritative reselection and returns zero. Selected reads require reopening with
+<code>selected-feed</code>. Both transports provide the same reader choices and refusals.
+External system RIBs use <code>selected-feed</code>.</p>
+<p>Requests require every mandatory field even when its value is zero. <code>read</code>
+requires explicit <code>cursor</code> and <code>wait-ms</code> fields. Candidate reads and publications
+also require an explicit cursor. Unknown request fields and null mandatory
+fields fail before the session changes. An omitted distance list remains empty.</p>
+<p>The complete request must fit <code>rpc.MaxMessageSize</code>, including its method and
+correlation ID. <code>rpc.RouteViewRequestBudget</code> reserves the widest ID and the
+method header. Direct calls enforce the same bound.</p>
+<p><code>read</code> accepts a record limit from 1 through 4096 and a wait from 0 through
+1000 milliseconds. The producer MUST also keep the complete encoded reply within
+<code>rpc.MaxMessageSize</code>; <code>rpc.RouteViewResultBudget()</code> reserves framing for the
+widest correlation ID. The same bounds apply to Direct calls. A selected path
+includes its protocol name and instance, resolved distance, recursive metric and
+BGP/AIGP metadata, primary and equal-cost targets, labels, SID and repair target.
+Presence flags preserve zero tags and zero AIGP. Protocol IDs local to a process
+never cross this boundary.
+The selected path requires non-null <code>protocol</code>, <code>instance</code>, <code>distance</code> and
+<code>metric</code> fields. Explicit zero ranking values remain valid. A distance row
+requires non-null <code>protocol</code> and <code>distance</code>, including an explicit zero distance.
+Malformed values leave the current decoded value unchanged.</p>
+<p>Candidate scans use their own snapshot and cursor. Each entry is one prefix and
+every path offered for it, its own equal-cost next hops, hidden paths and a present zero
+tag. A candidate scan does not feed selection. <code>distances</code> carries a complete
+protocol distance declaration and an ordered operation ID. Its acknowledgment
+follows authoritative application and reselection.</p>
+<p><code>publish</code> wraps the unchanged system <code>best-change</code> JSON with the consumed cursor
+and operation ID. The consumer MUST retain this operation until acknowledgment.
+The owner MUST fence stale generations before emission and return an identical
+retry's acknowledgment without emitting twice. A newer completed read preserves
+that original acknowledgment. A new operation requires the latest consumed cursor.</p>
+<p>Each publication accepts at most 4096 changes. The JSON adapter refuses
+an excess row before decoding the remaining rows. Device and gateway-zone names
+must contain valid UTF-8 through both transports.</p>
+<p>Publication withdrawals retain an explicit empty <code>protocol</code> field. Device-only
+<code>ecmp-paths</code> and <code>backup</code> members retain an explicit empty <code>next-hop</code> and name
+their <code>interface</code>. The publication schema accepts these existing event values.
+Add and update still require a registered protocol, and each member requires a
+gateway or interface. Selected-view addresses keep their nonempty address type.</p>
+<p><code>close</code> fences the session and releases its readers and pinned values before
+acknowledgment. Its cleanup withdraws only owned prefixes, in separate family
+batches of at most 4096 entries. Every emitted batch retains independent storage.
+A failed withdrawal keeps its ledger entries and blocks replacement until retry
+succeeds. Fencing releases the retained publication, and successful cleanup
+releases the empty ledger.</p>
+<h3 id="owned-interface-devices-and-firewall-tables">Owned interface devices and firewall tables</h3>
+<p>A plugin compiled into ze that owns kernel state asks the interface and firewall
+components to create it, so the same calls work internal and forked. Only a
+plugin that granted itself device name prefixes (<code>iface.MustGrantOwnedDeviceNames</code>)
+or reserved table names (<code>firewall.MustReserveTableNames</code>) from its <code>init()</code> is
+accepted. A plugin built outside the ze binary cannot make either declaration,
+so every call it makes is refused. The owner is the plugin's authenticated
+name: a forked plugin MUST be declared under its registry name.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>SDK method</th>
+<th>Input/output types</th>
+<th>Available</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze-iface:owned-bridges-replace</code></td>
+<td><code>OwnedBridgesReplace</code></td>
+<td><code>OwnedBridgesReplaceInput</code> / <code>OwnedBridgesReplaceOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+<tr>
+<td><code>ze-iface:owned-link-create</code></td>
+<td><code>OwnedLinkCreate</code></td>
+<td><code>OwnedLinkCreateInput</code> / <code>OwnedLinkCreateOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+<tr>
+<td><code>ze-iface:owned-link-remove</code></td>
+<td><code>OwnedLinkRemove</code></td>
+<td><code>OwnedLinkRemoveInput</code> / <code>OwnedLinkRemoveOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+<tr>
+<td><code>ze-firewall:tables-replace</code></td>
+<td><code>FirewallTablesReplace</code></td>
+<td><code>FirewallTablesReplaceInput</code> / <code>FirewallTablesReplaceOutput</code></td>
+<td>Stage 2 and runtime</td>
+</tr>
+</tbody>
+</table>
+<p>The bridge and table calls replace the caller's complete set; an empty set
+withdraws everything the caller holds. <code>FirewallTablesReplace</code> carries its
+tables as a firewall config section, <code>{"firewall":{"table":{...}}}</code>, the form
+the operator's firewall config takes. <code>OwnedLinkCreate</code> names the target
+network namespace by a process id and that namespace's inode number together,
+and is refused when they disagree.</p>
+<p>The three interface calls answer with the kernel's outcome: the bridge set is
+reconciled and the link is created before the call returns. <code>OwnedLinkCreate</code>
+answers the host end's name, built from the plugin's first granted prefix, the
+bridge's interface index and the slot. The peer end is created inside the
+namespace with its name, hardware address and MTU, then given its addresses,
+set up, and given one default route per gateway. A refused bridge set or link
+changes nothing: the previous bridge set stays in place, and a link that fails
+part way is deleted. When the plugin's process ends, the bridges and links it
+declared are withdrawn and their devices deleted.</p>
+<p><code>FirewallTablesReplace</code> also answers with the kernel's outcome: the tables are
+validated as an operator's firewall config is, registered under the plugin's
+name and reconciled with every other owner's tables, the operator's included,
+before the call returns. The answer names the kernel tables the plugin now
+contributes. A refused set changes nothing: the previous set stays registered,
+and Ze applies it again only when the kernel can hold another one. A config commit leaves contributed tables in
+place, the tables of a plugin process that ended are withdrawn, and the
+firewall's orderly stop removes them with every other Ze table
+(<code>docs/architecture/api/process-protocol.md</code>, "Owned interface devices and
+firewall table contribution").</p>
+<h3 id="interactive-command-sessions">Interactive command sessions</h3>
+<p>Commands declared with <code>"interactive": true</code> and <code>"interactive-one-shot": "bounded"</code>
+use seven RPC methods instead of <code>execute-command</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Direction</th>
+<th>Method</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Engine -&gt; Plugin</td>
+<td><code>ze-plugin-callback:interactive-open</code></td>
+<td>Request: <code>session-id</code>, <code>command</code>, <code>args</code> (optional), <code>caller</code>, <code>surface</code>, <code>remote-address</code> (optional, max 128 bytes), <code>terminal</code> (optional <code>{term, cols, rows}</code>). Reply: <code>idle-timeout-seconds</code> (<code>30..86400</code>), <code>absolute-timeout-seconds</code> (<code>60..86400</code>)</td>
+</tr>
+<tr>
+<td>Engine -&gt; Plugin</td>
+<td><code>ze-plugin-callback:interactive-input</code></td>
+<td><code>session-id</code>, <code>data</code> (standard strict base64, <code>1..16384</code> raw bytes), <code>eof</code> (optional bool; empty <code>data</code> allowed only when <code>eof</code> is true)</td>
+</tr>
+<tr>
+<td>Engine -&gt; Plugin</td>
+<td><code>ze-plugin-callback:interactive-resize</code></td>
+<td><code>session-id</code>, <code>cols</code> (<code>1..1000</code>), <code>rows</code> (<code>1..1000</code>)</td>
+</tr>
+<tr>
+<td>Engine -&gt; Plugin</td>
+<td><code>ze-plugin-callback:interactive-signal</code></td>
+<td><code>session-id</code>, <code>signal</code> (from the closed signal set below)</td>
+</tr>
+<tr>
+<td>Engine -&gt; Plugin</td>
+<td><code>ze-plugin-callback:interactive-close</code></td>
+<td><code>session-id</code>, <code>reason</code> (from the closed end-reason set below)</td>
+</tr>
+<tr>
+<td>Plugin -&gt; Engine</td>
+<td><code>ze-plugin-engine:interactive-output</code></td>
+<td><code>session-id</code>, <code>stream</code> (from the closed stream set below), <code>data</code> (standard strict base64, <code>1..16384</code> raw bytes)</td>
+</tr>
+<tr>
+<td>Plugin -&gt; Engine</td>
+<td><code>ze-plugin-engine:interactive-exit</code></td>
+<td><code>session-id</code>, <code>exit-status</code> (optional int), <code>signal</code> (optional string from the closed signal set), <code>reason</code> (from the closed end-reason set). <code>exit-status</code> and <code>signal</code> cannot both be set</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Closed sets</strong> (validated strictly on both sides; unknown values are refused):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Accepted values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stream</code></td>
+<td><code>pty</code>, <code>stdout</code>, <code>stderr</code></td>
+</tr>
+<tr>
+<td><code>signal</code></td>
+<td><code>HUP</code>, <code>INT</code>, <code>QUIT</code>, <code>TERM</code>, <code>KILL</code>, <code>USR1</code>, <code>USR2</code>, <code>WINCH</code>, <code>STOP</code>, <code>CONT</code></td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td><code>exited</code>, <code>signaled</code>, <code>client-closed</code>, <code>idle-timeout</code>, <code>absolute-timeout</code>, <code>daemon-stopping</code>, <code>plugin-stopped</code>, <code>operator-closed</code>, <code>container-stopped</code>, <code>error</code></td>
+</tr>
+<tr>
+<td><code>interactive-one-shot</code></td>
+<td><code>bounded</code></td>
+</tr>
+</tbody>
+</table>
+<p>All interactive messages must be single compact JSON lines with no embedded CR
+or LF, no unknown fields, and no trailing tokens (<code>DecodeInteractiveMessage</code>).
+Raw data chunks are capped at <code>1..16384</code> bytes (<code>InteractiveChunkMinBytes</code>..<code>InteractiveChunkMaxBytes</code>),
+and senders wait for each chunk's acknowledgment before sending the next.
+See <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#interactive-command-session-rpc-messages" target="_blank" rel="noopener">process-protocol.md</a>
+for session ownership, <code>DirectBridge</code> lifetime, and plugin-stop teardown.</p>
+<h2 id="message-flow-example">Message Flow Example</h2>
+<pre><code>Plugin                                             Engine
+   |                                                  |
+   |  STAGE 1: declare-registration                   |
+   |-- #1 ze-plugin-engine:declare-registration {...}-&gt;|
+   |&lt;- #1 ok ---------------------------------------- |
+   |                                                  |
+   |  STAGE 2: configure                              |
+   |&lt;- #1 ze-plugin-callback:configure {...} ---------|
+   |-- #1 ok ----------------------------------------&gt;|
+   |                                                  |
+   |  STAGE 3: declare-capabilities                   |
+   |-- #2 ze-plugin-engine:declare-capabilities {...}-&gt;|
+   |&lt;- #2 ok ---------------------------------------- |
+   |                                                  |
+   |  STAGE 4: share-registry                         |
+   |&lt;- #2 ze-plugin-callback:share-registry {...} ----|
+   |-- #2 ok ----------------------------------------&gt;|
+   |                                                  |
+   |  STAGE 5: ready                                  |
+   |-- #3 ze-plugin-engine:ready {...} --------------&gt;|
+   |&lt;- #3 ok ---------------------------------------- |
+   |                                                  |
+   |  RUNTIME: event delivery                         |
+   |&lt;- #42 ze-plugin-callback:deliver-batch {...} ----|
+   |-- #42 ok ----------------------------------------&gt;|
+   |                                                  |
+   |  RUNTIME: plugin sends route update              |
+   |-- #4 ze-plugin-engine:update-route {...} --------&gt;|
+   |&lt;- #4 ok {"announced":1,"withdrawn":0} ---------- |
+   |                                                  |
+   |  RUNTIME: command execution                      |
+   |&lt;- #43 ze-plugin-callback:execute-command {...} ---|
+   |-- #43 top doc 0: 0: ----------------------------&gt;|  head: doc, no envelope,
+   |                                                  |  no column names
+   |-- #43 row 26:{"running":true,"peers":1} --------&gt;|  26 BYTES of payload
+   |-- #43 end 1 0 0: -------------------------------&gt;|  1 produced, 0 rejected,
+   |                                                  |  no message
+   |                                                  |
+   |  REMOVAL: bye                                    |
+   |&lt;- #99 ze-plugin-callback:bye {"reason":"..."} ---|
+   |-- #99 ok ----------------------------------------&gt;|
+   |  (plugin exits)                                  |
+</code></pre>
+<p>A daemon stop sends no <code>bye</code>: the engine closes the connection, and the
+plugin's <code>Run</code> returns nil (<code>docs/architecture/api/process-protocol.md</code>,
+"Shutdown").</p>
+<h2 id="error-handling">Error Handling</h2>
+<p><strong>Stage errors:</strong> If any stage RPC fails (error response or timeout), the SDK returns
+an error from <code>Run()</code> with context like <code>"stage 1 (declare-registration): ..."</code>.</p>
+<p><strong>Runtime errors:</strong> Callback handlers return errors via <code>#&lt;id&gt; error {"code":"...","message":"..."}</code>.
+Unknown methods are rejected with <code>"unknown method: &lt;method&gt;"</code> under the code
+<code>no-handler</code>, and a command sent to a plugin that set no command handler gets the
+same code. The code says that no code of the plugin ran. For a command, the operator
+is told that the plugin registered it and cannot run it. A plugin written without
+the SDK answers the same code for a method it does not serve.</p>
+<p><strong>Connection errors:</strong> When the SDK is waiting for a callback, the engine
+closes the socket to signal a clean shutdown. Canceling <code>Run</code> also stops the
+loop cleanly when that cancellation interrupts a synchronous callback reply.
+A reply that fails to write while <code>Run</code> is still active returns an error,
+including when the peer disconnects during the callback.</p>
+<p><strong>Config reload errors and risk warnings:</strong> <code>config-verify</code> and <code>config-apply</code> return structured results
+with <code>{"status":"ok"}</code> or <code>{"status":"error","error":"..."}</code>. A plugin with no
+<code>OnConfigVerify</code> handler accepts at config-verify. A plugin that registered neither
+<code>OnConfigApply</code> nor <code>DeclareAppliesNothing</code> answers both with an error naming the
+plugin and the roots, so the reload is refused rather than accepted and ignored
+(handlers.md, "A plugin with no apply handler").</p>
+<p>Plugins that want to inspect the committing session origin and hub-resolved
+<code>session-route</code> during verification register <code>OnConfigVerifyWithContext</code> or
+<code>OnConfigOperationVerifyWithContext</code> instead of the legacy callback. Both receive
+an optional <code>*rpc.VerifyOrigin</code> and return optional <code>[]rpc.VerifyWarning</code> rows
+(<code>code</code>, <code>severity</code>, <code>subject</code>, <code>message</code>, <code>fix</code>). <code>composeCapabilityVerify</code>
+preserves <code>Warnings</code> alongside candidate <code>Capabilities</code>. Legacy <code>OnConfigVerify</code>
+handlers remain compatible and emit zero warnings. Warnings with severity
+<code>"risk"</code> hold a plain remote <code>commit now</code> behind <code>commit confirmed &lt;seconds&gt;</code> or
+<code>commit now force</code>; direct ACL and VRF lockouts checked by
+<code>sourceaccess.CheckCommitLockout</code> remain hard-gated on <code>commit confirmed</code>.
+Unknown severities are normalized to <code>"info"</code> and logged.</p>
+<h2 id="batched-event-delivery">Batched Event Delivery</h2>
+<p>Events are batched for efficiency. The engine collects pending events from a per-process
+channel, JSON-quotes each one, and sends them in a single <code>deliver-batch</code> RPC.</p>
+<pre><code>#42 ze-plugin-callback:deliver-batch {"events":["&lt;json-event-1&gt;","&lt;json-event-2&gt;",...]}
+#42 ok
+</code></pre>
+<p>The SDK unpacks the batch and dispatches each event to the <code>OnEvent</code> handler individually.
+Both <code>deliver-event</code> and <code>deliver-batch</code> handlers are registered in the callback map
+when <code>OnEvent</code> is called.</p>
+<p>For internal plugins with an active <code>DirectBridge</code>, event delivery bypasses the callback
+channel entirely: <code>bridge.DeliverEvents(events)</code> calls the <code>onEvent</code> handler directly
+(hot path). The callback channel is only used for non-event callbacks (execute-command,
+config-verify, etc.) and bye.</p>
+<h3 id="the-routing-table-of-a-redistributed-route">The routing table of a redistributed route</h3>
+<p>A plugin that offers its routes to <code>redistribute</code> emits a <code>RouteChangeBatch</code> as its
+<code>route-change</code> event. Each entry MUST state the routing table of the route in <code>Table</code>. The
+main table is <code>254</code>. State it on each announcement, each replay and each withdrawal. A
+withdrawal removes the route of the table it states, and no other.</p>
+<p>Table <code>0</code> names no table, and it is not another name for the main table. Ze gives such an
+entry to no destination and reports <code>doctor-redistribute-no-table</code>, with the name of the
+source and the first route it dropped.</p>
+<!-- test: internal/plugins/redistribute/table_scope_test.go TestRedistributionMainTableIsOneTable -->
+<h3 id="original-accepted-redistribution-records">Original accepted redistribution records</h3>
+<p><code>OnOriginAdmissionLookup</code> registers a read-only handler before <code>Run</code>. Stage 1
+derives its support bit. The callback works through the typed bridge and the
+same framed public RPC, independently of an ordinary command that awaits it.</p>
+<p>Answer only from the original published accepted record. Echo the requested
+ID, canonical family and prefix, concrete peer and owner, and operation.
+Missing or stale records return an error. A retiring record answers only its
+exact withdrawal. Explicit peer scope, BGP class and distance presence prevent
+missing values from acquiring a different meaning.</p>
+<p>The original source metric differs from optional transformed wire MED. Zero
+distance and initial rule generation are valid explicit facts. Transfer output
+ownership to the SDK, including communities. The handler MUST honor its context,
+perform no engine call or I/O, and read no election state under a blocking lock.</p>
+<p>A read deadline ends work, not the healthy connection. The SDK sends a refusal
+within a fresh bounded process budget. Stop still cancels replies, and a real
+writer failure still closes the connection. A snapshot permits at most 65535
+communities, as declared by both Go validation and YANG.</p>
+<p>A successful lookup grants no origination or send authority. The engine caller
+keeps the original process connection and separately verifies publisher,
+accepted lifetime, actual grants and route build. The complete value contract
+is in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#original-redistribution-admission-lookup" target="_blank" rel="noopener">the process protocol</a>.</p>
+<h3 id="scoped-origin-intake">Scoped origin intake</h3>
+<p><code>OnOriginIntake</code> registers an optional mutation handler for a deciding plugin
+before <code>Run</code>. Each call carries owned original local-build data and an
+engine-issued receipt for one concrete peer.</p>
+<p>An accepted loser returns the full update-route result with an explicit
+retained receipt and zero <code>Announced</code>. A missing result or bare zero is not
+acceptance. A removal returns its completed command count.</p>
+<p>The handler MUST serialize exact source/key/scope mutations and refuse older
+generations. It MUST honor cancellation and join every mutation and writer
+barrier before it returns. The SDK provides a separate bounded worker.
+<code>CurrentSelection</code> remains read-only and can run during engine calls from intake.</p>
+<p>The callback has both a typed slot and the same framed public RPC. Cancellation
+joins the handler and response attempt before settlement. The complete value,
+authority boundaries and activation dependencies are documented in
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md#mutating-local-origin-intake" target="_blank" rel="noopener">the process protocol</a>.</p>
+<p>The original <code>source-context</code> belongs to the engine. A reader decodes original
+AS-path bytes only when <code>as-path-known</code> is true and uses <code>as-path-asn4</code> for their
+width. A reader keeps bytes with unknown encoding opaque.</p>
+<p>If a configured owner has not completed registration and startup, the engine
+refuses origination. A known live legacy owner keeps direct origination, as
+does a peer without an ordinary deciding owner.</p>
+<p>The selected-origin writer reconstructs the issued build and uses the existing
+export and socket writer.</p>
+<p>No in-tree provider currently enables this optional callback. Runtime activation
+still requires the origin domain and its lifecycle barriers, plus a RIB candidate
+provider. Configured and redistributed producers must preserve their original
+source provenance before Ze can advertise origin arbitration.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

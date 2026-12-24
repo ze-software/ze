@@ -1,0 +1,1297 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>CLI Reference (Guide) - Ze</title>
+        <meta name="description" content="Ze documentation: guide/cli.md" />
+        <meta property="og:title" content="CLI Reference (Guide) - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/cli.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="CLI Reference (Guide) - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/cli.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/cli/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/cli/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="cli-reference">CLI Reference</h1>
+    <p>Ze provides an interactive CLI and single-command execution for runtime queries and control. <code>ze cli</code> reaches the daemon through its SSH server. <code>ze start --cli</code> attaches a console to the daemon it starts, in the same process.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#usage">Usage</a>
+<ol>
+<li><a href="#modes">Modes</a></li>
+<li><a href="#ssh-idle-timeout">SSH idle timeout</a></li>
+<li><a href="#ssh-login-mode">SSH login mode</a></li>
+<li><a href="#the-attached-console">The attached console</a></li>
+</ol></li>
+<li><a href="#reading-command-output">Reading command output</a>
+<ol>
+<li><a href="#start-with-the-bare-command">Start with the bare command</a></li>
+<li><a href="#choose-an-output-format">Choose an output format</a></li>
+<li><a href="#pipe-syntax">Pipe syntax</a></li>
+<li><a href="#zoom-into-one-branch-get-and-branch-aliases">Zoom into one branch: | get and branch aliases</a></li>
+<li><a href="#expand-nested-data-depth-and-recursive">Expand nested data: | depth and | recursive</a></li>
+<li><a href="#standard-views-status-summary-and-their-siblings">Standard views: | status, | summary and their siblings</a></li>
+<li><a href="#narrow-in-the-daemon-limit-key-value-and-first-n">Narrow in the daemon: | limit &lt;key&gt; &lt;value&gt; and | first &lt;n&gt;</a></li>
+<li><a href="#filter-search-sort-and-count-rows">Filter, search, sort and count rows</a></li>
+<li><a href="#choose-the-columns-select-hide-and-fill">Choose the columns: | select, | hide, and | fill</a></li>
+<li><a href="#fit-the-screen-transpose-vertical-and-wide">Fit the screen: | transpose, | vertical, and | wide</a></li>
+<li><a href="#pipe-aliases-and-command-views">Pipe aliases and command views</a></li>
+</ol></li>
+<li><a href="#peer-commands">Peer Commands</a></li>
+<li><a href="#route-commands">Route Commands</a>
+<ol>
+<li><a href="#rib-pipe-operations">RIB pipe operations</a></li>
+</ol></li>
+<li><a href="#system-rib-commands">System RIB Commands</a></li>
+<li><a href="#cache-commands">Cache Commands</a></li>
+<li><a href="#event-subscription">Event Subscription</a></li>
+<li><a href="#commit-workflow">Commit Workflow</a></li>
+<li><a href="#rpki-commands">RPKI Commands</a></li>
+<li><a href="#resolution-commands">Resolution Commands</a></li>
+<li><a href="#daemon-control">Daemon Control</a></li>
+<li><a href="#signals">Signals</a></li>
+<li><a href="#interactive-features">Interactive Features</a>
+<ol>
+<li><a href="#keys-that-reveal-help">Keys that reveal help</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="usage">Usage</h2>
+<pre><code class="language-bash">ze cli                                                          # Interactive CLI with tab completion
+ze cli -c "show bgp peer"                                       # Execute single command and exit
+ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
+ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
+ze cli -c "request peer upstream1 teardown 2"                   # One-shot command (full access)
+ze start --cli                                                  # Start the daemon and attach a console
+</code></pre>
+<h3 id="modes">Modes</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Access</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze cli</code></td>
+<td>Interactive, full</td>
+<td>Exploring, monitoring, operating</td>
+</tr>
+<tr>
+<td><code>ze show &lt;cmd&gt;</code></td>
+<td>Read-only</td>
+<td>Scripting, monitoring dashboards</td>
+</tr>
+<tr>
+<td><code>ze cli -c &lt;cmd&gt;</code></td>
+<td>Full</td>
+<td>Automation, route injection</td>
+</tr>
+<tr>
+<td><code>ze start --cli</code></td>
+<td>Interactive, full</td>
+<td>Running the daemon and operating it from one terminal</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>ze.cli.transcript</code> enabled, <code>ze cli -c</code> records the command and its rendered
+answer under <code>$XDG_DATA_HOME/ze/transcripts/</code>. This includes commands served
+locally, which need no SSH credentials or running daemon. See
+<a href="../configuration-model/#environment-block">transcript recording</a> for file ownership and defaults.</p>
+<h3 id="ssh-idle-timeout">SSH idle timeout</h3>
+<p><code>environment ssh idle-timeout</code> sets how many seconds an SSH connection can stay
+silent. The default is 600 seconds. Receiving or sending data restarts the idle
+period, so an active terminal or monitor can stay connected beyond that duration.</p>
+<p>The <code>ze.ssh.idle-timeout</code> environment variable (<code>ZE_SSH_IDLE_TIMEOUT</code>), set
+before ze starts, overrides the configured value. Setting <code>ZE_SSH_IDLE_TIMEOUT=0</code>
+disables the idle timeout. A negative, overflowing, or unparsable value is
+ignored in favor of the configured leaf (or 600 seconds) and reported by
+<code>ze doctor</code> under <code>doctor-env-invalid-value</code>.</p>
+<h3 id="ssh-login-mode">SSH login mode</h3>
+<p>A plain <code>ssh</code> login to the daemon opens on the operational prompt (<code>ze&gt;</code>).
+To open logins in the configuration editor (<code>ze#</code>) instead, set:</p>
+<pre><code class="language-ze">set environment ssh login-mode configuration
+</code></pre>
+<p>Run <code>commit</code> in the editor, then open another SSH session to check the prompt.</p>
+<p>The web interface offers the same choice as Login Mode on its Services &gt; SSH
+page.</p>
+<p>The setting is read at each login, so a commit applies to the next one and
+sessions already open keep their mode. The <code>ze.ssh.login-mode</code> environment
+variable (<code>ZE_SSH_LOGIN_MODE</code>), set before ze starts, overrides the
+configured value. A value that names no mode is not used: the login opens
+operational and its welcome screen says which value was refused and how to fix
+it.</p>
+<p><code>ze cli</code> requests the operational prompt. Over SSH, <code>ze config edit</code>,
+<code>configure</code> and automatic entry through an editing command such as <code>set</code>
+all require <a href="../authorization/#configuration-mode"><code>config enter</code></a>. If the
+profile denies entry, a plain SSH login starts at <code>ze&gt;</code> even when the
+default is the editor. An explicit request to start in the editor fails.</p>
+<h3 id="the-attached-console">The attached console</h3>
+<p><code>ze start --cli</code> starts the daemon and attaches an interactive console to it.
+The console dispatches each command in the daemon process, so it needs no SSH
+server and it works in a build with SSH compiled out.</p>
+<p>The console opens at the operational prompt. Type <code>configure</code> to reach
+configuration mode, and <code>commit now</code> there reloads the running daemon, as it does
+over SSH. Type <code>exit</code>, or press Ctrl-D, to detach the console and leave the
+daemon running.</p>
+<p>The console authenticates nobody, so it names the change author from the <code>USER</code>
+environment variable, and <code>unknown</code> when that variable is empty. The name is
+what <code>show | blame</code> reports for the changes the console commits.</p>
+<h2 id="reading-command-output">Reading command output</h2>
+<p>Every <code>show</code> subject answers with one structured data tree, and you shape what
+you see with pipe operators typed after <code>|</code>. The model takes its ideas from
+Nushell, without variables, closures or sigils. This section teaches it task
+by task. The complete operator list, with each operator's argument and what a
+second use in one chain does, is generated from the product:
+<a href="https://github.com/ze-software/ze/blob/main/docs/features/pipe-operators.generated.md" target="_blank" rel="noopener">pipe operators</a>. Output formats,
+scripting with <code>| raw</code>, <code>ze pipe</code> and <code>| save</code> are in
+<a href="../../features/formatting/">Output Formatting</a>. Why the model is built this
+way is in <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/cli/output-and-pipes.md" target="_blank" rel="noopener">CLI output design</a>.</p>
+<h3 id="start-with-the-bare-command">Start with the bare command</h3>
+<p>A bare command prints the overview an operator needs most of the time:
+<code>show bgp peer</code>, <code>show interface</code>, <code>show host</code>, <code>show ospf</code>, <code>show isis</code>,
+<code>show bfd</code>, <code>show vrrp</code>, <code>show l2tp</code>, <code>show vpn ipsec</code>, <code>show ddos</code>. A view,
+a filter or a nested section is never a word of the command. It is a pipe
+operator, such as <code>show interface | summary</code> or <code>show host | cpu</code>. A view
+word typed alone after its command runs as that view: <code>show interface summary</code>
+answers what <code>show interface | summary</code> answers, and the pipe stays the
+spelling this guide uses. A view word inside a longer line is refused with the
+pipe form to type, and any other word the command does not take is refused
+with its problem, why and fix.</p>
+<p>A record that carries totals beside a list (such as <code>show bgp</code>) prints the
+totals as key-value rows first, and each list full-width below under its
+<code>&lt;key&gt;:</code> heading. A list that holds one object renders as key-value rows, and
+a list of several renders as a table. Rendering stops at a bounded depth
+(depth <code>1</code> for a table, depth <code>2</code> for a single record) and prints a compact
+summary for each deeper object or list, such as <code>roas: 482100 entries</code>,
+rather than a table inside a cell.</p>
+<h3 id="choose-an-output-format">Choose an output format</h3>
+<p>To change one answer, append a format to the command. To change the
+rest of an interactive session, use <code>set cli format</code> at the operational
+prompt. Run it without a value to read the current choice.</p>
+<pre><code class="language-text">set cli format table
+show version
+show version | json
+set cli format
+</code></pre>
+<p>The first answer to <code>show version</code> uses a table. The next uses JSON.
+The last command still reports <code>cli format: table</code>. Choose <code>text</code> for
+plain columns, <code>table</code> for borders, or <code>json</code>, <code>yaml</code> or <code>ndjson</code> for
+structured output. An invalid choice leaves the current format in place.</p>
+<p>For a script, quote the complete command so the shell passes the pipe
+to Ze. The first command below returns JSON. The explicit pipe in the
+second command selects YAML even with <code>--format json</code>.</p>
+<pre><code class="language-bash">ze cli --format json -c "show version"
+ze cli --format json -c "show version | yaml"
+</code></pre>
+<p>To set the default for future sessions, add this block to the daemon's
+configuration and <a href="../config-editor/#editor-commands">commit the change</a>. Open a new
+session and run <code>set cli format</code>. Expect <code>cli format: table</code>. Without
+a configured preference, the default is <code>text</code>.</p>
+<pre><code class="language-ze">environment {
+    cli {
+        format {
+            default table
+        }
+    }
+}
+</code></pre>
+<p>If an answer still uses another format, check for an explicit pipe,
+a session preference or a script's <code>--format</code> option. Commands that
+return file bytes preserve them by default. For scripts that need
+the original response, see <a href="../../features/formatting/">Output Formatting</a>.</p>
+<h3 id="pipe-syntax">Pipe syntax</h3>
+<p>Append <code>| &lt;operator&gt;</code> after the command. Operators chain, each behind its own
+<code>|</code>, and a chain takes at most one format operator (<code>text</code>, <code>table</code>, <code>json</code>,
+<code>yaml</code>, <code>ndjson</code> or <code>raw</code>): two are refused.</p>
+<p>A value in double quotes is one argument, after a pipe as before it:
+<code>show log recent | match "link down"</code> matches the two words together, and
+<code>| match "error|warn"</code> matches the text <code>error|warn</code> rather than starting a
+second operator. The quotes are removed. Inside them, <code>\"</code> and <code>\\</code> stand for
+a quote and a backslash. Outside quotes a backslash is an ordinary character,
+so <code>| match a\b</code> matches <code>a\b</code>. A quote left open is refused with its column.</p>
+<p>Which operators a command takes is a property of the command.
+<code>show command help "&lt;command&gt;"</code> lists every operation the command answers to,
+each marked <code>generic</code>, <code>override</code>, <code>command</code> or <code>alias</code>, and
+<code>ze help command '|' json</code> publishes the same contract for every command. An
+operator the answer cannot support is refused by name rather than answered
+wrongly.</p>
+<h3 id="zoom-into-one-branch-get-and-branch-aliases">Zoom into one branch: <code>| get</code> and branch aliases</h3>
+<p><code>| get &lt;field[.sub]&gt;</code> extracts one nested object, list or value and makes it
+the new root, so the next operators act on its rows. A command can name a
+branch with a short alias that stands for <code>get &lt;branch&gt;</code>:</p>
+<pre><code>show host | get cpu        # the CPU section of the host tree
+show host | cpu            # the same, through the alias
+show host | nics           # also memory, storage, thermal, dmi, kernel, platform
+show ddos | incidents      # the recent incident ring, newest first
+show bgp | get peers | count
+</code></pre>
+<p>A heavy branch is collected only when you ask for it: the bare <code>show host</code>
+summarizes its sections, and <code>| cpu</code> reads the CPU section alone.</p>
+<h3 id="expand-nested-data-depth-and-recursive">Expand nested data: <code>| depth</code> and <code>| recursive</code></h3>
+<p><code>| depth &lt;n&gt;</code> (<code>1</code> to <code>64</code>) expands nested objects and lists up to level <code>n</code>,
+and <code>| recursive</code> expands everything:</p>
+<pre><code>show host | recursive              # every hardware section, expanded
+show ospf neighbor | recursive     # every neighbor field, nested ones included
+show isis database | depth 2       # each LSP one level deeper
+show bgp peer | depth 3
+</code></pre>
+<h3 id="standard-views-status-summary-and-their-siblings">Standard views: <code>| status</code>, <code>| summary</code> and their siblings</h3>
+<p><code>| status</code> answers the health of a subject and <code>| summary</code> a compact
+overview. A command that declares its own view answers it; any other command
+gets the generic flat document view. Some subjects add views of the same
+kind, such as <code>| statistics</code>, <code>| counters</code>, <code>| errors</code> and <code>| history</code>:</p>
+<pre><code>show bgp | status
+show interface | summary           # one line per interface
+show interface | errors            # interfaces with nonzero error or drop counters
+show vrrp | statistics
+show l2tp | statistics
+show fib dummy | counters
+show system reload | history
+</code></pre>
+<h3 id="narrow-in-the-daemon-limit-key-value-and-first-n">Narrow in the daemon: <code>| limit &lt;key&gt; &lt;value&gt;</code> and <code>| first &lt;n&gt;</code></h3>
+<p><code>| limit &lt;key&gt; &lt;value&gt;</code> keeps the rows whose key holds the value, and it runs
+inside the daemon or the plugin before any row is serialized. Each command
+declares the keys it takes, and Tab after <code>| limit</code> offers them. <code>| first &lt;n&gt;</code>
+keeps the first <code>n</code> rows. One chain can carry several <code>| limit</code> operators:</p>
+<pre><code>show interface | limit name eth0 | extensive
+show interface | limit name eth0 | counters
+show bfd | limit address 192.0.2.2
+show ospf database | limit type router
+show rib isis | limit family ipv6/unicast
+show vpn ipsec | limit peer responder
+show log recent | limit level warn | limit component bgp.reactor | first 20
+show audit | limit actor alice | limit since 2026-05-24T10:00:00Z
+</code></pre>
+<p>The value is one argument. Quote a value that holds spaces:
+<code>ze thanks licence | limit name "Go standard library and runtime"</code>.</p>
+<p><code>| limit</code> and <code>| where</code> (below) both keep rows. <code>| limit</code> reads an index the
+command owns, so a narrow over a million-route RIB never serializes the rows
+it drops. <code>| where</code> works on any command's rows with no code in the command.</p>
+<h3 id="filter-search-sort-and-count-rows">Filter, search, sort and count rows</h3>
+<pre><code>show bgp peer | where state == established
+show bgp peer | where uptime &gt; 1h
+show bgp peer | where peer-state == established | sort uptime desc
+show bgp peer | match established
+show bgp peer | exclude idle | count
+show rib bgp | last 10
+</code></pre>
+<ul>
+<li><code>| where &lt;field&gt; &lt;op&gt; &lt;value&gt;</code> keeps matching rows using <code>=</code>, <code>==</code>, <code>!=</code>,
+<code>~</code> (case-insensitive RE2 regex), <code>&gt;</code>, <code>&lt;</code>, <code>&gt;=</code>, or <code>&lt;=</code>, with numeric and
+duration comparisons when values parse as numbers or durations.</li>
+<li><code>| match &lt;text&gt;</code> keeps rows that hold the text as a case-insensitive
+substring of their values, and <code>| exclude &lt;text&gt;</code> drops them. A match after
+a line format reads rendered lines. It reads the payload numbers as
+written, so a 64-bit counter matches on its exact digits rather than on a
+rounded value.</li>
+<li><code>| sort &lt;field&gt; [asc|desc]</code> performs stable numeric, duration, or string
+sorting and places rows missing the field last.</li>
+<li><code>| first &lt;n&gt;</code>, <code>| last &lt;n&gt;</code> and <code>| count</code> slice and count the rows.</li>
+</ul>
+<h3 id="choose-the-columns-select-hide-and-fill">Choose the columns: <code>| select</code>, <code>| hide</code>, and <code>| fill</code></h3>
+<p>A nineteen-column table answers many questions at once. <code>| select</code> cuts it to
+the question you asked, and <code>| hide</code> drops specific columns and keeps the
+rest in declared order:</p>
+<pre><code>show bgp peer | select state name
+show bgp peer | hide router-id local-ip
+</code></pre>
+<p>With <code>| select</code>, those named columns render in that order, and no other column
+does. Press Tab after <code>| select</code> or <code>| hide</code> and the CLI offers the field names
+the command declared.</p>
+<p><code>| fill</code> brings the rest back, behind what you selected:</p>
+<pre><code>show bgp peer | select state | fill        # then the command's own order
+show bgp peer | select state | fill alpha  # then by field name
+show bgp peer | fill alpha reverse         # every column, reverse by name
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>The remaining columns come back</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nothing</td>
+<td>not at all</td>
+</tr>
+<tr>
+<td><code>fill</code></td>
+<td>in the order the command declares, and by name when it declares none</td>
+</tr>
+<tr>
+<td><code>fill alpha</code></td>
+<td>by field name, whatever the command declares</td>
+</tr>
+<tr>
+<td><code>fill ... reverse</code></td>
+<td>in the same way, flipped</td>
+</tr>
+</tbody>
+</table>
+<p>The two operators are independent. <code>| select</code> names the fields that lead, and
+<code>| fill</code> says what happens to the ones it did not name. With no <code>| select</code>
+every column is a remaining column, so <code>| fill alpha</code> sorts the whole table.
+A nested record that holds none of the fields you selected is kept whole, in
+the command's own order: <code>show bgp | select peers</code> keeps every peer column,
+and each row still leads with the peer's address.</p>
+<p>Each takes one type of argument, and that is deliberate: <code>| select</code> and <code>| hide</code>
+take field names (including dot paths such as <code>attributes.local-pref</code>), and
+<code>| fill</code> takes keywords. A token that is a field name in one position and a
+keyword in another is a token you cannot complete and cannot read.</p>
+<p>A third way was removed on 2026-08-19. <code>| fill overall</code> ordered the columns by
+the width they render at, and that width is known only after every cell of the
+whole answer has been rendered, so the first row could not be written until the
+last had been read. A streamed answer cannot do that. <code>overall</code> is now refused
+by name, and <code>| fill</code> and <code>| fill alpha</code> are unaffected.</p>
+<p><strong><code>| select</code> and <code>| hide</code> reach <code>| json</code>, <code>| ndjson</code> and <code>| yaml</code>. <code>| fill</code> does not.</strong>
+Which fields to answer with is a question you asked out loud, so a program gets
+the answer you asked for. The sequence of JSON keys carries no meaning for a
+program, so it stays alphabetical.</p>
+<pre><code>show bgp peer | select state name | json  # two fields per peer
+</code></pre>
+<h3 id="fit-the-screen-transpose-vertical-and-wide">Fit the screen: <code>| transpose</code>, <code>| vertical</code>, and <code>| wide</code></h3>
+<p>When a terminal width is available, <code>text</code> and <code>table</code> switch from horizontal
+columns to a transposed layout (items across the top, fields down the left) or
+to stacked vertical blocks, rather than wrapping borders across lines. This
+also holds when you pipe the output to a pager, as in <code>ze thanks | more</code>. In a
+script, read <code>| json</code> or <code>| ndjson</code>: the human layouts are not made to be split
+into fields. To pick rows by a word, use Ze's own <code>| match</code> rather than <code>grep</code>,
+or add <code>| wide</code> to keep one row per line.
+<code>| transpose</code>, <code>| vertical</code> and <code>| wide</code> force one orientation. Structured
+formats (<code>json</code>, <code>yaml</code>, <code>ndjson</code>, <code>raw</code>) never change with terminal width or
+depth.</p>
+<h3 id="pipe-aliases-and-command-views">Pipe aliases and command views</h3>
+<p>An alias is a short name for a chain, fixed when the command registers it.
+<code>show host | cpu</code> expands to <code>show host | get cpu</code>. An alias:</p>
+<ul>
+<li>takes no argument. <code>| cpu 0</code> is refused by name.</li>
+<li>never stands for another alias, so what you see is one substitution.</li>
+<li>is expanded before the command runs, so <code>| json</code>, <code>| text</code> and every other
+format carry it.</li>
+</ul>
+<p><code>| summary</code> and <code>| status</code> are catalog operators that a command may override
+in its handler. <code>show bgp</code>, <code>show rib bgp</code>, <code>show bgp rpki</code>, <code>show bgp rs</code>,
+<code>show bgp irr</code> and <code>show bgp healthcheck</code> override <code>| summary</code>. On <code>show bgp</code>
+the override answers the router and table aggregates plus a compact peer
+session table; on <code>show bgp rpki</code> it answers the seven validation counters
+and skips the cache server rows:</p>
+<pre><code>show bgp | summary        # router and table counters, and a compact session table
+show bgp rpki             # the counters and one row for each cache server
+show bgp rpki | summary   # the seven counters alone
+</code></pre>
+<p>A custom alias declared by a plugin is registered in the daemon and resolves
+over <code>ze cli -c "&lt;command&gt;"</code> and SSH sessions. A local client-side pipe parser
+knows only the built-in catalog operators and the compiled-in aliases such as
+<code>show host | cpu</code>.</p>
+<p>A command operation, such as <code>| limit</code>, a view like <code>| summary</code>, or an
+override of <code>count</code>, <code>first</code>, <code>last</code> or <code>match</code>, is handed to the command
+before it runs, so it stops rows being produced rather than filtering them
+afterward. The command line is never rewritten: typing one as a word of the
+command (<code>show rib bgp received count</code>) is refused with the pipe form as the
+fix. A command operation comes before the first generic operator:
+<code>show rib bgp | table | limit peer 10.0.0.1</code> is refused with the reordered
+line, and <code>count</code>, <code>first</code>, <code>last</code> or <code>match</code> typed after a generic operator
+runs as the generic over the answer in hand. An override answers what its
+generic answers (<code>count</code> one object with an integer <code>count</code>, <code>first N</code> at
+most N rows), so a script reads the same shape either way.</p>
+<h2 id="peer-commands">Peer Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show bgp</code></td>
+<td>The whole BGP data: router figures, peer counts, RIB figures and every configured peer's row</td>
+</tr>
+<tr>
+<td><code>show bgp | summary</code></td>
+<td>BGP summary: the speaker header above a compact table of every configured peer</td>
+</tr>
+<tr>
+<td><code>show bgp | status</code></td>
+<td>Health check: peer counts (administratively down peers apart) and one row per peer</td>
+</tr>
+<tr>
+<td><code>show bgp peer</code></td>
+<td>One row per peer with full details, including <code>routes-received</code> (before import policy), <code>routes-accepted</code> (after it) and <code>routes-sent</code>. Narrow with <code>| limit name &lt;name&gt;</code>, <code>| limit ip &lt;addr&gt;</code>, <code>| limit asn &lt;number&gt;</code> or <code>| limit family &lt;afi/safi&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>request peer &lt;sel&gt; teardown &lt;code&gt;</code></td>
+<td>Graceful session closure with NOTIFICATION</td>
+</tr>
+<tr>
+<td><code>delete bgp peer &lt;name&gt;</code></td>
+<td>Remove peer</td>
+</tr>
+<tr>
+<td><code>update bgp config</code></td>
+<td>Write the running peer set to the configuration file</td>
+</tr>
+<tr>
+<td><code>request peer &lt;sel&gt; pause</code></td>
+<td>Pause reading from peer (flow control)</td>
+</tr>
+<tr>
+<td><code>request peer &lt;sel&gt; resume</code></td>
+<td>Resume reading from peer</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit name &lt;name&gt; | capabilities</code></td>
+<td>Show negotiated capabilities, short for <code>| select name address state capabilities</code> (omit <code>| limit name</code> for all peers)</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit name &lt;name&gt; | statistics</code></td>
+<td>Show per-peer update statistics with rates, short for <code>| select name address remote-as state up-down statistics</code> (omit <code>| limit name</code> for all peers)</td>
+</tr>
+<tr>
+<td><code>show bgp peer | limit name &lt;name&gt; | history</code></td>
+<td>Show FSM state transitions of the selected peers</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>show bgp peer | limit name Ze2</code> or its shorthand <code>show bgp peer Ze2</code>
+to see the peer named <code>Ze2</code>.
+Use <code>show bgp peer | limit name as65001</code> for the peer named <code>as65001</code>.
+Use <code>show bgp peer | limit asn 65001</code> for all peers in remote AS 65001.</p>
+<p>Use <code>show bgp peer | limit ip 127.0.0.2</code> or its shorthand <code>show bgp peer 127.0.0.2</code>
+to select peers by remote address. The <code>ip</code> key also takes a comma-separated
+list of addresses, an IPv4 pattern such as <code>192.0.2.*</code> or <code>*</code> for all peers.
+Prefix a name, address or pattern with <code>!</code> to exclude it.</p>
+<p>Each peer must match every limit. For example,
+<code>show bgp peer | limit ip 127.0.0.2 | limit family ipv4/unicast</code>
+shows peers at that address configured for IPv4 unicast.</p>
+<h2 id="route-commands">Route Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>`send bgp <sel> update text <attrs> (nlri</td>
+<td>mp <family>) <op> <prefix>`</td>
+</tr>
+<tr>
+<td><code>send bgp &lt;sel&gt; update hex &lt;hex&gt;</code></td>
+<td>Hex-format UPDATE</td>
+</tr>
+<tr>
+<td><code>show rib bgp [| limit peer &lt;selector&gt;] [| limit family &lt;family&gt;] | received</code></td>
+<td>Show Adj-RIB-In (default scope of <code>show rib bgp</code>)</td>
+</tr>
+<tr>
+<td><code>show rib bgp [| limit peer &lt;selector&gt;] [| limit family &lt;family&gt;] | advertised</code></td>
+<td>Show Adj-RIB-Out</td>
+</tr>
+<tr>
+<td><code>show rib bgp | limit longest-match &lt;address&gt;</code></td>
+<td>Show the received paths of the most specific prefix containing the address, over every selected peer, each marked <code>selected</code> (IPv4 and IPv6 prefix families)</td>
+</tr>
+<tr>
+<td><code>show rib bgp | limit covering &lt;address&gt; | received</code></td>
+<td>Show every received route whose prefix contains the address, most specific first within each peer (IPv4 and IPv6 prefix families)</td>
+</tr>
+<tr>
+<td><code>show rib bgp | limit exact &lt;prefix&gt; | received</code></td>
+<td>Show the received routes of exactly that prefix, every ADD-PATH path of it, from every selected peer (IPv4 and IPv6 prefix families)</td>
+</tr>
+<tr>
+<td><code>show rib bgp | limit path &lt;pattern&gt;</code></td>
+<td>Show the routes whose AS path matches the pattern: AS numbers joined by commas, with <code>^</code> first to tie them to the start of the path and <code>$</code> last to tie them to its end</td>
+</tr>
+<tr>
+<td><code>show rib bgp | limit regexp &lt;expression&gt;</code></td>
+<td>Match an RE2 expression against the AS path as space-separated decimal ASNs. A plain underscore matches a boundary</td>
+</tr>
+<tr>
+<td><code>show rib bgp | cidr-only</code></td>
+<td>Show IPv4 unicast prefixes with a non-classful mask</td>
+</tr>
+<tr>
+<td><code>clear bgp rib in &lt;selector&gt;</code></td>
+<td>Clear Adj-RIB-In (<code>*</code> for all peers)</td>
+</tr>
+<tr>
+<td><code>clear bgp rib out &lt;selector&gt; [family &lt;family&gt;]</code></td>
+<td>Resend Adj-RIB-Out (<code>*</code> for all peers)</td>
+</tr>
+</tbody>
+</table>
+<p>The scope, the filters and the reducers of a RIB read are pipe operations
+typed after the command, each behind its own <code>|</code>, never words of the command
+itself: <code>show rib bgp received</code> is refused, with <code>show rib bgp | received</code> as
+the line to type.</p>
+<p><code>limit covering</code> takes one address with no mask:
+<code>show rib bgp | limit covering 192.0.2.1 | received</code> lists <code>192.0.2.0/24</code>, then <code>192.0.0.0/22</code>, then <code>0.0.0.0/0</code> when a
+peer holds all three. It reads received routes only: with no scope typed it
+reads them, and on <code>advertised</code> or <code>sent-received</code> it is refused with
+the received form to type.</p>
+<p><code>limit longest-match</code> takes one address with no mask and answers the longest
+match, as <code>show ip bgp &lt;address&gt;</code> does on other routers: of the routes the line
+selects, only the paths of the most specific prefix containing the address,
+one prefix per address family, each row marked <code>best</code> or not. The longest
+prefix is taken over every selected peer, so with <code>192.0.2.0/24</code> held by one
+peer and <code>192.0.0.0/22</code> by another, <code>show rib bgp | limit longest-match 192.0.2.1</code> lists the <code>/24</code> paths alone. An address no route contains answers
+no row. Like <code>limit covering</code> it reads received routes only, and one command
+takes one of <code>limit covering</code>, <code>limit longest-match</code> and <code>limit exact</code>.</p>
+<p><code>limit exact</code> takes one prefix with its mask and answers that prefix alone:
+<code>show rib bgp | limit exact 192.0.0.0/2 | received</code> lists the routes of <code>192.0.0.0/2</code> and not
+<code>192.0.0.0/24</code>. A bare address, a zone and a prefix with host bits set are refused before the
+command runs, the bare address with the <code>limit covering</code> form to type; a prefix
+with host bits set (<code>10.0.0.1/8</code>) is never masked, because Ze would then answer
+a prefix you did not write. It reads received routes only, like <code>limit covering</code>.</p>
+<p><code>limit prefix</code> stays a text filter on the prefix string, so it can also match longer
+prefixes that share its leading text: <code>limit prefix 10.0</code> matches <code>10.0.0.0/24</code> and
+not <code>10.10.0.0/16</code>, and <code>limit prefix 192.0.0.0/2</code> matches <code>192.0.0.0/24</code> too. Use
+<code>limit exact</code> to ask for one prefix.</p>
+<p>One word typed after <code>show rib</code> is an IP form or a registered protocol name. Ze
+judges it in this order:</p>
+<table>
+<thead>
+<tr>
+<th>Typed</th>
+<th>Runs as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An address: <code>show rib 10.1.1.1</code></td>
+<td><code>show rib | limit longest-match 10.1.1.1</code></td>
+</tr>
+<tr>
+<td>A prefix: <code>show rib 10.0.0.0/8</code></td>
+<td><code>show rib | limit exact 10.0.0.0/8</code></td>
+</tr>
+<tr>
+<td>The start of a prefix: <code>show rib 10.0.</code>, <code>show rib 2001:db8:</code></td>
+<td><code>show rib | limit prefix 10.0.</code></td>
+</tr>
+<tr>
+<td>A registered protocol: <code>show rib bgp</code>, <code>show rib bmp</code>, <code>show rib ospf</code></td>
+<td><code>show rib | limit protocol bgp</code></td>
+</tr>
+</tbody>
+</table>
+<p>The start of a prefix is written as Ze prints prefixes: IPv4 octets from 0 to
+255 joined by dots, or IPv6 groups of one to four hex digits with at least one
+colon, with no leading zero and a mask only after a whole address. A word with
+no colon is read as IPv4, so <code>fe80</code> is refused and <code>fe80:</code> is taken. Any word
+typed after <code>show rib bgp</code> is a second word and is refused with the explicit
+<code>| limit</code> form BGP's provider redirect names: <code>show rib bgp member-a</code> is fixed by
+<code>show rib bgp | limit peer member-a</code>, <code>show rib bgp 65000</code> by
+<code>show rib bgp | limit asn 65000</code>, <code>show rib bgp 10.1.1.1</code> by
+<code>show rib bgp | limit longest-match 10.1.1.1</code>, and <code>show rib bgp received</code> by
+<code>show rib bgp | received</code>.</p>
+<p><code>limit asn</code> takes an AS number in plain or dotted form and keeps the routes
+learned from the peers whose remote AS is that number: <code>limit asn 65001</code>
+selects the same peers as <code>limit peer as65001</code>. A line takes <code>limit asn</code> or
+<code>limit peer</code>, never both.</p>
+<p><code>limit path</code> takes AS numbers joined by commas, each in any spelling of an AS number
+(<code>65546</code> or <code>1.10</code>). It lists the routes whose AS path holds those numbers in
+that order with nothing between them, anywhere in the path: <code>limit path 65010,65001</code>.
+Two anchors tie the run to an end of the path.</p>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Routes listed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>limit path 65001</code></td>
+<td>AS 65001 is anywhere in the path</td>
+</tr>
+<tr>
+<td><code>limit path 65010,65001</code></td>
+<td>65010 is directly followed by 65001, anywhere in the path</td>
+</tr>
+<tr>
+<td><code>limit path ^65010</code></td>
+<td>The path starts with 65010: the routes that neighbor AS sent</td>
+</tr>
+<tr>
+<td><code>limit path 65001$</code></td>
+<td>The path ends with 65001: the routes AS 65001 originates. A route that only crosses AS 65001 is not listed</td>
+</tr>
+<tr>
+<td><code>limit path ^65010,65001$</code></td>
+<td>The path is exactly 65010 then 65001. A longer path that holds the pair is not listed</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>$</code> is read only once, directly after the last AS number. A pattern that
+holds it anywhere else (<code>65001$,65002</code>, <code>65001 $</code>, <code>$</code> alone) is refused, and
+the refusal names the pattern.</p>
+<p>The comparison is literal, and prepending stays as received. <code>limit path 65001$</code>
+lists a route whose path ends <code>65001 65001 65001</code>, because its last AS is
+65001. <code>limit path ^65010,65001$</code> does not list the path <code>65010 65001 65001</code>: write
+each repeat, <code>limit path ^65010,65001,65001$</code>.</p>
+<p>The filter reads the AS path as one list of AS numbers in the order received,
+the members of an AS_SET and of a confederation segment included. A path that
+ends with an AS_SET therefore ends, for <code>$</code>, with the last member of the set.</p>
+<h3 id="rib-pipe-operations">RIB pipe operations</h3>
+<p><code>show rib bgp</code> takes its scope, filters and reducers as command operations
+after the pipe (<a href="#pipe-aliases-and-command-views">Pipe aliases and command views</a>):</p>
+<table>
+<thead>
+<tr>
+<th>Filter</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>received</code> / <code>advertised</code> / <code>sent-received</code></td>
+<td>Select the Adj-RIB-In side (the default), the Adj-RIB-Out side, or both</td>
+</tr>
+<tr>
+<td><code>candidates</code></td>
+<td>Select accepted BGP paths and local origination contributions. A local row identifies the destination to which its origination applies</td>
+</tr>
+<tr>
+<td><code>best</code> / <code>reason</code></td>
+<td>Select the winning best path and multipath siblings for each prefix in the unified <code>routes</code> envelope (<code>selected: true</code>), and explain best-path selection (<code>| best | reason</code>)</td>
+</tr>
+<tr>
+<td><code>hidden</code> / <code>ecmp</code></td>
+<td>Shared <code>show rib</code> views: rows excluded from candidacy with their <code>hidden-reason</code> (<code>| hidden</code>), or selected equal-cost multipath rows with <code>ecmp-paths &gt;= 2</code> (<code>| ecmp</code>)</td>
+</tr>
+<tr>
+<td><code>adj-rib-in</code> / <code>pre-policy</code></td>
+<td>Select raw Adj-RIB-In routes or pre-import retained routes from <code>bgp-adj-rib-in</code></td>
+</tr>
+<tr>
+<td><code>status</code> / <code>summary</code></td>
+<td>Show RIB or Adj-RIB-In status (<code>| status</code>) or compact RIB totals (<code>| summary</code>)</td>
+</tr>
+<tr>
+<td><code>limit peer &lt;selector&gt;</code></td>
+<td>Narrow to routes for matching peer(s)</td>
+</tr>
+<tr>
+<td><code>limit asn &lt;asn&gt;</code></td>
+<td>Narrow to routes learned from the peers whose remote AS is the number</td>
+</tr>
+<tr>
+<td><code>limit family &lt;afi/safi&gt;</code></td>
+<td>Narrow by canonical address family</td>
+</tr>
+<tr>
+<td><code>limit origin &lt;igp|egp|incomplete&gt;</code></td>
+<td>Narrow by BGP ORIGIN attribute</td>
+</tr>
+<tr>
+<td><code>limit rpki &lt;valid|invalid|not-found&gt;</code></td>
+<td>Narrow by RPKI validation state</td>
+</tr>
+<tr>
+<td><code>limit stale &lt;gr|llgr&gt;</code></td>
+<td>Narrow to Graceful Restart or Long-Lived Graceful Restart stale paths</td>
+</tr>
+<tr>
+<td><code>limit prefix &lt;pattern&gt;</code></td>
+<td>Narrow by prefix text</td>
+</tr>
+<tr>
+<td><code>limit covering &lt;address&gt;</code> / <code>limit exact &lt;prefix&gt;</code> / <code>limit longer &lt;prefix&gt;</code></td>
+<td>Received routes whose prefix contains the address, of exactly that prefix, or more specific than that prefix. Combine with <code>| recursive</code> (or <code>| depth 2</code>) to attach route provenance, learned-path selection, and advertised peers</td>
+</tr>
+<tr>
+<td><code>limit path &lt;pattern&gt;</code> / <code>limit regexp &lt;expression&gt;</code></td>
+<td>Narrow by AS path pattern or bounded RE2 expression over space-separated decimal ASNs</td>
+</tr>
+<tr>
+<td><code>limit community &lt;value&gt;</code></td>
+<td>Narrow by standard community</td>
+</tr>
+<tr>
+<td><code>limit community-list &lt;name&gt;</code> / <code>limit as-path-list &lt;name&gt;</code></td>
+<td>Select routes that the named Ze policy list permits. These filters read candidates by default and also take the <code>received</code> scope</td>
+</tr>
+<tr>
+<td><code>cidr-only</code></td>
+<td>Select IPv4 unicast prefixes whose lengths differ from their natural IPv4 class masks</td>
+</tr>
+<tr>
+<td><code>match &lt;pattern&gt;</code></td>
+<td>An override of the generic <code>match</code>, with the generic's meaning: it keeps the routes whose row holds the pattern as a case-insensitive substring of the row's values. The row is the one the command answers for the route, so every value it shows is searched (including fields under <code>attributes</code>, such as direction, large and extended communities) and nothing the row does not show</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>Count matching routes without serializing rows, an override of the generic <code>count</code></td>
+</tr>
+<tr>
+<td><code>first &lt;n&gt;</code> / <code>last &lt;n&gt;</code></td>
+<td>Take first or last N routes, overrides of the generic <code>first</code> and <code>last</code></td>
+</tr>
+<tr>
+<td><code>totals</code></td>
+<td>Count routes, distinct prefixes, and selected routes (<code>ribrows.Totals</code>)</td>
+</tr>
+<tr>
+<td><code>histogram</code></td>
+<td>Count prefixes per prefix length (<code>ribrows.Histogram</code>)</td>
+</tr>
+<tr>
+<td><code>graph</code></td>
+<td>Answer the AS-path topology as <code>nodes</code> and <code>edges</code>. The text format draws it as a box diagram and <code>| json</code> shows the structure. More than 100 ASes is refused: narrow it with a filter first</td>
+</tr>
+</tbody>
+</table>
+<p><code>show rib bgp | limit peer 10.0.0.1 | count</code> counts only that peer's routes in
+the RIB iterator. It does not serialize every route and count the answer.
+<code>show rib bmp</code> (or <code>show rib | limit protocol bmp</code>) queries BMP's provider, and
+<code>show rib bgp | best</code> rejects scope words and <code>limit covering</code> /
+<code>limit exact</code>, and accepts <code>reason</code>.</p>
+<p>See <a href="../route-injection/">Route Injection guide</a> for UPDATE syntax details.</p>
+<h2 id="system-rib-commands">System RIB Commands</h2>
+<p><code>show rib</code> reads the Loc-RIB, the paths of every protocol in one list, and its
+answer is <code>{"routes": [...], "routes-total", "prefixes-total", "routes-selected"}</code>, one flat row per path and per equal-cost next hop.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show rib</code></td>
+<td>Every path each protocol offered, selected, standing by or hidden by an import chain</td>
+</tr>
+<tr>
+<td><code>show rib &lt;address&gt;</code></td>
+<td>The paths of the most specific prefix containing the address (<code>| limit longest-match</code>)</td>
+</tr>
+<tr>
+<td><code>show rib &lt;prefix&gt;</code></td>
+<td>The paths of exactly that prefix (<code>| limit exact</code>)</td>
+</tr>
+<tr>
+<td><code>show rib &lt;protocol&gt;</code></td>
+<td>The paths of one registered protocol (<code>| limit protocol</code>)</td>
+</tr>
+<tr>
+<td><code>show rib | limit table-id &lt;number&gt;</code></td>
+<td>The rows of one route table, by its kernel number; without it the main table (<code>254</code>)</td>
+</tr>
+<tr>
+<td><code>show rib | limit table &lt;name&gt;</code></td>
+<td>The same by name: <code>default</code>, or the name of a <a href="../network-instances/">network instance</a></td>
+</tr>
+<tr>
+<td><code>show rib | best</code></td>
+<td>The selected rows only; <code>show rib best</code> runs it too</td>
+</tr>
+<tr>
+<td><code>show rib | hidden</code></td>
+<td>The rows an import chain hid, with their <code>hidden-reason</code></td>
+</tr>
+<tr>
+<td><code>show rib | ecmp</code></td>
+<td>The selected rows of equal-cost groups, one per member, <code>ecmp-paths</code> carrying the member count</td>
+</tr>
+<tr>
+<td><code>show rib nexthop</code></td>
+<td>The next hops the resolver tracks and how each resolves, under <code>next-hops</code></td>
+</tr>
+<tr>
+<td><code>show rib rpf family &lt;family&gt; address &lt;address&gt;</code></td>
+<td>The selected path a reverse-path check of the address uses</td>
+</tr>
+<tr>
+<td><code>show network instance &lt;name&gt; rib</code></td>
+<td>The rows of one <a href="../network-instances/#run-a-command-in-one-instance">network instance</a>; <code>rib rpf</code>, <code>rib connected</code> and <code>rib static</code> work after the name too</td>
+</tr>
+</tbody>
+</table>
+<h2 id="cache-commands">Cache Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show cache</code></td>
+<td>List cached messages</td>
+</tr>
+<tr>
+<td><code>request cache retain &lt;id&gt;</code></td>
+<td>Prevent cache eviction</td>
+</tr>
+<tr>
+<td><code>request cache release &lt;id&gt;</code></td>
+<td>Release a cached message</td>
+</tr>
+<tr>
+<td><code>request cache expire &lt;id&gt;</code></td>
+<td>Remove a cached message immediately</td>
+</tr>
+<tr>
+<td><code>send bgp &lt;peer&gt; cached &lt;id&gt;</code></td>
+<td>Forward a cached message to a peer</td>
+</tr>
+</tbody>
+</table>
+<h2 id="event-subscription">Event Subscription</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>monitor bgp</code></td>
+<td>Show the live peer dashboard; with a <code>| limit</code> filter, stream events narrowed by it (see <a href="../monitoring/">Monitoring guide</a>)</td>
+</tr>
+<tr>
+<td><code>monitor event | limit peer &lt;addr&gt; | limit event &lt;type&gt; | limit direction &lt;dir&gt;</code></td>
+<td>Stream filtered events</td>
+</tr>
+</tbody>
+</table>
+<h2 id="commit-workflow">Commit Workflow</h2>
+<p>Named update windows that hold route changes until you end them:</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request commit start &lt;name&gt;</code></td>
+<td>Begin named update window</td>
+</tr>
+<tr>
+<td><code>request commit end &lt;name&gt;</code></td>
+<td>End window and send updates</td>
+</tr>
+<tr>
+<td><code>request commit eor &lt;name&gt;</code></td>
+<td>Send End-of-RIB for window</td>
+</tr>
+<tr>
+<td><code>request commit rollback &lt;name&gt;</code></td>
+<td>Discard changes</td>
+</tr>
+<tr>
+<td><code>request commit withdraw &lt;name&gt; route &lt;prefix&gt;</code></td>
+<td>Hold one prefix withdrawal</td>
+</tr>
+<tr>
+<td><code>request commit announce &lt;name&gt; peer &lt;selector&gt; text &lt;update text&gt;</code></td>
+<td>Hold announcements for the selected peers</td>
+</tr>
+<tr>
+<td><code>request commit show &lt;name&gt;</code></td>
+<td>Show commit status</td>
+</tr>
+<tr>
+<td><code>request commit list</code></td>
+<td>List named commits</td>
+</tr>
+</tbody>
+</table>
+<h2 id="rpki-commands">RPKI Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show bgp rpki</code></td>
+<td>Validation counters with one row for each cache server</td>
+</tr>
+<tr>
+<td><code>show bgp rpki | status</code></td>
+<td>RTR session count, sync state, VRP counts, and effective actions</td>
+</tr>
+<tr>
+<td><code>show bgp rpki | cache</code></td>
+<td>Cache server connection details and protocol timers</td>
+</tr>
+<tr>
+<td><code>show bgp rpki | roas</code></td>
+<td>Materialize ROA table entries (narrow with <code>| limit prefix</code> or <code>| limit asn</code>)</td>
+</tr>
+<tr>
+<td><code>show bgp rpki | summary</code></td>
+<td>Validation statistics without cache server rows</td>
+</tr>
+<tr>
+<td><code>show bgp rpki | aspas</code></td>
+<td>Materialize ASPA entries (narrow with <code>| limit asn</code>)</td>
+</tr>
+<tr>
+<td><code>request bgp rpki validate &lt;prefix&gt; &lt;origin-asn&gt;</code></td>
+<td>Validate one prefix against the ROA cache</td>
+</tr>
+</tbody>
+</table>
+<p><code>show bgp rpki | summary</code> answers the counters without the cache server rows,
+through a pipe alias the plugin declares. It resolves over <code>ze cli -c "..."</code> and
+over ssh, and NOT inside <code>ze cli</code> with no command argument
+(<code>docs/guide/rpki.md</code>).</p>
+<h2 id="resolution-commands">Resolution Commands</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show resolve rir &lt;asn&gt;</code></td>
+<td>Which Regional Internet Registry holds an AS number, and its whois host</td>
+</tr>
+<tr>
+<td><code>update resolve rir</code></td>
+<td>Refresh the RIR delegation table from the five registry delegation files</td>
+</tr>
+</tbody>
+</table>
+<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- show > resolve > rir, update > resolve > rir -->
+<p>The lookup reads a table the binary ships as embedded data, so it answers with
+no network. <code>update resolve rir</code> stores a fresh table under
+<code>meta/rir/delegation</code>, and the lookup prefers that copy while its generation
+date is later than the shipped table's. The refresh is all or nothing: a
+registry that does not answer leaves the previous table in place and the error
+names the file it could not read. The same lookup runs on the host with no
+daemon, as <code>ze resolve rir &lt;asn&gt;</code>.</p>
+<p>An appliance behind a mirror names where each file is read from, under
+<code>system/rir</code>, one <code>delegation-source</code> block per registry. A registry with no
+block is read from the file it publishes, so mirroring one blocked registry
+takes one block. A mirror is HTTPS, or plain HTTP when it runs on the router
+itself.</p>
+<h2 id="daemon-control">Daemon Control</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request shutdown</code></td>
+<td>Graceful shutdown</td>
+</tr>
+<tr>
+<td><code>request peer &lt;selector&gt; refresh &lt;family&gt;</code></td>
+<td>Send a route refresh request. A family this router does not know is refused with the families it knows and the fix <code>request peer &lt;selector&gt; refresh family ipv4/unicast</code>, or the first family in name order in a build without <code>ipv4/unicast</code>. A peer whose session does not carry the family is not asked for it: when no selected peer carries it, the command sends nothing and is refused, and when another one does, the log names each peer left out. <code>borr</code> and <code>eorr</code> answer the same way</td>
+</tr>
+<tr>
+<td><code>help</code></td>
+<td>List all commands</td>
+</tr>
+<tr>
+<td><code>system command list</code></td>
+<td>All commands with descriptions</td>
+</tr>
+<tr>
+<td><code>show command help &lt;name&gt;</code></td>
+<td>Detailed help for a command</td>
+</tr>
+<tr>
+<td><code>show event list</code></td>
+<td>List available event types</td>
+</tr>
+</tbody>
+</table>
+<h2 id="signals">Signals</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze signal reload</code></td>
+<td>Reload configuration</td>
+</tr>
+<tr>
+<td><code>ze signal stop</code></td>
+<td>Graceful shutdown (no GR marker)</td>
+</tr>
+<tr>
+<td><code>ze signal restart</code></td>
+<td>Graceful restart (with GR marker)</td>
+</tr>
+<tr>
+<td><code>ze signal quit</code></td>
+<td>Goroutine dump and exit</td>
+</tr>
+<tr>
+<td><code>ze status</code></td>
+<td>Check if daemon is running</td>
+</tr>
+</tbody>
+</table>
+<h2 id="interactive-features">Interactive Features</h2>
+<p>In <code>ze cli</code> interactive mode:</p>
+<ul>
+<li>
+<p><strong>Tab completion</strong> for commands, peer names, address families, and log levels.
+A command whose argument only the running daemon knows asks the daemon at
+each Tab: <code>request plugin restart</code> offers every configured plugin, each
+marked as running or not running</p>
+</li>
+<li>
+<p><strong>Pipe operators</strong> with per-command availability, and Tab completion after
+<code>| select</code>, <code>| hide</code>, <code>| get</code>, <code>| where</code>, <code>| sort</code> and <code>| limit</code>
+(<a href="#reading-command-output">Reading command output</a>).
+<code>ze help command '|' json</code> publishes the exact operator contract for each
+command. Each row also carries the command's one-line summary under
+<code>short-help</code> and its long explanation under <code>description</code>. Neither is derived
+from the other, and no row is cut at a sentence or a newline.</p>
+</li>
+<li>
+<p><strong>History</strong> is immediately browsable and published across sessions without
+blocking input. Graceful session close drains queued history; abrupt process
+death can lose commands still waiting for publication.
+Storage failures remain visible in the session's close result; reconnect after
+checking the disk holding the configuration store to restore saved recall.</p>
+</li>
+<li>
+<p><strong>Ctrl-C</strong> cancels an active monitor, overlay, or confirmation and clears the input line without quitting; <strong>Ctrl-D</strong> on an empty line acts like <code>exit</code> (returning to operational mode from config mode, or exiting the session from operational mode) and deletes forward when text is present; <strong>Ctrl-U</strong>, <strong>Ctrl-W</strong>, and <strong>Ctrl-K</strong> delete before the cursor, the previous word, and after the cursor</p>
+</li>
+</ul>
+<h3 id="keys-that-reveal-help">Keys that reveal help</h3>
+<p>Every command declares two help texts: a one-line summary and a long
+explanation. Tab and <code>?</code> reach both, so an operator reads what a command does
+and stays at the prompt. Two message lines sit above the prompt, and the second
+one carries the summary.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tab, with more to complete</td>
+<td>Completes the command. Two candidates or more open the menu</td>
+</tr>
+<tr>
+<td>Up or Down</td>
+<td>Moves the selection in the menu. The second message line shows the selected command's summary</td>
+</tr>
+<tr>
+<td>Tab, with nothing left to complete</td>
+<td>Shows the command's long explanation in a box above the prompt</td>
+</tr>
+<tr>
+<td>Tab, on a command that declares no explanation</td>
+<td>The second message line reads <code>&lt;command&gt;: no explanation is declared</code></td>
+</tr>
+<tr>
+<td><code>?</code>, with a candidate highlighted</td>
+<td>Shows that candidate's long explanation, in the box Tab uses. The menu stays open under it</td>
+</tr>
+<tr>
+<td><code>?</code>, on a config key in configuration mode</td>
+<td>Shows that key's whole YANG description in the box. A description is often a paragraph, and the message line holds one row</td>
+</tr>
+<tr>
+<td><code>?</code>, on a candidate that declares no text</td>
+<td>The second message line reads <code>&lt;command&gt;: no explanation is declared</code></td>
+</tr>
+<tr>
+<td><code>?</code>, with no candidate highlighted</td>
+<td>Completes, as Tab does</td>
+</tr>
+<tr>
+<td><code>?</code>, inside a double-quoted value</td>
+<td>Types a <code>?</code>. Quote any value that carries one, such as a URL with a query string: <code>description "https://example.net/a?b=1"</code></td>
+</tr>
+<tr>
+<td>Enter, with the menu open</td>
+<td>Puts the selected command in the input</td>
+</tr>
+<tr>
+<td>Enter, with the explanation on the screen</td>
+<td>Runs the command as typed</td>
+</tr>
+<tr>
+<td>Escape, with the explanation on the screen</td>
+<td>Removes the explanation. The typed command stays, and so does a menu under it</td>
+</tr>
+<tr>
+<td>Escape, with the menu open</td>
+<td>Closes the menu</td>
+</tr>
+<tr>
+<td>Escape, with nothing revealed</td>
+<td>Clears the typed command. An empty input asks to quit</td>
+</tr>
+<tr>
+<td>Ctrl-C</td>
+<td>Cancels any overlay, confirmation, or running monitor and clears the typed command without quitting</td>
+</tr>
+<tr>
+<td>Ctrl-D, on an empty input</td>
+<td>Acts like <code>exit</code>: leaves config mode for operational mode, or exits the session from operational mode (prompting when changes are pending)</td>
+</tr>
+<tr>
+<td>Any text key, or Backspace</td>
+<td>Removes the menu or the explanation. The key still reaches the input</td>
+</tr>
+</tbody>
+</table>
+<p>Escape removes one thing for each press. The explanation goes first, and the
+typed command stays until the next press.</p>
+<p>A menu row is the command name alone. The summary has the second message line to
+itself, so no width cuts it. Ze invents no explanation: a command that declares
+none says so.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <details>
+                    <summary><span class="page-sidebar-link-label">Output Formatting</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="./#choose-an-output-format">
+                        <span class="page-sidebar-link-label">Jump to Output Formatting</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-output-formatting">
+                        <span class="page-sidebar-link-label">Output Formatting overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#pipe-syntax">
+                        <span class="page-sidebar-link-label">Filter command output</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#pipe-aliases-and-command-views">
+                        <span class="page-sidebar-link-label">Command views</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/formatting/">
+                        <span class="page-sidebar-link-label">Formatting options</span>
+                    </a>
+                    </div>
+                </details>
+                <details>
+                    <summary><span class="page-sidebar-link-label">SSH CLI</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="../../features/#feature-ssh-cli">
+                        <span class="page-sidebar-link-label">SSH CLI overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../authentication/#ssh-public-key-authentication">
+                        <span class="page-sidebar-link-label">Set up SSH keys</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../operator-access-rbac/">
+                        <span class="page-sidebar-link-label">Operator access</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-editor/">
+                        <span class="page-sidebar-link-label">Edit configuration</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/cli-commands/">
+                        <span class="page-sidebar-link-label">CLI commands</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#environment-block">
+                        <span class="page-sidebar-link-label">Record a CLI session</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../command-reference/#ze">
+                        <span class="page-sidebar-link-label">Interactive launcher</span>
+                    </a>
+                    </div>
+                </details>
+                <details>
+                    <summary><span class="page-sidebar-link-label">Reverse Path Lookup</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="./#system-rib-commands">
+                        <span class="page-sidebar-link-label">Jump to Reverse Path Lookup</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-rpf">
+                        <span class="page-sidebar-link-label">Reverse Path Lookup overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../route-policy/">
+                        <span class="page-sidebar-link-label">Apply route policy</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../bgp-peering/#verify-the-session">
+                        <span class="page-sidebar-link-label">Check the session</span>
+                    </a>
+                    </div>
+                </details>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

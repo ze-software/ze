@@ -104,14 +104,14 @@
       "title": "VPP dataplane",
       "category": "platform",
       "blog": "2026-04-13",
-      "blurb": "A VPP dataplane backend for high-performance forwarding: connection management, DPDK binding, and FIB programming via GoVPP."
+      "blurb": "A VPP dataplane backend for high-performance forwarding: connection management, DPDK binding, and FIB programming via GoVPP. It works, but it is not supported in the first release."
     },
     {
       "date": "2026-04-13",
       "title": "Firewall and traffic control",
       "category": "secure",
       "blog": "2026-04-13",
-      "blurb": "nftables and traffic-control kernel backends sharing one YANG data model, with `show firewall` and `show traffic-control` commands."
+      "blurb": "nftables and traffic-control kernel backends sharing one YANG data model, with `show firewall ruleset` and `show traffic control` commands."
     },
     {
       "date": "2026-05-04",
@@ -167,7 +167,7 @@
       "title": "RFC compliance gate",
       "category": "platform",
       "blog": "2026-07-13",
-      "blurb": "Every RFC Ze implements is enrolled requirement by requirement, and a requirement counts as met only when a test names it and fails when the behavior is taken out. Gaps are published on the RFC status page instead of being inferred from test coverage."
+      "blurb": "Every RFC Ze implements is enrolled requirement by requirement, and a requirement on Ze's own code counts as met only when a test names it and fails when the behavior is taken out. Gaps are published on the RFC status page instead of being inferred from test coverage."
     },
     {
       "date": "2026-07-20",

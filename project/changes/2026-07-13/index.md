@@ -22,7 +22,7 @@ RPKI origin validation became policy-driven. Invalid and NotFound actions can be
 
 Plugin commands now appear in interactive tab completion after the daemon starts. Command names were normalized into namespace form, including the remaining hyphenated roots, and commands that take filenames consistently accept `-` for stdin or stdout. This makes config and MRT pipelines work without temporary files.
 
-`show | compare` now displays only the modified subtree. `show reload status` exposes a generation counter and the last reload outcome, giving automation a reliable fence. Ping gained payload sizing and bounded counts, while both `show ping` and `monitor ping` keep sending on schedule when replies are lost instead of serializing every probe behind its timeout.
+`show | compare` now displays only the modified subtree. `show system reload status` exposes a generation counter and the last reload outcome, giving automation a reliable fence. Ping gained payload sizing and bounded counts, while both `show ping` and `monitor ping` keep sending on schedule when replies are lost instead of serializing every probe behind its timeout.
 
 The Birdwatcher-compatible Looking Glass response now includes `state_changed`, `last_error`, and live per-peer received, imported, and exported route counts. The fields feed Alice-LG directly rather than remaining empty placeholders.
 

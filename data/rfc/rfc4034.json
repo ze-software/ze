@@ -2,7 +2,7 @@
   "stem": "rfc4034",
   "title": "Resource Records for the DNS Security Extensions",
   "walked": true,
-  "requirements": 59,
+  "requirements": 61,
   "implementer": "ze",
   "implemented": false,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 0,
+    "total": 2,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 0,
+    "not-assessed": 2,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

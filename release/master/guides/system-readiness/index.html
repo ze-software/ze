@@ -1,0 +1,1155 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Health Checks and System Readiness - Ze</title>
+        <meta name="description" content="Ze documentation: guide/health-checks.md" />
+        <meta property="og:title" content="Health Checks and System Readiness - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/health-checks.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Health Checks and System Readiness - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/health-checks.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/system-readiness/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/system-readiness/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <link rel="stylesheet" href="../../../../assets/vendor/asciinema-player.css" />
+        <script src="../../../../assets/vendor/asciinema-player.min.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="health-checks-and-system-readiness">Health Checks and System Readiness</h1>
+    <p>Ze provides two complementary systems for monitoring operational health:
+<strong>offline doctor checks</strong> (pre-start readiness) and <strong>runtime health monitoring</strong>
+(continuous anomaly detection during operation).</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#offline-ze-doctor">Offline: ze doctor</a>
+<ol>
+<li><a href="#daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</a></li>
+<li><a href="#checks">Checks</a></li>
+</ol></li>
+<li><a href="#support-archive-ze-request-support-archive">Support Archive: ze request support archive</a></li>
+<li><a href="#runtime-show-health">Runtime: show health</a>
+<ol>
+<li><a href="#registered-components">Registered Components</a></li>
+</ol></li>
+<li><a href="#runtime-show-warnings-show-errors">Runtime: show warnings / show errors</a>
+<ol>
+<li><a href="#report-bus-codes">Report Bus Codes</a></li>
+</ol></li>
+<li><a href="#adding-doctor-checks">Adding Doctor Checks</a>
+<ol>
+<li><a href="#internal-plugins-preferred">Internal plugins (preferred)</a></li>
+<li><a href="#non-plugin-components">Non-plugin components</a></li>
+<li><a href="#external-plugins-rpc">External plugins (RPC)</a></li>
+<li><a href="#requirements">Requirements</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="offline-ze-doctor">Offline: <code>ze doctor</code></h2>
+<p>Run <code>ze doctor</code> before starting the daemon to verify the environment is ready.
+Add <code>'|' json</code> after the command (<code>ze doctor '|' json</code>) for machine-readable output with stable diagnostic codes.</p>
+<pre><code>ze doctor
+ze doctor '|' json
+ze doctor config /path/to/config.conf '|' json
+ze doctor kernel-capabilities '|' json
+</code></pre>
+<p>With no argument, <code>ze doctor</code> checks the active config in the store. <code>config &lt;file&gt;</code> names a config file to check instead, and <code>config -</code> reads it from
+stdin. The file is always the value of the <code>config</code> keyword: a bare path such as
+<code>ze doctor router.conf</code> is refused with an error that names
+<code>ze doctor config &lt;file&gt;</code>.</p>
+<p><code>ze doctor kernel-capabilities</code> asks a different question: it probes every
+kernel feature Ze enrolls, whatever the configuration uses, prints one row per
+feature (subsystem, <code>CONFIG_</code> symbol, state, reason) and exits 0 only when every
+row is <code>present</code>. It is how a host is checked before it runs Ze's Docker labs.</p>
+<p>Each check produces a diagnostic with a code (e.g., <code>doctor-config-reference</code>),
+severity (<code>error</code> or <code>warning</code>), and message. When a command clears the
+problem, the finding also names it as its fix, drawn on a line of its own under
+the message (JSON carries it under <code>fix</code>):</p>
+<pre><code>ERROR [doctor-fixture-down] fixture is down
+      fix: ze start
+</code></pre>
+<p>Use <code>ze show diagnostic &lt;code&gt;</code> for remediation guidance. Packages register their own diagnostic codes at initialization. If <code>ze show diagnostic</code> reports an unknown code, that code can belong to an optional feature not compiled into this binary.</p>
+<h3 id="daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</h3>
+<p>Inside the daemon, <code>show doctor</code> runs plugin checks concurrently across plugins. Each plugin runs its own checks serially in declared order. Each individual check has a 5-second timeout (<code>perCheckTimeout</code>). Each live plugin generation has a doctor worker with a queue depth of 16 requests and a 5-second queue-wait limit (<code>doctorQueueWait</code>). Findings from all plugins are sorted deterministically by check order, plugin name, and check name. A failed, timed-out, or queue-expired plugin check emits <code>doctor-plugin-unreachable</code>.</p>
+<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 22-second cap (<code>daemonDoctorTimeout</code>). When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>.</p>
+<h3 id="checks">Checks</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What it checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-store-integrity</code></td>
+<td><code>database/</code> store corruption</td>
+</tr>
+<tr>
+<td><code>doctor-config-missing</code></td>
+<td>Config file resolution</td>
+</tr>
+<tr>
+<td><code>doctor-config-parse</code></td>
+<td>The config file parses, and then passes the same load validation the daemon applies at startup. A syntax error or a load refusal is reported under this code, and no <code>post-config</code> check runs after it</td>
+</tr>
+<tr>
+<td><code>doctor-config-rescue</code></td>
+<td>Inside the daemon only (<code>show doctor</code>): Ze refused the startup configuration text and runs the last configuration that ran on this router instead. Reports the running version timestamp, the refused setting (and line when the parser refused it), that no change made after that version is in force, and the fix command without printing any refused value. Clears when a corrected configuration is accepted by reload, stored import, rollback, restore, or hub push</td>
+</tr>
+<tr>
+<td><code>doctor-config-reference</code></td>
+<td>A BGP filter chain names an undefined filter, or a filter that the plugin it names does not serve in that direction. A reference to a plugin that is not compiled into Ze is checked when that plugin starts, not here. Open the file with <code>ze config edit &lt;file&gt;</code> and correct the reference or define the intended policy. If doctor could not build the policy namespace, <code>ze config validate &lt;file&gt;</code> reports the load error.</td>
+</tr>
+<tr>
+<td><code>doctor-config-bgp-peer</code></td>
+<td>The BGP configuration was rejected. Use the correction supplied by the peer validator. For errors that name only the offending setting, open the named configuration in the editor.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peer-incomplete</code></td>
+<td>The named peer lacks a required address or AS, or uses a dynamic address in a static peer definition. Enter the editor command in the finding and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peer-in-dynamic-range</code></td>
+<td>The address of the named single peer is inside the range of the named dynamic group. A commit and a reload refuse it, and <code>ze start</code> stops with the refusal. Delete the peer with the editor command in the finding, or change the member of the range that the finding names, and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-created-peer-removed</code></td>
+<td>A confirmed commit was reverted or aborted, or a reload was rejected, and the range of a dynamic group in the earlier configuration contains the address of a peer that <code>create bgp peer</code> added. Ze removed the peer, and the group accepts the neighbor. The peer stays removed. The event names the peer, the group and the range, and gives the command that creates the peer again. To run the peer again, change the range so that it leaves the address out, commit, and create the peer again.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-peers-not-started</code></td>
+<td>The daemon is running, but the named peers are waiting because a configured family has no loaded decoder. Correct the family or load its decoder, then commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-md5</code></td>
+<td>This Ze platform cannot install the peer's configured TCP MD5 key. Run the authenticated peering on Linux and check the same file there with <code>ze doctor config &lt;file&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-bfd-strict-without-engine</code></td>
+<td>The listed peers wait for BFD, but the configuration has no BFD engine. In the configuration editor, run <code>set bfd enabled true</code> and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-listener-down</code></td>
+<td>Inside the daemon only: BGP does not accept connections on the named local address and port. The message gives the cause and the check to run on the host. When it says that BGP waits, the address is configured and not usable yet, because VPP is still starting or IPv6 duplicate address detection still runs. The listener then opens by itself and the finding clears. If it stays, look at the interface with <code>ze show interface</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-neighbor-table</code></td>
+<td>BGP cannot read the IPv6 neighbor table to obtain a next hop's link-local address. The message identifies the missing component or kernel backend. After correcting it, check the table with <code>ze show neighbor ipv6</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-learned-export-no-policy</code></td>
+<td>An internal BGP peer has a selecting owner and no export policy. Ze withholds learned routes and allows local announcements. Add an export policy and commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-router-id-shared</code></td>
+<td>Two neighbors in one AS use the same router-id, and Ze accepted both. When both are one router, run <code>set bgp session allow-shared-router-id true</code> and commit. When they are two routers, change the router-id of one.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-op-queue-full</code></td>
+<td>A peer's route operation queue filled and Ze dropped an announcement, withdrawal, teardown, or route-refresh marker. The fix names the live-reloadable <code>behavior { op-queue-size }</code> setting to raise the limit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-gr-marker</code></td>
+<td>BGP failed to reserve, prepare, or consume its local Graceful Restart marker. Failed preparation refuses restart, reboot, or restore and keeps Ze running. Failed consumption starts BGP without restart flags.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-atomic-aggregate-policy</code></td>
+<td>A BGP import or export policy changed a marked route's destinations or stripped <code>ATOMIC_AGGREGATE</code>, so Ze refused the policy result. Edit the filter to keep the marker and original routes, then commit.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-srv6-sid-unresolvable</code></td>
+<td>One or more Adj-RIB-In routes carry an SRv6 Service SID with no covering IPv6 locator route in Loc-RIB. Ze excludes them from best-path selection until resolved (RFC 9252).</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-aggregate-suppressed</code></td>
+<td>A prefix under <code>bgp aggregate</code> has contributing routes, and Ze cannot form the aggregate from them, for example because their MULTI_EXIT_DISC values differ. Ze announces no route for it. The finding names the prefix and the reason, and clears when the aggregate is created or its rule is removed.</td>
+</tr>
+<tr>
+<td><code>doctor-srv6-forward-frag-unavailable</code> / <code>doctor-srv6-forward-frag-unknown</code></td>
+<td>Warning: the kernel FIB does not fragment oversized DF-clear IPv4 packets before SRv6 seg6 encapsulation (<code>CONFIG_IPV6_SEG6_FORWARD_FRAG</code>), or the probe failed to determine support.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-mismatch</code> / <code>doctor-bgp-mup-locator-unresolved</code></td>
+<td>A received BGP-MUP DSD or ISD route failed IS-IS locator-originator validation (<code>mismatch</code>, treated as withdrawn). Or the IGP locator originator was not resolved (<code>unresolved</code>, kept unverified).</td>
+</tr>
+<tr>
+<td><code>doctor-tls-*</code></td>
+<td>TLS cert existence, expiry, validity</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-missing</code></td>
+<td>Plugin binary on PATH</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-shell-missing</code></td>
+<td>The shell an external plugin is started with. Ze runs the <code>run</code> string as <code>/bin/sh -c &lt;run&gt;</code>, so a host with no shell, such as a gokrazy appliance image, starts none of them</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-setup-failed</code></td>
+<td>A plugin's setup step recorded a failure: an error when the failure stops ze starting, a warning when the plugin runs degraded. The fix is the remedy the failure names, else <code>ze show plugin list</code></td>
+</tr>
+<tr>
+<td><code>doctor-plugin-fatal-stop</code></td>
+<td>The last stop of ze was a plugin whose failure policy is <code>fatal</code>, or a boot ze refused: the plugin, what happened and when, read from the record the stop left</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-schema-refused</code>, <code>doctor-plugin-schema-undeclared</code></td>
+<td>The last start of ze was refused for an external plugin's YANG: a module it declared that ze refused (config, command or rpc), or a configuration section of a plugin that gave ze no schema. The row names the time, the plugin and the cause, read from the same record, and its fix is the one the refusal named</td>
+</tr>
+<tr>
+<td><code>doctor-build-registration-unheld</code></td>
+<td>The last start of ze was refused because this ze was built wrong: a YANG module compiled into it names a validator or a reference source no package in it registers. The row names the time, the module and the name, read from the same record; the config is not at fault</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-stop-cleanup-late</code></td>
+<td>A warning: the last stop went on before a plugin finished its cleanup, so state that plugin installs may remain. The fix searches the log up to that stop</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-autoload-unresolved</code></td>
+<td>A plugin the config loads needs a plugin this build does not carry, so ze would refuse to start; the row carries the refusal ze would give</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-no-dataplane-writer</code></td>
+<td>The config loads a plugin whose routes need a data-plane writer (static, bgp-epe) and no plugin programs the data plane the config selects, or this build was compiled without it, so ze would refuse to start or reload; an explicit <code>fib { ... }</code> block is never reported</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-removal-unrecovered</code></td>
+<td>A plugin a refused reload removed could not be restored and stays removed; <code>ze request reload</code> retries it</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-capabilities-not-restored</code></td>
+<td>A refused reload could not restore the plugins' capability declarations, so a BGP OPEN may carry what it declared; kept until a reload commits</td>
+</tr>
+<tr>
+<td><code>doctor-audit-record-failed</code></td>
+<td>The audit log's last write failed (file, error, time, count); the records stay in memory until a write lands</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-stopped</code></td>
+<td>Inside the daemon only (<code>show doctor</code>): each configured plugin that is not running, with why (its failure policy after an exit, the respawn limit, a failed restart, a failed startup handshake), the exit status, since when, and whether peers wait on its OPEN check or a stopped predecessor still owes cleanup. An ended generation with no successor retires its slot and registrations (keeping per-peer OPEN-policy declarations when peers depend on its OPEN check) while keeping this stop record. An error, fixed by <code>ze request plugin restart &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-plugin-command-not-registered</code></td>
+<td>Inside the daemon only: a command a running plugin declared was refused because another plugin, or a builtin, owns the name. A warning naming both, fixed by removing or renaming one of them</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-subscription-dropped</code></td>
+<td>Inside the daemon only: a plugin's event subscriptions were dropped (unknown namespace, no default namespace, ready parameters that did not parse), so it receives none of those events. An error</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-delivery-disagreement</code></td>
+<td>Inside the daemon only: a participant's <code>bus</code> delivery filter and the messages a plugin declared do not meet, so the event is never delivered. A warning per finding, fixed by the <code>bus</code> filter change it names</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-claim-unbacked</code></td>
+<td>Inside the daemon only: an exclusive role is claimed and no claimant runs, so nobody performs it. An error naming the role and the claimants</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-poststartup-undelivered</code></td>
+<td>Inside the daemon only: a running plugin's post-startup callback failed, so the work it starts after startup never ran. An error, fixed by <code>ze request plugin restart &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-plugin-panic</code></td>
+<td>Inside the daemon only: a plugin failed to apply an event, or an engine event handler panicked and was recovered. An error naming the plugin, or the handler's namespace and event type, and the first error</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-delivery-failed</code></td>
+<td>Inside the daemon only: in the last five minutes, event batches failed with no caller waiting, took over 500 ms, or caused queue-ceiling backpressure waits. A warning names the counts, slowest batch, backpressure waits, and last error</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-unreachable</code></td>
+<td>Inside the daemon only: a running plugin's doctor check callback failed, exceeded its 5-second per-check timeout, or expired in the 16-slot worker queue after 5 seconds. Fix: <code>ze request plugin restart &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-dataplane-drift</code></td>
+<td>Inside the daemon only: a registered dataplane drift checker (<code>firewall</code>, <code>fib-kernel</code>, or <code>interface</code>) detected intent-versus-actual divergence or failed to read live dataplane state. Fix: <code>ze show system drift</code></td>
+</tr>
+<tr>
+<td><code>doctor-command-handler-hung</code></td>
+<td>Inside the daemon only: a built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines | limit mode blocked</code></td>
+</tr>
+<tr>
+<td><code>doctor-daemon-stall-detected</code></td>
+<td>Inside the daemon only: the always-on liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (such as <code>config-tx-lock</code> held past 45 seconds or active hung command handlers). Fix: <code>ze show system watchdog</code></td>
+</tr>
+<tr>
+<td><code>doctor-internal-defect</code></td>
+<td>Inside the daemon only: a network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. The affected unit ends while Ze keeps running. Inspect with <code>ze show crashes</code> or <code>ze show errors</code>.</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-enricher-unavailable</code></td>
+<td>Inside the daemon only: a plugin's <code>show</code> enricher failed to register or its last call failed, so the command answers without its field. A warning naming plugin, command and key, and one counting the failing enrichers past the 16 listed</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-config-unapplied</code></td>
+<td>Inside the daemon only: a running plugin was not told its last transaction committed, so it keeps that transaction's undo set. A warning naming the transaction and the daemon's last one, fixed by <code>ze request plugin restart &lt;name&gt;</code>: a reload of an unchanged config tells no plugin anything</td>
+</tr>
+<tr>
+<td><code>doctor-hub-managed-collision</code></td>
+<td>A <code>bus/hub/server</code> block declares managed clients on the address the bus acceptor binds, so its managed listener cannot bind and its clients are refused</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-drift</code></td>
+<td>Fleet (Experimental). Inside the daemon (<code>show doctor</code>): a managed client and its hub disagreed on their SHA-1 configuration hash chain and both diff resync and full configuration replay failed to converge (<code>managed-chain-drift</code> on the hub, <code>managed-client-chain-drift</code> on the client)</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-unreadable</code></td>
+<td>Fleet (Experimental). A persisted managed configuration hash chain key (<code>meta/managed/chain-state</code> on a client via post-config <code>managed-chain</code>, or <code>meta/managed/client/&lt;name&gt;/chain</code> on a hub via runtime <code>managed-chain-unreadable</code>) failed storage read, write, or strict JSON decode; healed on the next confirmed full replay</td>
+</tr>
+<tr>
+<td><code>doctor-service-executable</code></td>
+<td>Installed systemd unit <code>ExecStart</code> points to an executable ze binary, and every <code>ExecReload</code> program exists and is executable</td>
+</tr>
+<tr>
+<td><code>doctor-service-user</code> / <code>doctor-service-group</code></td>
+<td>User/group referenced by installed <code>ze.service</code> exists</td>
+</tr>
+<tr>
+<td><code>doctor-service-stop</code></td>
+<td>The stop settings systemd applies to the installed <code>ze.service</code> (<code>systemctl show -p TimeoutStopUSec -p KillMode</code>, drop-ins included) give ze its whole stop: a timeout of at least 90 s (60 s drain ceiling plus 30 s teardown) and <code>KillMode=mixed</code>. A host with no <code>systemctl</code> is told it does not run systemd and that the unit file is stale; any other failed query carries systemctl's own error</td>
+</tr>
+<tr>
+<td><code>doctor-service-restart</code></td>
+<td>The effective systemd policy preserves clean stop, intentional restart and failure recovery: <code>Restart=on-failure</code>, <code>SuccessExitStatus=75</code>, <code>RestartForceExitStatus=75</code> and no restart-prevention override. Missing or unreadable policy is a warning with the query or reinstall command that resolves it</td>
+</tr>
+<tr>
+<td><code>doctor-ssh-hostkey-missing</code></td>
+<td>SSH host key</td>
+</tr>
+<tr>
+<td><code>doctor-ssh-login-mode-invalid</code></td>
+<td><code>environment ssh login-mode</code> or <code>ze.ssh.login-mode</code> names no mode, so plain SSH logins open operational instead of the mode asked for. A warning naming the value and the fix</td>
+</tr>
+<tr>
+<td><code>doctor-monitor-session-failed</code></td>
+<td>Inside the daemon only: a monitor started from an interactive SSH or <code>ze cli</code> session failed after its operator could no longer see it (its <code>| save</code> files not written once the monitor was stopped, its error arriving after the stop, or its <code>.ze-save-</code> temporary files not removed). An error event, at most one per minute, fixed by reading <code>ze show log recent | limit level warn | limit component hub.ssh</code></td>
+</tr>
+<tr>
+<td><code>doctor-listen-unavailable</code></td>
+<td>Port binding</td>
+</tr>
+<tr>
+<td><code>doctor-listener-set-unknown</code></td>
+<td>The listen addresses to check cannot be derived: the YANG schema built into ze failed to load, so no web, SSH, gNMI or API listener was checked. An error, because it means an incomplete ze binary</td>
+</tr>
+<tr>
+<td><code>doctor-service-not-started</code></td>
+<td>Inside the daemon only: a service or a named definition ze left out at start, with why and the fix. A log line carries the same code when an incomplete ze build declares no default for the <code>ip</code> or <code>port</code> a listener omits; write both on the entry, or install a complete ze build</td>
+</tr>
+<tr>
+<td><code>doctor-iface-missing</code> / <code>doctor-iface-down</code></td>
+<td>Interface existence and state</td>
+</tr>
+<tr>
+<td><code>doctor-iface-selector-unmatched</code> / <code>doctor-iface-selector-ambiguous</code></td>
+<td>A <code>mac { match }</code> selector names no device, or several</td>
+</tr>
+<tr>
+<td><code>doctor-iface-mac-override-by-name</code></td>
+<td>An ethernet overrides its MAC but binds by name, so the address lands on whichever device holds that name</td>
+</tr>
+<tr>
+<td><code>doctor-disk-space</code></td>
+<td>Partition free space (&lt;5%)</td>
+</tr>
+<tr>
+<td><code>doctor-storage-not-grown</code></td>
+<td>On an appliance, the persistent storage is smaller than its disk: the system was not installed by the installer, or the growth failed at install. A warning naming the device and both sizes, fixed by <code>ze request system storage grow</code>. Also a warning with <code>show host | storage</code> when the sizes cannot be read</td>
+</tr>
+<tr>
+<td><code>doctor-dns-resolver</code></td>
+<td>Name server reachability</td>
+</tr>
+<tr>
+<td><code>doctor-*-unreachable</code></td>
+<td>External-service reachability probes that warn (never fail startup) when a configured peer is down: RADIUS admin (<code>doctor-radius-admin-unreachable</code>), RPKI cache (<code>doctor-rpki-unreachable</code>), BMP collector (<code>doctor-bmp-unreachable</code>), NTP (<code>doctor-ntp-server-unreachable</code>), management hub (<code>doctor-hub-unreachable</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-bmp-receiver-not-listening</code></td>
+<td>An <code>environment bmp server</code> address that Ze cannot listen on, with the answer of the system. Inside the daemon it is an error. In <code>ze doctor</code> with no daemon, an address already in use is a warning, because a running Ze can hold it, and every other refusal is an error</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-family-unstorable</code></td>
+<td>The configuration gives a peer an address family whose routes Ze cannot store. Inside the daemon, the row names the families the session negotiated</td>
+</tr>
+<tr>
+<td><code>doctor-rpki-cache-down</code></td>
+<td>Inside the daemon only: an RPKI session group has no cache in sync. The row waits until a first attempt finishes or has run for more than one minute</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-healthcheck-down</code></td>
+<td>Inside the daemon only: a healthcheck probe is down or timed out</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-role-routes-dropped</code> / <code>doctor-bgp-role-mismatch</code></td>
+<td>Inside the daemon only: the RFC 9234 role checks dropped or suppressed routes in the last hour, or refused a session because the two roles do not fit</td>
+</tr>
+<tr>
+<td><code>doctor-clock-skew</code></td>
+<td>System clock vs <code>pool.ntp.org</code> (&gt;5 min). No answer, or an answer the NTP client would refuse, gives no finding</td>
+</tr>
+<tr>
+<td><code>doctor-gtsm-kernel-state</code></td>
+<td>A BGP peer or dynamic group range with <code>connection ttl</code> (RFC 5082 GTSM) whose kernel state is short: inside the daemon (<code>show doctor</code>), the host route carrying hop limit 255, or a <code>ze_gtsm</code> term the daemon published (the listen-port drop or a related-ICMP drop), is missing from the kernel. The report names each missing term and the fix, a restart of Ze worded for this process (<code>sudo systemctl restart ze</code> only when ze runs under ze.service, otherwise <code>ze signal stop</code>, then a start the way ze was started), because a reload leaves an unchanged peer set alone. When the kernel refused the host route, the report names the cause and the <code>ip</code> command that shows it: correct the cause, and Ze tries again at the next commit that changes a BGP peer. A route that Ze could not write again is reported in the same way, because its next hop can be old. A link-local peer that no rule protects, because it names no interface or an index that no interface had, is reported with the fix <code>ip link show</code>. So is the range of a dynamic group whose link-local <code>local ip</code> has such an index. It also reports an update of the <code>ze_gtsm</code> rules that the kernel refused, so older rules can still apply, a host route the kernel still holds that no peer needs, and state of an earlier run that Ze could not read or remove. When a reload removed <code>bgp</code>, a restart does not remove that state, so the fix is the <code>ip route</code> or <code>nft delete table</code> command that does. When a configuration restore holds the change back, the fix is to look again after it. In <code>ze doctor</code>, before a start, the kernel resolves no route to the peer, so that route cannot be installed at apply</td>
+</tr>
+<tr>
+<td><code>doctor-wireguard-access-missing</code></td>
+<td>A WireGuard interface configures <code>allow-from</code> or <code>deny-from</code>, but the reserved <code>ze_wireguard_source_access</code> table, chain, term, or set enforcing that list is missing from the kernel firewall readback (or cannot be read). Fix: restart Ze or run <code>ze config validate</code> as reported</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-unreachable</code></td>
+<td>VPP API socket (Linux, post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-version</code></td>
+<td>VPP version compatibility (Linux, post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-lcp-pair</code></td>
+<td>A port, VLAN or tunnel of VPP gets no Linux device, so it forwards but BGP and SSH cannot use its addresses. The finding names the interface and the reason. A name VPP refuses, such as one over 15 characters, is found in the configuration, before an upgrade too, and is an error when a BGP neighbor has its local address there. The other reasons, such as a name that a Linux device already has, are warnings inside the daemon only. Fix: <code>ze show diagnostic doctor-vpp-lcp-pair</code> lists what to do for each reason (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-host-routes</code></td>
+<td>Warning: a BGP neighbor is on no subnet of the configuration, and Linux gets no route to it, so the session does not come up over VPP. Fix: <code>set fib vpp</code>, <code>set fib kernel</code>, then commit (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-vpp-route-refused</code></td>
+<td>Inside the daemon only: <code>fib-vpp</code> refused a route whose table, or whose next hop's table, no route can name, or a route that names no table (shown as table 0). Fix: restart Ze. If it returns, <code>ze show plugin list</code> shows the external plugins, one of which publishes the route (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-vpp-route-failed</code></td>
+<td>Inside the daemon only: VPP refused a route or its withdrawal, did not answer in time, or <code>fib-vpp</code> could not carry it out. VPP can then forward the prefix in another way than Ze's routes say, or drop it. The first 32 routes are named and the rest counted; <code>ze show fib vpp</code> lists them all with <code>skip-reason</code>. Fix: restart Ze, which sends every route again. If VPP refuses the route again, correct what the reason names (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-vpp-source-priority</code></td>
+<td>Inside the daemon only, warning: VPP kept running while Ze was upgraded, and still holds Ze's routes at the older priority, so a route Linux learned hides Ze's route for the same prefix. Fix: <code>systemctl restart vpp</code>, which stops VPP's forwarding until it is ready again (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-vpp-linux-route</code></td>
+<td>Inside the daemon only, warning: a route typed by hand in Linux, a <code>blackhole</code>, <code>unreachable</code> or <code>prohibit</code> route included, hides Ze's route for the same prefix in VPP. The finding names the prefix, the VPP table, and whether VPP forwards by the Linux route or drops the traffic. Fix: <code>ip route del &lt;prefix&gt;</code>. A route that systemd-networkd or netplan writes must also leave that configuration, or it comes back. The finding also appears when VPP does not list its routes (post-release)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-p4-route-refused</code></td>
+<td>Inside the daemon only: <code>fib-p4</code> refused a route of a network instance, because it has one forwarding table. Fix: <code>set fib kernel</code>, <code>delete fib p4</code>, then commit. It also refuses a route that names no table. Fix: <code>ze show plugin list</code> shows the external plugins, one of which must send the route's <code>table-id</code></td>
+</tr>
+<tr>
+<td><code>doctor-module-missing</code></td>
+<td>Kernel modules (Linux)</td>
+</tr>
+<tr>
+<td><code>doctor-platform-detect</code></td>
+<td>Platform detection failure</td>
+</tr>
+<tr>
+<td><code>doctor-platform-unknown</code></td>
+<td>Unrecognized runtime platform</td>
+</tr>
+<tr>
+<td><code>doctor-platform-perm</code></td>
+<td>Gokrazy /perm not writable</td>
+</tr>
+<tr>
+<td><code>doctor-platform-container-ro</code></td>
+<td>Container with read-only root</td>
+</tr>
+</tbody>
+</table>
+<p>Exit code 0 means ready. Exit code 1 means at least one error-severity issue.</p>
+<h2 id="support-archive-ze-request-support-archive">Support Archive: <code>ze request support archive</code></h2>
+<p><code>ze request support archive</code> collects logs, configuration, state, and diagnostics into one <code>tar.gz</code> archive without external shell tools. It runs 20 static collection modules plus 10 live runtime modules (<code>log-ring</code>, <code>report</code>, <code>health</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>goroutines</code>, <code>event-ring</code>, <code>plugins</code>, and <code>reload-history</code>).</p>
+<pre><code>ze request support archive
+ze request support archive --module config,routes,log-ring,watchdog
+ze request support archive --exclude crashes
+ze request support archive --since 1h
+ze request support archive --sensitive --reason "ticket-1234"
+ze request support archive '|' json
+</code></pre>
+<p>Secrets stay out by default unless <code>--sensitive</code> is passed. Local runs write <code>ze-support-&lt;hostname&gt;-&lt;timestamp&gt;.tar.gz</code> to disk and report <code>archive-path</code>. Remote runs over SSH, MCP, REST, or gRPC save the archive in the daemon store and return <code>archive-key</code>. Operators read the stored archive with <code>show data cat | limit key &lt;key&gt;</code>.</p>
+<h2 id="runtime-show-health">Runtime: <code>show health</code></h2>
+<p>The health registry aggregates component status from the running daemon.</p>
+<pre><code>show health
+show health | json
+</code></pre>
+<p>The <code>/health</code> HTTP endpoint returns the same data as JSON, with HTTP 503
+when any component is <code>down</code>.</p>
+<h3 id="registered-components">Registered Components</h3>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>What it monitors</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp</code></td>
+<td>Session stuck, flap, EOR timeout warnings</td>
+</tr>
+<tr>
+<td><code>fib</code></td>
+<td>Sync failure, orphan routes, programming lag</td>
+</tr>
+<tr>
+<td><code>firewall</code></td>
+<td>Stale ze_* tables, chain drift vs config, a ze_* table the kernel lost, and an audit that could not read the kernel</td>
+</tr>
+<tr>
+<td><code>iface</code></td>
+<td>RX/TX error counter increases</td>
+</tr>
+<tr>
+<td><code>plugins</code></td>
+<td>Reports <code>down</code> whenever any configured plugin carries an active <code>doctor-plugin-stopped</code> warning (failure-policy exit, respawn-limit disable, failed restart, or failed startup handshake)</td>
+</tr>
+<tr>
+<td><code>vpp</code></td>
+<td>Post-release (not supported in the first release). Present only while <code>interface { backend vpp; }</code> is the loaded backend. Down, with the socket path and <code>ze doctor</code> as the next step, when the vpp component is not running, the configured <code>vpp { api-socket }</code> does not exist, or it refuses connections</td>
+</tr>
+<tr>
+<td><code>ipsec</code></td>
+<td>IPsec SA state</td>
+</tr>
+<tr>
+<td><code>pki</code></td>
+<td>Certificate expiry</td>
+</tr>
+<tr>
+<td><code>l2tp</code></td>
+<td>L2TP subsystem running, and every listener programming sessions into the kernel data plane. Degraded, with the reason and <code>ze doctor</code> to check the kernel modules, when the l2tp generic netlink family could not be resolved, <code>ze.l2tp.disable-kernel-dataplane</code> is set, or the platform is not Linux</td>
+</tr>
+<tr>
+<td><code>flow-export</code></td>
+<td>Exporter state and collector send errors</td>
+</tr>
+<tr>
+<td><code>report-bus</code></td>
+<td>Report bus registration</td>
+</tr>
+</tbody>
+</table>
+<p>Each check completes within 1 second. Components report <code>healthy</code>, <code>degraded</code>,
+or <code>down</code>. The overall status is the worst of all components. A component that
+has nothing to measure on this host, such as <code>vpp</code> when another interface
+backend is loaded, has no row at all rather than a <code>healthy</code> row nobody
+measured.</p>
+<figure class="terminal-demo" data-terminal-demo="health-reports">
+  <div class="terminal-demo__intro">
+    <div>
+      <span class="terminal-demo__eyebrow">Ze terminal lab</span>
+      <h3>Tell an active warning from a past event</h3>
+      <p>We’ll follow a warning from login to the affected neighbour. Then we’ll close a test connection and find the event in the router’s history.</p>
+    </div>
+    <span class="terminal-demo__status"><i aria-hidden="true"></i> Reproducible</span>
+  </div>
+  <div class="terminal-demo__frame">
+    <div class="terminal-demo__bar" aria-hidden="true">
+      <span class="terminal-demo__dots"><i></i><i></i><i></i></span>
+      <span>health-reports.terminal</span>
+      <span>CAST</span>
+    </div>
+    <div
+      class="terminal-demo__player"
+      data-terminal-demo-player
+      data-cast-src="../../../../assets/demos/health-reports.cast?v=dd41be1b11"
+      data-cols="137"
+      data-rows="36"
+      style="--demo-aspect: 82.2 / 47.52"
+      aria-label="Tell an active warning from a past event demonstration"
+    ></div>
+    <noscript>
+      <p class="terminal-demo__noscript">This recording is replayed by the
+      page's own player. <a href="../../../../assets/demos/health-reports.cast?v=dd41be1b11">Download the asciicast</a> or
+      <a href="../../../../assets/demos/health-reports.txt?v=0c1665e75e">read the transcript</a>.</p>
+    </noscript>
+  </div>
+  <figcaption>
+    <span>Ze dev-26.51.50</span><span>2 minutes 13 seconds</span><span>macOS and Linux</span><span>Terminal</span><span>Ze recorder</span>
+    <a href="../../../../assets/demos/health-reports.txt?v=0c1665e75e">Plain-text transcript</a>
+  </figcaption>
+  <details class="terminal-demo__transcript">
+    <summary>Read the demonstration transcript</summary>
+    <pre><code>$ sshpass -e ssh ze-demo
+Warning: stale-prefix-data has stale prefix data (updated 2024-01-01)
+$ sshpass -e ssh ze-demo &#39;show health&#39;
+ipsec  down  ike engine not running
+$ sshpass -e ssh ze-demo &#39;show warnings | limit source bgp&#39;
+bgp  prefix-stale  warning  127.0.0.2  ... 2024-01-01
+$ sshpass -e ssh ze-demo &#39;request peer 127.0.0.2 teardown 4&#39;
+$ sshpass -e ssh ze-demo &#39;show errors | limit source bgp&#39;
+bgp  notification-sent  error  127.0.0.2  direction sent  code 6  subcode 4
+
+Health reports aggregate component state. Warnings describe conditions that remain active and disappear when resolved. Errors retain discrete events. The login banner and filtered commands use the same report bus.</code></pre>
+  </details>
+</figure>
+<h2 id="runtime-show-warnings-show-errors">Runtime: <code>show warnings</code> / <code>show errors</code></h2>
+<p>The report bus surfaces individual anomalies:</p>
+<ul>
+<li><strong>Warnings</strong> are state-based (raised when a condition exists, cleared when it
+resolves). Example: <code>doctor-bgp-session-stuck</code> clears when the peer reaches Established.</li>
+<li><strong>Errors</strong> are event-based (recorded when something happens). Example:
+<code>fib-sync-failure</code> fires once per failed route install.</li>
+</ul>
+<pre><code>show warnings
+show warnings | json
+show errors
+show errors | json
+show warnings | limit source bgp
+</code></pre>
+<h3 id="report-bus-codes">Report Bus Codes</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Source</th>
+<th>Type</th>
+<th>Trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doctor-bgp-session-stuck</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>Peer non-Established &gt;5 min</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-session-flap</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>&gt;3 transitions in 5 min</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-eor-timeout</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>EOR incomplete after GR restart-time</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-route-count-anomaly</code></td>
+<td>bgp</td>
+<td>error</td>
+<td>&gt;50% prefix drop (min 100 prefixes)</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-prefix-threshold</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>Prefix count at warning level</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-prefix-stale</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>Prefix data &gt;180 days old</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-router-id-shared</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>A peer opened with a router-id that another peer of the same AS already used</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-op-queue-full</code></td>
+<td>bgp</td>
+<td>warning</td>
+<td>Peer operation queue filled and dropped an operation. Fix names live-reloadable <code>behavior { op-queue-size }</code></td>
+</tr>
+<tr>
+<td><code>doctor-bgp-atomic-aggregate-policy</code></td>
+<td>bgp</td>
+<td>error</td>
+<td>Import or export policy altered a marked route's destinations or stripped <code>ATOMIC_AGGREGATE</code></td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-unresolved</code></td>
+<td>bgp-nlri-mup</td>
+<td>warning</td>
+<td>Received BGP-MUP DSD or ISD route kept unverified because its Prefix-SID locator originator was not resolved from IGP</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-mup-locator-mismatch</code></td>
+<td>bgp-nlri-mup</td>
+<td>error</td>
+<td>Received BGP-MUP DSD or ISD route treated as withdrawn because its next hop or ISD address did not match the proven IS-IS locator originator</td>
+</tr>
+<tr>
+<td><code>fib-sync-failure</code></td>
+<td>fib</td>
+<td>error</td>
+<td>Backend add/replace/delete failed, or <code>fib-kernel</code> refused a route change that names no table. The subject of a refused change is <code>&lt;prefix&gt; table 0</code>, nothing is retried, and the fix is in the external plugin that publishes the route (<code>ze show plugin list</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-fib-dummy-invalid-change</code></td>
+<td>runtime</td>
+<td>warning</td>
+<td><code>fib-dummy</code> refused a route change with an invalid prefix, or one that names no table. Raised once for each reason. <code>ze show fib dummy | counters</code> shows how many in <code>invalid-changes</code></td>
+</tr>
+<tr>
+<td><code>fib-orphan</code></td>
+<td>fib</td>
+<td>warning</td>
+<td>Orphan routes swept at startup</td>
+</tr>
+<tr>
+<td><code>fib-programming-lag</code></td>
+<td>fib</td>
+<td>warning</td>
+<td>Routes pending &gt;30s</td>
+</tr>
+<tr>
+<td><code>doctor-fib-backup-not-programmed</code></td>
+<td>fib</td>
+<td>warning</td>
+<td>Installed routes hold a fast-reroute backup the kernel does not carry; the detail counts them. Cleared when none is left</td>
+</tr>
+<tr>
+<td><code>doctor-srv6-instance-route</code></td>
+<td>fib</td>
+<td>warning</td>
+<td>Routes with an SRv6 Service SID are in the table of a network instance, and the kernel does not answer that it has the Ze patch 0014-seg6-forward-ttl, so they are not installed. The detail counts them. The fix is <code>ze doctor</code>, which says what the kernel answers. Cleared when none is left</td>
+</tr>
+<tr>
+<td><code>doctor-fib-flush-incomplete</code></td>
+<td>fib</td>
+<td>error</td>
+<td><code>flush-on-stop</code> left Ze's routes in the kernel when fib-kernel stopped: a delete failed, the kernel still listed a flushed route, or the listing failed. The detail counts them and names the first; the fix is <code>ip route flush proto 250 table all; ip -6 route flush proto 250 table all</code>. Not in the <code>fib</code> health row</td>
+</tr>
+<tr>
+<td><code>doctor-fib-sweep-incomplete</code></td>
+<td>fib</td>
+<td>error</td>
+<td>The startup sweep found routes a previous run of Ze left in the kernel that no protocol announced again, and the kernel refused to delete one or more, or the kernel's routes could not be listed at startup, so nothing was swept. Each route left keeps forwarding towards a next hop nothing maintains. The detail counts the prefixes whose delete failed and names the first with the kernel's error, or carries the listing's error (operation <code>list</code>); the fix is <code>ip route show proto 250 table all; ip -6 route show proto 250 table all; ip route del &lt;prefix&gt; proto 250 table &lt;table&gt;</code>. Not in the <code>fib</code> health row</td>
+</tr>
+<tr>
+<td><code>doctor-iface-address-unattributed</code></td>
+<td>iface</td>
+<td>error</td>
+<td>The netlink monitor received an address for an interface it had not seen yet, and the kernel lookup of that interface failed, so Ze did not announce the address: its connected route is missing until the address changes. The subject is the address and the interface index, the detail carries the kernel's error; the fix is <code>ip -o addr show to &lt;address&gt;; ip addr del &lt;address&gt; dev &lt;device&gt;; ip addr add &lt;address&gt; dev &lt;device&gt;</code>. Raised once per lost address and never cleared, so not in the <code>iface</code> health row</td>
+</tr>
+<tr>
+<td><code>doctor-iface-state-unread</code></td>
+<td>iface</td>
+<td>warning</td>
+<td>An interface apply could not read a device's current state before it wrote its link settings, or a WireGuard device's keys and peers before it wrote them, so it wrote the configured values without knowing whether they were already in place. The subject is the device (<code>&lt;device&gt; wireguard</code> for a WireGuard read; on Linux that read needs CAP_NET_ADMIN, as the write does), the message carries the backend's answer; the apply reports any write that fails itself. The fix is <code>ze cli -c "show interface | limit name &lt;device&gt; | extensive"</code>. A backend that is not ready yet, or a device the read does not find by its name, raises nothing. A delegated address that could not be read back is a warning too, with the subject <code>&lt;device&gt; delegated address &lt;address&gt;</code>: Ze wrote it again. A warning that names <code>dhcp-auto</code> has no device: Ze could not list the interfaces, so it started no DHCP client. Cleared when a later apply reads that device's state</td>
+</tr>
+<tr>
+<td><code>doctor-instance-device</code></td>
+<td>iface</td>
+<td>warning</td>
+<td>Ze planned the return to the earlier config (an abort, the end of a confirmed commit, the undo of a refused reload) without a repair of the VRF devices of its network instances, because it could not read them or a device that Ze did not make was in the way. The subject is <code>network-instances</code>, the message names the device or the failed read, and the fix is the command for it, such as <code>ip link delete red</code>. The next commit that changes <code>network</code> or <code>interface</code> then makes a lost device again. Cleared when an interface apply finds no such device in the way</td>
+</tr>
+<tr>
+<td><code>doctor-iface-backend-close</code></td>
+<td>iface</td>
+<td>error</td>
+<td>Closing the interface backend (the netlink sockets, or the connection to VPP) failed when the interface component stopped. The kernel or VPP keeps what was programmed; the message carries the backend's answer, and the fix is <code>ze start</code>, which opens a fresh backend</td>
+</tr>
+<tr>
+<td><code>doctor-iface-default-route</code></td>
+<td>iface</td>
+<td>error</td>
+<td>An interface with <code>route-priority</code> and <code>ipv6 accept-ra</code> found a router, and the write of the IPv6 default route through it failed, so the interface has no default route through that router. The subject is the interface and the router, the message carries the system's answer. The fix is <code>ip -6 neigh del &lt;router&gt; dev &lt;interface&gt;</code>: the kernel forgets the router, and Ze writes the route at its next advertisement</td>
+</tr>
+<tr>
+<td><code>doctor-iface-sysctl-profile</code></td>
+<td>iface</td>
+<td>warning</td>
+<td>A unit names a <code>sysctl-profile</code> that is not built in and that no <code>sysctl profile</code> block defines, so none of its settings are applied. The subject is the interface. List the profiles with <code>ze show sysctl profiles</code>, then correct the name or define the profile. Cleared when each profile that the interface names exists</td>
+</tr>
+<tr>
+<td><code>doctor-iface-undo-step</code></td>
+<td>iface</td>
+<td>error</td>
+<td>A commit was undone and one step of the undo failed, but the apply of the previous interface config succeeded after it, so nothing of that config is missing. The message carries the answer of the step; the fix is <code>ze show interface</code></td>
+</tr>
+<tr>
+<td><code>doctor-iface-netlink-read</code></td>
+<td>iface</td>
+<td>error</td>
+<td>A read of the kernel's interface state over netlink failed, or a subscription to its changes ended, and Ze went on another way. The subject says which read. One event needs no action. When it repeats, look for kernel messages with <code>dmesg | grep -i netlink</code>, and raise <code>net.core.rmem_max</code> for an ENOBUFS error. Raised at most once a minute for each subject</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-process-unidentified</code></td>
+<td>iface</td>
+<td>error</td>
+<td>Ze cannot tell which VPP process it is connected to, so the next reconnect applies the whole interface config again, as after a restart. No interface is lost</td>
+</tr>
+<tr>
+<td><code>doctor-bfd-auth-failed</code></td>
+<td>bfd</td>
+<td>warning</td>
+<td>A BFD session drops its peer's Control packets because they fail authentication; the subject names the peer, VRF, hop mode and local discriminator, and the fix names the profile whose auth type, key-id and secret must match the peer's. Cleared when a packet verifies again, the session's authentication changes, the session is removed, or no packet has failed for two minutes; raised at most once a minute per session</td>
+</tr>
+<tr>
+<td><code>doctor-bfd-client-behind</code></td>
+<td>bfd</td>
+<td>error</td>
+<td>A protocol that follows a BFD session (BGP, OSPF or static routes) read its state changes too slowly, so Ze discarded the oldest one. The client still gets the newest state, and is told when the discarded change was a path failure. The fix is <code>ze show bfd | limit address &lt;peer&gt;</code>. An event, raised at most once a minute per session</td>
+</tr>
+<tr>
+<td><code>doctor-bfd-send-failed</code></td>
+<td>bfd</td>
+<td>warning</td>
+<td>The transport refused a BFD packet of a session: a Control packet (the peer takes the session Down when its Detection Time passes), an Echo packet (the session goes Down with Echo Function Failed) or the return of the peer's Echo packet (the peer's echo function fails). The subject names the peer, VRF, hop mode, local discriminator and packet kind; the fix is <code>ze cli -c "show interface | limit name &lt;interface&gt; | extensive"</code> for a session bound to an interface, which shows the subnets the peer must be on, else <code>ze show bfd | limit address &lt;peer&gt;</code>. Each kind is raised at most once a minute per session and cleared when a packet of that kind is sent, the session is removed, or none has been refused for two minutes</td>
+</tr>
+<tr>
+<td><code>doctor-redistribute-no-table</code></td>
+<td>redistribute</td>
+<td>error</td>
+<td>A source announced or withdrew a route and did not state its routing table, so Ze gave the change to no destination. A new route is then missing at the destinations, and a withdrawn one stays there. The message names the source, the address family, the number of routes and the first one. This is a defect in the source: correct the plugin if it is your own, else report the event to the Ze maintainers. The code and its fix are in <code>ze show diagnostic doctor-redistribute-no-table</code>. An event, raised once for each batch of changes</td>
+</tr>
+<tr>
+<td><code>doctor-bfd-instance-loop</code></td>
+<td>bfd</td>
+<td>warning or error</td>
+<td>The BFD sessions of a network instance are not on the device that their sockets are bound to: the VRF device of a named instance, or the interface that every configured single-hop session of the default instance names. A warning when the device does not exist or the sockets cannot be opened on it: Ze tries again by itself, and clears the warning when the sockets are open or nothing uses them. The message names the device. The sessions are <code>down</code> in <code>show bfd</code> until then; the fix is <code>ze show interface</code>. BFD in a process of its own can take up to a minute to see that the device exists or is gone. An error event when the sockets on the old device cannot be closed (<code>ze show bfd</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-bfd-port-shared</code></td>
+<td>bfd</td>
+<td>error</td>
+<td>Two network instances use one BFD port, and the kernel refused to clear <code>SO_REUSEADDR</code> after Ze opened it, so a second BFD daemon on this host can open the same port and take packets of Ze. The subject is the port; the fix is <code>ze request restart</code>, which opens the sockets again</td>
+</tr>
+<tr>
+<td><code>doctor-ldp-addresses-unread</code></td>
+<td>ldp</td>
+<td>error</td>
+<td>An LDP session started while the addresses of this router could not be listed, so its labels can get a next hop that does not resolve. The message carries the answer of the system; the next session reads the list again. The fix is <code>ze show interface</code></td>
+</tr>
+<tr>
+<td><code>doctor-bfd-auth-seq-unsaved</code></td>
+<td>bfd</td>
+<td>error</td>
+<td>The state store refused to save the TX sequence number of a BFD session using meticulous keyed authentication, raised once per run of refused writes and again when the session's authentication closes with its last write refused. After a restart the session starts from an older number and the peer drops its packets until it passes the one it last accepted; the subject names the peer, VRF and hop mode, and the fix is <code>ze doctor</code>, which reports why the store cannot be written</td>
+</tr>
+<tr>
+<td><code>doctor-sysctl-write-failed</code></td>
+<td>sysctl</td>
+<td>error</td>
+<td>Ze could not put a kernel tunable back at the value it must have: after a write of another key changed it, after a plugin or a profile withdrew its value, or when Ze stopped. Compare the key with <code>ze show sysctl</code></td>
+</tr>
+<tr>
+<td><code>doctor-sysctl-default-conflict</code></td>
+<td>sysctl</td>
+<td>error</td>
+<td>Two plugins or sysctl profiles ask for different values of one kernel tunable, and the configuration does not set it, so Ze uses the last one. The fix is a <code>set sysctl setting &lt;key&gt; value &lt;value&gt;</code> command: a configured value wins over both</td>
+</tr>
+<tr>
+<td><code>firewall-stale-table</code></td>
+<td>firewall</td>
+<td>warning</td>
+<td>ze_* table in kernel not in config</td>
+</tr>
+<tr>
+<td><code>firewall-drift</code></td>
+<td>firewall</td>
+<td>warning</td>
+<td>Chain count mismatch vs config, or a ze_* table the kernel no longer has</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-crashed</code></td>
+<td>plugin</td>
+<td>error</td>
+<td>Plugin process exited unexpectedly; carries the exit status and the failure policy ze applies, and clears every warning the plugin raised itself</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-stopped</code></td>
+<td>plugin</td>
+<td>warning</td>
+<td>A configured plugin is down on any path (failure policy, respawn limit, failed restart, failed startup handshake); an ended generation with no successor retires its dead slot and registrations before recording the stop, while keeping per-peer OPEN-policy checks fail-closed. The fix is <code>ze request plugin restart &lt;name&gt;</code>, and the <code>plugins</code> health row reads down. Cleared when the plugin runs again or leaves the configuration</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-stderr-relay-stopped</code></td>
+<td>plugin</td>
+<td>error</td>
+<td>The relay copying a plugin's stderr into ze's log stopped while the plugin runs (a read error, a line over the scanner's limit); the fix is <code>ze request plugin restart &lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>doctor-plugin-restart-overlap</code></td>
+<td>plugin</td>
+<td>error</td>
+<td>A plugin was restarted before ze finished stopping its previous process (2s after the stop for a forked plugin, 1s for one in the daemon). The message says what was left: an engine that had not returned or a process that had not exited, which may hold the same resources as the replacement, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it, and a second restart does not help, because it replaces the new process. The fix shows what is left: <code>ze show system goroutines | limit mode full</code> for a plugin in the daemon, <code>ze show log recent | limit component plugin.relay</code> for a forked plugin</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-stop-unfinished</code></td>
+<td>plugin</td>
+<td>error</td>
+<td>An external plugin ze started at boot, before it parsed the whole configuration, was stopped (it sent no declaration, the parsed configuration no longer names it, or its startup phase was refused) and had not finished stopping within its bound (2s after the stop for a forked plugin). ze went on and removed it from the plugins it runs. The message says what was left: a process that had not exited, which ze had sent the kill and which may still be running, or only the event delivery or stderr relay of one that had ended. ze takes no further step to end it. The fix shows what is left: <code>ze show log recent | limit component plugin.relay</code> for a forked plugin, <code>ze show system goroutines | limit mode full</code> for a plugin in the daemon</td>
+</tr>
+<tr>
+<td><code>doctor-config-reload-refused</code></td>
+<td>plugin-server</td>
+<td>error</td>
+<td>A configuration reload was refused: its transaction did not commit (a plugin refused the change or did not answer), the plugins the new configuration needs could not be resolved or did not start, or the new configuration declares other external plugins than the ones ze started with (one added, removed or changed), which change only when ze restarts. ze keeps the configuration it was running; an event raised while ze restored that configuration says the restore did not complete. The fix is the refusal's own command when it names one (a plugin dependency this build does not carry, <code>restart ze</code> for changed external plugins), else <code>ze show errors</code></td>
+</tr>
+<tr>
+<td><code>doctor-plugin-schema-changed</code></td>
+<td>plugin-server</td>
+<td>warning</td>
+<td>An external plugin was started again while ze ran (it ended, or the operator ran <code>request plugin restart</code>) and declared other YANG modules (config, command or rpc modules) than the ones ze read from it at start: another module text, name or namespace, a module where it declared none, or none where it declared one. ze refused the plugin at its first startup stage and does not run it; the running configuration, the modules ze holds and every other plugin are unchanged. The message says what differs. The fix is <code>restart ze</code>, which loads the new modules; a later start of the plugin with the modules ze started with clears the warning</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-schema-undeclared</code></td>
+<td>plugin-server</td>
+<td>warning</td>
+<td>ze holds no config schema of an external plugin the configuration declares: its program could not be started, it sent no declaration within its bound, its connection ended first, or its declaration carries no YANG module. A configuration section only that plugin's schema defines is then an unknown keyword and ze refuses to start with it; the refusal on the terminal and in the log carries this code beside the unknown keyword, and <code>ze doctor</code> reports the plugin from the record that refusal leaves, until ze next starts cleanly. With no such section ze starts, the plugin that sent no declaration does not run, and the warning stays until ze restarts. The fix is the conformance check of the plugin's run line, <code>ze show plugin conformance run "&lt;command&gt;"</code>, which shows what the declaration lacks</td>
+</tr>
+<tr>
+<td><code>doctor-plugin-schema-refused</code></td>
+<td>plugin-server</td>
+<td>error</td>
+<td>At start ze refused the YANG module an external plugin declared: it does not compile, its name or namespace is held by another module, it defines a top-level node another module defines, it names a validator ze does not hold, or it adds nothing to the configuration schema. ze does not start with a refused module, so no daemon runs to answer <code>ze show doctor</code>. The refusal, on the terminal and in the log, names the plugin, the module, the cause and the fix; ze records it before it exits, and <code>ze doctor</code> reports it from that record until ze next starts cleanly</td>
+</tr>
+<tr>
+<td><code>doctor-build-registration-unheld</code></td>
+<td>plugin-server</td>
+<td>error</td>
+<td>This ze was built wrong: a YANG module compiled into it names a <code>ze:validate</code> function or a <code>ze:reference</code> source that no package in it registers, so that leaf would be checked by nothing or refuse every value. ze refuses to start before it reads the configuration, which is not at fault. The refusal names the module, the extension, the name and the schema path; ze records it before it exits, and <code>ze doctor</code> reports it from that record until ze next starts cleanly. The fix is a ze built with the package that registers the name</td>
+</tr>
+<tr>
+<td><code>doctor-managed-chain-drift</code></td>
+<td>managed</td>
+<td>warning</td>
+<td>Fleet (Experimental). A managed client's SHA-1 configuration hash chain disagreed with its hub and both diff-based resync and full configuration replay failed to converge. Raised on subject <code>chain</code> with fix <code>ze show fleet | status</code> and cleared automatically when a later resync or reconnect converges (<code>persistChainState</code>)</td>
+</tr>
+<tr>
+<td><code>doctor-daemon-stall-detected</code></td>
+<td>watchdog</td>
+<td>error</td>
+<td>The liveness watchdog detected scheduler drift past 5 seconds or a stalled subsystem probe (<code>config-tx-lock</code> past 45 seconds or active hung command handlers). Fix: <code>ze show system watchdog</code></td>
+</tr>
+<tr>
+<td><code>doctor-command-handler-hung</code></td>
+<td>command</td>
+<td>error</td>
+<td>A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: <code>ze show system goroutines | limit mode blocked</code></td>
+</tr>
+<tr>
+<td><code>doctor-internal-defect</code></td>
+<td><code>&lt;component&gt;</code></td>
+<td>error</td>
+<td>A network-input task boundary (<code>taskguard</code>) recovered a panic, or an internal BGP buffer or encoder defect occurred. Fix names <code>ze show crashes | limit name &lt;record&gt;</code> or <code>ze show log recent | limit level err</code></td>
+</tr>
+<tr>
+<td><code>iface-errors</code></td>
+<td>iface</td>
+<td>warning</td>
+<td>RX/TX error counters increasing</td>
+</tr>
+</tbody>
+</table>
+<p>The bus holds at most <code>ze.report.warnings.max</code> active warnings (default 1024)
+and <code>ze.report.errors.max</code> error events (default 256), both clamped to 10000.
+Past the warning cap the oldest warning is dropped, and past the error cap the
+oldest event is overwritten. <code>ze doctor</code> then reports <code>doctor-report-bus-full</code>
+with the cap, how many entries were lost and the export that raises the cap. A
+health row whose code may have been dropped reads degraded "report bus full"
+rather than healthy, until the owner clears or raises that warning again.</p>
+<h2 id="adding-doctor-checks">Adding Doctor Checks</h2>
+<p>Plugins and components extend <code>ze doctor</code> by registering their own checks.
+There are two registration paths depending on whether the owner is a plugin.</p>
+<h3 id="internal-plugins-preferred">Internal plugins (preferred)</h3>
+<p>Declare checks in <code>registry.Registration.DoctorChecks</code>. The doctor runner
+bridges these at execution time. Each check receives a <code>DoctorCheckContext</code>
+(config tree + platform) and returns diagnostics.</p>
+<pre><code class="language-go">reg := registry.Registration{
+    Name: "my-plugin",
+    // ...
+    DoctorChecks: []registry.DoctorCheckDef{{
+        Name:         "my-plugin-reachable",
+        Phase:        rpc.DoctorPhasePostConfig,
+        Order:        700,
+        Dependencies: []string{"config-parse"},
+        Platforms:    []string{"any"},
+        Codes:        []string{"doctor-my-plugin-unreachable"},
+        Check:        checkMyService,
+    }},
+}
+</code></pre>
+<p>Reference example: <code>internal/component/l2tp/plugins/authradius/register.go</code>.</p>
+<h3 id="non-plugin-components">Non-plugin components</h3>
+<p>Components that are not plugins (appliance, web, SSH) use
+<code>diagnostic.RegisterDoctorCheck()</code> from their owning package's <code>init()</code>.</p>
+<pre><code class="language-go">func init() {
+    diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
+        Name:         "my-component-ready",
+        Phase:        "post-config",
+        Order:        500,
+        Component:    "my-component",
+        Dependencies: []string{"config-parse"},
+        Platforms:    []string{"any"},
+        Codes:        []string{"doctor-my-component-missing"},
+        Check:        checkMyComponent,
+    })
+}
+</code></pre>
+<h3 id="external-plugins-rpc">External plugins (RPC)</h3>
+<p>External plugins declare checks in <code>DoctorChecks</code> during Stage 1
+registration, then handle the <code>doctor-check</code> callback at runtime.</p>
+<p>Declaration (in <code>sdk.Registration</code>):</p>
+<pre><code class="language-go">p.Run(ctx, &amp;sdk.Registration{
+    DoctorChecks: []rpc.DoctorCheckDecl{{
+        Name:         "my-cache-reachable",
+        Phase:        rpc.DoctorPhasePostConfig,
+        Order:        700,
+        Dependencies: []string{"config-parse"},
+        Platforms:    []string{"any"},
+        Codes:        []string{"doctor-my-cache-unreachable"},
+    }},
+})
+</code></pre>
+<p>Callback handler:</p>
+<pre><code class="language-go">p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+    if name == "my-cache-reachable" {
+        if err := pingCache(); err != nil {
+            return []rpc.DoctorCheckDiagnostic{{
+                Code:     "doctor-my-cache-unreachable",
+                Severity: "error",
+                Message:  "cache server not reachable: " + err.Error(),
+                Fix:      "show my-cache status",
+            }}, nil
+        }
+    }
+    return nil, nil
+})
+</code></pre>
+<p>The daemon invokes plugin checks during <code>show doctor</code>, and local <code>ze doctor</code>
+asks the running daemon over SSH first. When no daemon answers, <code>ze doctor</code>
+runs local checks and adds <code>doctor-runtime-not-checked</code>
+(<code>docs/architecture/doctor-and-health-checks.md</code>).</p>
+<p>Set <code>Fix</code> to the command that clears the finding,
+alone, with no <code>fix:</code> label. A check that reads live state the daemon holds
+(not the config file) declares <code>Phase: rpc.DoctorPhaseRuntime</code>; the same phase
+is open to an in-tree check registered with <code>diagnostic.RegisterDoctorCheck</code>,
+and only <code>show doctor</code> runs it. A plugin's runtime check is declared here and
+answered by <code>OnDoctorCheck</code>, never as a <code>registry.DoctorCheckDef</code>: the plugin
+registry refuses that form in the <code>runtime</code> phase, because its function would
+run in the daemon's process rather than the plugin's. Each check has one
+declaration: Stage 1 refuses a name the plugin's registry row already declares.
+See
+<code>docs/architecture/api/process-protocol.md</code> for the full protocol.</p>
+<h3 id="requirements">Requirements</h3>
+<p>Every new doctor check must:</p>
+<ol>
+<li>Use a diagnostic code with the <code>doctor-</code> prefix for a code the check
+introduces. A check that bridges another surface's validator declares the
+codes that validator emits: the semantic-validation check in
+<code>internal/component/config</code> declares <code>config-mcp-invalid</code> and its siblings,
+because a <code>doctor-</code> alias for them would be a second code for one fact. The
+registry accepts any well-formed lower-kebab code
+(<code>diagnostic.RegisterDoctorCheck</code>).</li>
+<li>Register the code's metadata (<code>diagnostic.CodeMeta</code>) via
+<code>diagnostic.Register</code> from the owning package's <code>init()</code> (in
+<code>register_doctor_codes.go</code>, or from <code>register.go</code>) so <code>ze show diagnostic &lt;code&gt;</code>
+works. Declare the code
+once as a constant beside that table and reference that constant from the
+check and registration. Only <code>config-*</code> codes, core TLS helpers, and
+cross-cutting <code>doctor-*</code> codes shared across unrelated packages live in
+<code>internal/core/diagnostic/codes.go</code>. A code spelled a second time in the
+emitting package is a second declaration of one fact, and
+<code>./le arch enumeration check</code> refuses it.</li>
+<li>Include a unit test proving the check fires when the relevant config
+is present and emits the registered code.</li>
+</ol>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="./#runtime-show-health">
+                        <span class="page-sidebar-link-label">Check runtime health</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../operational-reports/">
+                        <span class="page-sidebar-link-label">Inspect reports</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../plugins/#reporting-a-setup-outcome">
+                        <span class="page-sidebar-link-label">Plugin startup</span>
+                    </a>
+                    <a class="page-sidebar-link" href="./#offline-ze-doctor">
+                        <span class="page-sidebar-link-label">Check before startup</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../monitoring/#prometheus-metrics">
+                        <span class="page-sidebar-link-label">Collect metrics</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overviews</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-system-readiness">
+                        <span class="page-sidebar-link-label">System Readiness</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-health-registry">
+                        <span class="page-sidebar-link-label">Health Registry</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-system-readiness">
+                        <span class="page-sidebar-link-label">System Readiness (ze doctor)</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-memory-lock">
+                        <span class="page-sidebar-link-label">Memory Lock</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-health-registry">
+                        <span class="page-sidebar-link-label">Health Registry</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

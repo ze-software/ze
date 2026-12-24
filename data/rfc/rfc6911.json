@@ -2,7 +2,7 @@
   "stem": "rfc6911",
   "title": "RADIUS Attributes for IPv6 Access Networks",
   "walked": true,
-  "requirements": 12,
+  "requirements": 13,
   "implementer": "ze",
   "implemented": false,
   "must": {
@@ -19,14 +19,14 @@
     "not-owed-by-kind": {}
   },
   "should": {
-    "total": 9,
+    "total": 10,
     "proven": 0,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 9,
+    "not-assessed": 10,
     "not-built": 0,
     "not-owed-by-kind": {}
   },

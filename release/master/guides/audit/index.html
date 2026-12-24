@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Audit Trail - Ze</title>
+        <meta name="description" content="Ze documentation: guide/audit.md" />
+        <meta property="og:title" content="Audit Trail - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/audit.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Audit Trail - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/audit.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/audit/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/audit/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-secure">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="audit-trail">Audit Trail</h1>
+    <p>Ze keeps a local structured audit log for operator actions that change state or fail authentication. The log is append-only from the user's point of view: there is a query command, but no command to delete or truncate records.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#what-is-recorded">What Is Recorded</a></li>
+<li><a href="#storage">Storage</a></li>
+<li><a href="#querying">Querying</a></li>
+<li><a href="#authorization-notes">Authorization Notes</a></li>
+<li><a href="#fleet-audit-trail">Fleet Audit Trail</a>
+<ol>
+<li><a href="#recorded-fleet-event-types">Recorded Fleet Event Types</a></li>
+<li><a href="#querying-fleet-audit-entries">Querying Fleet Audit Entries</a></li>
+<li><a href="#per-device-authorization">Per-Device Authorization</a></li>
+<li><a href="#retention-configuration">Retention Configuration</a></li>
+<li><a href="#offline-fleet-disable-and-enable-receipts">Offline Fleet Disable and Enable Receipts</a></li>
+<li><a href="#doctor-diagnostics">Doctor Diagnostics</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="what-is-recorded">What Is Recorded</h2>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Surfaces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config-commit</code></td>
+<td>SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions, gNMI Set (audited under the authenticated caller's username in <code>auth-mode user</code>, or <code>api</code> in <code>auth-mode secret</code>, never a hardcoded <code>"gnmi"</code> actor)</td>
+</tr>
+<tr>
+<td><code>config-discard</code></td>
+<td>SSH/CLI config editor, web config editor (the Discard button, the web terminal and the CLI bar, <code>discard &lt;path&gt;</code> included), REST config sessions, gRPC config sessions. A <code>rollback</code> in the SSH editor or the web terminal also writes one</td>
+</tr>
+<tr>
+<td><code>config-download</code></td>
+<td>web <code>GET /config/download</code></td>
+</tr>
+<tr>
+<td><code>config-upload</code></td>
+<td>web <code>POST /config/upload</code>, once the uploaded config is applied</td>
+</tr>
+<tr>
+<td><code>daemon-reload</code></td>
+<td>SIGHUP, and <code>request reload</code> through the daemon on any surface</td>
+</tr>
+<tr>
+<td><code>data-key-change</code></td>
+<td><code>delete data key</code> and <code>update data key</code> through the daemon on any surface, which <code>ze data rm</code> and <code>ze data write</code> also send while ze runs</td>
+</tr>
+<tr>
+<td><code>data-config-import</code></td>
+<td><code>update data config</code> through the daemon on any surface, which <code>ze data import</code> also sends while ze runs. The detail holds the name and the placeholder in place of the content</td>
+</tr>
+<tr>
+<td><code>pki-private-key-export</code></td>
+<td><code>show pki certificate bundle pem confirm | limit name &lt;name&gt;</code> through the daemon on any surface. Records <code>success</code>, <code>denied</code> (authorization refusal or missing <code>confirm</code>), and <code>error</code> outcomes with redacted command detail and zero private-key bytes</td>
+</tr>
+<tr>
+<td><code>session-start</code>, <code>session-end</code></td>
+<td>An interactive session a command opens through the daemon. The start record holds the session's details. The end record holds the exit status or signal, the duration, the byte counts and the reason it ended. Neither holds what was typed or shown</td>
+</tr>
+<tr>
+<td><code>auth-fail</code></td>
+<td>SSH, web, REST, gRPC, gNMI (<code>gnmi</code>), looking glass (<code>looking-glass</code>), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log</td>
+</tr>
+</tbody>
+</table>
+<p>Each entry has <code>timestamp</code>, <code>actor</code>, <code>remote-addr</code>, <code>surface</code>, <code>action</code>, <code>detail</code>, and <code>outcome</code> fields. <code>detail</code> carries the config diff for commit and discard records when Ze has one.</p>
+<p>The web terminal's <code>commit confirmed</code> and the CLI bar's <code>commit now</code> record
+one successful <code>config-commit</code> entry after publication. The detail is the same
+path-qualified, secret-masked review shown before committing. A refused commit
+keeps the pending changes and records no successful commit entry.</p>
+<p>An ordinary daemon command records an entry only when it succeeds. A refused or
+failed ordinary command records nothing. Commands that register
+<code>RequireExplicitAuthz</code> (such as <code>pki-private-key-export</code>) also record <code>denied</code>
+when authorization or mandatory argument checks refuse the request, and <code>error</code>
+when the handler refuses it. In every case, <code>detail</code> holds only the redacted
+command line (never the response body), with credential values, <code>content</code>
+payloads, and any private-key PEM blocks replaced by <code>&lt;redacted&gt;</code>.</p>
+<p>A discard record's <code>detail</code> lists only the changes that discard dropped. <code>discard &lt;path&gt;</code> keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and <code>discard &lt;path&gt;</code> drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty <code>detail</code>, on every surface, so the trail shows every discard an operator ran. A rollback record's <code>detail</code> is the rollback itself (the command in the web terminal, <code>rollback &lt;backup&gt;</code> in the SSH editor), a download record's is the file name, and an upload record's is <code>uploaded configuration</code>.</p>
+<p>Before a whole web discard, Ze opens the user's saved changes to prepare its
+audit detail, including after idle eviction. If that open fails, discard stops
+without dropping changes or recording a successful action. For a whole web
+discard, an empty detail means a successful read found no pending intent for
+that user.</p>
+<h2 id="storage">Storage</h2>
+<p>For a daemon started from a real config file, the audit log is stored next to that file in two files, readable by the user Ze runs as and by no other:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Holds</th>
+<th>Keeps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;config-base&gt;.audit.jsonl</code></td>
+<td>Every record except refused logins</td>
+<td>The newest 10,000</td>
+</tr>
+<tr>
+<td><code>&lt;config-base&gt;.audit-refused.jsonl</code></td>
+<td>Refused logins (<code>auth-fail</code>)</td>
+<td>Up to 1,000</td>
+</tr>
+</tbody>
+</table>
+<p>For stdin configs (<code>ze -</code>) and web-only test mode, both are kept in memory only. <code>show audit</code> answers from both, in the order of the time each record carries. If the router's clock was set back, a record written later can therefore come before an older one. When two records carry the same time, a change comes before a refused login. No setting changes how many records are kept.</p>
+<p>A refused login is the one record a client can cause without logging in, so it has limits of its own. However many arrive, they never remove the record of who changed what.</p>
+<p>Ze lists at most 20 refused logins a minute for each surface (SSH, the web interface, gRPC and so on), from all clients of that surface together. It counts the rest in the <code>detail</code> of the last one listed for that surface, for example <code>25 more refused logins on this surface in the same minute are counted here and not listed</code>. When the file is full, Ze drops the oldest refused login of the surface that has the most. So many refused logins on one surface never hide those on another. A username longer than 128 bytes is cut, and the cut is marked with <code>...</code>.</p>
+<p>The count reaches the file with the next refused login that is listed, or with the first other record after its minute ends. If Ze stops before that, the refused logins listed are in the file and the count of the others is lost.</p>
+<p>Most interfaces also limit how many logins they check. After 10 refused logins in a minute, such an interface stops checking the credentials of that client. The limit does not hold everywhere:</p>
+<ul>
+<li>SSH passwords, the web interface, gRPC, MCP and Prometheus never limit a client on the router itself (loopback). gNMI and the looking glass do.</li>
+<li>REST has no such limit. It listens on loopback only.</li>
+<li>A refused SSH public key is listed here and does not count towards the limit.</li>
+<li>An MCP request with no bearer token, or with a refused OAuth token, does not count.</li>
+</ul>
+<p>This limit is for each interface, so a client can try the same account on each of them. Its minute starts with the first refused login and does not slide. A link-local IPv6 host has one limit for each address it uses. While no RADIUS or TACACS+ server answers, clients that share one address share the 10 logins that Ze checks at the same time.</p>
+<p>A request with no credential is listed as a refused login in gRPC, in gNMI, and in the looking glass with <code>auth-mode secret</code>. It does not count towards the limit in any of them. See <a href="../authentication/#refused-login-rate-limiting">refused-login rate limiting</a>.</p>
+<p>An older Ze kept refused logins in the first file with every other record. When Ze starts with such a file, it moves them to the second one and keeps up to 1,000 of them. The second file is safely on the disk before Ze takes them out of the first, so a restart in the middle loses none and lists none twice. If a write fails, Ze starts all the same, the old refused logins stay in the first file, and Ze tries the move again with each later record it writes.</p>
+<p>If you go back to an older Ze, it does not read the second file, so its <code>show audit</code> does not list the refused logins in it. The older Ze writes new refused logins to the first file, where they can again push out the record of a change. When this Ze starts again, it moves them to the second file.</p>
+<p>If Ze cannot read a line of the refused logins file, it keeps every line it can read and writes a new file. It keeps the damaged file as <code>&lt;config-base&gt;.audit-refused.jsonl.damaged-&lt;time&gt;</code>, where the time is when that file was last written, and never deletes it. The file keeps its first name too until the new one takes its place, so a restart in the middle loses nothing. The log and <code>show errors</code> name the damaged file under the code <code>doctor-audit-record-failed</code>.</p>
+<p>If Ze cannot read the refused logins file at all, for example because another user owns it, it has no line to keep, and <code>show audit</code> starts without the refused logins in it. If Ze also cannot keep that file under the second name, it leaves the file as it is and holds new refused logins in memory only, and <code>show doctor</code> reports the failure.</p>
+<p>The first file is different: if Ze cannot read a line of it, Ze does not start, so that no record of a change is lost without notice.</p>
+<p>The records are on the router, so an administrator who can write its files can also change them. Ze does not send audit records to another machine. Copy both files to one if you must keep them longer than these limits, or keep them out of an administrator's reach. For commands, <a href="../tacacs/">TACACS+ accounting</a> sends a record to the TACACS+ server as each command runs.</p>
+<p>Each record that Ze lists rewrites its file. The first file is flushed to the
+disk each time, so a power cut does not empty it or cut it short. The refused
+logins file is not, so a power cut can lose or damage the last ones.</p>
+<p>When a write fails (a full disk, a directory ze
+cannot write), the action still goes ahead and the record stays in memory;
+<code>show doctor</code> reports <code>doctor-audit-record-failed</code> with the file, the error,
+the time and how many writes failed, whichever surface wrote. The next write
+that lands rewrites the file with every record still held, and the row clears.
+Each change tries both files again. A refused login that Ze lists also tries the
+first file again, at most once a minute after the first try.</p>
+<p>If the disk does not confirm a new file name, the file is in place and the row
+does not appear. <code>show errors</code> names the directory under the same code, because
+a power cut can then bring back an older file.</p>
+<h2 id="querying">Querying</h2>
+<p>Use <code>show audit</code> from the daemon CLI or <code>ze show audit</code> from the shell:</p>
+<pre><code>ze show audit
+ze show audit '|' limit action config-commit
+ze show audit '|' limit actor alice
+ze show audit '|' limit surface web '|' first 20
+ze show audit '|' limit since 2026-05-24T10:00:00Z '|' limit until 2026-05-24T11:00:00Z
+</code></pre>
+<p>The response is structured data with <code>entries</code> and <code>count</code>. Filters can be combined. Time filters use RFC 3339 timestamps.</p>
+<h2 id="authorization-notes">Authorization Notes</h2>
+<p>Web config mutations now use the same profile authorizer as SSH, API, and MCP command dispatch. A read-only user can still open <code>/show/</code> pages, but <code>POST /config/set/</code>, add, delete, rename, commit, and discard are denied before the draft is changed.</p>
+<p>REST, gRPC, gNMI and MCP serve only callers that logged in, reads included, on loopback too. A caller with the shared API token uses the built-in <code>api</code> identity. gNMI in <code>auth-mode user</code> enforces <code>show config running</code> on <code>Get</code>/<code>Subscribe</code> and <code>config edit</code>/<code>set</code>/<code>delete</code>/<code>commit</code> on <code>Set</code>. The looking glass is always read-only; in <code>auth-mode user</code>, every dispatched command is checked against the caller's authorization profile and returns HTTP 403 when denied (except <code>resolve cymru asn-name</code>, which degrades gracefully to bare ASNs).</p>
+<h2 id="fleet-audit-trail">Fleet Audit Trail</h2>
+<p>A Ze hub maintains a centralized, append-only fleet audit log in its live ZeFS
+store. Each entry carries a monotonic sequence number (<code>seq</code>), UTC <code>event-time</code>
+and <code>receipt-time</code>, <code>type</code>, <code>device</code>, <code>actor</code>, <code>surface</code>, and <code>outcome</code>.
+Entries also carry optional <code>version</code> and <code>previous-version</code> hashes, safe
+<code>diagnostic-code</code>, <code>summary</code>, and bounded <code>metadata</code>. Entries store version
+hashes and safe metadata only. Raw configuration text and secrets never enter
+the log.</p>
+<h3 id="recorded-fleet-event-types">Recorded Fleet Event Types</h3>
+<table>
+<thead>
+<tr>
+<th>Event Type</th>
+<th>When Recorded</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device.connect</code></td>
+<td>A managed device completes TLS and token authentication on the hub</td>
+</tr>
+<tr>
+<td><code>device.disconnect</code></td>
+<td>An authenticated managed device session closes</td>
+</tr>
+<tr>
+<td><code>config.fetch</code></td>
+<td>The hub serves a configuration (full or diff) in answer to <code>config-fetch</code></td>
+</tr>
+<tr>
+<td><code>config.push</code></td>
+<td>The hub delivers a <code>config-changed</code> notice to a connected device</td>
+</tr>
+<tr>
+<td><code>config.ack</code></td>
+<td>A managed device acknowledges that it applied a configuration</td>
+</tr>
+<tr>
+<td><code>config.reject</code></td>
+<td>A managed device refuses a configuration or reports that it holds a local edit</td>
+</tr>
+<tr>
+<td><code>config.held</code></td>
+<td>The hub stores a held configuration copy uploaded by a holding device</td>
+</tr>
+<tr>
+<td><code>divergence.adopt</code></td>
+<td>An operator adopts a device's held configuration on the running hub</td>
+</tr>
+<tr>
+<td><code>divergence.revert</code></td>
+<td>An operator records a revert decision for a holding device on the running hub</td>
+</tr>
+<tr>
+<td><code>fleet.disable</code></td>
+<td>A managed device records <code>request fleet disable</code> and delivers its receipt on reconnect</td>
+</tr>
+<tr>
+<td><code>fleet.enable</code></td>
+<td>A managed device records <code>request fleet enable</code> and delivers its receipt on reconnect</td>
+</tr>
+<tr>
+<td><code>fleet.receipt.gap</code></td>
+<td>A managed device reports that its offline receipt outbox overflowed before it reconnected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="querying-fleet-audit-entries">Querying Fleet Audit Entries</h3>
+<p>Run <code>show fleet audit</code> on any hub command surface (CLI, SSH, REST, gRPC, MCP,
+or the web command line). The command returns entries newest first and supports
+four command-specific pipe filters:</p>
+<table>
+<thead>
+<tr>
+<th>Pipe Filter</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device &lt;name&gt;</code></td>
+<td>Keep only entries for one exact managed device name</td>
+</tr>
+<tr>
+<td><code>type &lt;event-type&gt;</code></td>
+<td>Keep only entries matching one dot-separated event type</td>
+</tr>
+<tr>
+<td><code>since &lt;RFC3339&gt;</code></td>
+<td>Keep only entries with <code>event-time</code> at or after this RFC 3339 instant</td>
+</tr>
+<tr>
+<td><code>until &lt;RFC3339&gt;</code></td>
+<td>Keep only entries with <code>event-time</code> at or before this RFC 3339 instant</td>
+</tr>
+</tbody>
+</table>
+<p>Examples:</p>
+<pre><code>ze show fleet audit
+ze show fleet audit '|' limit device edge-01
+ze show fleet audit '|' limit type config.fetch
+ze show fleet audit '|' limit since 2026-11-28T00:00:00Z '|' limit until 2026-11-28T12:00:00Z
+ze show fleet audit '|' limit device edge-01 '|' json compact
+</code></pre>
+<h3 id="per-device-authorization">Per-Device Authorization</h3>
+<p>To read fleet audit rows, a user profile must allow both <code>show fleet audit</code> and
+<code>show fleet device | limit name &lt;device&gt;</code> for each device the user can inspect. Ze
+enforces per-device authorization before it applies pipe filters or counts. A
+restricted user never sees rows for unauthorized devices or hub-wide events.
+Filtering by a device the hub does not hold, when no row matches, is refused
+rather than answered with an empty list, and the refusal lists up to 16 of the
+devices the hub holds that the user may read. A denied device gets the same
+refusal as an unknown one. <code>ze show fleet audit edge-01</code> is the short form of
+<code>ze show fleet audit '|' limit device edge-01</code>.</p>
+<h3 id="retention-configuration">Retention Configuration</h3>
+<p>The hub keeps the newest 10,000 fleet audit entries by default and prunes the
+oldest entries as new batches commit. Configure the ceiling (from <code>100</code> to
+<code>100000</code>) under <code>bus hub audit</code>:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        audit {
+            max-entries 25000;
+        }
+    }
+}
+</code></pre>
+<p>Reloading the hub updates the ceiling live and trims older entries on the next
+publication. Direct live mutation of fleet audit keys (<code>meta/fleet/audit/*</code>,
+<code>meta/managed/audit-receipts</code>, and <code>meta/managed/audit-intent</code>) through
+<code>update data key</code> or <code>delete data key</code> is refused while the daemon runs.</p>
+<h3 id="offline-fleet-disable-and-enable-receipts">Offline Fleet Disable and Enable Receipts</h3>
+<p>An operator can run <code>request fleet disable</code> or <code>request fleet enable</code> while a
+device cannot reach its hub. The device records each transition in a bounded
+local outbox (up to 1,024 receipts) guarded by a recoverable write intent. On
+the next authenticated reconnect, the device replays pending receipts over
+<code>fleet-audit-receipts</code> in batches of up to 32 entries. The hub stamps each row
+with <code>actor: "device:&lt;name&gt;"</code> and records the local actor and surface in
+<code>metadata</code>. It commits the entries and device cursor atomically and ignores
+duplicate retries if an acknowledgement is lost in flight.</p>
+<h3 id="doctor-diagnostics">Doctor Diagnostics</h3>
+<p>Audit write errors and queue saturation never block configuration delivery.
+Run <code>show doctor</code> to inspect audit health:</p>
+<ul>
+<li><code>doctor-managed-audit-write-failed</code> (hub): persisting audit pages or manifest
+failed. Prior published rows remain readable until a later write succeeds.</li>
+<li><code>doctor-managed-audit-dropped</code> (hub): the hub's bounded audit queue dropped
+events under overload, or a device reported an offline receipt outbox gap.</li>
+<li><code>doctor-managed-audit-corrupt</code> (hub): unreadable audit keys were skipped at
+startup while healthy pages remained readable.</li>
+<li><code>doctor-managed-audit-receipt-gap</code> (device): the device's offline receipt
+outbox overflowed its 1,024-entry ceiling or failed to decode.</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../authentication/">
+                        <span class="page-sidebar-link-label">Configure login</span>
+                        <small>Set up a local account or SSH key.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../authorization/#defining-profiles">
+                        <span class="page-sidebar-link-label">Define access profiles</span>
+                        <small>Choose which commands a user may run.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../logging/">
+                        <span class="page-sidebar-link-label">Review logs</span>
+                        <small>Choose a logging destination and level.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-audit-trail">
+                        <span class="page-sidebar-link-label">Audit Trail</span>
+                        <small>Trace a configuration change or failed login to a time and an actor.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-local-audit-trail">
+                        <span class="page-sidebar-link-label">Local Audit Trail</span>
+                        <small>Check support, known limits and tests.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

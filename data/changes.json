@@ -50,12 +50,12 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -176,7 +176,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -211,7 +211,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -267,7 +267,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -312,7 +312,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -398,7 +398,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -413,7 +413,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -484,7 +484,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -555,7 +555,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -661,7 +661,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -752,7 +752,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -788,7 +788,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -833,7 +833,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -894,7 +894,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -970,7 +970,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1000,7 +1000,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -1066,7 +1066,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1086,7 +1086,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -1142,12 +1142,12 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -1203,7 +1203,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1274,7 +1274,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1390,7 +1390,7 @@
     "topics": [
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1546,12 +1546,12 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -1677,7 +1677,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -1687,7 +1687,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -1723,7 +1723,7 @@
     "topics": [
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -2022,7 +2022,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -2256,7 +2256,7 @@
       },
       {
         "label": "IPsec",
-        "category": "services",
+        "category": "secure",
         "key": "IPsec"
       },
       {
@@ -2373,7 +2373,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -2495,7 +2495,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {
@@ -2546,7 +2546,7 @@
       },
       {
         "label": "Firewall",
-        "category": "services",
+        "category": "secure",
         "key": "Firewall"
       },
       {

@@ -8,13 +8,13 @@
   "must": {
     "total": 11,
     "kept": 11,
-    "ze-proven": 8,
+    "ze-proven": 9,
     "os-verified": 0,
     "os-gap": 0,
-    "proof-pending": 2,
+    "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 1,
+    "not-built": 2,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -31,9 +31,11 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
+    "interop": 1,
     "unit": 8
   },
   "unmet": [
-    "RFC3948-2.1-4"
+    "RFC3948-2.1-4",
+    "RFC3948-3.1.2-1"
   ]
 }

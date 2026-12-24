@@ -80,7 +80,7 @@
         "Route aggregation (RFC 9774, no AS_SET) and RFC 1997 well-known community suppression",
         "RFC 6396 MRT dump (updates & periodic RIB snapshots) and ExaBGP config/API compatibility"
       ],
-      "limitations": "MRAI timer (RFC 4271 §9.2.1.1) and a few partial RFC 4271/8654 conformance items remain.",
+      "limitations": "Two things are not implemented: the MRAI timer (RFC 4271 §9.2.1.1), and removing attributes to fit a route to a peer without Extended Messages (RFC 8654 §4).",
       "specs": []
     },
     {
@@ -143,7 +143,7 @@
         "RSVP-TE (RFC 3209) PATH/RESV signaling, ERO routing, bandwidth admission, and make-before-break",
         "RFC 4090 Fast Reroute (facility backup with link and node protection)"
       ],
-      "limitations": "RFC 4090 one-to-one backup and full RSVP message validation are post-release.",
+      "limitations": "BGP Labeled-Unicast does not yet forward correctly over equal-cost paths with different labels, to a next hop several routers away, or with Ze as the next hop. RFC 4090 one-to-one backup and full RSVP message validation are post-release.",
       "specs": []
     },
     {
@@ -244,7 +244,7 @@
       "summary": "Public conformance ledgers, interop labs, and performance verification.",
       "capabilities": [
         "Published per-RFC requirement conformance ledger (/quality/rfc-compliance/)",
-        "Multi-vendor interop labs (FRR, BIRD, GoBGP, strongSwan, keepalived, freeRtr, pmacct)",
+        "Multi-vendor interop labs (FRR, BIRD, GoBGP, Teraplane, strongSwan, keepalived, freeRtr, pmacct)",
         "UPDATE throughput and cross-implementation latency benchmarking (le perf)",
         "Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording"
       ],

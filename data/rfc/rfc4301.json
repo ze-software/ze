@@ -9,8 +9,8 @@
     "total": 101,
     "kept": 101,
     "ze-proven": 67,
-    "os-verified": 0,
-    "os-gap": 3,
+    "os-verified": 3,
+    "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
@@ -21,8 +21,8 @@
   "should": {
     "total": 3,
     "proven": 0,
-    "os-verified": 0,
-    "os-gap": 1,
+    "os-verified": 1,
+    "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
@@ -31,6 +31,7 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
+    "os": 3,
     "unit": 67
   },
   "unmet": [

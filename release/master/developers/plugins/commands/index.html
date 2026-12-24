@@ -1,0 +1,1407 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Adding Commands - Ze</title>
+        <meta name="description" content="Ze documentation: plugin-development/commands.md" />
+        <meta property="og:title" content="Adding Commands - Ze" />
+        <meta property="og:description" content="Ze documentation: plugin-development/commands.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Adding Commands - Ze" />
+        <meta name="twitter:description" content="Ze documentation: plugin-development/commands.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/developers/plugins/commands/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/developers/plugins/commands/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Documentation</span>
+    <h1 id="adding-commands">Adding Commands</h1>
+    <p>Run the monitor in <a href="../#run-the-python-example">Python</a>
+or <a href="../#use-the-go-sdk">Go</a> to try the commands on this
+page. Both examples define the command path and its arguments in YANG.
+Ze checks the arguments before it calls the handler.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#defining-a-command-in-yang">Defining a Command in YANG</a></li>
+<li><a href="#declaring-and-handling-commands">Declaring and Handling Commands</a></li>
+<li><a href="#what-the-operator-gets">What the Operator Gets</a></li>
+<li><a href="#refusals-at-startup">Refusals at Startup</a></li>
+<li><a href="#at-restart">At Restart</a></li>
+<li><a href="#wire-format">Wire Format</a>
+<ol>
+<li><a href="#request-engine-to-plugin">Request (engine to plugin)</a></li>
+<li><a href="#success-response-plugin-to-engine">Success Response (plugin to engine)</a></li>
+<li><a href="#error-response-plugin-to-engine">Error Response (plugin to engine)</a></li>
+</ol></li>
+<li><a href="#return-values">Return Values</a>
+<ol>
+<li><a href="#success-with-data">Success with Data</a></li>
+<li><a href="#success-without-data">Success without Data</a></li>
+<li><a href="#success-with-rows">Success with Rows</a></li>
+<li><a href="#handler-error">Handler Error</a></li>
+</ol></li>
+<li><a href="#executecommandinput-fields">ExecuteCommandInput Fields</a></li>
+<li><a href="#naming-conventions">Naming Conventions</a></li>
+<li><a href="#commanddecl-fields">CommandDecl Fields</a></li>
+<li><a href="#declaring-what-your-answer-holds">Declaring What Your Answer Holds</a></li>
+<li><a href="#declaring-canonical-command-examples">Declaring Canonical Command Examples</a></li>
+<li><a href="#naming-a-pipe-alias-for-your-command">Naming a Pipe Alias for Your Command</a></li>
+<li><a href="#declaring-a-pipe-operation-for-your-command">Declaring a Pipe Operation for Your Command</a></li>
+<li><a href="#typing-your-limit-keys-and-the-one-word-spelling">Typing Your limit Keys and the One-Word Spelling</a>
+<ol>
+<li><a href="#the-value-kind-of-each-key">The value kind of each key</a></li>
+<li><a href="#the-one-word-spelling">The one-word spelling</a></li>
+<li><a href="#the-leftover-word-redirect">The leftover-word redirect</a></li>
+</ol></li>
+<li><a href="#answering-for-your-protocol-on-a-shared-command">Answering for Your Protocol on a Shared Command</a>
+<ol>
+<li><a href="#declaring-a-provider-from-an-external-plugin">Declaring a provider from an external plugin</a></li>
+</ol></li>
+<li><a href="#answering-for-one-network-instance">Answering for One Network Instance</a></li>
+<li><a href="#complex-responses">Complex Responses</a></li>
+<li><a href="#dispatching-commands-to-other-plugins">Dispatching Commands to Other Plugins</a></li>
+<li><a href="#help-text">Help Text</a></li>
+</ol></details></nav><div class="doc-body">
+<p>A command takes three things:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Where</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The command path, its help and its arguments</td>
+<td>A <code>-cmd</code> module</td>
+<td>The command in the tree, its help text, and the check of each argument</td>
+</tr>
+<tr>
+<td>The parameters the API surfaces publish</td>
+<td>The selected <code>-cmd</code> path's typed leaves; the named <code>-api</code> rpc input when that path has no typed CLI leaves</td>
+<td>The exact parameter names, types and placement MCP, REST and gRPC use for that command</td>
+</tr>
+<tr>
+<td>The route to your plugin</td>
+<td>An entry in the Stage 1 <code>commands</code> list, and a handler</td>
+<td>Ze asks your plugin when an operator runs the command</td>
+</tr>
+</tbody>
+</table>
+<p>Each command alias publishes its own typed CLI leaves. A command whose CLI
+leaf is named <code>id</code> publishes <code>id</code>, even when its named RPC uses <code>session-id</code>.
+The RPC input remains the fallback for a path without typed CLI leaves.
+An <code>empty</code> leaf is a presence-only flag: structured <code>false</code> omits it.
+A <code>boolean</code> leaf carries its explicit <code>true</code> or <code>false</code> value instead.</p>
+<h2 id="defining-a-command-in-yang">Defining a Command in YANG</h2>
+<p>This is the command module of the example plugin
+(<a href="https://github.com/ze-software/ze/blob/main/examples/plugin/python/acme_monitor.py" target="_blank" rel="noopener"><code>examples/plugin/python/acme_monitor.py</code></a>,
+and its Go twin <a href="https://github.com/ze-software/ze/blob/main/examples/plugin/go/main.go" target="_blank" rel="noopener"><code>examples/plugin/go/main.go</code></a>).
+It defines <code>show acme-monitor status</code> and <code>show acme-monitor target &lt;name&gt;</code>:</p>
+<pre><code class="language-yang">module acme-monitor-cmd {
+    namespace "urn:acme:monitor:cmd";
+    prefix acmecmd;
+    import ze-extensions { prefix ze; }
+
+    container show {
+        config false;
+
+        container acme-monitor {
+            config false;
+            ze:help "Inspect the acme monitor.";
+
+            container status {
+                config false;
+                ze:command "acme-monitor:show-status";
+                ze:help "Show the target and the probe interval.";
+            }
+
+            container target {
+                config false;
+                ze:command "acme-monitor:show-target";
+                ze:rpc "acme-monitor-api:show-target";
+                ze:help "Show the configured target of the acme monitor.";
+
+                leaf name {
+                    type string {
+                        length "1..16";
+                    }
+                    mandatory true;
+                    ze:help "Name of the target.";
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>And the rpc that describes the argument of <code>target</code>:</p>
+<pre><code class="language-yang">module acme-monitor-api {
+    namespace "urn:acme:monitor:api";
+    prefix acmeapi;
+    import ze-extensions { prefix ze; }
+
+    rpc show-target {
+        ze:help "Show the configured target of the acme monitor.";
+        input {
+            leaf name {
+                type string {
+                    length "1..16";
+                }
+                mandatory true;
+                ze:help "Name of the target.";
+            }
+        }
+    }
+}
+</code></pre>
+<p>How Ze reads the module:</p>
+<ul>
+<li><strong>The name ends in <code>-cmd</code>.</strong> Ze takes commands only from a module with that
+suffix.</li>
+<li><strong>A command is a <code>config false</code> container that holds <code>ze:command</code>.</strong> Every
+container on the way to it is <code>config false</code> too, and the first one is a
+verb (<code>show</code>, <code>request</code>, <code>clear</code>, ...). The path of the container is the
+command: <code>show acme-monitor target</code>.</li>
+<li><strong>The containers on the way are shared.</strong> <code>show</code> is the verb container every
+module uses, and <code>acme-monitor</code> can hold commands from other modules too. A
+command path is yours alone: a path another module declares refuses the
+start.</li>
+<li><strong><code>ze:command</code> names the command's wire method</strong>, <code>&lt;word&gt;:&lt;word&gt;</code>, which no
+other module may declare.</li>
+<li><strong>Each leaf is an argument.</strong> Its type, <code>length</code>, <code>range</code>, pattern or
+enumeration is what Ze checks the value against, and <code>mandatory true</code>
+makes it required.</li>
+<li><strong><code>ze:help</code> is the one-line summary</strong> shown in listings and completion, and
+<code>description</code> is the longer text, as for a config leaf
+(<a href="../schema/">schema.md</a>, "Best Practices").</li>
+<li><strong><code>ze:rpc "&lt;module&gt;:&lt;rpc&gt;"</code> names the rpc whose <code>input</code> describes the
+command's parameters</strong>, in a module your plugin brings. Ze publishes the
+command with the parameters of that rpc. Give the input the same leaves as
+the command container, with the same types.</li>
+</ul>
+<p>Your plugin sends every module in its Stage 1 <code>schemas</code> list, one entry for
+each, beside its config module (<a href="../schema/">schema.md</a>, "Registering a
+Schema"). In Python, call <code>plugin.schema()</code> once for each module.</p>
+<h2 id="declaring-and-handling-commands">Declaring and Handling Commands</h2>
+<p>Ze asks your plugin only for a command its Stage 1 <code>commands</code> list names.
+List each command your <code>-cmd</code> module defines, by its path, and register a
+handler. Put all help text on the YANG node.</p>
+<p>Every <code>ze:command</code> node your modules bring must be reached by a command your
+Stage 1 <code>commands</code> list declares: the declared command is the node's path, or
+the path of a shallower <code>ze:command</code> node it starts with on a word boundary
+(when <code>show acme-monitor</code> is itself a command node, it reaches
+<code>show acme-monitor status</code>). Ze sends a typed command to the longest
+registered command it starts with, whichever plugin registered it, so a node
+no declared command reaches could never be answered, and the start is refused:</p>
+<pre><code>plugin "acme-monitor" brings command "show acme-monitor target" in module "acme-monitor-cmd", and declares no command at Stage 1 that reaches it
+</code></pre>
+<p>Only a name Ze registers counts: a name with leading or trailing spaces, in
+upper case, or that breaks the command grammar, and a name a command of <code>ze</code>
+already holds, reach nothing. In the daemon, a longer command another plugin
+registered before yours takes the node from your shorter one.
+<code>ze show plugin conformance run "&lt;run string&gt;"</code> reports a node no declared
+command reaches in its <code>command-nodes-served</code> row, before the plugin is ever
+started (<a href="../testing/">testing.md</a>).</p>
+<p>The converse holds too: every command your Stage 1 <code>commands</code> list declares
+must be the path of a <code>ze:command</code> node, in a <code>-cmd</code> module your plugin sends
+or in <code>ze</code>'s own schema. Ze judges each word typed after a command against the
+leaves of its node, so a command with no node would have no grammar: every
+word typed after it would be refused, and help, completion and the command
+catalog would have nothing to read. The start is refused:</p>
+<pre><code>plugin "acme-monitor" declares command "show acme-monitor reset" at Stage 1, and no ze:command node has that path, in the modules it brings or in ze's own
+</code></pre>
+<p>The fix is the node: declare it in your <code>-cmd</code> module, with <code>ze:command</code> on it
+and a leaf for each word your handler reads. A node another external plugin
+brings is that plugin's, so it does not count for yours.
+<code>ze show plugin conformance run "&lt;run string&gt;"</code> reports such a command in its
+<code>commands-are-nodes</code> row (<a href="../testing/">testing.md</a>).</p>
+<p>A plugin compiled into <code>ze</code> is held to the same rule when <code>ze</code> is built. Each
+command its registration declares, and each builtin that forwards to one of
+its commands, must be the path of a <code>ze:command</code> node in the plugin's <code>-cmd</code>
+module, with a leaf for each word its handler reads.
+<code>TestEveryPluginCommandIsItsNodePath</code> fails for a compiled-in command with no
+such node.</p>
+<p>In Go:</p>
+<pre><code class="language-go">p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    switch command {
+    case "show acme-monitor status":
+        return "done", map[string]string{"target": cfg.Target, "interval": cfg.intervalText()}, nil
+    case "show acme-monitor target":
+        // Ze checked the value against the leaf `name`: args holds it.
+        if args[0] != cfg.Target {
+            return "", nil, fmt.Errorf("acme-monitor has no target %s\nfix: show acme-monitor status", args[0])
+        }
+        return "done", map[string]string{"target": args[0], "interval": cfg.intervalText()}, nil
+    }
+    return "", nil, fmt.Errorf("acme-monitor does not serve %q", command)
+})
+
+err := p.Run(ctx, &amp;sdk.Registration{
+    Schemas: []sdk.SchemaDecl{
+        {Module: "acme-monitor-conf", Namespace: "urn:acme:monitor:conf", YANGText: confYANG},
+        {Module: "acme-monitor-cmd", Namespace: "urn:acme:monitor:cmd", YANGText: cmdYANG},
+        {Module: "acme-monitor-api", Namespace: "urn:acme:monitor:api", YANGText: apiYANG},
+    },
+    WantsConfig: []string{"acme-monitor"},
+    Commands: []sdk.CommandDecl{
+        {Name: "show acme-monitor status"},
+        {Name: "show acme-monitor target"},
+    },
+})
+</code></pre>
+<p>In Python, one decorator both lists the command at Stage 1 and serves it:</p>
+<pre><code class="language-python">@plugin.command("show acme-monitor target")
+def target(args):
+    name = args[0]
+    if name != state["target"]:
+        raise CommandError("acme-monitor has no target %s" % name, fix="show acme-monitor status")
+    return {"target": name, "interval": _interval_text()}
+</code></pre>
+<p>The handler gets the values in <code>args</code>, as the operator typed them, and only
+after Ze accepted them. It does not check the type again, and it writes no
+usage message: Ze refuses a bad line before the handler runs. It still answers
+for what only it knows, such as a name the config does not hold, with an
+error whose last line is <code>fix: </code> and the command that clears it.</p>
+<h2 id="what-the-operator-gets">What the Operator Gets</h2>
+<p>For the <a href="../#run-the-python-example">monitor lab</a>, open
+a session from terminal two and try the commands in the table.</p>
+<pre><code class="language-bash">ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Command in the session</th>
+<th>What to look for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show acme-monitor target web.example.net</code></td>
+<td>The handler returns the configured target and interval <code>3</code>.</td>
+</tr>
+<tr>
+<td><code>show acme-monitor target nosuch</code></td>
+<td>The name fits the YANG limit. The plugin reports an unknown target.</td>
+</tr>
+<tr>
+<td><code>show acme-monitor target this-name-is-far-too-long</code></td>
+<td>Ze refuses the name before the handler runs. The leaf accepts 1 to 16 characters.</td>
+</tr>
+</tbody>
+</table>
+<p>In the Python lab, look for <code>acme-monitor: asked for target</code> in terminal
+one. Only the first two commands reach the handler.</p>
+<p>If your CLI already connects to the correct daemon, you can also run a
+single command from the shell.</p>
+<pre><code>$ ze cli -c "show acme-monitor target web.example.net"
+</code></pre>
+<p>A value the leaf's type refuses is refused by Ze, your plugin is not asked,
+and the command exits 1:</p>
+<pre><code>$ ze cli -c "show acme-monitor target this-name-is-far-too-long"
+error: show acme-monitor target name: "this-name-is-far-too-long" is outside the accepted length (25 characters)
+name accepts 1..16 characters
+fix: show acme-monitor target &lt;1..16 characters&gt;
+</code></pre>
+<p>A line with the mandatory leaf missing is refused before the plugin is asked,
+with the whole command as its correction:</p>
+<pre><code>error: required argument missing: name
+This command needs name: The target name, from 1 to 16 characters.
+fix: show acme-monitor target name &lt;name&gt;
+</code></pre>
+<p>MCP, REST and gRPC list the command with the parameters of the rpc its
+<code>ze:rpc</code> names, and send it to the same dispatcher, so the same check runs
+before your plugin is asked. Each parameter carries the leaf's <code>ze:help</code> as
+its summary, its <code>description</code>, and whether it is mandatory, as a compiled-in
+command's parameters do; the leaf's length or range is not published.</p>
+<p><code>ze show acme-monitor target web.example.net</code> typed in the shell, with no <code>cli -c</code>, asks
+the running Ze and gets the answer <code>ze cli -c</code> gives. With no Ze running it is
+reported as not available, with the fix <code>ze start</code>
+(<a href="../../../architecture/api/commands/#a-path-the-ze-binary-does-not-hold-an-external-plugins-command">commands.md</a>,
+"A path the <code>ze</code> binary does not hold").</p>
+<h2 id="refusals-at-startup">Refusals at Startup</h2>
+<p>Ze judges your modules when <code>ze start</code> runs your plugin, before it parses the
+config, by the rules the modules compiled into <code>ze</code> obey. A refusal stops the
+start, names your plugin and module and the change that fixes it, and carries
+the doctor code <code>doctor-plugin-schema-refused</code> (<a href="../schema/">schema.md</a>). The
+first line of each refusal:</p>
+<table>
+<thead>
+<tr>
+<th>You wrote</th>
+<th>The refusal starts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A command path another module declares</td>
+<td><code>Module "acme-monitor-cmd" of plugin "acme-monitor" declares command "&lt;path&gt;", which module "&lt;other&gt;" ... already declares</code></td>
+</tr>
+<tr>
+<td>A <code>ze:command</code> wire method another module declares</td>
+<td><code>Module "acme-monitor-cmd" of plugin "acme-monitor" declares wire method "&lt;method&gt;" at "&lt;path&gt;", which module "&lt;other&gt;" ... already declares</code></td>
+</tr>
+<tr>
+<td>A <code>ze:rpc</code> that names an rpc its module does not define, a <code>ze:rpc</code> on a container with no <code>ze:command</code>, or a malformed wire method</td>
+<td><code>The commands that the YANG modules of plugin "acme-monitor" declare do not match their rpcs</code></td>
+</tr>
+<tr>
+<td>A <code>ze:rpc</code> that names a module neither your plugin nor <code>ze</code> brings</td>
+<td><code>A command that plugin "acme-monitor" declares names an rpc in a module ze does not hold: ...</code></td>
+</tr>
+<tr>
+<td>A module that holds definitions ze reads nowhere: no config, no command, no rpc, and no other module imports it (a <code>-cmd</code> module with neither a <code>ze:command</code> nor a <code>ze:help</code>, or commands in a module whose name does not end in <code>-cmd</code>). A module that declares nothing at all is accepted</td>
+<td><code>Module "&lt;module&gt;" of plugin "acme-monitor" adds nothing to the config schema, the commands or the rpcs</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="at-restart">At Restart</h2>
+<p>Your modules change only when <code>ze</code> restarts. When Ze starts your plugin again
+(<code>request plugin restart &lt;name&gt;</code>, or <code>failure-policy restart</code> after it ended),
+the plugin MUST declare the same modules, each with the same name, namespace
+and text. A changed command module is refused like a changed config module:
+Ze does not run the plugin, and raises <code>doctor-plugin-schema-changed</code>, whose
+fix is the restart of <code>ze</code> (<a href="../schema/">schema.md</a>, "What works today").</p>
+<h2 id="wire-format">Wire Format</h2>
+<p>Commands are delivered to the plugin as <code>execute-command</code> RPCs over the MuxConn connection. The wire format uses <code>#&lt;id&gt; &lt;verb&gt; [&lt;json&gt;]</code> framing.</p>
+<h3 id="request-engine-to-plugin">Request (engine to plugin)</h3>
+<pre><code>#17 ze-plugin-callback:execute-command {"serial":"abc123","command":"show my-plugin status","args":[],"peer":""}
+</code></pre>
+<h3 id="success-response-plugin-to-engine">Success Response (plugin to engine)</h3>
+<p>The answer is a head, its records and a terminator, on every connection. The
+frame is the same whatever the payload is, so a handler that built one value
+takes the same three lines as a handler that walked a table.</p>
+<p>An answer line carries no verb and no key name. The field after the id is a
+three-byte word saying what the line IS:</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>The line is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>top</code></td>
+<td>the head, which opens the answer</td>
+</tr>
+<tr>
+<td><code>row</code></td>
+<td>one record your command produced</td>
+</tr>
+<tr>
+<td><code>bad</code></td>
+<td>one record it rejected. The walk goes on</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td>the terminator, which ends the answer</td>
+</tr>
+<tr>
+<td><code>wrn</code></td>
+<td>the terminator of a command that completed and states a warning</td>
+</tr>
+<tr>
+<td><code>sum</code></td>
+<td>the terminator of a streamed answer that states scalars beside its rows, such as a count of them</td>
+</tr>
+<tr>
+<td><code>nay</code></td>
+<td>the whole answer to a command text naming no command</td>
+</tr>
+</tbody>
+</table>
+<p>The head carries a second three-byte word saying how the records read:</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>The records are</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doc</code></td>
+<td>one document. The whole answer is that one value</td>
+</tr>
+<tr>
+<td><code>map</code></td>
+<td>one map of names to values for each record</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>one positional row for each record, read against the column names</td>
+</tr>
+</tbody>
+</table>
+<p>Every field after those is positional and takes one of two shapes. A NUMBER is
+decimal digits closed by a space or by the end of the line. A TEXT is decimal
+digits, a colon, then that many BYTES. <strong>The count is a BYTE count, never a count
+of characters.</strong> A text of zero bytes is written <code>0:</code>, present and empty, so a
+line's field count never varies.</p>
+<pre><code>#17 top doc 0: 0:
+|   |   |   |  |
+|   |   |   |  +----- column names, 0 BYTES, so the records are not positional
+|   |   |   +-------- envelope name, 0 BYTES, so the document carries its own
+|   |   +------------ item type doc: the whole answer is one document
+|   +---------------- kind top: the head, always the first line
++-------------------- correlation id 17, echoed from the request
+
+#17 row 34:{"status":"running","uptime":3600}
+|   |   |  |
+|   |   |  +----- those 34 bytes, what your handler returned, byte for byte
+|   |   +-------- 34, the payload's BYTE count, then the colon every text carries
+|   +------------ kind row: one record the command produced
++---------------- correlation id 17
+
+#17 end 1 0 0:
+|   |   | | |
+|   |   | | +----- message, 0 BYTES, so the command stated none
+|   |   | +------- 0 rows rejected
+|   |   +--------- 1 record produced
+|   +------------- kind end: the terminator, always the last line
++----------------- correlation id 17
+</code></pre>
+<p>The engine reads that sequence back into one <code>ExecuteCommandOutput</code>: the record
+is its <code>data</code>, and its <code>status</code> is derived from the terminator, which is the one
+line an answer states an outcome on. A handler that returns status <code>warning</code>
+has its terminator spelled <code>wrn</code>, and the engine reads <code>warning</code> back.</p>
+<h3 id="error-response-plugin-to-engine">Error Response (plugin to engine)</h3>
+<pre><code>#17 error {"message":"execute-command not supported"}
+</code></pre>
+<h2 id="return-values">Return Values</h2>
+<p>The <code>OnExecuteCommand</code> handler returns three values: <code>(status string, data any, err error)</code>.</p>
+<h3 id="success-with-data">Success with Data</h3>
+<pre><code class="language-go">return "done", map[string]any{
+    "count": 42,
+    "items": []string{"a", "b"},
+}, nil
+</code></pre>
+<p>The SDK marshals this value once and sends it as the one record of the answer.
+The three lines read exactly as the decoded ones above. The <code>doc</code> head names no
+envelope and no columns, the <code>row</code> states 30 bytes and then the marshaled value,
+and the terminator counts one record, no rejection and no message.</p>
+<pre><code>#17 top doc 0: 0:
+#17 row 30:{"count":42,"items":["a","b"]}
+#17 end 1 0 0:
+</code></pre>
+<h3 id="success-without-data">Success without Data</h3>
+<pre><code class="language-go">return "done", nil, nil
+</code></pre>
+<p>Response. A command that reported nothing writes no record, and the terminator
+says so: zero records produced, zero rejected, and a message of zero bytes.
+Nothing is not the same answer as an empty collection:</p>
+<pre><code>#17 top doc 0: 0:
+#17 end 0 0 0:
+</code></pre>
+<h3 id="success-with-rows">Success with Rows</h3>
+<p>A command that walks a large collection returns an <code>sdk.Records</code> rather than a
+built value. The SDK writes one line for each row, so neither the plugin nor the
+engine holds the whole answer:</p>
+<pre><code class="language-go">return "done", sdk.Records{Key: "sessions", Rows: sessionRows()}, nil
+</code></pre>
+<p>Set <code>Scalars</code> to state a fact about the rows beside them, such as their count. The
+SDK calls it once, after the last row, and the answer carries what it returns
+beside <code>sessions</code> whether the walk was short or streamed.</p>
+<pre><code>#17 top map 8:sessions 0:
+|   |   |   | |        |
+|   |   |   | |        +----- column names, 0 BYTES, so the rows are not positional
+|   |   |   | +-------------- those 8 bytes: sessions, your Key
+|   |   |   +---------------- 8, the envelope name's BYTE count, then its colon
+|   |   +-------------------- item type map: each record is one map of names to values
+|   +------------------------ kind top: the head
++---------------------------- correlation id 17
+
+#17 row 26:{"id":1,"peer":"10.0.0.1"}
+#17 row 26:{"id":2,"peer":"10.0.0.2"}
+#17 end 2 0 0:
+</code></pre>
+<p>Each <code>row</code> states the 26 bytes of its payload and then those bytes. The
+terminator counts two records produced, none rejected, and no message.</p>
+<p><code>Key</code> names the envelope the rows belong under. A handler MUST NOT name it
+<code>errors</code>, because that name holds the rows the walk rejected. <code>Rows</code> is walked
+once, before the handler's call returns. A handler MUST NOT store the sequence,
+and MUST keep whatever it reads alive until then. A row that no wire message can
+carry is reported as a rejected row, and the walk continues.</p>
+<p>A walk of 256 rows or fewer collapses to one <code>doc</code> record, which is the
+JSON the command answered with before it produced rows at all. The encoder
+decides that from the walk, and the handler states nothing about the wire. That
+document is one line as well, so rows that each fit and collapse into something
+no line can carry earn the same rejected row, and the head then states <code>map</code>.</p>
+<h3 id="handler-error">Handler Error</h3>
+<p>If the handler returns a non-nil error, the SDK sends an error response:</p>
+<pre><code class="language-go">return "", nil, fmt.Errorf("operation failed: database timeout")
+
+</code></pre>
+<p>Response:</p>
+<pre><code>#17 error {"message":"operation failed: database timeout"}
+</code></pre>
+<h2 id="executecommandinput-fields">ExecuteCommandInput Fields</h2>
+<p>The engine sends these fields in the <code>execute-command</code> RPC:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serial</code></td>
+<td>string</td>
+<td>Correlation ID for the request</td>
+</tr>
+<tr>
+<td><code>command</code></td>
+<td>string</td>
+<td>Command name (e.g., <code>"show my-plugin status"</code>)</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>[]string</td>
+<td>The words after the command path, as the operator typed them, once Ze accepted them (may be empty)</td>
+</tr>
+<tr>
+<td><code>peer</code></td>
+<td>string</td>
+<td>Peer selector (may be empty)</td>
+</tr>
+<tr>
+<td><code>pipe</code></td>
+<td>[]PipeOperation</td>
+<td>The pipe operations your command declares, in the order typed, each a <code>name</code> and its decoded <code>args</code>; absent when the line names none. The handler receives it as its <code>pipe</code> parameter</td>
+</tr>
+<tr>
+<td><code>instance</code></td>
+<td>string</td>
+<td>The network instance the operator named; absent for the bare command. See "Answering for One Network Instance"</td>
+</tr>
+<tr>
+<td><code>instance-table</code></td>
+<td>uint32</td>
+<td>The number of the route table of that instance; absent when <code>instance</code> is</td>
+</tr>
+</tbody>
+</table>
+<h2 id="naming-conventions">Naming Conventions</h2>
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Example</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show &lt;plugin&gt; status</code></td>
+<td><code>show acme-monitor status</code></td>
+<td>Get current state</td>
+</tr>
+<tr>
+<td><code>show &lt;plugin&gt; &lt;item&gt; &lt;name&gt;</code></td>
+<td><code>show acme-monitor target web</code></td>
+<td>Get one item, named by an argument leaf</td>
+</tr>
+<tr>
+<td><code>request &lt;plugin&gt; &lt;action&gt;</code></td>
+<td><code>request acme-monitor probe</code></td>
+<td>Perform an action</td>
+</tr>
+<tr>
+<td><code>clear &lt;plugin&gt; &lt;counters&gt;</code></td>
+<td><code>clear acme-monitor statistics</code></td>
+<td>Reset counters</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Rules:</strong></p>
+<ul>
+<li>Start with a verb, then the plugin name, to avoid conflicts</li>
+<li>Use kebab-case for multi-word commands</li>
+<li>Keep commands short and memorable</li>
+</ul>
+<h2 id="commanddecl-fields">CommandDecl Fields</h2>
+<p>Each entry of the Stage 1 <code>commands</code> list has these fields. <code>Name</code> is the path
+of a <code>ze:command</code> node your <code>-cmd</code> module defines, and it is all the entry
+needs: the module carries the help and the arguments.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Name</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>Command path (for example, <code>"show acme-monitor status"</code>). The first word MUST be one of the canonical verbs (<code>show</code>, <code>request</code>, <code>clear</code>, ...): the engine refuses any other name at registration</td>
+</tr>
+<tr>
+<td><code>Completable</code></td>
+<td>bool</td>
+<td>No</td>
+<td>Whether the command supports tab completion</td>
+</tr>
+<tr>
+<td><code>Failures</code></td>
+<td>[]CommandFailureDecl</td>
+<td>No</td>
+<td>Operational failures with a message, an optional explanation and a fix</td>
+</tr>
+<tr>
+<td><code>Timeout</code></td>
+<td>int</td>
+<td>No</td>
+<td>Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default</td>
+</tr>
+<tr>
+<td><code>Shape</code></td>
+<td>string</td>
+<td>No</td>
+<td>What the answer holds: <code>doc</code>, <code>map</code>, <code>tab</code> or <code>blob</code></td>
+</tr>
+<tr>
+<td><code>Columns</code></td>
+<td>[]string</td>
+<td>No</td>
+<td>The answer's keys, in the order a person reads them. Needs a <code>Shape</code> that has rows</td>
+</tr>
+<tr>
+<td><code>AddressFields</code></td>
+<td>[]string</td>
+<td>No</td>
+<td>The keys whose value holds an IP address or a prefix. Needs a <code>Shape</code></td>
+</tr>
+<tr>
+<td><code>Examples</code></td>
+<td>[]CommandExampleDecl</td>
+<td>No</td>
+<td>Canonical example invocations (<code>Command</code> without a leading <code>ze </code> prefix and single-line <code>Summary</code>), at most 16 entries per command</td>
+</tr>
+<tr>
+<td><code>DefaultSelector</code></td>
+<td>string</td>
+<td>Yes, when the command's <code>limit</code> operation has <code>Keys</code>, unless <code>DefaultSelectorChoices</code> is set</td>
+<td>What one word typed after the command stands for: one of those keys, or <code>first</code> for the count of <code>| first &lt;n&gt;</code>. Wire key <code>default-selector</code>. See "Typing Your <code>limit</code> Keys and the One-Word Spelling"</td>
+</tr>
+<tr>
+<td><code>DefaultSelectorChoices</code></td>
+<td>[]SelectorChoiceDecl</td>
+<td>No</td>
+<td>In place of <code>DefaultSelector</code>, two or more keys one word may be the value of, each <code>{Key, Kind}</code>, tried in order. Wire key <code>default-selector-choices</code>. Same section</td>
+</tr>
+<tr>
+<td><code>Instance</code></td>
+<td>bool</td>
+<td>No</td>
+<td>Whether the command answers in a network instance. See "Answering for One Network Instance"</td>
+</tr>
+</tbody>
+</table>
+<p>A command's help, visibility and arguments live on its command node
+(<code>ze:help</code>, <code>description</code>, <code>ze:hidden true</code>, and a typed leaf for each
+argument), never in <code>CommandDecl</code>. Stage 1 decodes the declaration strictly,
+so a key it does not know is refused as an unknown key, naming the key.</p>
+<h2 id="declaring-what-your-answer-holds">Declaring What Your Answer Holds</h2>
+<p>Declare a shape and the CLI publishes the pipe operators your command supports,
+and refuses the others BY NAME before your handler runs. Declare nothing and the
+CLI waits for the answer, then refuses from what it has in hand.</p>
+<table>
+<thead>
+<tr>
+<th>Shape</th>
+<th>Your handler answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doc</code></td>
+<td>one document or one value. No row operator applies</td>
+</tr>
+<tr>
+<td><code>map</code></td>
+<td>rows that carry their own keys, such as a map of name to object</td>
+</tr>
+<tr>
+<td><code>tab</code></td>
+<td>rows read against the column names you declare</td>
+</tr>
+</tbody>
+</table>
+<p>The command is declared at the path of its <code>ze:command</code> node, in the <code>-cmd</code>
+module the same registration sends (see "Declaring and Handling Commands"
+above); a command with no node fails startup. The examples below send that
+module too.</p>
+<pre><code class="language-go">err := p.Run(ctx, &amp;sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{
+        Name:          "show my-plugin peers",
+        Shape:         "tab",
+        Columns:       []string{"address", "state", "up"},
+        AddressFields: []string{"address"},
+    }},
+})
+</code></pre>
+<p>Four rules decide whether the engine accepts the declaration:</p>
+<ul>
+<li>The shape MUST be <code>doc</code>, <code>map</code>, <code>tab</code> or <code>blob</code>. Any other spelling fails startup.</li>
+<li>A <code>Columns</code> or <code>AddressFields</code> list MUST come with a <code>Shape</code>.</li>
+<li>A column name MUST be a key your handler writes, in the same spelling. The
+engine cannot check this, and a name that names nothing orders nothing.</li>
+<li>One command declares at most 64 columns and 16 address fields, each name 1 to
+64 bytes.</li>
+</ul>
+<p>Declare one shape for every argument the command takes. A command answering a
+row set with no argument, and one bare object with an argument, declares neither
+branch truthfully. Make both branches answer rows.</p>
+<p><code>AddressFields</code> is an admission gate. It decides whether <code>| resolve</code> and
+<code>| origin</code> run at all. It does not decide which values they decorate: both walk
+every key of the answer and decorate each string that parses as an address.</p>
+<h2 id="declaring-canonical-command-examples">Declaring Canonical Command Examples</h2>
+<p>Declare optional <code>Examples</code> on a <code>CommandDecl</code> so operators see verified example
+invocations in <code>show command help</code>, <code>ze help command</code>, <code>ze &lt;cmd&gt; --help</code>, and
+generated catalogs:</p>
+<pre><code class="language-go">err := p.Run(ctx, &amp;sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin peers".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{
+        Name:    "show my-plugin peers",
+        Shape:   "tab",
+        Columns: []string{"address", "state", "up"},
+        Examples: []sdk.CommandExampleDecl{
+            {Command: "show my-plugin peers", Summary: "Show all sessions."},
+            {Command: "show my-plugin peers | json", Summary: "Show all sessions as JSON."},
+        },
+    }},
+})
+</code></pre>
+<p>The engine validates every declared example at Stage 1 before storage:</p>
+<ul>
+<li>At most 16 examples per command (<code>command.MaxExamplesPerCommand</code>), each field
+non-empty once whitespace is trimmed and 1 to 512 bytes
+(<code>command.MaxExampleFieldBytes</code>).</li>
+<li>Both <code>Command</code> and <code>Summary</code> MUST be single-line text with no control
+characters (<code>&lt; 0x20</code> or <code>0x7f</code>).</li>
+<li><code>Command</code> MUST omit any leading <code>ze </code> prefix and MUST start with the owning
+command path (exact match or followed by a space or <code>|</code>).</li>
+<li>Duplicate <code>Command</code> values within one command are refused.</li>
+</ul>
+<h2 id="naming-a-pipe-alias-for-your-command">Naming a Pipe Alias for Your Command</h2>
+<p>A pipe alias is the word an operator types after the pipe character, standing
+for an operator chain they would otherwise type in full. Declare one in the
+<code>Pipes</code> list of the same <code>Registration</code>:</p>
+<pre><code class="language-go">err := p.Run(ctx, &amp;sdk.Registration{
+    // cmdYANG holds the ze:command node "show my-plugin status".
+    Schemas: []sdk.SchemaDecl{
+        {Module: "my-plugin-cmd", Namespace: "urn:example:my-plugin:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{
+        {Name: "show my-plugin status"},
+    },
+    Pipes: []sdk.PipeDecl{{
+        Command:     "show my-plugin status",
+        Name:        "totals",
+        Description: "The counters, without the per-session rows",
+        Expansion:   "select sessions-total sessions-established",
+    }},
+})
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Command</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>Command path the alias sits on. MUST be one of your own declared commands</td>
+</tr>
+<tr>
+<td><code>Name</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>The word typed after the pipe character (kebab-case)</td>
+</tr>
+<tr>
+<td><code>Description</code></td>
+<td>string</td>
+<td>No</td>
+<td>The line completion and <code>command help</code> show beside the name</td>
+</tr>
+<tr>
+<td><code>Expansion</code></td>
+<td>string</td>
+<td>Yes, for an alias</td>
+<td>The operator chain the name stands for. An entry that states <code>Argument</code> instead is a pipe operation (below); an entry with both, or neither, is refused by name</td>
+</tr>
+<tr>
+<td><code>Argument</code></td>
+<td>string</td>
+<td>Yes, for an operation</td>
+<td>What the words after the name may be; see "Declaring a Pipe Operation for Your Command"</td>
+</tr>
+<tr>
+<td><code>Keys</code></td>
+<td>[]string</td>
+<td>No (<code>Argument: "text"</code> only)</td>
+<td>Key tokens accepted as the first word of a keyed operation (<code>| limit &lt;key&gt; &lt;value&gt;</code>): 1-16 unique lowercase ASCII tokens (<code>[a-z][a-z0-9-]*</code>, 1-64 bytes). Enables Tab completion and key validation</td>
+</tr>
+<tr>
+<td><code>KeyValues</code></td>
+<td>[]KeyValueDecl</td>
+<td>Yes, where <code>Keys</code> is</td>
+<td>The value kind of each key, <code>{Key, Kind}</code>: the check Ze runs on the value before your handler is asked. When present it types every key of <code>Keys</code>. Wire key <code>key-values</code>. See "Typing Your <code>limit</code> Keys and the One-Word Spelling"</td>
+</tr>
+<tr>
+<td><code>ReplacesAnswer</code></td>
+<td>bool</td>
+<td>No</td>
+<td>Set <code>ReplacesAnswer: true</code> when your custom operation returns a view such as totals. Your handler receives operations through that view. Ze runs later generic operators on its answer. Stage 1 refuses this setting on an alias, <code>limit</code> or a generic override. Wire key <code>replaces-answer</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Three rules decide whether your command CAN have an alias.</p>
+<ul>
+<li><strong>The pipe layer selects. It does not compute.</strong> <code>select</code> keeps named keys and
+drops the rest, and no operator renames a key, adds two numbers, or counts
+matching rows. Your handler MUST emit the aggregate fields beside the detail
+rows, as siblings at one level. <code>show host | cpu</code> (<code>get cpu</code>) is the
+worked alias example, while <code>show bgp rpki | summary</code> uses a declared
+<code>summary</code> override (<code>Argument: "none"</code>) to skip serializing <code>cache-servers</code>.</li>
+<li><strong>The name MUST be free.</strong> It cannot be a built-in operator name, a pipe filter
+name on an overlapping command path, or an alias name the exact same command
+path already carries. One refusal fails your whole Stage 1 registration.</li>
+<li><strong>The alias takes no argument, and names no other alias.</strong> Its expansion parses
+to built-in operators alone.</li>
+</ul>
+<p>The engine stops the alias reaching a command below the one it sits on. Declare
+<code>show my-plugin status detail</code> in the same message and it inherits nothing.</p>
+<p>The alias resolves in the daemon: over <code>ze cli -c "&lt;command&gt;"</code>, in the
+interactive session <code>ze cli</code> or a plain ssh client opens, and for a plugin's
+<code>dispatch-command</code>, MCP, REST and gRPC. An operational command typed in
+<code>ze config edit</code> reads its chain in the client process, where your alias is
+not registered, so it answers <code>pipe error: unknown pipe operator: totals</code>
+there.</p>
+<h2 id="declaring-a-pipe-operation-for-your-command">Declaring a Pipe Operation for Your Command</h2>
+<p>A pipe operation is a word after the pipe character that your handler runs
+itself, before the answer exists: a selection the daemon should not compute by
+serializing every row, such as <code>show x | top-talkers 5</code>. Declare it in the same
+<code>Pipes</code> list, with <code>Argument</code> in place of <code>Expansion</code>:</p>
+<pre><code class="language-go">Pipes: []sdk.PipeDecl{{
+    Command:     "show my-plugin sessions",
+    Name:        "top-talkers",
+    Description: "The N sessions with the most traffic",
+    Argument:    "count",
+}},
+</code></pre>
+<p><code>Argument</code> is what the words after the name may be: <code>none</code>, <code>optional</code>,
+<code>text</code>, <code>count</code> (a positive whole number), <code>fields</code> or <code>path</code>. Ze validates
+the typed words against it, so your handler never meets a missing number.
+For a keyed narrowing operation such as <code>| limit &lt;key&gt; &lt;value&gt;</code>, set
+<code>Argument: "text"</code> and list the accepted key names in <code>Keys</code>:</p>
+<pre><code class="language-go">Pipes: []sdk.PipeDecl{{
+    Command:     "show my-plugin sessions",
+    Name:        "limit",
+    Description: "Narrow sessions by peer or prefix",
+    Argument:    "text",
+    Keys:        []string{"peer", "prefix"},
+}},
+</code></pre>
+<p>Stage 1 enforces that <code>Keys</code> is set only when <code>Argument</code> is <code>"text"</code>.
+It allows at most 16 unique keys, each 1 to 64 bytes matching <code>[a-z][a-z0-9-]*</code>.
+After registration, Ze Tab-completes the declared keys after <code>| limit </code>.
+It rejects unknown keys and missing values before your handler runs.</p>
+<p>Your handler receives the operations the line typed in its <code>pipe</code> parameter,
+in order, each with its decoded words, and never among <code>args</code>. A word you
+declare is refused when typed as an argument, with the pipe form as the fix.
+The rest of the chain, the generic operators, Ze applies to your answer.</p>
+<p>A declared operation is taken only while no generic operator precedes it:
+<code>show my-plugin sessions | table | top-talkers 5</code> is refused with the line
+reordered. A view that replaces your answer is the last operation you are
+handed: your override of <code>count</code>, <code>status</code> or <code>summary</code>, or an operation of
+your own name you declare with <code>"replaces-answer": true</code> (a counters or
+totals view, never <code>limit</code> and never an alias). After it, an operation of
+your own name is refused with the line fixed: <code>show my-plugin sessions | status | limit peer edge1</code> with <code>show my-plugin sessions | limit peer edge1 | status</code>, and a second view carrying the mark with the later view alone. A
+generic operator after it, <code>| where</code> included, runs over the view's answer.
+You can declare any overridable generic data operator's name
+(<code>status</code>, <code>summary</code>, <code>get</code>, <code>depth</code>, <code>recursive</code>, <code>where</code>, <code>match</code>, <code>exclude</code>,
+<code>sort</code>, <code>count</code>, <code>first</code>, <code>last</code>, <code>select</code>, <code>hide</code>, <code>fill</code>, <code>resolve</code>, <code>origin</code>)
+to compute it in the handler. Your answer is then held to the generic's shape:</p>
+<ul>
+<li><code>count</code> answers one object holding an integer <code>count</code>.</li>
+<li><code>first N</code> and <code>last N</code> answer at most N of your rows.</li>
+<li><code>status</code> and <code>summary</code> answer one JSON object document.</li>
+<li><code>get</code>, <code>depth</code>, and <code>recursive</code> answer any valid structured JSON value.</li>
+<li>The other row operators answer your rows.</li>
+</ul>
+<p>A format, an orientation modifier (<code>transpose</code>, <code>vertical</code>, <code>wide</code>), <code>no-more</code>,
+<code>save</code>, or <code>log</code> cannot be declared. <code>show command help "&lt;command&gt;"</code> lists each
+operation with <code>source</code> <code>command</code> or <code>override</code>.</p>
+<p>In-tree Go handlers that declare <code>depth</code>, <code>recursive</code>, or <code>get</code> for lazy
+evaluation read the parsed operations with <code>command.PipeDepth(ops)</code> and
+<code>command.PipeGetPaths(ops)</code> alongside <code>command.HasPipeOperation</code> and
+<code>command.PipeKeyValues</code>. External plugins read the same <code>Name</code> and <code>Args</code>
+entries from <code>pipe []sdk.PipeOperation</code> in <code>OnExecuteCommand</code>.</p>
+<h2 id="typing-your-limit-keys-and-the-one-word-spelling">Typing Your <code>limit</code> Keys and the One-Word Spelling</h2>
+<p>A command with a keyed <code>limit</code> operation declares two more things (the
+one-word spelling takes one of two forms), so Ze
+judges every word typed after the command and your handler judges none:</p>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>On</th>
+<th>Wire key</th>
+<th>What it declares</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KeyValues</code></td>
+<td>the <code>limit</code> entry of <code>Pipes</code></td>
+<td><code>key-values</code></td>
+<td>The value kind of each key</td>
+</tr>
+<tr>
+<td><code>DefaultSelector</code></td>
+<td>the command's entry of <code>Commands</code></td>
+<td><code>default-selector</code></td>
+<td>What one word typed after the command stands for</td>
+</tr>
+<tr>
+<td><code>DefaultSelectorChoices</code></td>
+<td>the command's entry of <code>Commands</code></td>
+<td><code>default-selector-choices</code></td>
+<td>In place of <code>DefaultSelector</code>, the keys one word may stand for, tried in order</td>
+</tr>
+</tbody>
+</table>
+<p>The command is the path of a <code>ze:command</code> node in the <code>-cmd</code> module the same
+registration sends in <code>Schemas</code>, as every declared command is.</p>
+<pre><code class="language-go">Commands: []sdk.CommandDecl{{
+    Name:            "show my-plugin sessions", // a ze:command node of the -cmd module in Schemas
+    DefaultSelector: "peer", // `show my-plugin sessions edge1` runs as `| limit peer edge1`
+}},
+Pipes: []sdk.PipeDecl{{
+    Command:   "show my-plugin sessions",
+    Name:      "limit",
+    Argument:  "text",
+    Keys:      []string{"peer"},
+    KeyValues: []rpc.KeyValueDecl{{Key: "peer", Kind: "name"}},
+}},
+</code></pre>
+<h3 id="the-value-kind-of-each-key">The value kind of each key</h3>
+<p>A value kind is a check that another package registered in the <code>ze</code> build:
+<code>name</code> for one word naming something you hold, or a kind such as an IP
+address or a BGP address family. Ze runs the key's check on
+<code>| limit &lt;key&gt; &lt;value&gt;</code> before your handler is asked, and refuses a value the
+check does not accept with the kind's own problem, why and fix, so an
+operator never gets an empty answer for a malformed value. Give every key of
+<code>Keys</code> a kind: <code>KeyValues</code> that leaves a key without one fails Stage 1, and
+Stage 1 does not yet refuse a keyed <code>limit</code> operation that sends no
+<code>KeyValues</code> at all. A kind no package in the
+build registers fails your Stage 1 registration, and that refusal lists the
+kinds the build holds. A kind accepts a value of the right form; whether you
+hold it (a peer that exists) is still your handler's answer.</p>
+<h3 id="the-one-word-spelling">The one-word spelling</h3>
+<p><code>DefaultSelector</code> names one of the keys of your <code>limit</code> operation, or
+<code>first</code>. One word typed after the command is then the value of that key, or
+the count of <code>| first &lt;n&gt;</code>, and Ze rewrites the line into its pipe form before
+your handler is asked: <code>show my-plugin sessions edge1</code> reaches your handler as
+<code>show my-plugin sessions | limit peer edge1</code>, judged by the key's kind. The
+word is judged in this order: a child command you registered under that name,
+then a view of the command (one of its pipe operations or aliases), then the
+selector's value. Any other word is refused, as every word a command does not
+take is. Two words are refused with the <code>| limit</code>
+form as the fix.</p>
+<p>A selector naming neither a key nor <code>first</code>, or one on a command whose
+<code>limit</code> operation declares no keys, fails Stage 1. A command with <code>limit</code> keys
+MUST declare one. Stage 1 does not yet refuse a command that declares none,
+and no word typed after such a command is read as a key's value.</p>
+<p>When one word may be the value of several keys, told apart by its form,
+declare <code>DefaultSelectorChoices</code> in place of <code>DefaultSelector</code>: the keys in the
+order they are tried, each <code>{Key, Kind}</code>. The word becomes the value of the
+first choice whose kind accepts it, and a word no choice accepts is refused,
+its fix the <code>| limit</code> form of the key the command's leftover-word redirect
+takes the word as (below), or else the first choice's pipe form. <code>Kind</code> empty judges the word by the key's own kind
+from <code>KeyValues</code>. A <code>Kind</code> of its own, a registered kind narrower than the
+key's, judges the word first, and the key's own kind then judges its answer,
+so the rewritten line passes what the pipe form typed in full passes. This is
+the same selector an in-process command declares with
+<code>command.SelectByFirstAccepting</code>.</p>
+<pre><code class="language-go">Commands: []sdk.CommandDecl{{
+    Name: "show my-plugin routes", // a ze:command node of the -cmd module in Schemas
+    // `show my-plugin routes 10.1.1.1` runs as `| limit covering 10.1.1.1`,
+    // `show my-plugin routes 10.0.0.0/8` as `| limit exact 10.0.0.0/8`.
+    DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},
+}},
+Pipes: []sdk.PipeDecl{{
+    Command:   "show my-plugin routes",
+    Name:      "limit",
+    Argument:  "text",
+    Keys:      []string{"covering", "exact"},
+    KeyValues: []rpc.KeyValueDecl{{Key: "covering", Kind: "ip-address"}, {Key: "exact", Kind: "ip-prefix"}},
+}},
+</code></pre>
+<p>Stage 1 refuses choices sent beside <code>DefaultSelector</code>, on a command whose
+<code>limit</code> operation declares no keys, or fewer than two of them (one key is
+<code>DefaultSelector</code>); a choice naming a key the <code>limit</code> operation does not
+declare, a key named twice, or a key with no kind in <code>KeyValues</code> (an untyped
+key would take every word and leave the choices after it unjudged); and a
+choice <code>Kind</code> that is not a lowercase token or that no package in the build
+registers.</p>
+<h3 id="the-leftover-word-redirect">The leftover-word redirect</h3>
+<p>A word no choice takes is often the value of another of the command's keys:
+<code>show rib bgp member-a</code> names a peer, <code>show rib bgp 65000</code> an AS number. The
+command's owner declares which, beside its selector, as an ordered
+leftover-word redirect: each entry (<code>command.RedirectEntry</code>) the <code>limit</code> key
+the word is the value of, the value kind that recognises the word (looked up
+by name when the word is judged; empty, the key's own kind), and the sentence
+the refusal's why adds. The first entry whose kind takes the word, and whose
+key the command's <code>limit</code> declares with a kind that accepts it, decides the
+fix (<code>show rib bgp | limit peer member-a</code>). An entry naming no key and only a
+kind marks a mistyped form of the selector's own choices: a word it takes
+stops the search, and the fix shows the choices' forms. Ze reads no value
+kind for this: the order is the owner's, written once.</p>
+<p>A compiled-in plugin registers a command's redirect from <code>init()</code> with
+<code>command.RegisterLeftoverRedirect</code>, or on a protocol provider via
+<code>ProtocolProvider.Redirect</code> as BGP does for <code>show rib bgp</code> (<code>show_rib_provider.go</code>). An
+external plugin declares it at Stage 1 in <code>CommandDecl.LeftoverRedirect</code>
+(<code>leftover-redirect</code>), beside its <code>DefaultSelectorChoices</code>, each entry an
+<code>sdk.RedirectEntryDecl{Key, Kind, Why}</code>. Here the <code>limit</code> operation of the
+example above also declares the key <code>peer</code>, typed <code>name</code> in its <code>KeyValues</code>:</p>
+<pre><code class="language-go">Commands: []sdk.CommandDecl{{
+    Name:                   "show my-plugin routes",
+    DefaultSelectorChoices: []rpc.SelectorChoiceDecl{{Key: "covering"}, {Key: "exact"}},
+    // `show my-plugin routes edge1` is refused with the fix
+    // `show my-plugin routes | limit peer edge1`.
+    LeftoverRedirect: []sdk.RedirectEntryDecl{
+        {Key: "peer", Why: "a peer is selected by its name"},
+    },
+}},
+</code></pre>
+<p>The engine converts the entries in their declared order
+(<code>command.RedirectEntriesFromDecls</code>), records them under the plugin's name
+with its selector (<code>PluginCommandDeclaration.LeftoverRedirect</code>, recorded by
+<code>RegisterPluginCommandDeclarations</code>), and withdraws them with the plugin's
+other declarations when it stops. Every redirect, wherever it comes from, is
+judged by one shape check (<code>command.ValidateLeftoverRedirect</code>): each entry
+names a key or a kind, each a lowercase token, and no key twice. Stage 1 also
+refuses more than 16 entries, a <code>Why</code> that is empty, longer than 512 bytes or
+holds a control character, a key the command's own <code>limit</code> operation does
+not declare, and a kind no package in the build registers (the
+<code>command-declarations</code> check). For a compiled-in owner, its keys and kinds
+are judged once every registration has run.</p>
+<h2 id="answering-for-your-protocol-on-a-shared-command">Answering for Your Protocol on a Shared Command</h2>
+<p>A command its owner opens to protocol providers
+(<code>command.RegisterProviderCommand</code>) answers for every protocol without naming
+any: the plugin that owns a protocol registers a provider on it, and a line
+that selects the protocol, with <code>| limit protocol &lt;p&gt;</code> or with the one word
+<code>&lt;command&gt; &lt;p&gt;</code> its selector rewrites to that stage, is answered by that
+provider. No command in the tree is open to providers yet: the examples use
+<code>show rib</code> and <code>bgp</code>, the command and the protocol it is built for. A provider
+(<code>command.ProtocolProvider</code>) declares:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it declares</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Command</code></td>
+<td>The command path its owner opened</td>
+</tr>
+<tr>
+<td><code>Protocol</code></td>
+<td>The protocol, as the redistribution protocol registry names it: a lowercase token of 1 to 64 bytes</td>
+</tr>
+<tr>
+<td><code>HiddenCommand</code></td>
+<td>The command a line selecting the protocol is forwarded to</td>
+</tr>
+<tr>
+<td><code>Keys</code></td>
+<td>The <code>limit</code> keys the provider adds, each with its value kind (<code>ProviderKey{Key, Kind}</code>)</td>
+</tr>
+<tr>
+<td><code>Views</code></td>
+<td>The views the provider adds, each declared as a command declares its own pipe operations, without keys</td>
+</tr>
+<tr>
+<td><code>Families</code></td>
+<td>The address families it answers; a line selecting it is refused a <code>| limit family</code> outside them, and Tab offers only them. None narrows nothing</td>
+</tr>
+<tr>
+<td><code>Redirect</code></td>
+<td>Its leftover-word redirect, read on a line that selects it, and, after the command's own, on a line that selects no protocol</td>
+</tr>
+</tbody>
+</table>
+<p>The provider's keys and views join the command's only on a line that selects
+its protocol. On any other line they are refused, naming the protocol that
+owns them, with the line that selects it as the fix (<code>show rib | limit peer edge1</code> is fixed as <code>show rib bgp | limit peer edge1</code>), or, when several
+providers declare the name, the why naming each one's line and the fix
+<code>show command help "&lt;command&gt;"</code>, whose answer lists each provider's keys and
+views under its protocol. Tab and help read the same merged set.</p>
+<p>A compiled-in plugin registers its provider from <code>init()</code> with
+<code>command.RegisterProtocolProvider</code>. <code>command.RegisterPluginProtocolProviders</code>
+is the entry for a plugin owner, which records the providers under the
+owner's name and refuses the whole batch when one is refused, and
+<code>command.UnregisterPluginProtocolProviders</code> withdraws them; an external
+plugin reaches that entry through its Stage 1 <code>ProtocolProviders</code> member
+(below). Both entries judge a declaration with the one validator,
+<code>command.ValidateProtocolProvider</code> (the paths, the protocol, keys and kinds as
+lowercase tokens, views a command may declare, nothing named twice, the
+redirect's shape), then refuse a second provider of one command and protocol
+(the first keeps it), and a protocol or view named like a child command or a
+view of the command, a view shadowing a pipe alias, or a key the command's
+own <code>limit</code> declares; the plugin-owner entry also refuses a command not open
+to providers. A compiled-in registration cannot see what registers after it,
+so the test walk of every registered command judges, once every <code>init()</code> has
+run, whether the command is open, the protocol is registered, the hidden
+command exists, each kind is registered, each redirect key is declared, and
+each family is one the kind of the command's <code>| limit family</code> key accepts.</p>
+<h3 id="declaring-a-provider-from-an-external-plugin">Declaring a provider from an external plugin</h3>
+<p>An external plugin declares its providers in the Stage 1 <code>ProtocolProviders</code>
+member, one <code>sdk.ProtocolProviderDecl</code> for each protocol, with the same fields
+as <code>command.ProtocolProvider</code>. The protocol must be a name this build of ze
+registers: a plugin cannot add a protocol name. The hidden command is one of
+the plugin's own commands, declared in the same message and hidden in its
+<code>-cmd</code> module:</p>
+<pre><code class="language-yang">container request {
+    config false;
+
+    container acme {
+        config false;
+        ze:hidden true;
+        ze:help "Plumbing of the acme plugin.";
+
+        container rib {
+            config false;
+            ze:command "acme:rib-query";
+            ze:help "Answer show rib for the acme protocol.";
+        }
+    }
+}
+</code></pre>
+<pre><code class="language-go">err := p.Run(ctx, &amp;sdk.Registration{
+    Schemas: []sdk.SchemaDecl{
+        {Module: "acme-cmd", Namespace: "urn:acme:cmd", YANGText: cmdYANG},
+    },
+    Commands: []sdk.CommandDecl{{Name: "request acme rib"}},
+    ProtocolProviders: []sdk.ProtocolProviderDecl{{
+        Command:       "show rib",
+        Protocol:      "as112", // a name ze registers that no other plugin provides
+        HiddenCommand: "request acme rib",
+        Keys:          []rpc.KeyValueDecl{{Key: "zone", Kind: "name"}},
+        Views:         []sdk.ProviderViewDecl{{Name: "served", Description: "Routes the acme servers announce.", Argument: "none"}},
+        Families:      []string{"ipv4/unicast", "ipv6/unicast"},
+        Redirect:      []sdk.RedirectEntryDecl{{Key: "zone", Why: "a zone is selected by its name"}},
+    }},
+})
+</code></pre>
+<p><code>show rib as112 | limit zone example | served</code> and <code>show rib | limit protocol as112 | limit zone example | served</code> are the same line. After the operator's
+profile allows it, ze forwards the line to <code>request acme rib</code>, and the
+handler receives in <code>pipe</code>, in typed order, the operations the command and the
+provider declare, without the <code>limit protocol as112</code> stage that selected the
+provider:</p>
+<pre><code class="language-go">p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command != "request acme rib" {
+        return "", nil, fmt.Errorf("acme does not serve %q", command)
+    }
+    // pipe holds {limit [zone example]} then {served}.
+    return "done", acmeRoutes(pipe), nil
+})
+</code></pre>
+<p>Answer in the data format of the command the provider answers, so ze runs the
+other operations of the line over the answer as it does over the command's own
+answer. A line that selects no protocol, or another one, runs the command's
+own handler, and so does a line that selects <code>as112</code> while the plugin is
+stopped: ze removes its providers with its other declarations.</p>
+<p>An operator who types <code>request acme rib</code> is refused, with the line that
+selects the provider as the fix (<code>show rib | limit protocol as112</code>). Another
+plugin's dispatch of the hidden command still reaches it. The operator's
+profile judges the line as read, with the <code>limit protocol</code> stage first among
+the <code>limit</code> stages, so an entry that matches <code>show rib | limit protocol as112</code> governs every spelling of it, and the hidden command needs no entry of
+its own.</p>
+<p>Stage 1 refuses the provider (the <code>protocol-providers</code> check) when it fails
+<code>command.ValidateProtocolProvider</code>, and also when it declares more than 16
+providers in one message, or more than 16 keys, 32 views, 16 families or 16
+redirect entries on one provider; a view whose argument is not one a pipe
+operation states, or whose description is not one line of at most 256 bytes;
+a redirect <code>Why</code> that is empty, longer than 512 bytes or holds a control
+character; a protocol, key kind or redirect kind this build does not
+register; a redirect key that is neither one of the command's <code>limit</code> keys
+nor one of the provider's; a family neither registered nor declared in the
+same message's <code>Families</code>; and a hidden command the message does not declare,
+or whose node in the plugin's own modules is missing or not hidden. When ze
+registers the provider, it refuses what the registry already holds: a second
+provider of one command and protocol, a command not open to providers, and a
+name the command already holds. <code>docs/architecture/api/process-protocol.md</code>,
+"Protocol Provider Declaration (Stage 1)", gives the wire form.</p>
+<h2 id="answering-for-one-network-instance">Answering for One Network Instance</h2>
+<p>An operator asks for the answer of one
+<a href="../../../guides/network-instances/">network instance</a> with <code>network instance &lt;name&gt;</code>
+after the first word of a command. <code>show network instance red acme-monitor routes</code>
+is your command <code>show acme-monitor routes</code> for the instance <code>red</code>. Ze takes these
+words out of the line, so your <code>-cmd</code> module declares no second path.</p>
+<p>Ze refuses that line until your command declares that it answers in an instance. Set
+<code>Instance</code> on its declaration, and register <code>OnExecuteInstanceCommand</code> in place of
+<code>OnExecuteCommand</code>:</p>
+<pre><code class="language-go">p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command != "show acme-monitor routes" {
+        return "", nil, fmt.Errorf("acme-monitor does not serve %q", command)
+    }
+    if instance.Name == "" {
+        return "done", allRoutes(), nil // the bare command
+    }
+    return "done", routesOfTable(instance.TableID), nil
+})
+</code></pre>
+<pre><code class="language-go">Commands: []sdk.CommandDecl{
+    {Name: "show acme-monitor routes", Instance: true},
+},
+</code></pre>
+<p><code>sdk.CommandInstance</code> holds the name and the number of the route table, so your plugin
+needs no list of the instances. It is the zero value for the bare command. The instance
+<code>default</code> can be named too, and arrives as any other.</p>
+<ul>
+<li><strong>Answer a named instance with the data of that instance alone.</strong> Where you cannot,
+return an error, and never the answer of the bare command.</li>
+<li>Ze refuses a name that no instance has before your handler runs.</li>
+<li>A plugin that declares <code>Instance</code> and keeps <code>OnExecuteCommand</code> answers each named
+instance with an error: the SDK refuses the request before your handler.</li>
+<li>The completion request of a <code>Completable</code> command names the instance in the same way.</li>
+<li>For a protocol provider, declare <code>Instance</code> on the hidden command. The shared command
+must declare it too.</li>
+<li>Ze refuses the declaration on an interactive command at Stage 1 and names the command.
+The <code>sdk.InteractiveRequest</code> your handler gets has no instance, so the session would be
+that of the bare command.</li>
+</ul>
+<p>In another language, send <code>"instance":true</code> in the entry of the command, and read
+<code>instance</code> and <code>instance-table</code> in the request.</p>
+<p>The operator's profile is compared with the bare command, <code>show acme-monitor routes</code>. A
+<code>deny</code> entry for the full line can then refuse one instance
+(<a href="../../../guides/authorization/#commands-for-one-network-instance">Commands for one network instance</a>).
+A line you send with <code>DispatchCommand</code> can name an instance too, and the message your
+plugin must be allowed to send is that of the bare command.</p>
+<!-- test: pkg/plugin/sdk/sdk_execute_instance_test.go TestExecuteCommandInstanceReachesOnlyAHandlerThatTakesOne -->
+<h2 id="complex-responses">Complex Responses</h2>
+<p>Return structured JSON data for API consumers:</p>
+<pre><code class="language-go">p.OnExecuteCommand(func(serial, command string, args []string, peer string, pipe []sdk.PipeOperation) (string, any, error) {
+    if command == "monitor metrics" {
+        data := struct {
+            Checks    int     `json:"checks"`
+            Failures  int     `json:"failures"`
+            LatencyMs float64 `json:"latency-ms"`
+            LastCheck string  `json:"last-check"`
+        }{
+            Checks:    state.checks,
+            Failures:  state.failures,
+            LatencyMs: state.latency,
+            LastCheck: state.lastCheck.Format(time.RFC3339),
+        }
+        return "done", data, nil
+    }
+    return "error", map[string]string{"error": "unknown command"}, nil
+})
+</code></pre>
+<p>Note: JSON keys use kebab-case per ze conventions (<code>"latency-ms"</code>, not <code>"latency_ms"</code>).</p>
+<h2 id="dispatching-commands-to-other-plugins">Dispatching Commands to Other Plugins</h2>
+<p>Plugins can invoke commands on other plugins through the engine's command dispatcher:</p>
+<pre><code class="language-go">p.OnStarted(func(ctx context.Context) error {
+    status, data, err := p.DispatchCommand(ctx, "rib show-in ipv4/unicast")
+    if err != nil {
+        return err
+    }
+    fmt.Printf("rib response: status=%s data=%s\n", status, data)
+    return nil
+})
+</code></pre>
+<p>The engine routes the command by longest-match registry lookup and returns the full <code>{status, data}</code> response from the target handler.</p>
+<p>Use <code>DispatchCommandResult</code> or <code>DispatchCommandArgsResult</code> to retain warning
+lines and the optional original <code>RecordAnswer</code> counts. A partial or failed
+record answer returns a Go error and keeps its completed data and refused
+records in <code>result.Data</code>. Check that data even when the command failed. Counts
+come from the original terminator, rather than from the document's keys.</p>
+<h2 id="help-text">Help Text</h2>
+<p>Write <code>ze:help</code> on each command and each container your module adds on
+the path to it. Keep the summary to one line of at most 256 bytes with no
+control characters. Use <code>description</code> for the explanation, up to 4096 bytes.
+A newline is the only control character allowed in the explanation.
+Stage 1 names the module and node if a required summary is missing or blank.</p>
+<p>Give each argument leaf its own summary and explanation. Ze derives the
+usage line from the leaves and prints it in the <code>fix:</code> for an invalid
+invocation. The session menu, <code>system command help</code>, MCP, REST and gRPC
+read the command's help from the same node. To hide a command from discovery,
+set <code>ze:hidden true</code> on it or on a parent to hide the whole branch.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

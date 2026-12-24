@@ -823,6 +823,14 @@
       "gated": true
     },
     {
+      "stem": "rfc4632",
+      "file": "data/rfc/rfc4632.json",
+      "title": "Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan",
+      "walked": true,
+      "enrolment": "enrolled",
+      "gated": true
+    },
+    {
       "stem": "rfc4638",
       "file": "data/rfc/rfc4638.json",
       "title": "Accommodating a Maximum Transit Unit/Maximum Receive Unit (MTU/MRU) Greater Than 1492 in the Point-to-Point Protocol over Ethernet (PPPoE)",
@@ -1803,7 +1811,7 @@
       "file": "data/rfc/rfc8538.json",
       "title": "Notification Message Support for BGP Graceful Restart",
       "walked": false,
-      "enrolment": "blocked",
+      "enrolment": "backlog",
       "gated": false
     },
     {

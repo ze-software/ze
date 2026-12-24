@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Performance Comparison - Ze</title>
+        <meta name="description" content="Ze documentation: performance.md" />
+        <meta property="og:title" content="Performance Comparison - Ze" />
+        <meta property="og:description" content="Ze documentation: performance.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Performance Comparison - Ze" />
+        <meta name="twitter:description" content="Ze documentation: performance.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/performance/bgp/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/performance/bgp/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-observe">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Performance</span>
+    <h1 id="performance-comparison">Performance Comparison</h1>
+    <p><strong>Last reviewed 21 December 2026.</strong> The latest measurements here are from
+22 November 2026. Each result describes a configuration on one host. The
+routers performed different work. These measurements cannot establish
+relative implementation speed, language overhead or capacity at scale.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#methodology">Methodology</a></li>
+<li><a href="#environment">Environment</a></li>
+<li><a href="#dut-setup">DUT Setup</a>
+<ol>
+<li><a href="#route-path-variant-fib-dummy">Route-path variant (fib dummy)</a></li>
+</ol></li>
+<li><a href="#results">Results</a>
+<ol>
+<li><a href="#ipv4unicast-2026-11-22-8-gb-vm-commit-6803c60c8a-live-forwarding">ipv4/unicast (2026-11-22, 8 GB VM, commit 6803c60c8a, live-forwarding)</a></li>
+<li><a href="#ipv4unicast-2026-06-05-4-gb-vm">ipv4/unicast (2026-06-05, 4 GB VM)</a></li>
+<li><a href="#ipv4unicast-2026-06-05-4-gb-vm-pre-fixes">ipv4/unicast (2026-06-05, 4 GB VM, pre-fixes)</a></li>
+<li><a href="#ipv4unicast-2026-05-24-post-optimization">ipv4/unicast (2026-05-24, post-optimization)</a></li>
+<li><a href="#ipv4unicast-2026-04-22-initial">ipv4/unicast (2026-04-22, initial)</a></li>
+</ol></li>
+<li><a href="#reading-the-results">Reading the Results</a></li>
+<li><a href="#reproducing">Reproducing</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="methodology">Methodology</h2>
+<p>Ze-perf establishes two BGP sessions with a device under test (DUT): a sender
+and a receiver. The sender injects routes and records when each was sent. The
+receiver parses incoming UPDATEs and records when each prefix arrived.
+Propagation latency = time received minus time sent, matched by prefix.</p>
+<p>Each benchmark runs multiple iterations. Results show the <strong>median</strong> across
+iterations with standard deviation. Outlier iterations (beyond 2 stddev from
+median convergence time) are automatically discarded.</p>
+<p>Comparisons require every raw input row to have zero routes lost and a recorded
+convergence measurement before selecting the latest sample or writing output.
+Missing or null convergence is not zero; an explicitly measured zero is valid.
+An older lossy sample cannot be hidden by a newer clean one. This publication
+rule does not retrospectively establish the provenance of historical figures.</p>
+<h2 id="environment">Environment</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Platform</td>
+<td>darwin/arm64</td>
+</tr>
+<tr>
+<td>Virtualization</td>
+<td>Docker (Colima VM, 8 GB RAM / 4 vCPU)</td>
+</tr>
+<tr>
+<td>Date</td>
+<td>2026-11-22</td>
+</tr>
+<tr>
+<td>Commit</td>
+<td><code>6803c60c8a</code></td>
+</tr>
+<tr>
+<td>Pass</td>
+<td><code>live-forwarding</code></td>
+</tr>
+<tr>
+<td>Routes</td>
+<td>100,000</td>
+</tr>
+<tr>
+<td>Seed</td>
+<td>42</td>
+</tr>
+<tr>
+<td>Iterations</td>
+<td>3 measured, 1 warmup</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dut-setup">DUT Setup</h2>
+<p>The November run used Docker on a development laptop. Two peers sent and
+received IPv4 routes through each router in turn. The sender used AS 65001,
+the receiver AS 65002 and the router AS 65000.</p>
+<p>The links show the configurations and build inputs at commit <code>6803c60c8a</code>.
+The results do not record the identity of every running binary. These
+versions describe the build recipes available then.</p>
+<table>
+<thead>
+<tr>
+<th>Router and configuration</th>
+<th>Build input</th>
+<th>Work on the measured path</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/ze.conf" target="_blank" rel="noopener">Ze</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.ze" target="_blank" rel="noopener">6803c60c8a</a></td>
+<td>Route-server fast path with <code>bgp-rs</code>, bypassing the system RIB and FIB</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/bird.conf" target="_blank" rel="noopener">BIRD</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.bird" target="_blank" rel="noopener">3.4.0</a></td>
+<td>Ordinary eBGP with import and export allowed</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/frr.conf" target="_blank" rel="noopener">FRR</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/internal/le/interoplab/discover.go#L25" target="_blank" rel="noopener">10.7.1</a></td>
+<td>Ordinary eBGP with permit route maps</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/gobgp.toml" target="_blank" rel="noopener">GoBGP</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.gobgp" target="_blank" rel="noopener">4.11.0 with Ze's export reload patch</a></td>
+<td>Passive peers with default policy</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/rustybgp.toml" target="_blank" rel="noopener">RustyBGP</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.rustybgp" target="_blank" rel="noopener">0.2.0</a></td>
+<td>Passive peers with default policy</td>
+</tr>
+<tr>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/perf/configs/openbgpd.conf" target="_blank" rel="noopener">OpenBGPD</a></td>
+<td><a href="https://github.com/ze-software/ze/blob/6803c60c8a/test/interop/Dockerfile.openbgpd" target="_blank" rel="noopener">9.3</a></td>
+<td>Passive peers with inbound and outbound announcements allowed</td>
+</tr>
+</tbody>
+</table>
+<p>The same sender and receiver do not imply equivalent path selection or
+forwarding work. The run did not identify the bottleneck. The historical
+tables below predate these configurations and have less complete provenance.</p>
+<h3 id="route-path-variant-fib-dummy">Route-path variant (<code>fib dummy</code>)</h3>
+<p>The stock Ze DUT runs the route-server path (<code>bgp-rs</code> and <code>bgp-adj-rib-in</code>).
+Its routes do not pass through the protocol RIB, the system RIB, or a FIB writer.
+To exercise the full control-plane route path without kernel FIB programming, select the route-path overlay:</p>
+<pre><code class="language-bash">PERF_CONFIGS_DIR=test/perf/configs-route-path ./le perf run dut ze
+</code></pre>
+<p>The overlay runs <code>bgp-rib</code>, <code>rib</code> (pulled in by <code>fib { dummy { } }</code>), a covering static route for the sender's next hop, and <code>fib-dummy</code>.
+Neither peer sets <code>rs-client true</code>, so <code>bgp-rib</code> owns best-path selection and dissemination.
+Around each pass (<code>live-forwarding</code> and <code>rib-propagation</code>), the perf runner reads <code>show fib dummy | counters | json</code> before and after the pass.
+It fails the pass as incomplete unless <code>routes-held</code> returns to its pre-pass value and both <code>installs</code> and <code>removals</code> rise by <code>routes * (1 + repeat)</code>.</p>
+<p>Each result JSON records its configuration directory in <code>config-dir</code>.
+Both <code>./le perf record history</code> and <code>./le perf record evidence</code> refuse any overlay result.
+Committed route-server history in <code>test/perf/history/</code> never receives a route-path figure.
+Record throughput figures only from a known host (the owner's Mac).
+Running the variant elsewhere verifies that the route path reaches the writer.</p>
+<h2 id="results">Results</h2>
+<h3 id="ipv4unicast-2026-11-22-8-gb-vm-commit-6803c60c8a-live-forwarding">ipv4/unicast (2026-11-22, 8 GB VM, commit <code>6803c60c8a</code>, <code>live-forwarding</code>)</h3>
+<p>All six configurations delivered 100,000 of 100,000 routes in each of
+three retained live iterations. Median convergence was 103 ms for Ze's
+route server and 101 ms for BIRD's ordinary eBGP configuration. Each had a
+standard deviation of 3 ms. The 2 ms difference is inconclusive.</p>
+<p><strong>Separate failed pass.</strong> Ze delivered 0 of 100,000 routes in
+<code>rib-propagation</code>. The table covers only <code>live-forwarding</code>. The VM ran
+out of memory building rustbgpd. The freeRtr checkout was unavailable.
+Neither build failure measures routing performance.</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Convergence</th>
+<th>+/-</th>
+<th>Throughput (r/s)</th>
+<th>+/-</th>
+<th>p99</th>
+<th>+/-</th>
+<th>Withdrawal</th>
+<th>+/-</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bird</td>
+<td>101ms</td>
+<td>3ms</td>
+<td>990,099</td>
+<td>29,408</td>
+<td>67ms</td>
+<td>2ms</td>
+<td>545ms</td>
+<td>1ms</td>
+</tr>
+<tr>
+<td>ze</td>
+<td>103ms</td>
+<td>3ms</td>
+<td>970,873</td>
+<td>28,277</td>
+<td>63ms</td>
+<td>2ms</td>
+<td>592ms</td>
+<td>1ms</td>
+</tr>
+<tr>
+<td>rustybgp</td>
+<td>129ms</td>
+<td>5ms</td>
+<td>775,193</td>
+<td>30,046</td>
+<td>106ms</td>
+<td>3ms</td>
+<td>571ms</td>
+<td>0ms</td>
+</tr>
+<tr>
+<td>gobgp</td>
+<td>635ms</td>
+<td>8ms</td>
+<td>157,480</td>
+<td>1,984</td>
+<td>599ms</td>
+<td>9ms</td>
+<td>1,146ms</td>
+<td>31ms</td>
+</tr>
+<tr>
+<td>openbgpd</td>
+<td>645ms</td>
+<td>46ms</td>
+<td>155,038</td>
+<td>11,056</td>
+<td>616ms</td>
+<td>46ms</td>
+<td>1,037ms</td>
+<td>21ms</td>
+</tr>
+<tr>
+<td>frr</td>
+<td>847ms</td>
+<td>12ms</td>
+<td>118,063</td>
+<td>1,672</td>
+<td>826ms</td>
+<td>12ms</td>
+<td>663ms</td>
+<td>2ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ipv4unicast-2026-06-05-4-gb-vm">ipv4/unicast (2026-06-05, 4 GB VM)</h3>
+<p>Fixed RPKI validation gate (was adding 30s pending delay without cache servers)
+and throughput stddev (now derived from convergence via error propagation).</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Convergence</th>
+<th>+/-</th>
+<th>Throughput (r/s)</th>
+<th>+/-</th>
+<th>p99</th>
+<th>+/-</th>
+<th>Withdrawal</th>
+<th>+/-</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ze</td>
+<td>62ms</td>
+<td>10ms</td>
+<td>1,612,903</td>
+<td>260,145</td>
+<td>43ms</td>
+<td>13ms</td>
+<td>596ms</td>
+<td>15ms</td>
+</tr>
+<tr>
+<td>bird</td>
+<td>65ms</td>
+<td>0ms</td>
+<td>1,538,461</td>
+<td>0</td>
+<td>28ms</td>
+<td>3ms</td>
+<td>518ms</td>
+<td>0ms</td>
+</tr>
+<tr>
+<td>rustybgp</td>
+<td>327ms</td>
+<td>17ms</td>
+<td>305,810</td>
+<td>15,898</td>
+<td>266ms</td>
+<td>2ms</td>
+<td>683ms</td>
+<td>18ms</td>
+</tr>
+<tr>
+<td>frr</td>
+<td>595ms</td>
+<td>11ms</td>
+<td>168,067</td>
+<td>3,107</td>
+<td>568ms</td>
+<td>11ms</td>
+<td>637ms</td>
+<td>12ms</td>
+</tr>
+<tr>
+<td>gobgp</td>
+<td>1,198ms</td>
+<td>20ms</td>
+<td>83,472</td>
+<td>1,393</td>
+<td>1,145ms</td>
+<td>22ms</td>
+<td>1,319ms</td>
+<td>7ms</td>
+</tr>
+<tr>
+<td>freertr</td>
+<td>2,218ms</td>
+<td>56ms</td>
+<td>45,085</td>
+<td>1,138</td>
+<td>2,209ms</td>
+<td>57ms</td>
+<td>1,145ms</td>
+<td>4,609ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ipv4unicast-2026-06-05-4-gb-vm-pre-fixes">ipv4/unicast (2026-06-05, 4 GB VM, pre-fixes)</h3>
+<p>Throughput stddev inflated by reciprocal transform (raw per-iteration stddev).
+Ze penalized by RPKI validation gate enabling without cache servers (30s fail-open).</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Convergence</th>
+<th>+/-</th>
+<th>Throughput (r/s)</th>
+<th>+/-</th>
+<th>p99</th>
+<th>+/-</th>
+<th>Withdrawal</th>
+<th>+/-</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bird</td>
+<td>29ms</td>
+<td>0ms</td>
+<td>3,448,275</td>
+<td>97,221</td>
+<td>35ms</td>
+<td>0ms</td>
+<td>513ms</td>
+<td>0ms</td>
+</tr>
+<tr>
+<td>ze</td>
+<td>53ms</td>
+<td>18ms</td>
+<td>1,886,792</td>
+<td>939,982</td>
+<td>57ms</td>
+<td>16ms</td>
+<td>571ms</td>
+<td>22ms</td>
+</tr>
+<tr>
+<td>frr</td>
+<td>548ms</td>
+<td>7ms</td>
+<td>182,481</td>
+<td>2,414</td>
+<td>549ms</td>
+<td>6ms</td>
+<td>633ms</td>
+<td>5ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ipv4unicast-2026-05-24-post-optimization">ipv4/unicast (2026-05-24, post-optimization)</h3>
+<p>After pool dedup, buffer-first encoding, and forwarding fast-path work. Only
+the Ze and BIRD rows were measured on 24 May. The other six rows are the
+22 April measurements, repeated for reference, so this table does not compare
+routers measured in one run. The raw result files behind the tables on this
+page are not published.</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Convergence</th>
+<th>+/-</th>
+<th>Throughput (r/s)</th>
+<th>+/-</th>
+<th>p99</th>
+<th>+/-</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bird</td>
+<td>44ms</td>
+<td>1ms</td>
+<td>2,272,727</td>
+<td>62,858</td>
+<td>28ms</td>
+<td>5ms</td>
+</tr>
+<tr>
+<td>ze</td>
+<td>71ms</td>
+<td>2ms</td>
+<td>1,408,450</td>
+<td>44,964</td>
+<td>54ms</td>
+<td>4ms</td>
+</tr>
+<tr>
+<td>rustbgpd</td>
+<td>179ms</td>
+<td>5ms</td>
+<td>558,659</td>
+<td>15,247</td>
+<td>151ms</td>
+<td>12ms</td>
+</tr>
+<tr>
+<td>rustybgp</td>
+<td>252ms</td>
+<td>14ms</td>
+<td>396,825</td>
+<td>20,283</td>
+<td>233ms</td>
+<td>13ms</td>
+</tr>
+<tr>
+<td>openbgpd</td>
+<td>472ms</td>
+<td>0ms</td>
+<td>211,864</td>
+<td>0</td>
+<td>461ms</td>
+<td>0ms</td>
+</tr>
+<tr>
+<td>frr</td>
+<td>537ms</td>
+<td>10ms</td>
+<td>186,219</td>
+<td>3,764</td>
+<td>532ms</td>
+<td>10ms</td>
+</tr>
+<tr>
+<td>gobgp</td>
+<td>1,147ms</td>
+<td>13ms</td>
+<td>87,183</td>
+<td>1,031</td>
+<td>1,118ms</td>
+<td>14ms</td>
+</tr>
+<tr>
+<td>freertr</td>
+<td>2,294ms</td>
+<td>146ms</td>
+<td>43,591</td>
+<td>7,872</td>
+<td>1,992ms</td>
+<td>619ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ipv4unicast-2026-04-22-initial">ipv4/unicast (2026-04-22, initial)</h3>
+<p>First benchmark run, before any optimization work.</p>
+<table>
+<thead>
+<tr>
+<th>DUT</th>
+<th>Convergence</th>
+<th>+/-</th>
+<th>Throughput (r/s)</th>
+<th>+/-</th>
+<th>p99</th>
+<th>+/-</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bird</td>
+<td>50ms</td>
+<td>0ms</td>
+<td>2,000,000</td>
+<td>32,675</td>
+<td>26ms</td>
+<td>0ms</td>
+</tr>
+<tr>
+<td>ze</td>
+<td>91ms</td>
+<td>27ms</td>
+<td>1,098,901</td>
+<td>461,693</td>
+<td>81ms</td>
+<td>27ms</td>
+</tr>
+<tr>
+<td>rustbgpd</td>
+<td>179ms</td>
+<td>5ms</td>
+<td>558,659</td>
+<td>15,247</td>
+<td>151ms</td>
+<td>12ms</td>
+</tr>
+<tr>
+<td>rustybgp</td>
+<td>252ms</td>
+<td>14ms</td>
+<td>396,825</td>
+<td>20,283</td>
+<td>233ms</td>
+<td>13ms</td>
+</tr>
+<tr>
+<td>frr</td>
+<td>537ms</td>
+<td>10ms</td>
+<td>186,219</td>
+<td>3,764</td>
+<td>532ms</td>
+<td>10ms</td>
+</tr>
+<tr>
+<td>gobgp</td>
+<td>1,147ms</td>
+<td>13ms</td>
+<td>87,183</td>
+<td>1,031</td>
+<td>1,118ms</td>
+<td>14ms</td>
+</tr>
+<tr>
+<td>freertr</td>
+<td>2,294ms</td>
+<td>146ms</td>
+<td>43,591</td>
+<td>7,872</td>
+<td>1,992ms</td>
+<td>619ms</td>
+</tr>
+</tbody>
+</table>
+<h2 id="reading-the-results">Reading the Results</h2>
+<p><strong>Convergence</strong> is the time from the first UPDATE sent to the last UPDATE
+received. Lower is better. This is the primary metric: the time until all routes
+are propagated.</p>
+<p><strong>Throughput</strong> is routes received per second, averaged over the convergence
+window. Higher is better. Zero means all routes arrived in a single burst
+(sub-second convergence with coalesced TCP delivery).</p>
+<p><strong>p50/p99</strong> are per-route latency percentiles. p50 is the median route's
+latency; p99 is the slowest 1%. The gap between p50 and p99 shows how
+consistent the DUT's forwarding is.</p>
+<p><strong>+/-</strong> columns show standard deviation across iterations. Small stddev means
+consistent performance; large stddev means the measurement is noisy.</p>
+<p><strong>Withdrawal</strong> is the time from sending route withdrawals to the receiver
+going idle. Lower is better. Measures how fast the DUT propagates route
+removals.</p>
+<p><strong>Lost</strong> must be zero for a comparison. Any lost routes mean the DUT failed to
+forward some prefixes, so its convergence cannot be ranked. Raw result JSON and
+NDJSON retain the loss for diagnosis; comparison and trend renderers refuse it.</p>
+<h2 id="reproducing">Reproducing</h2>
+<p>To collect a new sample and compare its result files, use the same pass,
+route count and address family for each router. Record the image digests
+and configuration alongside the results.</p>
+<pre><code class="language-bash">./le perf run dut "ze bird"
+./le perf compare test/perf/results/*.json
+</code></pre>
+<p>Requires Docker (Colima on macOS). See <a href="../../guides/benchmarking/">Benchmarking Guide</a>
+for details on environment variables (<code>DUT_ROUTES</code>, <code>DUT_REPEAT</code>, <code>PPROF</code>, etc.).</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

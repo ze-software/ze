@@ -1,0 +1,1453 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Migrating a Home CPE from VyOS - Ze</title>
+        <meta name="description" content="Ze documentation: guide/migrating-from-vyos.md" />
+        <meta property="og:title" content="Migrating a Home CPE from VyOS - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/migrating-from-vyos.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Migrating a Home CPE from VyOS - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/migrating-from-vyos.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/migrating-from-vyos/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/migrating-from-vyos/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-operate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="migrating-a-home-cpe-from-vyos">Migrating a Home CPE from VyOS</h1>
+    <p>This page is the procedure a model (Claude Opus 5.5) follows to convert a VyOS
+home-CPE configuration to Ze, and the page a person reads to review the result.
+No converter program exists. The model reads a redacted VyOS configuration,
+writes a Ze configuration with placeholders for the secrets, and writes a
+conversion record that maps every VyOS line. The owner fills the secrets on the
+router.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#where-the-vyos-side-was-read">Where the VyOS side was read</a></li>
+<li><a href="#how-the-model-is-fed">How the model is fed</a>
+<ol>
+<li><a href="#secret-paths">Secret paths</a></li>
+</ol></li>
+<li><a href="#the-mapping">The mapping</a>
+<ol>
+<li><a href="#interfaces-and-routes">Interfaces and routes</a></li>
+<li><a href="#firewall-and-nat">Firewall and NAT</a>
+<ol>
+<li><a href="#interface-names-in-firewall-rules">Interface names in firewall rules</a></li>
+</ol></li>
+<li><a href="#services-and-vpn">Services and VPN</a>
+<ol>
+<li><a href="#dns-forwarding-structure">DNS forwarding structure</a></li>
+</ol></li>
+<li><a href="#high-availability-vrrp">High availability (VRRP)</a></li>
+<li><a href="#system">System</a></li>
+</ol></li>
+<li><a href="#dropped-constructs">Dropped constructs</a></li>
+<li><a href="#the-conversion-record">The conversion record</a></li>
+<li><a href="#the-check">The check</a></li>
+<li><a href="#interim-rewrites">Interim rewrites</a></li>
+<li><a href="#worked-example">Worked example</a>
+<ol>
+<li><a href="#vyos-input-redacted">VyOS input (redacted)</a></li>
+<li><a href="#ze-output">Ze output</a></li>
+<li><a href="#conversion-record-excerpt">Conversion record (excerpt)</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<p>The page covers the constructs a home CPE on a PPPoE FTTP line uses: WAN, LAN,
+firewall, NAT, DHCPv4, DNS forwarding, WireGuard, an IKEv2 tunnel, VRRP
+interoperability notes, and system services. Other VyOS features (BGP, OSPF,
+...) are not mapped. A line that this page does not map goes to the record as
+dropped, with the reason "not mapped by the guide", and a reviewer decides what
+to do with it.</p>
+<h2 id="where-the-vyos-side-was-read">Where the VyOS side was read</h2>
+<p>Ze's YANG proves that a Ze form is accepted. It does not prove that the form
+does what the VyOS construct did. So the VyOS side of a row is read in VyOS's
+own source, not inferred from its CLI. The rows were read in vyos-1x, branch
+<code>rolling</code>, <code>git describe</code> <code>vyos/1.5dev0-5530-g611550d23</code> (commit of
+2026-09-01). The MSS and conntrack rows were first read at
+<code>vyos/1.5dev0-5851-gdb29bdc89</code>, and the files below did not change for them. The PPPoE
+<code>holdoff</code> and keepalive rows were read at <code>rolling</code> commit <code>d6902e6423ec</code>
+(2026-11-07), with pppd's <code>pppd/lcp.c</code> <code>LcpSendEchoRequest</code> from
+<code>ppp-project/ppp</code> <code>master</code> for the echo count. The <code>pd</code> <code>address</code> row read Debian
+<code>wide-dhcpv6</code> <code>debian/20080615-23</code>, the version vyos-build packages:
+<code>cftoken.l</code> reads a number in decimal, and its patch 0007 adds the <code>ifid</code> option.
+The router-advert row's <code>AdvDefaultLifetime</code> default is radvd's documented
+default; radvd's source was not read.</p>
+<table>
+<thead>
+<tr>
+<th>vyos-1x file</th>
+<th>Read for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python/vyos/firewall.py</code> <code>parse_rule</code></td>
+<td><code>protocol all</code>, <code>state</code>, groups, <code>inbound-interface</code> and <code>outbound-interface</code></td>
+</tr>
+<tr>
+<td><code>python/vyos/template.py</code> <code>nft_default_rule</code></td>
+<td><code>default-action</code>, <code>default-log</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>data/templates/firewall/nftables-defines.j2</code></span></span></td>
+<td>groups become nft sets with <code>flags interval</code></td>
+</tr>
+<tr>
+<td><code>python/vyos/ifconfig/interface.py</code> <code>set_tcp_ipv4_mss</code>, <code>set_tcp_ipv6_mss</code>; <code>data/vyos-firewall-init.conf</code> chain <code>VYOS_TCP_MSS</code></td>
+<td><code>adjust-mss</code></td>
+</tr>
+<tr>
+<td><code>src/conf_mode/system_conntrack.py</code> <code>module_map</code>. <span class="ev-src"><span class="ev-ref"><code>data/templates/conntrack/nftables-helpers.j2</code></span></span></td>
+<td><code>system conntrack modules</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>data/templates/ssh/sshd_config.j2</code></span></span></td>
+<td><code>service ssh listen-address</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>src/conf_mode/system_login.py</code></span></span></td>
+<td><code>encrypted-password</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>src/conf_mode/interfaces_pppoe.py</code></span><span class="ev-ref"><code>data/templates/pppoe/peer.j2</code></span></span></td>
+<td><code>no-default-route</code>; <code>holdoff</code> and the fixed <code>lcp-echo-interval</code> and <code>lcp-echo-failure</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>interface-definitions/interfaces_pppoe.xml.in</code></span></span></td>
+<td><code>holdoff</code> range and default</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>python/vyos/utils/strip_config.py</code></span><span class="ev-ref"><code>src/helpers/strip-private.py</code></span></span></td>
+<td>redaction</td>
+</tr>
+<tr>
+<td><code>data/templates/dhcp-client/ipv6.j2</code> <code>id-assoc pd</code>. <span class="ev-src"><span class="ev-ref"><code>interface-definitions/include/interface/dhcpv6-options.xml.i</code></span></span></td>
+<td><code>dhcpv6-options pd &lt;i&gt; interface</code> <code>sla-id</code> and <code>address</code></td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>data/templates/router-advert/radvd.conf.j2</code></span><span class="ev-ref"><code>interface-definitions/service_router-advert.xml.in</code></span></span></td>
+<td><code>service router-advert interface &lt;i&gt; prefix ::/64</code>, its lifetimes and <code>default-lifetime</code>; <code>name-server</code> (the RDNSS block)</td>
+</tr>
+<tr>
+<td><code>src/conf_mode/service_dns_forwarding.py</code> <code>apply</code></td>
+<td><code>service dns forwarding name-server</code>, <code>system</code> and <code>dhcp &lt;if&gt;</code>: the name-server tags and their order</td>
+</tr>
+<tr>
+<td><span class="ev-src"><span class="ev-ref"><code>src/etc/ppp/ip-up.d/98-vyos-pppoe-setup-nameservers</code></span></span></td>
+<td>the PPPoE peer DNS stored under the <code>dhcp-&lt;if&gt;</code> tag</td>
+</tr>
+<tr>
+<td><code>python/vyos/kea.py</code> (<code>name_server</code> to <code>domain-name-servers</code>)</td>
+<td><code>service dhcp-server ... option name-server</code></td>
+</tr>
+</tbody>
+</table>
+<p>A row whose VyOS producer is not in this table carries the class <code>not read</code>.
+Its Ze form is verified against the YANG, but nobody has compared the behavior
+at both producers yet.</p>
+<h2 id="how-the-model-is-fed">How the model is fed</h2>
+<ol>
+<li>The owner prints the VyOS configuration in <code>set</code> form:
+<code>show configuration commands</code> in VyOS operational mode.</li>
+<li>The owner replaces every value on a secret path (the table below) with a
+placeholder, on the VyOS router or on their own machine. The model never
+sees a password, a private key, a PSK or an API key.</li>
+<li>The model gets this page and the redacted file, and nothing else.</li>
+</ol>
+<p>Do not use VyOS's own redaction for step 2. The <code>| strip-private</code> pipe runs
+<code>src/helpers/strip-private.py</code>, which by default also replaces IP addresses,
+MAC addresses, user names, host names and DHCP names, so its output can not be
+converted. <code>show configuration --strip-private</code> runs
+<code>python/vyos/utils/strip_config.py</code>, whose <code>__secret_paths</code> list does not hold
+<code>interfaces pppoe ... authentication password</code> or
+<code>interfaces wireguard ... peer ... preshared-key</code>, so those reach the model. It
+also replaces the PKI certificates and the SSH public keys, which are public and
+which the conversion needs.</p>
+<h3 id="secret-paths">Secret paths</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS path</th>
+<th>Placeholder</th>
+<th>Ze leaf the model writes it into</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; authentication password</code></td>
+<td><code>&lt;&lt;SECRET:pppoe-&lt;n&gt;-password&gt;&gt;</code></td>
+<td><code>interface pppoe-client &lt;n&gt; authentication password</code></td>
+</tr>
+<tr>
+<td><code>interfaces wireguard &lt;n&gt; private-key</code></td>
+<td><code>&lt;&lt;SECRET:wg-&lt;n&gt;-private-key&gt;&gt;</code></td>
+<td><code>interface wireguard &lt;n&gt; private-key</code></td>
+</tr>
+<tr>
+<td><code>interfaces wireguard &lt;n&gt; peer &lt;p&gt; preshared-key</code></td>
+<td><code>&lt;&lt;SECRET:wg-&lt;n&gt;-&lt;p&gt;-psk&gt;&gt;</code></td>
+<td><code>interface wireguard &lt;n&gt; peer &lt;p&gt; preshared-key</code></td>
+</tr>
+<tr>
+<td><code>pki certificate &lt;n&gt; private key</code></td>
+<td><code>&lt;&lt;SECRET:pki-&lt;n&gt;-key&gt;&gt;</code></td>
+<td><code>pki certificate &lt;n&gt; private-key</code></td>
+</tr>
+<tr>
+<td><code>pki ca &lt;n&gt; private key</code></td>
+<td><code>&lt;&lt;SECRET:pki-ca-&lt;n&gt;-key&gt;&gt;</code></td>
+<td>none: a Ze <code>pki ca</code> entry holds no private key, so the line is dropped</td>
+</tr>
+<tr>
+<td><code>system login user &lt;n&gt; authentication encrypted-password</code></td>
+<td><code>&lt;&lt;SECRET:user-&lt;n&gt;-password&gt;&gt;</code></td>
+<td><code>system authentication user &lt;n&gt; plaintext-password</code></td>
+</tr>
+<tr>
+<td><code>vpn ipsec authentication psk &lt;n&gt; secret</code></td>
+<td><code>&lt;&lt;SECRET:psk-&lt;n&gt;&gt;&gt;</code></td>
+<td><code>vpn ipsec site-to-site peer &lt;p&gt; authentication pre-shared-secret</code></td>
+</tr>
+<tr>
+<td><code>service https api keys id &lt;n&gt; key</code></td>
+<td><code>&lt;&lt;SECRET:api-&lt;n&gt;-key&gt;&gt;</code></td>
+<td>none: the line is dropped (see the dropped list)</td>
+</tr>
+</tbody>
+</table>
+<p>The placeholder form is <code>&lt;&lt;SECRET:&lt;name&gt;&gt;&gt;</code>, where the name says which secret
+it is. The model copies each placeholder unchanged into the Ze leaf. It never
+invents a value for a secret, and it never writes a placeholder anywhere else.</p>
+<p>A VyOS password hash is sha512-crypt, and Ze's <code>password</code> leaf takes only a
+bcrypt hash. The model therefore writes the user's placeholder into
+<code>plaintext-password</code>. On the router, the owner types the password there, and
+the commit hashes it with bcrypt into <code>password</code> and removes the plaintext
+leaf.</p>
+<p>A placeholder is a valid string in most leaves (<code>plaintext-password</code>, the PPPoE
+<code>password</code>, a PSK), so the schema does not catch one left unfilled. Before Ze
+loads the file on the router, <code>grep -n '&lt;&lt;SECRET:' &lt;file&gt;</code> must print nothing.</p>
+<h2 id="the-mapping">The mapping</h2>
+<p>Ze's tree has a different shape from VyOS's, so the guide maps by construct,
+not by line. Each row gives the Ze form, the rewrite the conversion makes, and
+the class of the rewrite.</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>equivalent</td>
+<td>the Ze form does what the VyOS producer does, read at both producers</td>
+</tr>
+<tr>
+<td>conditional</td>
+<td>equivalent only while a stated condition holds; the row names the condition</td>
+</tr>
+<tr>
+<td>behavior change</td>
+<td>the Ze form differs in a way the operator sees; the row says what the operator loses or must do</td>
+</tr>
+<tr>
+<td>not read</td>
+<td>the Ze form is checked against the YANG, but the VyOS producer was not read</td>
+</tr>
+</tbody>
+</table>
+<h3 id="interfaces-and-routes">Interfaces and routes</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Ze form</th>
+<th>Rewrite or note</th>
+<th>Class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>interfaces ethernet &lt;n&gt; hw-id &lt;mac&gt;</code></td>
+<td><code>interface ethernet &lt;n&gt; mac match &lt;mac&gt;</code></td>
+<td>Ze never renames the kernel device: <code>mac match</code> maps the name <code>&lt;n&gt;</code> to the device that holds the MAC, and the device keeps its kernel name. A firewall, NAT or MSS rule that names <code>&lt;n&gt;</code> matches that device only while the kernel name is <code>&lt;n&gt;</code> (see "Interface names in firewall rules")</td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>interfaces ethernet &lt;n&gt; offload gro|gso|tso</code></td>
+<td><code>interface ethernet &lt;n&gt; offload gro|gso|tso true</code></td>
+<td>each VyOS presence leaf becomes a boolean set to <code>true</code>; an absent leaf keeps the OS default</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces bridge &lt;n&gt; member interface &lt;m&gt;</code></td>
+<td><code>interface bridge &lt;n&gt; member [ &lt;m&gt; ]</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces bonding &lt;n&gt; member interface &lt;m&gt;</code>, <code>mode</code>, <code>hash-policy</code>, <code>lacp-rate</code></td>
+<td><code>interface bond &lt;n&gt;</code> with <code>member [ &lt;m&gt; ]</code>, <code>mode</code>, <code>hash-policy</code>, and <code>lacp { rate &lt;slow|fast&gt;; }</code></td>
+<td>Ze supports <code>802.3ad</code> (default), <code>active-backup</code>, <code>balance-xor</code>, <code>broadcast</code>, and <code>balance-rr</code> on the Linux kernel backend. Set <code>primary</code>, <code>primary-reselect</code>, <code>fail-over-mac</code>, <code>min-links</code>, <code>miimon</code>, <code>up-delay</code>, <code>down-delay</code>, and <code>lacp { mode; system-priority; select }</code> directly under <code>interface bond &lt;n&gt;</code>. Kernel runtime QEMU tests and VPP bond support remain pending</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces &lt;kind&gt; &lt;n&gt; address &lt;a&gt;</code></td>
+<td><code>unit 0 ipv4 address [ &lt;a&gt; ]</code> or <code>unit 0 ipv6 address [ &lt;a&gt; ]</code> under the same interface</td>
+<td>one leaf-list per family</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; source-interface</code>, <code>authentication username</code>, <code>authentication password</code>, <code>mtu</code></td>
+<td><code>interface pppoe-client &lt;n&gt;</code> with <code>source-interface</code>, <code>authentication username</code>, <code>authentication password</code> (placeholder), <code>mtu</code></td>
+<td>keep the VyOS name: Ze creates the kernel device under the configured name</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; no-default-route</code></td>
+<td><code>interface pppoe-client &lt;n&gt; no-default-route</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; default-route-distance &lt;d&gt;</code></td>
+<td><code>interface pppoe-client &lt;n&gt; route-priority &lt;d&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; holdoff &lt;h&gt;</code></td>
+<td><code>interface pppoe-client &lt;n&gt; reconnect</code> with <code>delay-min &lt;h&gt;</code> and <code>delay-max &lt;h&gt;</code></td>
+<td>VyOS hands <code>holdoff</code> to pppd, which waits that fixed time before it redials; equal bounds give Ze the same fixed wait instead of its doubling one. VyOS defaults <code>holdoff</code> to 30, so a config without the leaf still waits 30 s: write <code>delay-min 30</code> and <code>delay-max 30</code> to keep that, or leave both out for Ze's 1 to 60 s doubling. VyOS takes 0 to 86400 and Ze 1 to 3600, so <code>holdoff 0</code> becomes 1 and a value above 3600 becomes 3600</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td>none: VyOS has no keepalive leaf; its pppd template fixes <code>lcp-echo-interval 20</code> and <code>lcp-echo-failure 3</code></td>
+<td><code>interface pppoe-client &lt;n&gt; keepalive</code> with <code>interval 20</code> and <code>failures 3</code></td>
+<td>pppd's manual page has it presume the peer dead when 3 requests get no valid reply, and <code>failures 3</code> counts the same number. Ze ends the session one interval after the third unanswered request, so a silent peer is dropped about 80 s after its last reply. Leaving both out gives Ze's default of 10 s and 3, about 40 s after the last reply</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; no-peer-dns</code></td>
+<td>an explicit <code>dns-source</code> on every consumer, each with <code>source received</code> and a <code>received-interface</code> that names the other learning interfaces and leaves <code>&lt;n&gt;</code> out: <code>system dns-source</code> for the router's own lookups, and the same leaf-list in each consumer's <code>dns-source</code></td>
+<td>Ze still asks for DNS servers in IPCP and records them, but no list the conversion writes selects <code>&lt;n&gt;</code>'s record, which is what VyOS's unstored peer DNS gives. Writing the list on every consumer matters: a consumer left on its built-in default takes every received record, <code>&lt;n&gt;</code>'s included</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; ipv6 address autoconf</code>, <code>dhcpv6-options pd &lt;i&gt; length &lt;l&gt;</code></td>
+<td><code>interface pppoe-client &lt;n&gt; ipv6</code> with <code>enabled true</code>, <code>autoconf true</code>, <code>accept-ra 2</code>, <code>forwarding true</code>, <code>dhcpv6 enabled true</code> and <code>dhcpv6 pd length &lt;l&gt;</code></td>
+<td>Ze negotiates IPv6CP beside IPCP and runs the DHCPv6 client on the session device; <code>accept-ra 2</code> keeps the Router Advertisement default route while the box forwards. The delegated prefix is published as a lease on <code>&lt;n&gt;</code>, and a LAN unit numbers itself from it with the next row</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces pppoe &lt;n&gt; dhcpv6-options pd &lt;i&gt; interface &lt;lan&gt; sla-id &lt;s&gt;</code>, <code>address &lt;a&gt;</code></td>
+<td><code>interface ethernet &lt;lan&gt; unit 0 ipv6 delegated-prefix &lt;n&gt;</code> with <code>subnet-id &lt;s&gt;</code> and <code>interface-identifier ::&lt;a, written in hex&gt;</code></td>
+<td>VyOS hands <code>address</code> to dhcp6c as <code>ifid</code>, which reads it as a decimal number, so <code>address 10</code> is the host part <code>::a</code>. <code>address 0</code> has no Ze form: Ze refuses the all-zero host part, so pick another. Without <code>address</code>, VyOS forms an EUI-64 host part and Ze uses <code>::1</code>. Without <code>sla-id</code>, VyOS numbers each LAN interface by its position in the <code>pd</code>'s interface list (0, 1, 2), counting those that set their own <code>sla-id</code>, and Ze needs that number written as <code>subnet-id</code>. Ze refuses a <code>subnet-id</code> the <code>pd length</code> cannot hold and two units sharing one. The address takes the lifetimes that remain of the delegation and goes when the lease ends. No interop run has yet shown a LAN host taking an address from it, so check on the router that the LAN device holds the /64 (<code>ip -6 addr show &lt;dev&gt;</code>, where <code>&lt;dev&gt;</code> is <code>&lt;lan&gt;</code> unless the LAN came from a <code>hw-id</code> row: see "Interface names in firewall rules")</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>service router-advert interface &lt;lan&gt; prefix ::/64</code> on a LAN numbered from the delegated prefix</td>
+<td><code>interface ethernet &lt;lan&gt; unit 0 ipv6</code> with <code>forwarding true</code> and <code>router-advertisement enabled true</code></td>
+<td>no <code>prefix</code> entry is written: Ze adds the unit's delegated /64 on its own. Three differences the LAN hosts see. VyOS advertises the prefix with fixed lifetimes (valid 2592000, preferred 14400, <code>DecrementLifetimes off</code>), and Ze bounds both by what remains of the delegation. Ze always adds a Route Information option for the whole delegated prefix, and VyOS sends none unless <code>route</code> is configured. Ze sends Router Lifetime 0 while no WAN holds a default route or the unit has no live prefix, and VyOS's radvd template writes no condition on it: <code>AdvDefaultLifetime</code> when <code>default-lifetime</code> is set, radvd's own default otherwise. The same interop condition as the <code>sla-id</code> row holds</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>service router-advert interface &lt;lan&gt; name-server &lt;a&gt;</code></td>
+<td><code>interface ethernet &lt;lan&gt; unit 0 ipv6 router-advertisement rdnss server &lt;a&gt;</code></td>
+<td>radvd's template writes the <code>name-server</code> entries in one RDNSS option; the unit's built-in <code>dns-source</code> list advertises a set <code>rdnss server</code> first</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>service router-advert interface &lt;lan&gt;</code> with no <code>name-server</code></td>
+<td><code>interface ethernet &lt;lan&gt; unit 0 ipv6 router-advertisement rdnss dns-source source configured</code></td>
+<td>radvd's template writes no RDNSS block without <code>name-server</code>. A Ze unit with no <code>rdnss server</code> and no written list advertises the IPv6 resolvers Ze learned; the written list keeps the option out, as VyOS does. Leave the list off to pass the learned resolvers on</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>protocols static route &lt;p&gt; interface &lt;n&gt; distance &lt;d&gt;</code></td>
+<td><code>static table default route &lt;p&gt;</code> with <code>distance &lt;d&gt;</code> and <code>next interface &lt;n&gt;</code></td>
+<td>a route through a <code>pppoe-client</code> waits for the session instead of failing</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>protocols static route &lt;p&gt; next-hop &lt;a&gt;</code></td>
+<td><code>static table default route &lt;p&gt; next hop &lt;a&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces wireguard &lt;n&gt; port</code>, <code>private-key</code></td>
+<td><code>interface wireguard &lt;n&gt; listen-port</code>, <code>private-key</code> (placeholder)</td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces wireguard &lt;n&gt; peer &lt;p&gt; public-key</code>, <code>preshared-key</code>, <code>allowed-ips</code>, <code>persistent-keepalive</code></td>
+<td><code>interface wireguard &lt;n&gt; peer &lt;p&gt;</code> with the same four leaves</td>
+<td><code>preshared-key</code> is a placeholder; <code>allowed-ips</code> is a bracket list accepting canonical prefixes, bare hosts, <code>@&lt;name&gt;</code> references to <code>policy address-group</code>, or lone <code>none</code> (host bits on a prefix and duplicate prefixes across peers of one interface are refused)</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces vti &lt;n&gt; address &lt;a&gt;</code></td>
+<td><code>interface xfrm &lt;n&gt;</code> with <code>if-id &lt;id&gt;</code> and <code>unit 0</code> addresses</td>
+<td>choose any <code>if-id</code> from 1 up, unique per xfrm interface</td>
+<td>not read</td>
+</tr>
+</tbody>
+</table>
+<h3 id="firewall-and-nat">Firewall and NAT</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Ze form</th>
+<th>Rewrite or note</th>
+<th>Class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>firewall ipv4 input filter</code></td>
+<td><code>firewall table &lt;t&gt; family ip</code>, <code>chain input type filter hook input priority 0</code></td>
+<td>one table per VyOS family; <code>ipv6</code> becomes <code>family ip6</code></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>firewall ipv4 forward filter</code>, <code>output filter</code></td>
+<td>the same, with <code>hook forward</code> or <code>hook output</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>rule &lt;N&gt;</code></td>
+<td><code>term rule-&lt;N&gt;</code>, written in rule-number order</td>
+<td>the term list is ordered by the user, and the order is the evaluation order</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>rule &lt;N&gt; action accept|drop|reject</code></td>
+<td><code>then accept</code>, <code>then drop</code>, <code>then reject</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>protocol ipv6-icmp</code></td>
+<td><code>protocol icmpv6</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>protocol all</code></td>
+<td>no <code>protocol</code> match</td>
+<td>VyOS writes no match for <code>all</code></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>protocol tcp_udp</code> (in firewall or NAT rules)</td>
+<td>two terms, one with <code>protocol tcp</code> and one with <code>protocol udp</code></td>
+<td>applies to both filter chains and NAT chains (<code>snat</code>, <code>dnat</code>, <code>masquerade</code>, <code>redirect</code>)</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>source address &lt;host-ip&gt;</code> or <code>destination address &lt;host-ip&gt;</code> (bare host IP without prefix length)</td>
+<td><code>source-address &lt;host-ip&gt;/32</code> (IPv4) or <code>&lt;host-ip&gt;/128</code> (IPv6)</td>
+<td>Ze accepts a bare host address on input and stores and presents it back as <code>/32</code> or <code>/128</code>; host bits on an explicit CIDR prefix such as <code>10.10.10.1/30</code> are still refused</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>state established</code>, <code>state related</code></td>
+<td><code>connection-state established,related</code></td>
+<td>one comma list</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>inbound-interface name &lt;i&gt;</code>, <code>outbound-interface name &lt;i&gt;</code></td>
+<td><code>input-interface &lt;i&gt;</code>, <code>output-interface &lt;i&gt;</code></td>
+<td>a PPPoE client is matched by its configured name, as VyOS does. An ethernet is matched only while its kernel name is the configured name</td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>firewall group interface-group &lt;g&gt; interface &lt;i&gt;</code></td>
+<td><code>policy interface-group &lt;g&gt; interface [ &lt;i&gt; ... ]</code>; the term writes <code>input-interface @&lt;g&gt;</code> or <code>output-interface @&lt;g&gt;</code></td>
+<td>defined once under <code>policy</code> and shared across tables; matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is <code>&lt;i&gt;</code></td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>firewall ipv6 ... rule &lt;N&gt; hop-limit eq &lt;M&gt;</code></td>
+<td><code>hop-limit &lt;M&gt;</code> in the term's <code>when</code> block (<code>ip6</code> or <code>inet</code> table)</td>
+<td>exact IPv6 hop-limit match (<code>0..255</code>), kernel backend only</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>default-action accept|drop</code></td>
+<td>chain <code>policy accept|drop</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>default-action reject</code></td>
+<td>a final term <code>then reject</code>, chain <code>policy drop</code></td>
+<td>Ze's <code>policy</code> is accept or drop only</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>default-log</code></td>
+<td>the final term of the chain carries <code>counter</code>, <code>log prefix "[&lt;family&gt;-&lt;chain&gt;-default-&lt;A&gt;]"</code> and the verdict of <code>default-action</code> (<code>drop</code>, <code>accept</code> or <code>reject</code>) in one <code>then</code> block</td>
+<td>VyOS writes this rule itself; <code>&lt;A&gt;</code> is the first letter of the action in upper case. The prefix differs: for the IPv4 input filter, VyOS writes <code>[ipv4-INP-filter-default-D]</code>, so change a log parser that matches the VyOS prefix. <code>log</code> does not decide the packet, so a term holding only <code>counter</code> and <code>log</code> lets it through to the chain policy, which never rejects</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>firewall group address-group &lt;g&gt; address &lt;a&gt;</code></td>
+<td><code>policy address-group &lt;g&gt; cidr [ &lt;a&gt; ... ]</code>; the term writes <code>@&lt;g&gt;</code></td>
+<td>defined once under <code>policy</code> and shared across tables; bare hosts normalize to <code>/32</code> or <code>/128</code>, and one group may hold both IPv4 and IPv6</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>address-group</code> holding a range <code>&lt;a&gt;-&lt;b&gt;</code></td>
+<td>one entry per host or minimal covering canonical CIDRs in <code>policy address-group &lt;g&gt; cidr [ ... ]</code></td>
+<td><code>cidr</code> accepts bare host addresses and canonical prefixes</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>firewall group network-group &lt;g&gt; network &lt;p&gt;</code></td>
+<td><code>policy address-group &lt;g&gt; cidr [ &lt;p&gt; ... ]</code>; the term writes <code>@&lt;g&gt;</code></td>
+<td>defined once under <code>policy</code>; the firewall builds per-table interval sets automatically (<code>pg4_&lt;g&gt;</code>, <code>pg6_&lt;g&gt;</code>), coalesces overlapping prefixes in the kernel, and warns once per group in <code>ze doctor</code> (<code>doctor-firewall-set-overlap</code>) with the exact <code>delete policy address-group &lt;g&gt; cidr ...</code> repair. Keep prefixes canonical (no host bits)</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>firewall group remote-group &lt;g&gt; url &lt;u&gt;</code></td>
+<td><code>policy address-group &lt;g&gt; url &lt;u&gt;</code>, <code>source-address &lt;ip | auto&gt;</code>; the term writes <code>@&lt;g&gt;</code></td>
+<td>fetched by the <code>address-group</code> plugin over HTTP or HTTPS with explicit <code>source-address</code> (<code>&lt;ip | auto&gt;</code>), <code>ETag</code>/<code>Last-Modified</code> conditional requests, 64 MiB decompressed body cap, and 500,000 raw prefixes per family bound; configure <code>refresh-interval</code> and <code>retry-interval</code> per group or under <code>system address-group</code>; firewall terms follow refreshes without a commit</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>firewall group domain-group &lt;g&gt; address &lt;d&gt;</code></td>
+<td><code>policy address-group &lt;g&gt; dns [ &lt;d&gt; ... ]</code>; the term writes <code>@&lt;g&gt;</code></td>
+<td>resolved through Ze's hub DNS resolver per name and family on each answer TTL (bounded by <code>ttl-floor</code>, default <code>60</code> s, ceiling 24 h, up to 64 addresses per name/family); stored across restarts; inspect with <code>show policy address-group &lt;g&gt;</code></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>firewall ... rule &lt;N&gt; source geoip country-code &lt;cc&gt;</code> / <code>destination geoip country-code &lt;cc&gt;</code> (with optional <code>inverse-match</code>)</td>
+<td><code>policy address-group &lt;g&gt; country [ &lt;CC&gt; ... ]</code> (with <code>invert yes</code> for <code>inverse-match</code>), and the term writes <code>source-address @&lt;g&gt;</code> or <code>destination-address @&lt;g&gt;</code></td>
+<td>Ze reads the five free RIR delegated-extended statistics files (registration holder country, not a DB-IP or MaxMind physical geolocation database) and refreshes them under <code>system address-group country-refresh-interval</code> (default <code>86400</code> s) with optional mirrors or local files under <code>system rir delegation-source</code>. Country codes must be uppercase assigned ISO 3166-1 alpha-2 codes (<code>GB</code> instead of <code>UK</code>, while <code>EU</code>, <code>AP</code>, and <code>UK</code> are refused in config). <code>invert yes</code> complements each represented family at the nftables interval level</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>firewall group port-group &lt;g&gt; port &lt;x&gt;</code></td>
+<td><code>policy port-group &lt;g&gt; port [ &lt;x&gt; ... ]</code>; the term writes <code>source-port @&lt;g&gt;</code> or <code>destination-port @&lt;g&gt;</code></td>
+<td>defined once under <code>policy</code>; each entry is one decimal port (<code>1..65535</code>) or an inclusive range (<code>8000-8080</code>), and the firewall builds <code>pgp_&lt;g&gt;</code> automatically (adding <code>flags interval</code> when any entry is a range)</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>firewall global-options all-ping</code>, <code>broadcast-ping</code>, <code>syn-cookies</code>, <code>receive-redirects</code>, <code>send-redirects</code>, <code>source-validation</code>, <code>log-martians</code>, <code>ipv6-receive-redirects</code>, <code>ipv6-src-route</code></td>
+<td>the same leaf under <code>firewall global-options</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>firewall global-options ip-src-route disable</code></td>
+<td><code>sysctl setting net.ipv4.conf.all.accept_source_route value 0</code></td>
+<td>Ze has no IPv4 source-route leaf</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>nat source rule &lt;N&gt; outbound-interface name &lt;i&gt;</code>, <code>source address &lt;p&gt;</code>, <code>translation address masquerade</code></td>
+<td><code>table &lt;t&gt; family ip</code>, <code>chain postrouting type nat hook postrouting priority 100 policy accept</code>, <code>term rule-&lt;N&gt; when output-interface &lt;i&gt; source-address &lt;p&gt; then masquerade</code></td>
+<td><code>output-interface &lt;i&gt;</code> matches an ethernet only while its kernel name is the configured name</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>nat destination rule &lt;N&gt; inbound-interface name &lt;i&gt;</code>, <code>protocol &lt;p&gt;</code>, <code>destination address &lt;a&gt;</code>, <code>destination port &lt;d&gt;</code>, <code>translation address &lt;t&gt;</code> (<code>port &lt;tp&gt;</code>)</td>
+<td><code>table &lt;t&gt; family ip</code>, <code>chain prerouting type nat hook prerouting priority -100 policy accept</code>, <code>term rule-&lt;N&gt; when input-interface &lt;i&gt; protocol &lt;p&gt; destination-address &lt;a&gt; destination-port &lt;d&gt; then dnat to &lt;t&gt;[:&lt;tp&gt;]</code></td>
+<td><code>dnat to</code> takes <code>&lt;addr&gt;</code> or <code>&lt;addr&gt;:&lt;port&gt;</code> (or ranges); omit <code>:&lt;tp&gt;</code> when the destination port stays unchanged. For <code>protocol tcp_udp</code>, write two terms (one <code>protocol tcp</code>, one <code>protocol udp</code>). <code>input-interface &lt;i&gt;</code> matches an ethernet only while its kernel name is the configured name</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>interfaces &lt;kind&gt; &lt;n&gt; ip adjust-mss &lt;N&gt;</code></td>
+<td>a chain <code>type filter hook postrouting priority -300 policy accept</code> with <code>term when output-interface &lt;n&gt; protocol tcp then tcp-mss &lt;N&gt;</code></td>
+<td>Ze writes no MSS comparison and relies on the kernel, which skips a write that would raise the MSS, so both clamp and neither raises; postrouting keeps the router's own SYNs clamped. On an ethernet, <code>output-interface &lt;n&gt;</code> matches only while its kernel name is <code>&lt;n&gt;</code></td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>ip adjust-mss clamp-mss-to-pmtu</code></td>
+<td>the same chain with <code>then tcp-mss-clamp-to-pmtu</code></td>
+<td>the same condition as <code>ip adjust-mss &lt;N&gt;</code></td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>ipv6 adjust-mss ...</code></td>
+<td>the same in a <code>family ip6</code> table; one <code>family inet</code> table when the IPv4 and IPv6 values are the same</td>
+<td>the same condition as <code>ip adjust-mss &lt;N&gt;</code></td>
+<td>conditional</td>
+</tr>
+<tr>
+<td><code>system conntrack modules ftp|h323|pptp|sip|tftp</code></td>
+<td><code>system conntrack module &lt;m&gt;</code>, one line each</td>
+<td>Ze builds these helpers into its kernel and assigns only the listed ones, on the same ports as VyOS's <code>module_map</code></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>system conntrack modules nfs|sqlnet</code></td>
+<td>none: dropped</td>
+<td>no kernel module provides them and Ze has no user-space helper, so Ze refuses the names</td>
+<td>behavior change</td>
+</tr>
+</tbody>
+</table>
+<h4 id="interface-names-in-firewall-rules">Interface names in firewall rules</h4>
+<p>The rows that write <code>input-interface</code>, <code>output-interface</code> or a <code>mac match</code>
+are conditional because of a Ze defect. The NAT rows have the same condition
+but keep the class <code>not read</code>, because their VyOS producer was not read.
+Ze never renames a kernel device: a <code>mac match</code> or an <code>os-name</code> binds the
+configured name to a device and leaves the device's kernel name as it is
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/iface/logical-name-resolution.md" target="_blank" rel="noopener">logical name resolution</a>).
+The firewall writes the configured name into the nft rule unchanged, so a rule
+that names <code>eth0</code> matches the device the kernel calls <code>eth0</code>, which is not the
+device <code>mac match</code> chose when the two names differ. A filter, NAT or MSS rule
+on such an ethernet then matches nothing, or matches another device. A
+<code>pppoe-client</code> is not affected: Ze creates its kernel device under the
+configured name. Check on the router that each converted ethernet name is also
+its kernel name (<code>ip link show &lt;n&gt;</code>).</p>
+<p>A firewall term can match TCP header flags with <code>tcp-flags</code> in its <code>when</code>
+block, for example <code>tcp-flags syn;</code> or <code>tcp-flags syn,ack;</code>. An MSS clamp
+needs no <code>tcp-flags</code> match: only a SYN carries the MSS option, and a packet
+without the option is not changed.</p>
+<h3 id="services-and-vpn">Services and VPN</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Ze form</th>
+<th>Rewrite or note</th>
+<th>Class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>service dhcp-server listen-interface &lt;i&gt;</code></td>
+<td><code>service dhcp-server enabled true</code>, <code>listen-interface &lt;i&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>service dhcp-server shared-network-name &lt;s&gt; subnet &lt;p&gt;</code></td>
+<td><code>service dhcp-server shared-network &lt;s&gt; subnet &lt;p&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; range &lt;r&gt; start &lt;a&gt; stop &lt;b&gt;</code></td>
+<td><code>subnet &lt;p&gt; range &lt;r&gt; start &lt;a&gt; stop &lt;b&gt;</code></td>
+<td>the range name is any string, so VyOS's number is kept</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; option default-router</code>, <code>option domain-name</code>, <code>lease</code></td>
+<td><code>default-router</code>, <code>domain-name</code>, <code>lease-time</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; option name-server &lt;a&gt;</code></td>
+<td><code>subnet &lt;p&gt; dns-server &lt;a&gt;</code></td>
+<td>VyOS's kea mapping sends option 6 from <code>name-server</code>; the subnet's built-in <code>dns-source</code> list sends a set <code>dns-server</code> first</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td>a subnet with no <code>option name-server</code></td>
+<td><code>subnet &lt;p&gt; dns-source source configured</code></td>
+<td>VyOS's kea mapping sends no option 6 without <code>name-server</code>. A Ze subnet with no <code>dns-server</code> and no written list hands its clients the IPv4 resolvers Ze learned; the written list keeps option 6 out, as VyOS does. Leave the list off to pass the learned resolvers on</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>service dns forwarding listen-address &lt;a&gt;</code></td>
+<td><code>service dns-resolver enabled true</code> and <code>service dns-resolver listener &lt;name&gt; { ip &lt;a&gt;; port 53; }</code> (one named listener per address)</td>
+<td>Ze refuses wildcard addresses (<code>0.0.0.0</code> or <code>::</code>) on <code>dns-resolver listener</code> so the LAN resolver cannot become an open WAN resolver; bind each LAN or loopback address explicitly</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>service dns forwarding allow-from &lt;p&gt;</code></td>
+<td><code>service dns-resolver allow-from [ &lt;p&gt; ... ]</code> (and optional <code>deny-from [ ... ]</code>)</td>
+<td><code>allow-from</code> and <code>deny-from</code> sit directly under <code>service dns-resolver</code>, not under <code>listener</code>; they accept hosts, canonical prefixes (no host bits), <code>@name</code> references to <code>policy address-group</code>, or lone <code>none</code>, and an enabled resolver requires at least one allowed address</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>service ssh</code> / <code>service https</code> / <code>interfaces wireguard &lt;n&gt;</code> client source restrictions</td>
+<td><code>allow-from [ ... ]</code> and <code>deny-from [ ... ]</code> directly under <code>environment ssh</code>, <code>environment web</code>, <code>environment api-server rest</code>/<code>grpc</code>, <code>environment gnmi</code>, <code>environment mcp</code>, <code>environment looking-glass</code>, <code>telemetry prometheus</code>, <code>bus hub</code>, <code>environment bmp</code>, <code>service image-server</code>, <code>service tftp-server</code>, <code>service as112</code>, <code>service geodns</code>, <code>environment l2tp</code>, <code>l2tp auth radius</code>, and <code>interface wireguard &lt;n&gt;</code></td>
+<td>Shared <code>policy:source-access</code> grouping across all 18 client-facing services; longest-prefix wins with deny resolving ties; named <code>policy address-group</code> entries (<code>@name</code>) are shared across services without duplicating firewall rules. See <a href="../source-access-lists/">Service source access lists</a></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>service dns forwarding name-server &lt;a&gt;</code> (<code>port &lt;p&gt;</code>)</td>
+<td><code>service dns-resolver forward server &lt;a&gt;</code> (<code>port &lt;p&gt;</code>)</td>
+<td>the resolver's built-in <code>dns-source</code> list asks a set <code>forward server</code> first</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>service dns forwarding dhcp &lt;if&gt;</code></td>
+<td><code>service dns-resolver forward dns-source source received</code>, <code>forward dns-source received-interface &lt;if&gt;</code></td>
+<td>VyOS asks the servers stored under the <code>dhcp-&lt;if&gt;</code> and <code>dhcpv6-&lt;if&gt;</code> tags, and its PPPoE <code>ip-up</code> script stores the IPCP servers under <code>dhcp-&lt;if&gt;</code>, so <code>&lt;if&gt;</code> may be the PPPoE interface. Several <code>dhcp</code> entries keep their order in <code>received-interface</code>. Beside <code>name-server</code>, write <code>source [ configured received ]</code> and <code>mode merge</code>: VyOS asks every tag's servers in tag order, its own static tag first</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>service dns forwarding system</code></td>
+<td>each <code>system name-server &lt;a&gt;</code> copied into <code>forward server</code>, and each <code>system name-server &lt;if&gt;</code> into <code>forward dns-source received-interface</code>, with the <code>source</code> and <code>mode</code> rule of the <code>dhcp &lt;if&gt;</code> row</td>
+<td>the resolver's list has no class that reads the router's own selection, so the conversion copies the entries</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; static-mapping &lt;m&gt; mac &lt;x&gt; ip-address &lt;a&gt;</code></td>
+<td><code>subnet &lt;p&gt; static-mapping &lt;m&gt; mac-address &lt;x&gt; ip-address &lt;a&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; option server-identifier &lt;a&gt;</code></td>
+<td><code>subnet &lt;p&gt; server-identifier &lt;a&gt;</code></td>
+<td>the listen interface must hold <code>&lt;a&gt;</code>: while it does not, Ze answers nothing for the subnet and logs a warning</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>subnet &lt;p&gt; subnet-id &lt;n&gt;</code></td>
+<td>none: dropped</td>
+<td>Ze keys a subnet by its prefix</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>pki ca &lt;n&gt; certificate &lt;b64&gt;</code></td>
+<td><code>pki ca &lt;n&gt; certificate &lt;b64&gt;</code></td>
+<td>copy the body as it is: Ze takes base64 DER as well as PEM</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>pki certificate &lt;n&gt; certificate &lt;b64&gt;</code>, <code>private key</code></td>
+<td><code>pki certificate &lt;n&gt; certificate &lt;b64&gt;</code>, <code>private-key</code> (placeholder)</td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td>a certificate with an Ed25519 or Ed448 key, used by IKE</td>
+<td>the same entry</td>
+<td>IKE signs with it under RFC 7427 and RFC 8420 when the peer announces the Identity hash, as strongSwan with its openssl plugin does (and for Ed25519 its curve25519 plugin); an Ed448 certificate must come from a CA that does not sign with Ed448; a peer that does not, or that sends no SIGNATURE_HASH_ALGORITHMS notify, needs an ECDSA or RSA certificate</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>vpn ipsec interface &lt;i&gt;</code></td>
+<td><code>vpn ipsec interface &lt;i&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>vpn ipsec ike-group &lt;g&gt; key-exchange ikev2</code>, <code>proposal &lt;N&gt; encryption</code>, <code>hash</code>, <code>dh-group</code></td>
+<td><code>vpn ipsec ike-group &lt;g&gt;</code> with the same leaves</td>
+<td><code>aes128gcm128</code> becomes <code>aes128gcm</code>, <code>aes256gcm128</code> becomes <code>aes256gcm</code></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>vpn ipsec esp-group &lt;g&gt; proposal &lt;N&gt; encryption</code>, <code>pfs</code></td>
+<td><code>vpn ipsec esp-group &lt;g&gt;</code> with <code>proposal &lt;N&gt; encryption</code>, <code>pfs enable|disable</code></td>
+<td>the same encryption renames</td>
+<td>not read</td>
+</tr>
+<tr>
+<td>a peer with no ESP group</td>
+<td>an explicit <code>esp-group</code> with <code>pfs disable</code> and the IKE group's encryption, named on the peer</td>
+<td>Ze needs the peer's group named, and its <code>pfs</code> default is <code>enable</code></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>site-to-site peer &lt;p&gt; remote-address &lt;a&gt;</code>, <code>ike-group</code>, <code>authentication remote-id</code></td>
+<td><code>site-to-site peer &lt;p&gt;</code> with the same leaves</td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>site-to-site peer &lt;p&gt; local-address &lt;a&gt;</code></td>
+<td><code>site-to-site peer &lt;p&gt; local-address auto</code></td>
+<td>With <code>vpn ipsec interface</code> set, <code>auto</code> sends from that interface's first IPv4 address and follows it when it changes (as after a PPPoE reconnect), waiting while the interface has none. Without <code>interface</code>, <code>auto</code> uses the route's source address at each attempt. A peer that keeps a literal <code>local-address</code> stays on that literal</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>site-to-site peer &lt;p&gt; authentication mode x509</code>, <code>x509 ca-certificate</code>, <code>x509 certificate</code></td>
+<td><code>authentication mode x509</code>, <code>ca-certificate</code>, <code>certificate</code> directly under <code>authentication</code></td>
+<td>the <code>x509</code> container is deprecated in Ze</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>site-to-site peer &lt;p&gt; vti bind &lt;v&gt;</code></td>
+<td><code>vti bind &lt;v&gt;</code>, plus two <code>traffic-selector</code> entries, <code>0.0.0.0/0</code> to <code>0.0.0.0/0</code> and <code>::/0</code> to <code>::/0</code></td>
+<td>without the IPv6 selector a VTI over IPv4 carries IPv4 only</td>
+<td>not read</td>
+</tr>
+</tbody>
+</table>
+<h4 id="dns-forwarding-structure">DNS forwarding structure</h4>
+<p>VyOS configures DNS forwarding under <code>service dns forwarding</code> with flat <code>listen-address</code> and <code>allow-from</code> leaves. Ze places the LAN resolver under <code>service dns-resolver</code>, requires <code>enabled true</code>, puts each listen IP inside a named <code>listener &lt;name&gt;</code> entry (with default <code>port 53</code>), and keeps <code>allow-from</code> directly under <code>service dns-resolver</code> rather than inside <code>listener</code>:</p>
+<pre><code class="language-ze">service {
+    dns-resolver {
+        enabled true
+        listener lan {
+            ip 192.0.2.1
+            port 53
+        }
+        allow-from [ 192.0.2.0/24 ]
+        forward {
+            server 1.1.1.1
+        }
+    }
+}
+</code></pre>
+<h3 id="high-availability-vrrp">High availability (VRRP)</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Ze form</th>
+<th>Rewrite or note</th>
+<th>Class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>high-availability vrrp group &lt;g&gt; interface &lt;i&gt;</code>, <code>vrid &lt;id&gt;</code>, <code>address &lt;vip&gt;</code>, <code>priority &lt;p&gt;</code></td>
+<td><code>interface &lt;kind&gt; &lt;i&gt; unit 0 ipv4 vrrp group &lt;g&gt;</code> with <code>vrid &lt;id&gt;</code>, <code>virtual-address [ &lt;vip&gt; ]</code>, <code>priority &lt;p&gt;</code></td>
+<td>Ze nests VRRP under the interface unit's address family (<code>ipv4</code> or <code>ipv6</code>) rather than under a top-level <code>high-availability</code> block; see <a href="../vrrp/">VRRP</a></td>
+<td>not read</td>
+</tr>
+<tr>
+<td>VyOS (<code>keepalived</code>) VRRPv3 over IPv4</td>
+<td><code>interface &lt;kind&gt; &lt;i&gt; unit 0 ipv4 vrrp group &lt;g&gt; checksum rfc5798-compatible</code></td>
+<td>VyOS runs <code>keepalived</code>, which computes the IPv4 VRRPv3 checksum over the RFC 5798 IPv4 pseudo-header. Ze defaults to the RFC 9568 message-only form (<code>checksum rfc9568</code>), so two peers with different checksum modes discard each other's advertisements and both claim Active (split-brain). Set <code>checksum rfc5798-compatible</code> on Ze when peering with VyOS or keepalived; <code>ze doctor</code> (<code>doctor-vrrp-checksum-mismatch</code>) reports any runtime mismatch with the exact <code>set interface ... checksum ...</code> command</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td>IPv4 VRRP with no <code>global-parameters version</code>, or with version <code>2</code></td>
+<td><code>version 2</code> on each IPv4 VRRP group</td>
+<td>VyOS writes no version unless you set one, and <code>keepalived</code> then uses version 2 for IPv4. Ze defaults to version 3. If the versions differ, each router ignores the other's advertisements and both claim the virtual address. With <code>version 2</code>, <code>advertise-interval-milliseconds</code> must be a multiple of 1000, and <code>accept-mode</code> and <code>checksum rfc5798-compatible</code> are refused</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>global-parameters version 3</code>, or an IPv6 group</td>
+<td>no <code>version</code> leaf</td>
+<td>version 3 is Ze's default, and VyOS always uses it for IPv6. On an IPv4 group, set the checksum as in the VRRPv3 row above</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>track interface &lt;if&gt;</code></td>
+<td><code>track interface</code> on the group</td>
+<td>in VyOS a tracked interface that goes down takes the group out of the election (FAULT state). In Ze it lowers the advertised priority, so check that the lowered value is below the priority of the other router</td>
+<td>behavior change</td>
+</tr>
+</tbody>
+</table>
+<h3 id="system">System</h3>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Ze form</th>
+<th>Rewrite or note</th>
+<th>Class</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>service ssh port &lt;x&gt;</code>, <code>listen-address 0.0.0.0</code> and <code>listen-address ::</code></td>
+<td>one <code>environment ssh server main ip :: port &lt;x&gt;</code>, <code>environment ssh enabled true</code></td>
+<td><code>::</code> alone serves both families; Ze refuses <code>::</code> beside <code>0.0.0.0</code> on one port</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>service ssh listen-address &lt;a&gt;</code> (one address)</td>
+<td><code>environment ssh server main ip &lt;a&gt; port &lt;x&gt;</code></td>
+<td></td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>system login user &lt;n&gt; authentication encrypted-password</code></td>
+<td><code>system authentication user &lt;n&gt; plaintext-password</code> (placeholder)</td>
+<td>the hash is not carried: the owner types the password again and Ze stores it as bcrypt</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>system login user &lt;n&gt; authentication public-keys &lt;k&gt; key</code>, <code>type</code></td>
+<td><code>system authentication user &lt;n&gt; public-keys &lt;k&gt; key</code>, <code>type</code></td>
+<td>a key name with <code>@</code> becomes a plain name such as <code>admin-laptop</code></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>system host-name</code>, <code>domain-name</code>, <code>name-server</code></td>
+<td><code>system host</code>, <code>domain</code>, <code>name-server</code></td>
+<td>Ze sets the kernel host name on the appliance build</td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>system name-server &lt;if&gt;</code> (the servers learned on <code>&lt;if&gt;</code>)</td>
+<td><code>system dns-source source received</code>, <code>system dns-source received-interface &lt;if&gt;</code></td>
+<td>several interface entries keep their VyOS order in <code>received-interface</code>; with a static <code>system name-server &lt;a&gt;</code> beside them write <code>source [ configured received ]</code> and <code>mode merge</code>, because VyOS merges both</td>
+<td>equivalent</td>
+</tr>
+<tr>
+<td><code>service ntp server &lt;s&gt;</code></td>
+<td><code>environment ntp enabled true</code>, <code>server &lt;name&gt; address &lt;s&gt;</code>, <code>source-address &lt;ip | auto&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>system config-management commit-revisions &lt;N&gt;</code></td>
+<td><code>system commit-revisions &lt;N&gt;</code></td>
+<td></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>system config-management commit-archive location &lt;url&gt;</code></td>
+<td><code>system archive &lt;name&gt; location &lt;url&gt;</code>, <code>source-address &lt;ip | auto&gt;</code></td>
+<td><code>file://</code> archives need no <code>source-address</code></td>
+<td>not read</td>
+</tr>
+<tr>
+<td><code>service https api keys ...</code></td>
+<td><code>environment api-server grpc server &lt;n&gt;</code> with <code>ip</code> and <code>port</code>; <code>tls-cert</code> and <code>tls-key</code> beside it under <code>grpc</code></td>
+<td>REST scripts move to gRPC over TLS; the API key line is dropped</td>
+<td>behavior change</td>
+</tr>
+<tr>
+<td><code>container name &lt;n&gt; ...</code> used for monitoring</td>
+<td><code>telemetry prometheus enabled true</code>, <code>server &lt;n&gt;</code>, <code>netdata enabled true</code></td>
+<td>Netdata-named metrics replace the container</td>
+<td>behavior change</td>
+</tr>
+</tbody>
+</table>
+<h2 id="dropped-constructs">Dropped constructs</h2>
+<p>Each of these lines goes to the record as <code>dropped:</code> with the reason given.</p>
+<table>
+<thead>
+<tr>
+<th>VyOS construct</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>system conntrack modules nfs</code>, <code>sqlnet</code></td>
+<td>no kernel module provides them, and Ze refuses the names</td>
+</tr>
+<tr>
+<td><code>service dhcp-server ... subnet-id</code></td>
+<td>Ze keys a subnet by its prefix</td>
+</tr>
+<tr>
+<td><code>pki ca &lt;n&gt; private key</code></td>
+<td>a Ze <code>pki ca</code> entry holds no private key</td>
+</tr>
+<tr>
+<td><code>service https ...</code> (REST API, its keys and its listener)</td>
+<td>REST automation moves to gRPC over TLS</td>
+</tr>
+<tr>
+<td><code>container ...</code> (monitoring)</td>
+<td>the Prometheus exporter with Netdata metrics replaces it</td>
+</tr>
+<tr>
+<td><code>system update-check ...</code></td>
+<td>on gokrazy, gokrazy manages the image updates</td>
+</tr>
+<tr>
+<td><code>policy prefix-list ...</code>, <code>policy route-map ...</code> that nothing references</td>
+<td>unused BGP policy</td>
+</tr>
+<tr>
+<td>a line under a feature this page does not map</td>
+<td>not mapped by the guide</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-conversion-record">The conversion record</h2>
+<p>Beside the Ze configuration, the model writes a table with one row for every
+line of the VyOS input, in input order. A reviewer reads it, and the lab's
+<code>conversion</code> scenario checks it.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>#</code></td>
+<td>the line number in the redacted VyOS file</td>
+</tr>
+<tr>
+<td><code>VyOS</code></td>
+<td>the line, as it is in the file</td>
+</tr>
+<tr>
+<td><code>Ze</code></td>
+<td>the Ze lines it became, as config paths, or <code>dropped: &lt;reason&gt;</code></td>
+</tr>
+<tr>
+<td><code>Class</code></td>
+<td>the class of the mapping row the model used</td>
+</tr>
+<tr>
+<td><code>Note</code></td>
+<td>the rewrite the row names, if any</td>
+</tr>
+</tbody>
+</table>
+<p>Several VyOS lines can map to one Ze line, and one VyOS line can map to several
+Ze lines. Every VyOS line has a row, so "every source line mapped or listed as
+dropped" is checked by counting rows.</p>
+<h2 id="the-check">The check</h2>
+<ol>
+<li>Substitute lab values for the placeholders. A placeholder is not a valid
+value in a leaf with a format (a bcrypt hash, a WireGuard key, a PEM key),
+so the check never runs on the file with placeholders.</li>
+<li>Run <code>ze config validate &lt;file&gt;</code>. It runs the YANG checks and each plugin's
+in-process verifier, but not a plugin's live verifier.</li>
+<li>Start Ze with the file, so the commit-time verifiers run as well.</li>
+<li>Run the lab scenarios against it.</li>
+<li>On the router, the owner fills the placeholders, types each user password
+into <code>plaintext-password</code>, and confirms that <code>grep '&lt;&lt;SECRET:'</code> prints
+nothing before Ze loads the file.</li>
+</ol>
+<h2 id="interim-rewrites">Interim rewrites</h2>
+<p>Two rewrites need a check on the router:</p>
+<ul>
+<li>A LAN numbered from the delegated prefix is not yet proven against a LAN
+host. Check its /64 on the router.</li>
+<li>A firewall, NAT or MSS rule names an ethernet by a name that must also be its
+kernel name.</li>
+</ul>
+<h2 id="worked-example">Worked example</h2>
+<p>All values are invented: RFC 5737 and RFC 3849 addresses, ULA prefixes and
+<code>example.net</code> names. The certificate bodies are shortened here. The Ze side,
+with lab values in place of the placeholders and full certificate bodies, is
+<code>test/parse/vyos-guide-example.ci</code>, which runs <code>ze config validate</code> on it.</p>
+<h3 id="vyos-input-redacted">VyOS input (redacted)</h3>
+<pre><code class="language-text">set interfaces ethernet eth0 hw-id '02:00:5e:10:00:01'
+set interfaces ethernet eth0 offload gro
+set interfaces ethernet eth0 offload gso
+set interfaces ethernet eth1 hw-id '02:00:5e:10:00:02'
+set interfaces bridge br0 address '192.0.2.1/24'
+set interfaces bridge br0 address 'fd00:db8:10::1/64'
+set interfaces bridge br0 member interface eth1
+set interfaces pppoe pppoe0 authentication password '&lt;&lt;SECRET:pppoe-pppoe0-password&gt;&gt;'
+set interfaces pppoe pppoe0 authentication username 'subscriber@isp.example.net'
+set interfaces pppoe pppoe0 ip adjust-mss 'clamp-mss-to-pmtu'
+set interfaces pppoe pppoe0 ipv6 adjust-mss 'clamp-mss-to-pmtu'
+set interfaces pppoe pppoe0 mtu '1492'
+set interfaces pppoe pppoe0 no-default-route
+set interfaces pppoe pppoe0 source-interface 'eth0'
+set interfaces vti vti0 address '198.51.100.253/30'
+set interfaces vti vti0 address 'fd00:db8:20::2/64'
+set interfaces wireguard wg0 address '198.51.100.1/24'
+set interfaces wireguard wg0 peer phone allowed-ips '198.51.100.2/32'
+set interfaces wireguard wg0 peer phone persistent-keepalive '25'
+set interfaces wireguard wg0 peer phone preshared-key '&lt;&lt;SECRET:wg-wg0-phone-psk&gt;&gt;'
+set interfaces wireguard wg0 peer phone public-key 'ZXhhbXBsZS1waG9uZS13Zy1wdWJsaWMta2V5LWxhYjA='
+set interfaces wireguard wg0 port '51820'
+set interfaces wireguard wg0 private-key '&lt;&lt;SECRET:wg-wg0-private-key&gt;&gt;'
+set protocols static route 0.0.0.0/0 interface pppoe0 distance '10'
+set firewall global-options all-ping 'enable'
+set firewall global-options ip-src-route 'disable'
+set firewall global-options log-martians 'enable'
+set firewall global-options syn-cookies 'enable'
+set firewall group address-group ADMIN address '192.0.2.10'
+set firewall group address-group ADMIN address '192.0.2.11'
+set firewall group network-group TRUSTED network '192.0.2.0/24'
+set firewall group network-group TRUSTED network '198.51.100.0/24'
+set firewall group port-group MGMT port '22'
+set firewall group port-group MGMT port '9273'
+set firewall ipv4 input filter default-action 'drop'
+set firewall ipv4 input filter default-log
+set firewall ipv4 input filter rule 10 action 'accept'
+set firewall ipv4 input filter rule 10 state 'established'
+set firewall ipv4 input filter rule 10 state 'related'
+set firewall ipv4 input filter rule 20 action 'accept'
+set firewall ipv4 input filter rule 20 destination group port-group 'MGMT'
+set firewall ipv4 input filter rule 20 protocol 'tcp'
+set firewall ipv4 input filter rule 20 source group network-group 'TRUSTED'
+set firewall ipv4 input filter rule 30 action 'accept'
+set firewall ipv4 input filter rule 30 destination port '51820'
+set firewall ipv4 input filter rule 30 protocol 'udp'
+set firewall ipv4 input filter rule 40 action 'accept'
+set firewall ipv4 input filter rule 40 protocol 'icmp'
+set firewall ipv4 input filter rule 50 action 'accept'
+set firewall ipv4 input filter rule 50 protocol 'all'
+set firewall ipv4 input filter rule 50 source group address-group 'ADMIN'
+set firewall ipv6 input filter default-action 'reject'
+set firewall ipv6 input filter rule 10 action 'accept'
+set firewall ipv6 input filter rule 10 state 'established'
+set firewall ipv6 input filter rule 10 state 'related'
+set firewall ipv6 input filter rule 20 action 'accept'
+set firewall ipv6 input filter rule 20 protocol 'ipv6-icmp'
+set nat source rule 100 outbound-interface name 'pppoe0'
+set nat source rule 100 source address '192.0.2.0/24'
+set nat source rule 100 translation address 'masquerade'
+set service dhcp-server listen-interface 'br0'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 lease '86400'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 option default-router '192.0.2.1'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 option domain-name 'home.example.net'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 option name-server '192.0.2.1'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 range 0 start '192.0.2.100'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 range 0 stop '192.0.2.199'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 static-mapping printer ip-address '192.0.2.20'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 static-mapping printer mac '02:00:5e:10:00:20'
+set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 subnet-id '1'
+set pki ca HQ-CA certificate 'MIIBgDCCASWg...'
+set pki certificate CPE certificate 'MIIBnjCCAUSg...'
+set pki certificate CPE private key '&lt;&lt;SECRET:pki-CPE-key&gt;&gt;'
+set vpn ipsec esp-group ESP-HQ proposal 1 encryption 'aes128gcm128'
+set vpn ipsec ike-group IKE-HQ key-exchange 'ikev2'
+set vpn ipsec ike-group IKE-HQ proposal 1 dh-group '19'
+set vpn ipsec ike-group IKE-HQ proposal 1 encryption 'aes128gcm128'
+set vpn ipsec ike-group IKE-HQ proposal 1 hash 'sha256'
+set vpn ipsec interface 'pppoe0'
+set vpn ipsec site-to-site peer hq authentication mode 'x509'
+set vpn ipsec site-to-site peer hq authentication remote-id 'hq.example.net'
+set vpn ipsec site-to-site peer hq authentication x509 ca-certificate 'HQ-CA'
+set vpn ipsec site-to-site peer hq authentication x509 certificate 'CPE'
+set vpn ipsec site-to-site peer hq ike-group 'IKE-HQ'
+set vpn ipsec site-to-site peer hq local-address '203.0.113.2'
+set vpn ipsec site-to-site peer hq remote-address 'hq.example.net'
+set vpn ipsec site-to-site peer hq vti bind 'vti0'
+set service ssh listen-address '0.0.0.0'
+set service ssh listen-address '::'
+set service ssh port '22'
+set service ntp server time.example.net
+set service https api keys id automation key '&lt;&lt;SECRET:api-automation-key&gt;&gt;'
+set service https listen-address '127.0.0.1'
+set container name netdata image 'docker.io/netdata/netdata:stable'
+set system conntrack modules ftp
+set system conntrack modules nfs
+set system conntrack modules sip
+set system config-management commit-revisions '100'
+set system domain-name 'home.example.net'
+set system host-name 'cpe'
+set system login user admin authentication encrypted-password '&lt;&lt;SECRET:user-admin-password&gt;&gt;'
+set system login user admin authentication public-keys admin@laptop key 'AAAAC3NzaC1lZDI1NTE5AAAAIGV4YW1wbGUtdnlvcy1ndWlkZS1zc2gta2V5LWxhYjA0'
+set system login user admin authentication public-keys admin@laptop type 'ssh-ed25519'
+set system name-server '192.0.2.53'
+set system update-check auto-check
+set policy prefix-list UNUSED rule 10 action 'permit'
+set policy prefix-list UNUSED rule 10 prefix '0.0.0.0/0'
+</code></pre>
+<h3 id="ze-output">Ze output</h3>
+<p>The Ze side is the configuration in <code>test/parse/vyos-guide-example.ci</code> with
+these differences: each secret holds its placeholder, the user has
+<code>plaintext-password "&lt;&lt;SECRET:user-admin-password&gt;&gt;"</code> in place of the bcrypt
+<code>password</code>, and the gRPC <code>tls-cert</code> and <code>tls-key</code> paths name files the owner
+installs. The blocks below are an excerpt. They omit other rules of that file,
+such as <code>eth0 { mac { match 02:00:5e:10:00:01; } }</code>, which carries the <code>hw-id</code>
+line of <code>eth0</code>:</p>
+<pre><code class="language-ze-guide-migration">interface {
+    ethernet eth0 { }
+    pppoe-client pppoe0 {
+        source-interface eth0
+        mtu 1492
+        no-default-route
+        authentication {
+            username subscriber@isp.example.net
+            password "&lt;&lt;SECRET:pppoe-pppoe0-password&gt;&gt;"
+        }
+    }
+}
+static {
+    table default {
+        route 0.0.0.0/0 {
+            distance 10
+            next { interface pppoe0 { } }
+        }
+    }
+}
+policy {
+    address-group ADMIN {
+        cidr [ 192.0.2.10 192.0.2.11 ]
+    }
+    address-group TRUSTED {
+        cidr [ 192.0.2.0/24 198.51.100.0/24 ]
+    }
+    port-group MGMT {
+        port [ 22 9273 ]
+    }
+}
+firewall {
+    table v4-input {
+        family ip
+        chain input {
+            type filter
+            hook input
+            priority 0
+            policy drop
+            term rule-10 {
+                when { connection-state established,related; }
+                then { accept; }
+            }
+            term rule-20 {
+                when { protocol tcp; source-address @TRUSTED; destination-port @MGMT; }
+                then { accept; }
+            }
+            term rule-30 {
+                when { protocol udp; destination-port 51820; }
+                then { accept; }
+            }
+            term rule-40 {
+                when { protocol icmp; }
+                then { accept; }
+            }
+            term rule-50 {
+                when { source-address @ADMIN; }
+                then { accept; }
+            }
+            term default-action {
+                then {
+                    counter
+                    log { prefix "[ipv4-input-default-D]"; }
+                    drop
+                }
+            }
+        }
+    }
+    table v6-input {
+        family ip6
+        chain input {
+            type filter
+            hook input
+            priority 0
+            policy drop
+            term rule-10 {
+                when { connection-state established,related; }
+                then { accept; }
+            }
+            term rule-20 {
+                when { protocol icmpv6; }
+                then { accept; }
+            }
+            term default-action {
+                then { reject; }
+            }
+        }
+    }
+    table wan-mss {
+        family inet
+        chain mss {
+            type filter
+            hook postrouting
+            priority -300
+            policy accept
+            term pppoe0-clamp {
+                when { output-interface pppoe0; protocol tcp; }
+                then { tcp-mss-clamp-to-pmtu; }
+            }
+        }
+    }
+}
+vpn {
+    ipsec {
+        interface pppoe0
+        esp-group ESP-HQ {
+            pfs disable
+            proposal 1 { encryption aes128gcm; }
+        }
+    }
+}
+system {
+    authentication {
+        user admin {
+            plaintext-password "&lt;&lt;SECRET:user-admin-password&gt;&gt;"
+        }
+    }
+}
+</code></pre>
+<h3 id="conversion-record-excerpt">Conversion record (excerpt)</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>VyOS</th>
+<th>Ze</th>
+<th>Class</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td><code>set interfaces pppoe pppoe0 ip adjust-mss 'clamp-mss-to-pmtu'</code></td>
+<td><code>firewall table wan-mss family inet chain mss term pppoe0-clamp then tcp-mss-clamp-to-pmtu</code></td>
+<td>conditional</td>
+<td>one inet table, because the IPv6 value is the same; the condition holds, because Ze creates a <code>pppoe-client</code> device under its configured name</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>set interfaces pppoe pppoe0 ipv6 adjust-mss 'clamp-mss-to-pmtu'</code></td>
+<td>the same term as line 10</td>
+<td>conditional</td>
+<td>the same condition as line 10</td>
+</tr>
+<tr>
+<td>31</td>
+<td><code>set firewall group network-group TRUSTED network '192.0.2.0/24'</code></td>
+<td><code>policy address-group TRUSTED cidr [ 192.0.2.0/24 198.51.100.0/24 ]</code></td>
+<td>equivalent</td>
+<td>rule 20 matches <code>source-address @TRUSTED</code> and <code>destination-port @MGMT</code></td>
+</tr>
+<tr>
+<td>35</td>
+<td><code>set firewall ipv4 input filter default-action 'drop'</code></td>
+<td><code>firewall table v4-input chain input policy drop</code>; <code>term default-action then drop</code></td>
+<td>equivalent</td>
+<td></td>
+</tr>
+<tr>
+<td>36</td>
+<td><code>set firewall ipv4 input filter default-log</code></td>
+<td><code>firewall table v4-input chain input term default-action then { counter; log prefix "[ipv4-input-default-D]"; drop; }</code></td>
+<td>behavior change</td>
+<td>the same term as line 35; VyOS writes the prefix <code>[ipv4-INP-filter-default-D]</code></td>
+</tr>
+<tr>
+<td>50</td>
+<td><code>set firewall ipv4 input filter rule 50 protocol 'all'</code></td>
+<td>none</td>
+<td>equivalent</td>
+<td>no <code>protocol</code> match</td>
+</tr>
+<tr>
+<td>52</td>
+<td><code>set firewall ipv6 input filter default-action 'reject'</code></td>
+<td><code>firewall table v6-input chain input policy drop</code>; <code>term default-action then reject</code></td>
+<td>equivalent</td>
+<td>no <code>default-log</code>, so no <code>counter</code> or <code>log</code></td>
+</tr>
+<tr>
+<td>70</td>
+<td><code>set service dhcp-server shared-network-name LAN subnet 192.0.2.0/24 subnet-id '1'</code></td>
+<td>dropped: Ze keys a subnet by its prefix</td>
+<td>not read</td>
+<td></td>
+</tr>
+<tr>
+<td>85</td>
+<td><code>set vpn ipsec site-to-site peer hq local-address '203.0.113.2'</code></td>
+<td><code>vpn ipsec site-to-site peer hq local-address auto</code></td>
+<td>behavior change</td>
+<td>With <code>vpn ipsec interface pppoe0</code>, <code>local-address auto</code> sends from the interface's address and follows it after a reconnect</td>
+</tr>
+<tr>
+<td>87</td>
+<td><code>set vpn ipsec site-to-site peer hq vti bind 'vti0'</code></td>
+<td><code>vpn ipsec site-to-site peer hq vti bind vti0</code>; <code>traffic-selector 1</code>, <code>traffic-selector 2</code></td>
+<td>not read</td>
+<td>both families on the VTI</td>
+</tr>
+<tr>
+<td>92</td>
+<td><code>set service https api keys id automation key '&lt;&lt;SECRET:api-automation-key&gt;&gt;'</code></td>
+<td>dropped: REST automation moves to gRPC over TLS</td>
+<td>behavior change</td>
+<td></td>
+</tr>
+<tr>
+<td>96</td>
+<td><code>set system conntrack modules nfs</code></td>
+<td>dropped: no kernel module provides it</td>
+<td>behavior change</td>
+<td></td>
+</tr>
+<tr>
+<td>105</td>
+<td><code>set system update-check auto-check</code></td>
+<td>dropped: on gokrazy, gokrazy manages the image updates</td>
+<td>behavior change</td>
+<td>the router no longer checks for updates itself</td>
+</tr>
+<tr>
+<td>106</td>
+<td><code>set policy prefix-list UNUSED rule 10 action 'permit'</code></td>
+<td>dropped: unused BGP policy</td>
+<td>behavior change</td>
+<td>nothing referenced it, so routing does not change; the list is no longer in the configuration</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-yang-configuration">
+                        <span class="page-sidebar-link-label">YANG Configuration</span>
+                        <small>Use one configuration model across the CLI, files and management APIs.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guide</h2>
+                    <a class="page-sidebar-link" href="../configuration-model/">
+                        <span class="page-sidebar-link-label">YANG Configuration guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

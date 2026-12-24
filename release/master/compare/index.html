@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>How Ze compares - Ze</title>
+        <meta name="description" content="Comparisons between Ze, BGP daemons, and router network operating systems." />
+        <meta property="og:title" content="How Ze compares - Ze" />
+        <meta property="og:description" content="Comparisons between Ze, BGP daemons, and router network operating systems." />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="How Ze compares - Ze" />
+        <meta name="twitter:description" content="Comparisons between Ze, BGP daemons, and router network operating systems." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/" />
+        <link rel="stylesheet" href="../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../#top">Ze</a>
+                    <a href="../../../#top">Home</a>
+                    <a href="../docs/">Docs</a>
+                    <a href="../features/">Features</a>
+                    <a href="./">Compare</a>
+                    <a href="../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../project/changes/">Changes</a>
+                    <a href="../faq/">FAQ</a>
+                    <a href="../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="how-ze-compares">How Ze compares</h1>
+    <p>Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS and freeRtr as network operating systems.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#reading-the-pages">Reading the pages</a></li>
+<li><a href="#evidence-and-fairness-policy">Evidence and fairness policy</a></li>
+</ol></details></nav><div class="doc-body">
+<blockquote>
+<p><strong>AI-generated comparisons.</strong> We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">Report a correction on GitHub</a>.</p>
+</blockquote>
+<p><strong>Ze is pre-release.</strong> A <strong>Yes</strong> for Ze means the code does it today. It does not mean that production use has proven it.
+Treat a Ze feature as Experimental unless the <a href="../reference/feature-status/">feature status page</a> says Supported.</p>
+<p><strong>Last reviewed 22 December 2026.</strong> Each page identifies the software versions or source snapshots behind its findings.</p>
+<p>Download one CSV record per feature and implementation, or use the JSON that generates the tables.
+The page review date covers the revision as a whole. A blank date in the CSV means no individual review was recorded.</p>
+<table>
+<thead>
+<tr>
+<th>Comparison</th>
+<th>Spreadsheet</th>
+<th>Source data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="bgp/">BGP</a></td>
+<td><a href="../../../data/comparisons/bgp.csv">BGP CSV</a></td>
+<td><a href="../../../data/comparisons/bgp.json">BGP JSON</a></td>
+</tr>
+<tr>
+<td><a href="igp/">OSPF and IS-IS</a></td>
+<td><a href="../../../data/comparisons/igp.csv">IGP CSV</a></td>
+<td><a href="../../../data/comparisons/igp.json">IGP JSON</a></td>
+</tr>
+<tr>
+<td><a href="nos/">Network operating systems</a></td>
+<td><a href="../../../data/comparisons/nos.csv">NOS CSV</a></td>
+<td><a href="../../../data/comparisons/nos.json">NOS JSON</a></td>
+</tr>
+</tbody>
+</table>
+<div class="cards compare-dispatch">
+  <a class="card cat-routing compare-card-bgp" href="bgp/">
+    <span class="cat">BGP</span>
+    <h3>BGP daemon comparison</h3>
+    <p>Ze against BIRD, FRR, OpenBGPD, GoBGP, bio-rd, ExaBGP, RustyBGP, rustbgpd, and freeRtr across AFI/SAFI, core protocol, policy, security, observability, APIs, operations, and best-path behavior.</p>
+    <ul>
+      <li>Best for protocol capability checks.</li>
+      <li>Includes where Ze is behind today.</li>
+      <li>Table filter can narrow by feature or implementation.</li>
+    </ul>
+  </a>
+  <a class="card cat-routing compare-card-igp" href="igp/">
+    <span class="cat">IGP</span>
+    <h3>OSPF and IS-IS comparison</h3>
+    <p>Ze against FRR and BIRD on OSPF, and against FRR on IS-IS, one feature or standard at a time.</p>
+    <ul>
+      <li>Best for checking support for one OSPF or IS-IS feature.</li>
+      <li>Includes where Ze is behind today.</li>
+    </ul>
+  </a>
+  <a class="card cat-platform compare-card-nos" href="nos/">
+    <span class="cat">NOS</span>
+    <h3>Open Source Network OS comparison</h3>
+    <p>Ze against VyOS and freeRtr across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.</p>
+    <ul>
+      <li>Best for router/NOS product decisions.</li>
+      <li>Includes source revisions and links to the evidence.</li>
+      <li>Table filter can limit long evidence rows by section and keyword.</li>
+    </ul>
+  </a>
+</div>
+<h2 id="reading-the-pages">Reading the pages</h2>
+<p><strong>Yes</strong> means the documentation or implementation shows the named operation. <strong>Partial</strong> identifies a limited implementation.
+<strong>No</strong> applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
+<strong>Unclear</strong> means the evidence is incomplete. <strong>Not checked</strong> means the review did not cover that combination.
+<strong>N/A</strong> means the operation does not apply to the product's role.</p>
+<p>Every finding has an <strong>i</strong> button. Hover over the cell, focus the button or tap it to see the review date, follow the sources and read any explanation.
+A review date on an <strong>Unclear</strong> finding records when we checked the evidence. The explanation says what remains unresolved.</p>
+<p>The search box on the BGP and network OS pages filters rows locally.
+Use the column controls to choose the implementations you want to compare.</p>
+<h2 id="evidence-and-fairness-policy">Evidence and fairness policy</h2>
+<p>Each comparison identifies the version checked and the operation being compared.
+A project may provide that operation through a bundled daemon, library or separate
+official tool. We name the integration where it matters. A missing citation or
+an incomplete search cannot establish that a feature is absent.</p>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Comparison</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Choose a lens</h2>
+                    <a class="page-sidebar-link" href="bgp/">
+                        <span class="page-sidebar-link-label">BGP daemon comparison</span>
+                        <small>Protocol capability checks and implementation gaps.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="igp/">
+                        <span class="page-sidebar-link-label">IGP comparison</span>
+                        <small>OSPF and IS-IS in Ze, FRR and BIRD.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="nos/">
+                        <span class="page-sidebar-link-label">Network OS comparison</span>
+                        <small>Router OS breadth across routing, services, APIs, and operations.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Evidence nearby</h2>
+                    <a class="page-sidebar-link" href="../performance/">
+                        <span class="page-sidebar-link-label concept-evidence">Performance</span>
+                        <small>Measured BGP convergence and throughput evidence.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality</span>
+                        <small>Tests, QEMU, fuzzing, mutation testing, and release checks.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../features/">
+                        <span class="page-sidebar-link-label">Features</span>
+                        <small>Available features and their current status.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

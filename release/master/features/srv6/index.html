@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>SRv6 (Segment Routing over IPv6) - Ze</title>
+        <meta name="description" content="Ze documentation: features/srv6.md" />
+        <meta property="og:title" content="SRv6 (Segment Routing over IPv6) - Ze" />
+        <meta property="og:description" content="Ze documentation: features/srv6.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="SRv6 (Segment Routing over IPv6) - Ze" />
+        <meta name="twitter:description" content="Ze documentation: features/srv6.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/features/srv6/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/features/srv6/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<!-- rfc: standards/rfc/short/rfc8669.md -- BGP Prefix-SID attribute (code 40) -->
+<!-- rfc: standards/rfc/short/rfc9252.md -- SRv6 overlay services -->
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Feature</span>
+    <h1 id="srv6-segment-routing-over-ipv6">SRv6 (Segment Routing over IPv6)</h1>
+    <p>Ze receives BGP routes carrying SRv6 Prefix-SID attributes (RFC 8669, RFC 9252),
+extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress
+encapsulation. VPP creates an encapsulation policy before prefix steering,
+using a distinct local binding SID (BSID), not the advertised egress Service SID.
+VPP works, but it is not supported in the first release, which programs Linux
+only.
+Static route configuration and <code>update text</code> can advertise an explicit Service
+SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#configuration">Configuration</a>
+<ol>
+<li><a href="#srv6-service-sid-resolvability-policy-srv6-sid-resolvability">SRv6 Service SID resolvability policy (srv6-sid-resolvability)</a></li>
+<li><a href="#explicit-service-sid-advertisement">Explicit Service SID advertisement</a></li>
+<li><a href="#per-neighbor-service-export">Per-neighbor service export</a></li>
+</ol></li>
+<li><a href="#data-flow">Data Flow</a>
+<ol>
+<li><a href="#the-api-and-readvertise-announce-rail">The API and readvertise announce rail</a></li>
+</ol></li>
+<li><a href="#transposition-vpnevpn">Transposition (VPN/EVPN)</a></li>
+<li><a href="#fib-backends">FIB Backends</a>
+<ol>
+<li><a href="#linux-kernel">Linux Kernel</a></li>
+<li><a href="#vpp">VPP</a></li>
+</ol></li>
+<li><a href="#rfc-compliance">RFC Compliance</a>
+<ol>
+<li><a href="#rfc-8669-prefix-sid-attribute">RFC 8669 (Prefix-SID Attribute)</a></li>
+<li><a href="#rfc-9252-srv6-overlay-services">RFC 9252 (SRv6 Overlay Services)</a></li>
+</ol></li>
+<li><a href="#limitations">Limitations</a></li>
+</ol></details></nav><div class="doc-body">
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Attribute parsing</td>
+<td>PrefixSID (code 40) stored as opaque bytes; SRv6 SID extracted lazily at best-path time</td>
+</tr>
+<tr>
+<td>L3/L2 Service TLVs</td>
+<td>Types 5 (L3 Service) and 6 (L2 Service) per RFC 9252 Section 3.1</td>
+</tr>
+<tr>
+<td>SID extraction</td>
+<td>First SRv6 SID Information Sub-TLV (type 1) within the first L3 (type 5) and the first L2 (type 6) Service TLV; a later instance of a type is ignored even when the first holds no valid SID</td>
+</tr>
+<tr>
+<td>Transposition</td>
+<td>SID Structure Sub-Sub-TLV reconstructs full SID from NLRI label bits (VPN/EVPN)</td>
+</tr>
+<tr>
+<td>Path ineligibility</td>
+<td>Excludes a path whose Service TLVs leave it no SID valid for its family: no SID, an invalid SID Structure, a transposition wider than the label field, or any transposition on a family without one</td>
+</tr>
+<tr>
+<td>SID resolvability</td>
+<td>Reconstructed SRv6 Service SID must have a resolving route in Loc-RIB before BGP best-path selection (RFC 9252 Sections 5 and 6), with optional per-peer/per-family <code>srv6-sid-resolvability</code> local-policy bypass; <code>sysrib</code> keeps a FIB-time guard as defense-in-depth</td>
+</tr>
+<tr>
+<td>EBGP filtering</td>
+<td>PrefixSID from EBGP peers discarded unless <code>accept-srv6-prefix-sid</code> is set</td>
+</tr>
+<tr>
+<td>EBGP propagation</td>
+<td>PrefixSID removed on every rail that writes an UPDATE unless <code>propagate-srv6-prefix-sid</code> is set: the two forward rails, the two origination rails, and the API/readvertise announce rail</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>Malformed SRv6 Service TLVs trigger treat-as-withdraw (RFC 9252 Section 3.4)</td>
+</tr>
+<tr>
+<td>Propagation</td>
+<td>Label-Index Reserved and Flags are cleared on every transmission on IPv4/IPv6 labeled unicast, including relay; on every other family the Label-Index TLV is unrecognized and leaves octet-equal. Originator SRGB and unknown TLVs remain byte-identical. A next-hop change removes only the SRv6 Service TLVs (types 5 and 6), with the whole attribute leaving if no TLV remains; the SR domain boundary strips it whole</td>
+</tr>
+<tr>
+<td>Linux FIB</td>
+<td>SEG6 lwtunnel encap via netlink</td>
+</tr>
+<tr>
+<td>VPP FIB</td>
+<td>Single-Service-SID encapsulation policy, distinct local BSID, and per-prefix/table steering; shared policies are removed after their last reference</td>
+</tr>
+</tbody>
+</table>
+<h2 id="configuration">Configuration</h2>
+<p>EBGP peers require explicit opt-in, in each direction. IBGP peers accept and
+advertise PrefixSID by default.</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer pe1 {
+        session {
+            accept-srv6-prefix-sid true
+            propagate-srv6-prefix-sid true
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Location</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accept-srv6-prefix-sid</code></td>
+<td><code>bgp/peer/session</code></td>
+<td><code>false</code></td>
+<td>Accept PrefixSID attribute from this EBGP peer (RFC 8669 Section 4)</td>
+</tr>
+<tr>
+<td><code>propagate-srv6-prefix-sid</code></td>
+<td><code>bgp/peer/session</code></td>
+<td><code>false</code></td>
+<td>Advertise PrefixSID attribute to this EBGP peer (RFC 8669 Section 8)</td>
+</tr>
+</tbody>
+</table>
+<p>Both leaves say the same thing about one neighbor: it is inside ze's SR domain.
+RFC 8669 Section 8 puts the boundary at "a single SR/administrative domain that
+may include one or more ASes", so the boundary is not the AS boundary and ze
+cannot derive it from the ASN pair. Set both leaves on an EBGP neighbor that is
+part of the same SR domain, and leave both unset on every other EBGP neighbor.
+Set neither on an IBGP peer: the section governs propagation to other ASes, so
+it does not reach a peer in this one.</p>
+<p>No additional configuration is needed for IBGP sessions or Linux FIB
+programming. A resolvable best-path Service SID selects ingress encapsulation.
+VPP still requires an IPv6 underlay route, encapsulation source, and the
+relevant tables. <code>fib vpp table-id</code> selects the policy and outer IPv6 lookup
+table for every route. A main route is steered in that VPP table, and a route of
+a network instance in the VPP table of the instance's number. Ze refuses an SRv6
+route whose VPP table does not exist.</p>
+<p>VPP ownership is durable in daemon state. Restore checks confirmed policy
+contents and steering references before mutation; foreign or ambiguous live
+resources fail closed rather than being adopted or deleted. Managed-VPP
+reconnect requests replay, but partial replay is not a complete snapshot and
+does not withdraw omitted live routes. External-VPP process restart does not
+provide that reconnect notification. See the <a href="../../guides/vpp/">VPP guide</a>
+and <a href="../../architecture/testing/interop/#real-vpp-srv6-service-route-proof">runtime proof contract</a>.
+These implementation details are not evidence of an executed forwarding proof.</p>
+<p>The VPP writer exists only when VPP answers. With no vpp connector, or a GoVPP
+channel that will not open, <code>fib-vpp</code> programs nothing and logs <code>no route is programmed into VPP</code>, rather than running a no-op backend that reported every
+route installed; the Connected and Reconnected events retry, and the replay
+then installs every route. Meanwhile <code>show fib vpp</code> refuses with the cause
+instead of answering an empty list.</p>
+<p>Durable admission is bounded by 4,096 ownership keys across policies, steering,
+and temporary IP/SRv6 transition records. New growth is refused before mutation
+when it cannot fit; existing-key replay and withdrawal remain available.
+Ordinary-route cleanup ownership survives restart as confirmed installation
+history, not adoption of matching live routes. VPP cannot expose every hidden
+API-source route through its winning-source dump, so external writers must not
+replace those owned entries.</p>
+<h3 id="srv6-service-sid-resolvability-policy-srv6-sid-resolvability">SRv6 Service SID resolvability policy (<code>srv6-sid-resolvability</code>)</h3>
+<p>By default Ze enforces RFC 9252 Section 5 (and Section 6 for EVPN) strictly:
+every received path carrying a valid SRv6 Service SID must resolve its
+reconstructed 128-bit Service SID in the Loc-RIB before competing in BGP
+best-path selection. Unresolvable paths stay retained in Adj-RIB-In, appear in
+<code>show rib bgp | hidden</code> (or <code>show rib bgp | match srv6-sid-unresolvable</code>) with <code>"hidden": true</code>
+and <code>"hidden-reason": "srv6-sid-unresolvable"</code>, raise the
+<code>doctor-bgp-srv6-sid-unresolvable</code> warning in <code>show doctor</code>, and automatically
+re-enter selection when a covering IPv6 locator route appears.</p>
+<p>Per the RFC 9252 Section 5 local-policy clause, operators can bypass BGP
+pre-selection Service SID reachability checking at <code>bgp</code>, <code>group</code>, <code>peer</code>, or
+<code>group/peer</code> scope (globally or per address family):</p>
+<pre><code class="language-ze">bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    group rr-clients {
+        srv6-sid-resolvability {
+            ignore true;
+            family ipv4/mpls-vpn {
+                ignore false;
+            }
+        }
+        peer pe1 {
+            srv6-sid-resolvability {
+                family ipv4/mpls-vpn {
+                    ignore true;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>Precedence is strictly most-specific wins: peer family &gt; peer &gt; group family &gt;
+group &gt; global <code>bgp</code> family &gt; global <code>bgp</code> &gt; strict default (<code>false</code>). Reload
+and rollback re-evaluate retained routes immediately without waiting for a new
+BGP UPDATE. Enabling <code>ignore true</code> bypasses only the BGP pre-selection Service
+SID reachability check (for example on a route reflector or when an alternate
+steering mechanism reaches the egress PE): <code>sysrib</code> still guards single-SID
+SEG6/VPP FIB installation as defense-in-depth, and neither RFC 9252 Section 7
+semantic SID validity nor RFC 4271 <code>NEXT_HOP</code> resolvability is bypassed.</p>
+<h3 id="explicit-service-sid-advertisement">Explicit Service SID advertisement</h3>
+<p>The <code>bgp-prefix-sid-srv6</code> route attribute accepts an IPv6 Service SID, an optional
+endpoint behavior, and an optional SID structure:</p>
+<pre><code>bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:2:: 0x13 [64,0,32,0,16,64] )
+</code></pre>
+<p>The six structure fields are Locator Block Length, Locator Node Length, Function
+Length, Argument Length, Transposition Length, and Transposition Offset, in bits.
+The example advertises End.DT4 with 16 function bits supplied separately in the
+NLRI label field. Those bits must already be zero in the configured SID; Ze
+rejects a conflicting SID rather than discarding its bits. A zero Transposition
+Length requires a zero offset, and the structure must fit within 128 bits.</p>
+<p>Argument Length must be zero except for End.DT2M (<code>0x18</code>), whose Arg.FE2 carries
+the egress Ethernet-segment filtering argument. An endpoint behavior unknown to
+the encoder can be advertised without arguments. This is explicit signaling,
+not local endpoint installation: the configured SID must belong to an endpoint
+provisioned outside this ingress FIB path.</p>
+<h3 id="per-neighbor-service-export">Per-neighbor service export</h3>
+<p>Use a peer's export chain to control which SRv6 services it receives. Match the
+service's Route Target with a <code>policy { statement }</code> (using pure-data
+<code>community-match</code> or inline <code>extended-community</code>); denying a route withholds the
+whole route, not just its Prefix-SID attribute:</p>
+<pre><code class="language-ze">policy {
+    community-match SERVICE-20 {
+        entry target:65000:20 {
+            type extended;
+        }
+    }
+    statement export-service-20 {
+        rule allow-service-20 {
+            when { community-match SERVICE-20; }
+            action accept;
+        }
+    }
+}
+
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer pe1 {
+        filter {
+            export {
+                filters [ export-service-20 ];
+                final deny;
+            }
+        }
+    }
+}
+</code></pre>
+<p>This peer receives service 20 but not service 10. Other peers can use different
+statements or no filter. Unmatched routes fall through to <code>final deny</code>, so include
+each service the peer should receive. This route-level control is separate from
+<code>propagate-srv6-prefix-sid</code>, which only controls the attribute at an EBGP SR
+domain boundary.</p>
+<h2 id="data-flow">Data Flow</h2>
+<pre><code>BGP UPDATE with PrefixSID (attr 40)
+  |
+  v
+Wire parser: stores PrefixSID in OtherAttrs (opaque bytes)
+  |
+  v
+RFC 7606 validator: checks TLV structure, rejects malformed
+  |
+  v
+EBGP filter: discards attr 40 unless accept-srv6-prefix-sid is set
+  |
+  v
+RIB pre-selection admission:
+  |  isSRv6Ineligible(fam, entry) excludes SRv6 paths with no SID valid for the family (RFC 9252 S7)
+  |  candidateSRv6SIDResolved checks merged Service SID reachability in Loc-RIB / route-metrics (RFC 9252 S5/S6)
+  |    unresolvable paths stay in Adj-RIB-In (show rib bgp, show doctor) and re-elect on Loc-RIB / config changes
+  |    srv6-sid-resolvability { ignore true; } may bypass reachability per peer or per family
+  |
+  v
+Best-path selection &amp; emission: entrySRv6SID() extracts SID from the winner's OtherAttrs
+  |  For VPN/EVPN: applies transposition (label bits -&gt; SID function)
+  |
+  v
+sysrib (defense-in-depth): stores srv6SID on protocolRoute, tracks SID for resolution
+  |  Still withholds single-SID FIB emission if SID has no covering route in Loc-RIB
+  |  Cascade re-evaluates when SID reachability changes
+  |
+  v
+FIB backend:
+  Linux: netlink.SEG6Encap{Mode: encap, Segments: [SID]}
+  VPP:   sr.SrPolicyAdd{BsidAddr: local BSID, segment list: [SID]}
+         sr.SrSteeringAddDel{BsidAddr: local BSID, TrafficType: IPv4/IPv6}
+         (works, but is not supported in the first release)
+</code></pre>
+<p>The egress side is a separate decision, taken once per destination peer:</p>
+<pre><code>Route selected for a destination peer
+  |
+  v
+prefixSIDAllowedTo(isIBGP, propagate-srv6-prefix-sid)
+  |  true  -&gt; attr 40 is retained, with Label-Index transmit fields cleared
+  |  false -&gt; attr 40 is removed for this peer alone
+  v
+Forward rails:     applyFactsPrefixSID records an attribute suppression
+Origination rails: the configured PrefixSID and any raw attribute 40 are dropped
+</code></pre>
+<p>The final session writers clear the Label-Index Reserved octet and both Flags
+octets in their private outgoing buffer after export policy (RFC 8669 Section
+3.1), on IPv4/IPv6 labeled unicast only. RFC 8669 Section 3.1 defines the TLV
+for those families alone ("It MUST be ignored when received for other BGP
+AFI/SAFI combinations"), so elsewhere it is an unknown TLV and is propagated
+unmodified (Section 6). The family is read (<code>attribute.PrefixSIDRouteFamily</code>)
+only once a TLV that needs clearing is met; an unreadable family leaves the
+body unmodified. This applies to forwarded routes as well as originated routes, without an
+extra buffer or a change to the borrowed received UPDATE. The Section 3.2
+unchanged-propagation rule applies specifically to Originator SRGB: its bytes
+are never normalized on relay.</p>
+<p>Forwarding compares the received next-hop entity with the effective address
+after export policy, configured rewriting and Link-Local scope normalization.
+An explicit third-party A-to-A rewrite keeps the Service TLVs, including their
+Reserved octets and unknown nested fields. A policy-only A-to-B rewrite removes
+them even with next-hop <code>auto</code> or <code>unchanged</code>, including raw-policy export and
+the route-server export fallback. Only the route's actual legacy or MP field
+participates: unused companion rewrite operations do not imply a change.
+IPv4-mapped and native IPv4 forms identify the same address, as do a Global
+address with or without its optional Link-Local half. For the VPN exception
+whose Global is unspecified, the Link-Local is the entity.
+RFC 9252 service carriers use MP_REACH. In a mixed UPDATE its MP next hop governs
+the Service TLVs; a legacy sibling's independent NEXT_HOP cannot change that
+decision. Legacy-only input retains the same propagation safeguard, without
+implying support for originating SRv6 services on a legacy carrier.
+When a raw export result has an empty or undecodable MP next-hop field and a
+configured rewrite repairs it before admission, the repaired address still
+governs this comparison. The MP carrier did not disappear with its intermediate
+address, and policy is not run again.</p>
+<h3 id="the-api-and-readvertise-announce-rail">The API and readvertise announce rail</h3>
+<p>The fifth rail asks the same question at the same site.
+<code>buildBatchAnnounceUpdate</code> (<code>internal/component/bgp/reactor/reactor_api_batch.go</code>)
+copies the caller's attribute block verbatim, so "say nothing" would emit
+attribute 40; it drops the code when <code>prefixSIDAllowedTo</code> answers no, beside the
+RFC 4271 Section 5.1.5 LOCAL_PREF drop. The destination's leaf joins
+<code>announceBuildKey</code>, so two peers of one update group that answer differently no
+longer share a built UPDATE. The rail carries an API announce, a grouped
+announce, and the RFC 9494 stale readvertise (<code>sendStaleReadvertise</code>), which
+replays a stored received block.</p>
+<h2 id="transposition-vpnevpn">Transposition (VPN/EVPN)</h2>
+<p>For SAFI 128 (VPN) and SAFI 70 (EVPN), RFC 9252 Section 3.2.1 specifies that
+part of the SRv6 SID function bits are encoded in the MPLS label field of the
+NLRI instead of in the SID Information Sub-TLV. Ze reconstructs the full SID:</p>
+<ol>
+<li>Extract partial SID from SID Information Sub-TLV</li>
+<li>Read transposition parameters from SID Structure Sub-Sub-TLV (offset, length)</li>
+<li>Read label from NLRI (stored as side-data in PeerRIB)</li>
+<li>OR label bits into SID at the specified bit offset</li>
+</ol>
+<p>When Transposition Length is 0, no reconstruction is needed (the full SID is
+in the Sub-TLV). This is the common case for IPv6 unicast, and the only one
+valid there: RFC 9252 Section 7 requires the offset and length to be 0 on a
+family the Transposition Scheme does not apply to, so a non-zero length on
+IPv6 unicast or labeled unicast leaves the path with no valid SID.</p>
+<p>A SID Structure that fails a Section 3.2.1 condition makes the SID invalid,
+and nothing is installed from it: a length other than 6, LBL+LNL+FL+AL above
+128 or below Transposition Offset + Transposition Length (erratum 7817), a
+Transposition Length of 0 with a non-zero offset, or a non-zero Argument
+Length (ze knows no Endpoint Behavior, so it ignores every SID with
+arguments). The family-free checks are in <code>parseSIDStructure</code>; the label
+width bound, 20 bits on VPN and 24 on EVPN, is <code>nlrisplit.TranspositionLabelWidth</code>.</p>
+<h2 id="fib-backends">FIB Backends</h2>
+<h3 id="linux-kernel">Linux Kernel</h3>
+<p>Routes with SRv6 SID are installed with SEG6 lightweight tunnel encapsulation:</p>
+<pre><code>ip route add &lt;prefix&gt; via &lt;nexthop&gt; encap seg6 mode encap segs &lt;SID&gt;
+</code></pre>
+<p>Implemented with <code>netlink.SEG6Encap</code> in <code>buildRichRoute</code> and <code>buildSEG6Encap</code>. A
+valid SRv6 Service SID selects IPv6 encapsulation even when the NLRI carries
+labels. Those fields can contain transposed SID bits and are not MPLS forwarding
+labels.</p>
+<p>The kernel needs <code>CONFIG_IPV6_SEG6_LWTUNNEL</code>. Ze's runtime kernel builds it in
+and carries <code>deploy/kernel/runtime/patches/0014-seg6-forward-ttl.patch</code>
+(<code>CONFIG_IPV6_SEG6_FORWARD_TTL=y</code>) and
+<code>deploy/kernel/runtime/patches/0015-seg6-forward-df-clear-frag.patch</code>
+(<code>CONFIG_IPV6_SEG6_FORWARD_FRAG=y</code>), and <code>deploy/kernel/runtime/runtime.require</code> pins
+all three. On Ze's kernel, forwarded packets traverse <code>ip_forward</code> or
+<code>ip6_forward</code> before encapsulation: the inner IPv4 TTL or IPv6 Hop Limit
+decrements once (RFC 8986 Section 5.1 H.Encaps S05), expiry at 1 returns ICMP
+Time Exceeded, and forwarded DF-clear IPv4 packets exceeding the egress MTU
+minus seg6 headroom are fragmented at the inner IPv4 layer before encapsulation
+so every emitted outer IPv6+SRH packet fits within the egress MTU.</p>
+<p>On a stock kernel with seg6 but without patch 0014, forwarded packets leave with
+their inner TTL or Hop Limit unchanged (<code>LL-SEG6-HEADEND-NO-TTL-DECREMENT</code> in
+<code>docs/architecture/linux-limitations.md</code>), and without patch 0015 oversized
+DF-clear IPv4 packets are dropped after encapsulation
+(<code>LL-SEG6-HEADEND-NO-DF-CLEAR-FRAG</code>). <code>ze doctor</code> reports those gaps as
+warnings under <code>doctor-srv6-forward-ttl-not-decremented</code> and
+<code>doctor-srv6-forward-frag-unavailable</code>, and reports missing
+<code>CONFIG_IPV6_SEG6_LWTUNNEL</code> under <code>doctor-srv6-encap-unavailable</code>. On a kernel
+without <code>CONFIG_IPV6_SEG6_LWTUNNEL</code>, an install fails with an error naming the
+prefix, the missing option, and <code>ze doctor</code>.</p>
+<h3 id="vpp">VPP</h3>
+<p>VPP works, but it is not supported in the first release.</p>
+<p>Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
+policy for each service SID, under a local binding SID (BSID) that Ze picks at
+random from <code>fd00::/8</code>. It then steers each prefix to that BSID. The BSID is
+never the service SID:</p>
+<pre><code>sr_policy_add bsid=&lt;local BSID&gt; segments=[&lt;SID&gt;] encap
+sr_steering_add_del bsid=&lt;local BSID&gt; prefix=&lt;prefix&gt; traffic_type=IPv4|IPv6
+</code></pre>
+<p>Implemented via GoVPP <code>sr.SrPolicyAdd</code> and <code>sr.SrSteeringAddDel</code>. Requires <code>go.fd.io/govpp/binapi/sr</code>
+(vendored). SRv6 steering takes precedence over both MPLS and plain routes in
+the VPP dispatch logic.</p>
+<h2 id="rfc-compliance">RFC Compliance</h2>
+<h3 id="rfc-8669-prefix-sid-attribute">RFC 8669 (Prefix-SID Attribute)</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Section</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Attribute code 40, optional transitive</td>
+<td>3</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>TLV format: 1B type + 2B length</td>
+<td>3</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>Unknown TLVs preserved on propagation</td>
+<td>3</td>
+<td>Implemented (opaque forwarding)</td>
+</tr>
+<tr>
+<td>EBGP: discard unless configured to accept</td>
+<td>4</td>
+<td>Implemented (<code>accept-srv6-prefix-sid</code>)</td>
+</tr>
+<tr>
+<td>Propagation to other ASes explicitly configured</td>
+<td>8</td>
+<td>Implemented (<code>propagate-srv6-prefix-sid</code>): every rail that writes an UPDATE asks</td>
+</tr>
+<tr>
+<td>Malformed attribute: attribute-discard</td>
+<td>6</td>
+<td>Implemented: on IPv4/IPv6 labeled unicast a Label-Index TLV of a length other than 7, an Originator SRGB TLV of a length other than 2 + 6N (N &gt;= 1), a TLV overrunning the attribute and trailing octets discard attribute 40; an empty attribute is discarded on every family. Off labeled unicast types 1 and 3 are unrecognized and kept whatever their length (<code>attribute.ClassifyPrefixSID</code>)</td>
+</tr>
+<tr>
+<td>Invalid attribute (no Label-Index on labeled unicast)</td>
+<td>4.1, 6</td>
+<td>Implemented: attribute-discard on IPv4/IPv6 labeled unicast; kept on other families</td>
+</tr>
+<tr>
+<td>Repeated single-occurrence TLV: all but the first discarded</td>
+<td>6</td>
+<td>Implemented: Label-Index, SRv6 L3 and L2 Service TLVs, at ingest, so neither the RIB nor any relay sees the repeat</td>
+</tr>
+</tbody>
+</table>
+<h3 id="rfc-9252-srv6-overlay-services">RFC 9252 (SRv6 Overlay Services)</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Section</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L3 Service TLV (type 5)</td>
+<td>3.1</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>L2 Service TLV (type 6)</td>
+<td>3.1</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>SID Information Sub-TLV (type 1)</td>
+<td>3.2</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>First SID Sub-TLV preferred</td>
+<td>3.2 SHOULD</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>SID Structure Sub-Sub-TLV</td>
+<td>3.2.1</td>
+<td>Implemented</td>
+</tr>
+<tr>
+<td>Transposition reconstruction</td>
+<td>3.2.1</td>
+<td>Implemented (VPN/EVPN)</td>
+</tr>
+<tr>
+<td>LBL+LNL+FL+AL &lt;= 128 validation</td>
+<td>3.2.1</td>
+<td>Implemented: a SID Structure that fails the sum (errata 7817), is not 6 octets, carries a zero length with a non-zero offset, or carries a non-zero AL makes the SID invalid</td>
+</tr>
+<tr>
+<td>Second L3 or L2 Service TLV ignored</td>
+<td>7</td>
+<td>Implemented: only the first instance of each type is read, whatever it holds</td>
+</tr>
+<tr>
+<td>NH unchanged: preserve TLVs</td>
+<td>2</td>
+<td>Implemented: effective address identity, including explicit A-to-A; Reserved and unknown nested bytes are retained</td>
+</tr>
+<tr>
+<td>NH changed: SRv6 Service TLVs removed, other TLVs kept</td>
+<td>2</td>
+<td>Implemented removal after policy and configured rewrites, including policy-only changes under <code>auto</code> or <code>unchanged</code>. Local SID allocation/rebuilding remains unimplemented</td>
+</tr>
+<tr>
+<td>Malformed Service TLV: treat-as-withdraw</td>
+<td>7</td>
+<td>Implemented: on every family, including a Service TLV whose length overruns the attribute and stray octets inside a SID Information Sub-TLV; off labeled unicast a framing error met after a Service TLV is that TLV's length disagreeing with the attribute, so treat-as-withdraw too</td>
+</tr>
+<tr>
+<td>Path ineligibility (no valid SID)</td>
+<td>7</td>
+<td>Implemented: <code>candidateAdmitted</code> excludes a path whose only SID is invalid, or whose transposition is wider than its family's label field; an unreadable attribute set is excluded too, logged once</td>
+</tr>
+<tr>
+<td>SID resolvability before best-path selection</td>
+<td>5, 6</td>
+<td>Implemented: <code>candidateSRv6SIDResolved</code> verifies merged Service SID reachability via <code>nextHopResolved</code> (<code>igpcost</code> / forked <code>route-metrics</code>) before Phase 2 ranking across unicast, VPN, and EVPN, with optional <code>srv6-sid-resolvability</code> local-policy bypass, <code>show rib bgp</code> (<code>srv6-sid-unresolvable</code>), <code>show doctor</code> (<code>doctor-bgp-srv6-sid-unresolvable</code>), and <code>sysrib</code> defense-in-depth</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li>
+<p><strong>A Service SID is always looked up in the main table.</strong> RFC 9252 Section 5
+leaves the choice to local policy when several tables reach the SID. Ze's
+policy is fixed: the system RIB looks up every
+Service SID in the main table, for a route of any table. On Linux, the kernel
+then picks the table of the encapsulated packet from its routing rules. A rule
+that matches the packet's mark, such as one of a <code>policy route</code>, can send it
+through a table other than main.</p>
+</li>
+<li>
+<p><strong>No installation without a route to the SID, even under <code>ignore true</code>.</strong> When an
+operator configures <code>srv6-sid-resolvability { ignore true; }</code> without an
+underlay route covering the Service SID, BGP selects and propagates the route
+while <code>sysrib</code> continues withholding single-SID SEG6/VPP FIB installation
+until SR Policy steering exists.</p>
+</li>
+<li>
+<p><strong>No local SID allocation or endpoint installation.</strong> Ze can advertise an
+explicitly configured SID but does not provision its egress behavior. When
+re-advertising with a changed next-hop, the SRv6 Service TLVs are removed
+rather than rebuilt with a local SID; the rest of the PrefixSID is kept.</p>
+</li>
+<li>
+<p><strong>No SRv6 capability negotiation.</strong> PrefixSID is optional-transitive, so it
+propagates without negotiation. Ze does not signal SRv6 support via capabilities.</p>
+</li>
+<li>
+<p><strong>No SRv6 policy.</strong> Ze programs single-SID encapsulation. SRv6 segment lists
+(multi-hop SR paths) are not supported.</p>
+</li>
+</ul>
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Feature doc</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Related research</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">Feature catalog</span>
+                        <small>Return to the generated feature cards.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../docs/">
+                        <span class="page-sidebar-link-label">Documentation hub</span>
+                        <small>Browse by learning intent.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../compare/">
+                        <span class="page-sidebar-link-label">Comparisons</span>
+                        <small>Place the feature in external context.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../../quality/">
+                        <span class="page-sidebar-link-label concept-evidence">Quality</span>
+                        <small>See the evidence behind the implementation.</small>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 24 December 2026 22:07 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

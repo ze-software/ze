@@ -27,17 +27,17 @@
     </head>
     <body>
         <a class="skip-link" href="#top">Skip to main content</a>
-        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../">
+        <div id="site-header-mount" data-header-src="../../../assets/header.html" data-site-root="../../../" data-doc-version="release/master">
             <noscript>
                 <nav class="site-header-fallback" aria-label="Site navigation">
                     <a class="brand" href="../../../#top">Ze</a>
                     <a href="../../../#top">Home</a>
-                    <a href="../../../docs/">Docs</a>
-                    <a href="../../../features/">Features</a>
-                    <a href="../../../compare/">Compare</a>
+                    <a href="../../../release/master/docs/">Docs</a>
+                    <a href="../../../release/master/features/">Features</a>
+                    <a href="../../../release/master/compare/">Compare</a>
                     <a href="../../../project/roadmap/">Roadmap</a>
                     <a href="../../../project/changes/">Changes</a>
-                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../release/master/faq/">FAQ</a>
                     <a href="../../../contribute/">Contribute</a>
                 </nav>
             </noscript>
@@ -74,7 +74,7 @@
                         <div class="md-content">
                             <h2>CLI and operational work</h2>
                             <p>Plugin commands now appear in interactive tab completion after the daemon starts. Command names were normalized into namespace form, including the remaining hyphenated roots, and commands that take filenames consistently accept <code>-</code> for stdin or stdout. This makes config and MRT pipelines work without temporary files.</p>
-<p><code>show | compare</code> now displays only the modified subtree. <code>show reload status</code> exposes a generation counter and the last reload outcome, giving automation a reliable fence. Ping gained payload sizing and bounded counts, while both <code>show ping</code> and <code>monitor ping</code> keep sending on schedule when replies are lost instead of serializing every probe behind its timeout.</p>
+<p><code>show | compare</code> now displays only the modified subtree. <code>show system reload status</code> exposes a generation counter and the last reload outcome, giving automation a reliable fence. Ping gained payload sizing and bounded counts, while both <code>show ping</code> and <code>monitor ping</code> keep sending on schedule when replies are lost instead of serializing every probe behind its timeout.</p>
 <p>The Birdwatcher-compatible Looking Glass response now includes <code>state_changed</code>, <code>last_error</code>, and live per-peer received, imported, and exported route counts. The fields feed Alice-LG directly rather than remaining empty placeholders.</p>
                         </div>
                     </div>
@@ -137,7 +137,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:52 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:06 UTC</span>
                 </div>
             </div>
         </footer>
