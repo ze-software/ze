@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"syscall"
 	"time"
 
@@ -99,6 +100,15 @@ func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.C
 	nd := net.Dialer{Timeout: d.Timeout}
 	if d.LocalAddr != nil {
 		nd.LocalAddr = d.LocalAddr
+		if nw == "tcp" && d.LocalAddr.IP != nil {
+			if addr, ok := netip.AddrFromSlice(d.LocalAddr.IP); ok {
+				if addr.Unmap().Is4() {
+					nw = "tcp4"
+				} else if addr.Is6() {
+					nw = "tcp6"
+				}
+			}
+		}
 	}
 	if d.MD5Key != "" || d.OutTTL != 0 || d.Device != "" {
 		peerIP := d.PeerAddr
@@ -140,22 +150,33 @@ func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.C
 	return nd.DialContext(ctx, nw, address)
 }
 
-// SetSourceAddress binds outgoing connections to the given local source IP.
-// An empty string is a no-op (OS selects the source). A non-empty but
-// unparseable address returns an error rather than leaving LocalAddr with a nil
-// IP, which net.Dialer would bind to the wildcard address -- silently ignoring
-// the operator-configured source. Every service configuring an outbound
-// source-address routes it through here for uniform validation.
-func (d *RealDialer) SetSourceAddress(source string) error {
-	if source == "" {
+// SetSourceAddress configures the local source address for outgoing connections.
+// SourceUnstated and SourceListener return an error without modifying LocalAddr,
+// and an invalid or unspecified concrete address (0.0.0.0, ::, ::0, ::ffff:0:0)
+// is rejected. SourceAuto clears LocalAddr so the OS selects the source.
+// Every service configuring an outbound source-address routes it through here
+// for uniform validation.
+func (d *RealDialer) SetSourceAddress(source SourceAddress) error {
+	switch source.kind {
+	case SourceUnstated:
+		return ErrUnstatedSource
+	case SourceAuto:
+		d.LocalAddr = nil
 		return nil
+	case SourceListener:
+		return ErrListenerSourceUnresolved
+	case SourceAddr:
+		if !source.addr.IsValid() {
+			return fmt.Errorf("invalid source-address")
+		}
+		if source.addr.Unmap().IsUnspecified() {
+			return unspecifiedSourceErr(source.addr.String())
+		}
+		d.LocalAddr = &net.TCPAddr{IP: source.addr.Unmap().AsSlice()}
+		return nil
+	default:
+		return fmt.Errorf("unknown source-address kind %d", source.kind)
 	}
-	ip := net.ParseIP(source)
-	if ip == nil {
-		return fmt.Errorf("invalid source-address %q", source)
-	}
-	d.LocalAddr = &net.TCPAddr{IP: ip}
-	return nil
 }
 
 func controlAddressIP(address string, fallback net.IP) net.IP {

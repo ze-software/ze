@@ -39,6 +39,7 @@ module ze-l2tp-auth-radius-conf {
             ze:help "Authenticate and account subscriber sessions against a RADIUS server.";
             uses zt:ipv4-source-address {
                 refine source-address {
+                    mandatory false;
                     description "Ze binds the outbound RADIUS socket to this address, so every
                              request leaves with it. Ze also sends the address as
                              NAS-IP-Address, which is one of the two attributes RFC 2865

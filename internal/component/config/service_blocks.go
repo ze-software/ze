@@ -39,6 +39,7 @@ type serviceBlock struct {
 	prefix        string
 	wildcardParts []string
 	wildcard      bool
+	leaf          string // fixed leaf name below a list entry (closed blocks only)
 	service       string
 	definition    bool
 	children      []string
@@ -68,8 +69,9 @@ func RegisterServiceBlock(path, service string) error {
 // validation fails beneath it, LoadConfigForStart leaves the block in the tree
 // and records an ExcludedBlock whose KeptEffect is effect: one clause that says
 // what the block does until it is corrected. Every other loader refuses the
-// configuration. path is a fixed subtree or a list entry, as for
-// RegisterServiceBlock. Callers MUST register during init.
+// configuration. path is a fixed subtree, a list entry ending in "[*]", or one
+// fixed leaf below a list entry ("prefix[*]/<leaf>"). Callers MUST register
+// during init.
 // Safe for concurrent use.
 func RegisterClosedBlock(path, service, effect string) error {
 	if strings.TrimSpace(effect) == "" {
@@ -156,6 +158,35 @@ func entryBlockList(tree *Tree, prefix string) (*Tree, string) {
 	return tree.GetContainerPath(parent), name
 }
 
+func parseClosedBlockPath(normalized string) (prefix string, wildcardParts []string, leaf string, wildcard bool, err error) {
+	last := strings.LastIndex(normalized, serviceBlockWildcardSuffix)
+	if last < 0 {
+		if strings.ContainsAny(normalized, "[]*") {
+			return "", nil, "", false, fmt.Errorf("closed block %q allows only [*] wildcards", normalized)
+		}
+		return normalized, nil, "", false, nil
+	}
+	listPart := normalized[:last+len(serviceBlockWildcardSuffix)]
+	after := normalized[last+len(serviceBlockWildcardSuffix):]
+	prefix, err = entryBlockPrefix(listPart, true)
+	if err != nil {
+		return "", nil, "", false, err
+	}
+	parts := strings.Split(listPart, serviceBlockWildcardSuffix)
+	wildcardParts = parts[:len(parts)-1]
+	if after == "" {
+		return prefix, wildcardParts, "", true, nil
+	}
+	leafPart, ok := strings.CutPrefix(after, PathSep)
+	if !ok {
+		return "", nil, "", false, fmt.Errorf("closed block %q allows at most one fixed leaf below [*]", normalized)
+	}
+	if !blockChildName(leafPart) {
+		return "", nil, "", false, fmt.Errorf("closed block %q allows at most one fixed leaf below [*]", normalized)
+	}
+	return prefix, wildcardParts, leafPart, true, nil
+}
+
 // registerBlock stores block, whose caller sets the path as registered, the
 // service and the kind of block it is. The path facts are worked out here.
 func registerBlock(block serviceBlock) error {
@@ -170,7 +201,13 @@ func registerBlock(block serviceBlock) error {
 	block.path, block.prefix = normalized, normalized
 	block.wildcard = strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
 	hasWildcardChars := strings.ContainsAny(normalized, "[]*")
-	if block.definition || block.wildcard || hasWildcardChars {
+	if block.keptEffect != "" && hasWildcardChars {
+		var err error
+		block.prefix, block.wildcardParts, block.leaf, block.wildcard, err = parseClosedBlockPath(normalized)
+		if err != nil {
+			return err
+		}
+	} else if block.definition || block.wildcard || hasWildcardChars {
 		var err error
 		block.prefix, err = entryBlockPrefix(normalized, !block.definition)
 		if err != nil {
@@ -296,6 +333,13 @@ func coversChild(children []string, suffix string) bool {
 
 func matchOneServiceBlock(errPath string, reg serviceBlock) (concretePath, service string, matched bool) {
 	if reg.wildcard {
+		if reg.leaf != "" {
+			concrete, _, ok := matchOneClosedLeaf(errPath, reg)
+			if !ok {
+				return "", "", false
+			}
+			return concrete.path, concrete.service, true
+		}
 		return matchWildcardServiceBlock(errPath, reg)
 	}
 	if errPath == reg.path {
@@ -490,8 +534,94 @@ func definitionBlock(prefix string) (serviceBlock, bool) {
 	return serviceBlock{}, false
 }
 
+func matchOneClosedLeaf(errPath string, reg serviceBlock) (concrete serviceBlock, owner string, matched bool) {
+	if len(reg.wildcardParts) == 0 {
+		return serviceBlock{}, "", false
+	}
+	if reg.leaf == "" {
+		return serviceBlock{}, "", false
+	}
+	// Single-level lists cut the outer prefix+"[" and suffix+"]/"+leaf so keys
+	// containing '/', '[', or ']' stay intact.
+	if len(reg.wildcardParts) == 1 {
+		prefix := reg.wildcardParts[0] + "["
+		suffix := "]/" + reg.leaf
+		if !strings.HasPrefix(errPath, prefix) {
+			return serviceBlock{}, "", false
+		}
+		if !strings.HasSuffix(errPath, suffix) {
+			return serviceBlock{}, "", false
+		}
+		if len(errPath) <= len(prefix)+len(suffix) {
+			return serviceBlock{}, "", false
+		}
+		key := errPath[len(prefix) : len(errPath)-len(suffix)]
+		owner = reg.wildcardParts[0] + "[" + key + "]"
+		concrete = reg
+		concrete.path = errPath
+		concrete.service = reg.service + " " + key
+		return concrete, owner, true
+	}
+	rest := errPath
+	var pathBuf textbuf.Buffer
+	var svcBuf textbuf.Buffer
+	svcBuf.Str(reg.service)
+	for _, part := range reg.wildcardParts {
+		if !strings.HasPrefix(rest, part) {
+			return serviceBlock{}, "", false
+		}
+		key, after, ok := cutBracketKey(rest[len(part):])
+		if !ok {
+			return serviceBlock{}, "", false
+		}
+		pathBuf.Str(part).Byte('[').Str(key).Byte(']')
+		svcBuf.Byte(' ').Str(key)
+		rest = after
+	}
+	if rest != PathSep+reg.leaf {
+		return serviceBlock{}, "", false
+	}
+	owner = pathBuf.String()
+	concrete = reg
+	concrete.path = owner + PathSep + reg.leaf
+	concrete.service = svcBuf.String()
+	return concrete, owner, true
+}
+
+func matchClosedLeaf(errPath string) (concrete serviceBlock, owner string, matched bool) {
+	normalized := strings.TrimLeft(errPath, PathSep)
+	if normalized == "" {
+		return serviceBlock{}, "", false
+	}
+	serviceBlocks.RLock()
+	defer serviceBlocks.RUnlock()
+	for _, reg := range serviceBlocks.entries {
+		if reg.keptEffect == "" {
+			continue
+		}
+		if reg.leaf == "" {
+			continue
+		}
+		cand, candOwner, ok := matchOneClosedLeaf(normalized, reg)
+		if !ok {
+			continue
+		}
+		if !matched || len(cand.path) > len(concrete.path) {
+			concrete = cand
+			owner = candOwner
+			matched = true
+		}
+	}
+	return concrete, owner, matched
+}
+
+func closedLeafOwner(path string) (owner string, ok bool) {
+	_, owner, ok = matchClosedLeaf(path)
+	return owner, ok
+}
+
 // closedList answers the closed block registered for the entries of the list at
-// prefix.
+// prefix. Closed leaf registrations below a list entry are excluded.
 func closedList(prefix string) (serviceBlock, bool) {
 	serviceBlocks.RLock()
 	defer serviceBlocks.RUnlock()
@@ -502,6 +632,9 @@ func closedList(prefix string) (serviceBlock, bool) {
 		if !reg.wildcard {
 			continue
 		}
+		if reg.leaf != "" {
+			continue
+		}
 		if reg.prefix == prefix {
 			return reg, true
 		}
@@ -510,10 +643,13 @@ func closedList(prefix string) (serviceBlock, bool) {
 }
 
 // matchTreeFailure answers the block a failure of a tree validator belongs to.
-// For an entry of a closed list, blockPath is the list, a bracket, the key and a
-// bracket. The key is the operator's and can hold brackets or slashes, so all
-// that stands between the two brackets is the key, never a path.
+// For a closed leaf below a list entry or an entry of a closed list, the
+// operator's key can hold slashes or brackets, so the outer delimiters bound
+// the key directly rather than splitting it as a path.
 func matchTreeFailure(blockPath string) (serviceBlock, bool) {
+	if block, _, ok := matchClosedLeaf(blockPath); ok {
+		return block, true
+	}
 	prefix, rest, entry := strings.Cut(blockPath, "[")
 	if !entry {
 		return matchServiceBlock(blockPath)
@@ -533,9 +669,13 @@ func matchTreeFailure(blockPath string) (serviceBlock, bool) {
 
 // A refused definition key can contain path delimiters. Exclude those entries
 // by the concrete keys the tree validator saw before the schema walk builds
-// paths for their members. The next pass checks all remaining sections.
+// paths for their members. A kept failure under a closed block stays in the
+// tree and never hides other sections.
 func validateStartSections(tree *Tree, failures []treeValidatorFailure, definitions excludedDefinitions) ([]SectionValidationError, error) {
 	for _, failure := range failures {
+		if block, ok := matchTreeFailure(failure.blockPath); ok && block.keptEffect != "" {
+			continue
+		}
 		prefix, _, _ := strings.Cut(failure.blockPath, "[")
 		if _, ok := definitionBlock(prefix); ok {
 			return nil, nil
@@ -630,6 +770,27 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 			}
 			if !entry.remove(tree, &block, definitions) {
 				return nil, originalErr
+			}
+			// If an earlier pass kept a closed leaf inside this now-removed
+			// block (AC-31), merge its cause into the removed block's single
+			// report and drop the kept-leaf report.
+			for i := len(excluded) - 1; i >= 0; i-- {
+				prev := excluded[i]
+				if prev.KeptEffect == "" {
+					continue
+				}
+				owner, isLeaf := closedLeafOwner(prev.Path)
+				removedByEntry := (isLeaf && owner == block.Path) ||
+					(!isLeaf && blockRemovesPath(serviceBlock{
+						path:     block.Path,
+						wildcard: entry.wildcard,
+						children: entry.children,
+					}, prev.Path))
+				if !removedByEntry {
+					continue
+				}
+				block.Cause = joinExclusionCauses([]error{block.Cause, prev.Cause})
+				excluded = slices.Delete(excluded, i, i+1)
 			}
 			excluded = append(excluded, block)
 		}
@@ -735,6 +896,11 @@ func exclusionCause(path string, ve SectionValidationError) error {
 // path boundaries. A definition is one entry, and so is an entry of a closed
 // list, so no part of its key can identify a second block.
 func excludedAncestor(path string, pending map[string]*pendingExclusion) *pendingExclusion {
+	if owner, isLeaf := closedLeafOwner(path); isLeaf {
+		if parent := pending[owner]; parent != nil && parent.keptEffect == "" {
+			return parent
+		}
+	}
 	depth := 0
 	for i := range len(path) {
 		switch path[i] {

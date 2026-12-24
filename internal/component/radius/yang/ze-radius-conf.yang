@@ -102,6 +102,7 @@ module ze-radius-conf {
 
             uses zt:source-address {
                 refine source-address {
+                    mandatory false;
                     description "Ze binds the outbound udp4 socket to this address, so
                              every Access-Request leaves with it as the source. An
                              IPv4 address here is also sent as NAS-IP-Address

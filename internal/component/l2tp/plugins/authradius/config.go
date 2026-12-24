@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -117,15 +118,21 @@ func parseConfigFromTreeWithGroups(tree map[string]any, groups policygroup.Looku
 		cfg.NASPortIDFormat = format
 	}
 
-	if src, ok := radiusBlock["source-address"].(string); ok {
-		ip := net.ParseIP(src)
-		if ip == nil {
-			return nil, fmt.Errorf("%s: invalid source-address %q", Name, src)
+	// Empty stays auto until Phase 2 moves source-address onto each server entry.
+	if src, ok := radiusBlock["source-address"].(string); ok && src != "" {
+		parsed, err := network.ParseSourceAddress(src)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", Name, err)
 		}
-		if ip.To4() == nil {
-			return nil, fmt.Errorf("%s: source-address must be IPv4, got %q", Name, src)
+		if parsed.IsListener() {
+			return nil, fmt.Errorf("%s: source-address listener requires per-server configuration", Name)
 		}
-		cfg.SourceAddress = ip.To4()
+		if parsed.IsAddr() {
+			if !parsed.Addr().Is4() {
+				return nil, fmt.Errorf("%s: source-address must be IPv4, got %q", Name, src)
+			}
+			cfg.SourceAddress = parsed.IP()
+		}
 	}
 
 	if v, present, err := intFromAny(radiusBlock["timeout"]); err != nil {

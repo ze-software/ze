@@ -376,7 +376,15 @@ func (c *IRR) lookupFamilyPrefixes(ctx context.Context, asSet string, family int
 // Each query opens a new TCP connection (whois protocol is one-shot).
 func (c *IRR) query(ctx context.Context, command string) (string, error) {
 	dialer := &network.RealDialer{Timeout: c.timeout}
-	if err := dialer.SetSourceAddress(c.sourceAddress); err != nil {
+	src := network.SourceAddressAuto()
+	if c.sourceAddress != "" {
+		var err error
+		src, err = network.ParseSourceAddress(c.sourceAddress)
+		if err != nil {
+			return "", fmt.Errorf("irr: %w", err)
+		}
+	}
+	if err := dialer.SetSourceAddress(src); err != nil {
 		return "", fmt.Errorf("irr: %w", err)
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", c.server)

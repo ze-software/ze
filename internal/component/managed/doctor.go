@@ -532,14 +532,30 @@ func hubConnectionFix(server string) string {
 // running daemon's job; this probe answers the reachability question the
 // startup-resilience invariant cares about (an unreachable peer must not be
 // silent). SourceAddress is honored to match the daemon's dial path.
+// parseManagedSourceAddress parses the hub client's source-address leaf.
+// Empty stays auto until Phase 3 removes the temporary refine on bus hub client.
+func parseManagedSourceAddress(raw string) (network.SourceAddress, error) {
+	if raw == "" {
+		return network.SourceAddressAuto(), nil
+	}
+	return network.ParseSourceAddress(raw)
+}
+
 func hubReachable(address, sourceAddress string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), hubProbeTimeout)
 	defer cancel()
 	dialer := &network.RealDialer{}
-	if err := dialer.SetSourceAddress(sourceAddress); err != nil {
+	src, err := parseManagedSourceAddress(sourceAddress)
+	// refuse-by-default: guards diagnoseHubReachability -- an unparseable source-address cannot open a probe socket and reports unreachable.
+	if err != nil {
+		return false
+	}
+	// refuse-by-default: guards diagnoseHubReachability -- a source-address rejected by the dialer cannot open a probe socket and reports unreachable.
+	if err := dialer.SetSourceAddress(src); err != nil {
 		return false
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
+	// refuse-by-default: guards diagnoseHubReachability -- TCP connect failure means the hub is unreachable.
 	if err != nil {
 		return false
 	}

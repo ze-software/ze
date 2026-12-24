@@ -15,12 +15,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -141,11 +143,19 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		cfg.Retries = 3
 	}
 
-	var laddr *net.UDPAddr
+	src := network.SourceAddressAuto()
 	if len(cfg.SourceAddress) > 0 {
-		laddr = &net.UDPAddr{IP: cfg.SourceAddress}
+		addr, ok := netip.AddrFromSlice(cfg.SourceAddress)
+		if !ok {
+			return nil, fmt.Errorf("radius: invalid source-address %q", cfg.SourceAddress)
+		}
+		var err error
+		src, err = network.SourceAddressFromAddr(addr)
+		if err != nil {
+			return nil, fmt.Errorf("radius: %w", err)
+		}
 	}
-	conn, err := net.ListenUDP("udp4", laddr)
+	conn, err := network.ListenUDP("udp4", src)
 	if err != nil {
 		return nil, fmt.Errorf("radius: listen: %w", err)
 	}

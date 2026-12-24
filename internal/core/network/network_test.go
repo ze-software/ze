@@ -252,25 +252,47 @@ func TestRealDialerTimeoutZero(t *testing.T) {
 }
 
 // TestRealDialerSetSourceAddress verifies source-address binding is validated
-// uniformly: empty is a no-op, valid IPs set LocalAddr, and an unparseable
-// address is rejected instead of silently binding to the wildcard.
+// uniformly: unstated and unresolved listener values are rejected, auto leaves
+// LocalAddr nil, valid IPs set LocalAddr, and unspecified addresses are rejected.
 //
 // VALIDATES: every outbound TCP/TLS service routes source-address through here,
-// so an invalid value is rejected rather than ignored.
+// so an unstated, listener, or unspecified value is rejected rather than ignored.
 // PREVENTS: a nil-IP TCPAddr silently binding the wildcard (OS default).
 func TestRealDialerSetSourceAddress(t *testing.T) {
-	// Empty: no-op, LocalAddr stays nil.
+	// Unstated zero value: rejected, LocalAddr stays nil.
 	d := &RealDialer{}
-	if err := d.SetSourceAddress(""); err != nil {
-		t.Fatalf("empty source: unexpected error %v", err)
+	if err := d.SetSourceAddress(SourceAddress{}); err == nil {
+		t.Fatal("unstated source: expected error, got nil")
 	}
 	if d.LocalAddr != nil {
-		t.Errorf("empty source set LocalAddr = %v, want nil", d.LocalAddr)
+		t.Errorf("unstated source set LocalAddr = %v, want nil", d.LocalAddr)
+	}
+
+	// Unresolved listener: rejected, LocalAddr stays nil.
+	d = &RealDialer{}
+	if err := d.SetSourceAddress(SourceAddressListener()); err == nil {
+		t.Fatal("unresolved listener source: expected error, got nil")
+	}
+	if d.LocalAddr != nil {
+		t.Errorf("unresolved listener source set LocalAddr = %v, want nil", d.LocalAddr)
+	}
+
+	// Auto: clears LocalAddr so the OS selects the source.
+	d = &RealDialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}}
+	if err := d.SetSourceAddress(SourceAddressAuto()); err != nil {
+		t.Fatalf("auto source: unexpected error %v", err)
+	}
+	if d.LocalAddr != nil {
+		t.Errorf("auto source set LocalAddr = %v, want nil", d.LocalAddr)
 	}
 
 	// Valid IPv4.
+	v4, err := ParseSourceAddress("127.0.0.1")
+	if err != nil {
+		t.Fatalf("ParseSourceAddress IPv4: %v", err)
+	}
 	d = &RealDialer{}
-	if err := d.SetSourceAddress("127.0.0.1"); err != nil {
+	if err := d.SetSourceAddress(v4); err != nil {
 		t.Fatalf("valid IPv4: unexpected error %v", err)
 	}
 	if d.LocalAddr == nil || !d.LocalAddr.IP.Equal(net.IPv4(127, 0, 0, 1)) {
@@ -278,21 +300,16 @@ func TestRealDialerSetSourceAddress(t *testing.T) {
 	}
 
 	// Valid IPv6.
+	v6, err := ParseSourceAddress("::1")
+	if err != nil {
+		t.Fatalf("ParseSourceAddress IPv6: %v", err)
+	}
 	d = &RealDialer{}
-	if err := d.SetSourceAddress("::1"); err != nil {
+	if err := d.SetSourceAddress(v6); err != nil {
 		t.Fatalf("valid IPv6: unexpected error %v", err)
 	}
 	if d.LocalAddr == nil || !d.LocalAddr.IP.Equal(net.IPv6loopback) {
 		t.Errorf("LocalAddr = %v, want ::1", d.LocalAddr)
-	}
-
-	// Invalid: rejected, LocalAddr left untouched (not a wildcard bind).
-	d = &RealDialer{}
-	if err := d.SetSourceAddress("not-an-ip"); err == nil {
-		t.Error("invalid source: expected error, got nil")
-	}
-	if d.LocalAddr != nil {
-		t.Errorf("invalid source set LocalAddr = %v, want nil", d.LocalAddr)
 	}
 }
 

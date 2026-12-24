@@ -523,7 +523,11 @@ func runConnection(ctx context.Context, cfg *ClientConfig, backoff *Backoff) err
 	defer connectCancel()
 
 	dialer := &network.RealDialer{}
-	if err := dialer.SetSourceAddress(cfg.SourceAddress); err != nil {
+	src, err := parseManagedSourceAddress(cfg.SourceAddress)
+	if err != nil {
+		return cfg.reportSessionFailure(HubSessionStepConnect, err)
+	}
+	if err := dialer.SetSourceAddress(src); err != nil {
 		return cfg.reportSessionFailure(HubSessionStepConnect, err)
 	}
 	rawConn, err := dialer.DialContext(connectCtx, "tcp", cfg.Server)

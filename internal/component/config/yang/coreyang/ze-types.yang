@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-24 {
+        description "Add explicit source-address and listener-source-address typedefs and groupings.";
+    }
+
     revision 2026-12-22 {
         description "Add route-table-id.";
     }
@@ -238,13 +242,68 @@ module ze-types {
         }
     }
 
+    typedef source-address-value {
+        type union {
+            type ip-address;
+            type enumeration {
+                enum auto {
+                    ze:help "Let the operating system choose the source address.";
+                }
+            }
+        }
+        description "An explicit local IPv4 or IPv6 address, or auto to let the operating system choose.";
+    }
+
+    typedef ipv4-source-address-value {
+        type union {
+            type ipv4-address;
+            type enumeration {
+                enum auto {
+                    ze:help "Let the operating system choose the source address.";
+                }
+            }
+        }
+        description "An explicit local IPv4 address, or auto to let the operating system choose.";
+    }
+
+    typedef listener-source-address-value {
+        type union {
+            type ip-address;
+            type enumeration {
+                enum auto {
+                    ze:help "Let the operating system choose the source address.";
+                }
+                enum listener {
+                    ze:help "Send from the service's own non-wildcard listener binding address.";
+                }
+            }
+        }
+        description "An explicit local IPv4 or IPv6 address, auto to let the operating system choose, or listener to reuse this service's non-wildcard listener binding address.";
+    }
+
+    typedef ipv4-listener-source-address-value {
+        type union {
+            type ipv4-address;
+            type enumeration {
+                enum auto {
+                    ze:help "Let the operating system choose the source address.";
+                }
+                enum listener {
+                    ze:help "Send from the service's own non-wildcard IPv4 listener binding address.";
+                }
+            }
+        }
+        description "An explicit local IPv4 address, auto to let the operating system choose, or listener to reuse this service's non-wildcard IPv4 listener binding address.";
+    }
+
     // A user states its own effect of the address in a refine of the
     // description and ze:help. The leaf itself is declared here only.
     grouping source-address {
         leaf source-address {
-            type ip-address;
-            description "Bind to this local IP address. Omit it to let the kernel choose the source.";
-            ze:help "Local source IP address.";
+            type source-address-value;
+            mandatory true;
+            description "Bind to this local IP address, or set auto to let the kernel choose the source.";
+            ze:help "Local source IP address or auto.";
         }
     }
 
@@ -252,9 +311,45 @@ module ze-types {
     // (RFC 7950 Section 7.13.2), so the narrower leaf has its own grouping.
     grouping ipv4-source-address {
         leaf source-address {
-            type ipv4-address;
-            description "Bind to this local IPv4 address. Omit it to let the kernel choose the source.";
-            ze:help "Local source IPv4 address.";
+            type ipv4-source-address-value;
+            mandatory true;
+            description "Bind to this local IPv4 address, or set auto to let the kernel choose the source.";
+            ze:help "Local source IPv4 address or auto.";
+        }
+    }
+
+    // For a service that binds its own listeners (IPv4 or IPv6). Both leaves
+    // are optional in YANG because source-listener satisfies the requirement
+    // without source-address; the owner's validator enforces exactly one.
+    grouping listener-source-address {
+        leaf source-address {
+            type listener-source-address-value;
+            description "Bind to this local IP address, set auto to let the kernel choose, or set listener to send from this service's non-wildcard listener binding address.";
+            ze:help "Local source IP address, auto, or listener.";
+        }
+        leaf source-listener {
+            type string {
+                length "1..255";
+            }
+            description "Name of a listener declared by this service whose non-wildcard binding address Ze uses as the outbound source address. Mutually exclusive with source-address.";
+            ze:help "Named listener whose binding address is reused as the source.";
+        }
+    }
+
+    // For a service that binds its own listeners and sends IPv4 only. Both
+    // leaves are optional in YANG; the owner's validator enforces exactly one.
+    grouping ipv4-listener-source-address {
+        leaf source-address {
+            type ipv4-listener-source-address-value;
+            description "Bind to this local IPv4 address, set auto to let the kernel choose, or set listener to send from this service's non-wildcard IPv4 listener binding address.";
+            ze:help "Local source IPv4 address, auto, or listener.";
+        }
+        leaf source-listener {
+            type string {
+                length "1..255";
+            }
+            description "Name of a listener declared by this service whose non-wildcard IPv4 binding address Ze uses as the outbound source address. Mutually exclusive with source-address.";
+            ze:help "Named listener whose IPv4 binding address is reused as the source.";
         }
     }
 

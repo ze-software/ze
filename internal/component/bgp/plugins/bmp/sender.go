@@ -231,15 +231,28 @@ func (ss *senderSession) run() {
 
 		logger().Info("bmp: sender connecting", "collector", ss.name, "address", addr)
 		dialer := &network.RealDialer{Timeout: 10 * time.Second}
-		if err := dialer.SetSourceAddress(ss.sourceAddress); err != nil {
-			// Unreachable via YANG-validated config; fall back to OS-selected
-			// source rather than never connecting.
-			logger().Warn("bmp: invalid source-address, using OS default",
+		// Empty stays auto until Phase 3 removes the temporary refine on bmp collector.
+		src := network.SourceAddressAuto()
+		var srcErr error
+		if ss.sourceAddress != "" {
+			src, srcErr = network.ParseSourceAddress(ss.sourceAddress)
+		}
+		if srcErr == nil {
+			srcErr = dialer.SetSourceAddress(src)
+		}
+		if srcErr != nil {
+			ss.recordDown("invalid source-address: " + srcErr.Error())
+			logger().Warn("bmp: invalid source-address, collector stays down",
 				"code", codeDoctorBMPCollectorDown,
 				"collector", ss.name,
-				"error", err,
+				"error", srcErr,
 				"fix", fixShowBMPCollectors,
 			)
+			if ss.waitOrStop(reconnectWait) {
+				return
+			}
+			reconnectWait = nextReconnectWait(reconnectWait)
+			continue
 		}
 		conn, err := dialer.DialContext(ss.stopCtx, "tcp", addr)
 		if err != nil {

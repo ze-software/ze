@@ -1,0 +1,262 @@
+// Design: docs/architecture/config/yang-config-design.md -- explicit outbound source-address
+// Related: network.go -- RealDialer.SetSourceAddress consumes SourceAddress
+
+package network
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// SourceKind identifies how an outbound connection selects its local source address.
+type SourceKind uint8
+
+const (
+	// SourceUnstated is the zero value: no source-address was stated, so no socket may open.
+	SourceUnstated SourceKind = iota
+	// SourceAuto asks the operating system to choose the local source address.
+	SourceAuto
+	// SourceListener asks the owning service to bind one of its own non-wildcard listener addresses.
+	SourceListener
+	// SourceAddr pins outbound packets to a concrete local IP address.
+	SourceAddr
+)
+
+var (
+	// ErrUnstatedSource is returned when a caller tries to open a socket with an unstated SourceAddress.
+	ErrUnstatedSource = errors.New("source-address is not set")
+	// ErrUnspecifiedSource is returned when a source-address is an unspecified address (0.0.0.0, ::, ::0, ::ffff:0:0).
+	ErrUnspecifiedSource = errors.New("source-address must not be an unspecified address")
+	// ErrListenerSourceUnresolved is returned when SourceListener reaches a socket before resolution.
+	ErrListenerSourceUnresolved = errors.New("source-address listener was not resolved to a binding address")
+	// ErrSourceFamilyMismatch is returned when a concrete source address and target address have different IP families.
+	ErrSourceFamilyMismatch = errors.New("source-address family does not match target address")
+)
+
+// SourceAddress holds a parsed outbound source-address setting.
+// Its zero value is SourceUnstated, which refuses to open any socket.
+type SourceAddress struct {
+	kind SourceKind
+	addr netip.Addr
+}
+
+// SourceAddressAuto returns a SourceAddress letting the operating system choose.
+func SourceAddressAuto() SourceAddress {
+	return SourceAddress{kind: SourceAuto}
+}
+
+// SourceAddressListener returns a SourceAddress asking the owning service to
+// resolve one of its non-wildcard listener binding addresses.
+func SourceAddressListener() SourceAddress {
+	return SourceAddress{kind: SourceListener}
+}
+
+// SourceAddressFromAddr constructs a concrete SourceAddress from addr.
+// It rejects invalid addresses, scoped IPv6 addresses, and unspecified
+// addresses including IPv4-mapped ::ffff:0:0.
+func SourceAddressFromAddr(addr netip.Addr) (SourceAddress, error) {
+	if !addr.IsValid() {
+		return SourceAddress{}, errors.New("invalid source-address")
+	}
+	if addr.Zone() != "" {
+		return SourceAddress{}, fmt.Errorf("source-address %s must not include an interface zone", addr)
+	}
+	unmapped := addr.Unmap()
+	if unmapped.IsUnspecified() {
+		return SourceAddress{}, unspecifiedSourceErr(addr.String())
+	}
+	return SourceAddress{kind: SourceAddr, addr: unmapped}, nil
+}
+
+// ParseSourceAddress parses a configured source-address value.
+// It accepts "auto", "listener", or a non-unspecified IPv4/IPv6 literal
+// without an interface zone. Empty text and unspecified addresses such as
+// 0.0.0.0, ::, ::0, 0:0:0:0:0:0:0:0, and ::ffff:0:0 return an error.
+func ParseSourceAddress(text string) (SourceAddress, error) {
+	switch text {
+	case "":
+		return SourceAddress{}, ErrUnstatedSource
+	case "auto":
+		return SourceAddressAuto(), nil
+	case "listener":
+		return SourceAddressListener(), nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil {
+		return SourceAddress{}, fmt.Errorf("invalid source-address %q: expected an IP address, auto, or listener", text)
+	}
+	if addr.Zone() != "" {
+		return SourceAddress{}, fmt.Errorf("source-address %q must not include an interface zone", text)
+	}
+	unmapped := addr.Unmap()
+	if unmapped.IsUnspecified() {
+		return SourceAddress{}, unspecifiedSourceErr(text)
+	}
+	return SourceAddress{kind: SourceAddr, addr: unmapped}, nil
+}
+
+func unspecifiedSourceErr(text string) error {
+	var tb textbuf.Buffer
+	tb.Str("source-address ").Str(text).Str(" means any address; use auto or an explicit address of this router")
+	return fmt.Errorf("%w: %s", ErrUnspecifiedSource, tb.String())
+}
+
+// Kind returns the selection mode carried by s.
+func (s SourceAddress) Kind() SourceKind { return s.kind }
+
+// Addr returns the concrete address when s.IsAddr() is true, or the zero Addr otherwise.
+func (s SourceAddress) Addr() netip.Addr { return s.addr }
+
+// IP returns a net.IP slice for concrete addresses and nil otherwise.
+func (s SourceAddress) IP() net.IP {
+	if s.kind != SourceAddr {
+		return nil
+	}
+	return s.addr.AsSlice()
+}
+
+// IsStated reports whether s is something other than the zero SourceUnstated value.
+func (s SourceAddress) IsStated() bool { return s.kind != SourceUnstated }
+
+// IsAuto reports whether s delegates source selection to the operating system.
+func (s SourceAddress) IsAuto() bool { return s.kind == SourceAuto }
+
+// IsListener reports whether s asks the owning service to reuse its listener address.
+func (s SourceAddress) IsListener() bool { return s.kind == SourceListener }
+
+// IsAddr reports whether s holds a concrete local IP address.
+func (s SourceAddress) IsAddr() bool { return s.kind == SourceAddr && s.addr.IsValid() }
+
+// String formats s for human-readable output and logs. Never compare with String().
+func (s SourceAddress) String() string {
+	switch s.kind {
+	case SourceUnstated:
+		return ""
+	case SourceAuto:
+		return "auto"
+	case SourceListener:
+		return "listener"
+	case SourceAddr:
+		return s.addr.String()
+	default:
+		return ""
+	}
+}
+
+// CheckSourceFamily checks that a concrete SourceAddress and target share the
+// same IP address family when target is an IP address (or IP:port). Hostnames
+// and non-address SourceAddress values are accepted here; hostname targets are
+// constrained to the source's address family when dialed.
+func CheckSourceFamily(src SourceAddress, target string) error {
+	if !src.IsAddr() {
+		return nil
+	}
+	if target == "" {
+		return nil
+	}
+	host := target
+	if h, _, err := net.SplitHostPort(target); err == nil {
+		host = h
+	}
+	dst, err := netip.ParseAddr(host)
+	// refuse-by-default: guards DialUDP -- non-IP targets are hostnames, whose family is checked when dialing.
+	if err != nil {
+		return nil //nolint:nilerr // hostname targets defer family matching to dial time
+	}
+	srcUnmapped := src.addr.Unmap()
+	dstUnmapped := dst.Unmap()
+	if srcUnmapped.Is4() == dstUnmapped.Is4() {
+		return nil
+	}
+	return fmt.Errorf("%w: source-address %s and target %s have different address families",
+		ErrSourceFamilyMismatch, srcUnmapped, dstUnmapped)
+}
+
+func resolveUDPLocalAddr(nw string, src SourceAddress) (*net.UDPAddr, error) {
+	switch src.kind {
+	case SourceUnstated:
+		return nil, ErrUnstatedSource
+	case SourceAuto:
+		return &net.UDPAddr{}, nil
+	case SourceListener:
+		return nil, ErrListenerSourceUnresolved
+	case SourceAddr:
+		if !src.addr.IsValid() {
+			return nil, errors.New("invalid source-address")
+		}
+		if src.addr.Unmap().IsUnspecified() {
+			return nil, unspecifiedSourceErr(src.addr.String())
+		}
+		unmapped := src.addr.Unmap()
+		if nw == "udp4" && !unmapped.Is4() {
+			return nil, fmt.Errorf("%w: source-address %s is not an IPv4 address for %s",
+				ErrSourceFamilyMismatch, unmapped, nw)
+		}
+		if nw == "udp6" && !unmapped.Is6() {
+			return nil, fmt.Errorf("%w: source-address %s is not an IPv6 address for %s",
+				ErrSourceFamilyMismatch, unmapped, nw)
+		}
+		return &net.UDPAddr{IP: unmapped.AsSlice()}, nil
+	default:
+		return nil, fmt.Errorf("unknown source-address kind %d", src.kind)
+	}
+}
+
+// ListenUDP opens an unconnected UDP socket bound according to src.
+// SourceUnstated and SourceListener return an error without opening a socket.
+// SourceAuto binds no local address. SourceAddr binds its concrete IP address.
+func ListenUDP(nw string, src SourceAddress) (*net.UDPConn, error) {
+	if src.IsAuto() {
+		conn, err := net.ListenUDP(nw, nil)
+		if err != nil {
+			return nil, err
+		}
+		return conn, nil
+	}
+	laddr, err := resolveUDPLocalAddr(nw, src)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := net.ListenUDP(nw, laddr)
+	if err != nil {
+		if laddr != nil {
+			return nil, fmt.Errorf("bind source-address %s: %w", src.addr, err)
+		}
+		return nil, err
+	}
+	return conn, nil
+}
+
+// DialUDP opens a connected UDP socket to raddr bound according to src.
+// SourceUnstated and SourceListener return an error without opening a socket.
+// SourceAuto binds no local address. SourceAddr binds its concrete IP address
+// and refuses a mismatched destination family.
+func DialUDP(nw string, src SourceAddress, raddr *net.UDPAddr) (*net.UDPConn, error) {
+	if raddr != nil && raddr.IP != nil {
+		if dst, ok := netip.AddrFromSlice(raddr.IP); ok {
+			if err := CheckSourceFamily(src, dst.Unmap().String()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var laddr *net.UDPAddr
+	if !src.IsAuto() {
+		var err error
+		laddr, err = resolveUDPLocalAddr(nw, src)
+		if err != nil {
+			return nil, err
+		}
+	}
+	conn, err := net.DialUDP(nw, laddr, raddr)
+	if err != nil {
+		if laddr != nil {
+			return nil, fmt.Errorf("bind source-address %s: %w", src.addr, err)
+		}
+		return nil, err
+	}
+	return conn, nil
+}

@@ -838,9 +838,22 @@ func (c *TacacsClient) closeAndEvict(address string, conn net.Conn) {
 // of binding the wildcard, so a mistyped source-address can never leave by
 // whichever address the route picks. Build refuses the same address at config
 // load, so this error is reachable only from a client built by hand.
+// parseTACACSSourceAddress parses the TACACS+ source-address leaf.
+// Empty stays auto until Phase 2 moves source-address onto each server entry.
+func parseTACACSSourceAddress(raw string) (network.SourceAddress, error) {
+	if raw == "" {
+		return network.SourceAddressAuto(), nil
+	}
+	return network.ParseSourceAddress(raw)
+}
+
 func (c *TacacsClient) dialContext(ctx context.Context, address string) (net.Conn, error) {
 	dialer := &network.RealDialer{Timeout: c.config.Timeout}
-	if err := dialer.SetSourceAddress(c.config.SourceAddress); err != nil {
+	src, err := parseTACACSSourceAddress(c.config.SourceAddress)
+	if err != nil {
+		return nil, err
+	}
+	if err := dialer.SetSourceAddress(src); err != nil {
 		return nil, err
 	}
 	conn, err := dialer.DialContext(ctx, "tcp", address)

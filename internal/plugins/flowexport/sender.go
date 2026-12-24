@@ -8,6 +8,8 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // MaxDatagramSize is the largest UDP payload a collector can be configured
@@ -93,29 +95,23 @@ func NewSender(address string, port int, sourceAddress string, maxDatagram int) 
 		Port: port,
 	}
 
-	network := "udp4"
+	proto := "udp4"
 	if addr.Is6() {
-		network = "udp6"
+		proto = "udp6"
 	}
 
-	var localAddr *net.UDPAddr
+	// Empty stays auto until Phase 3 removes the temporary refine on flow-export collector.
+	src := network.SourceAddressAuto()
 	if sourceAddress != "" {
-		srcIP := net.ParseIP(sourceAddress)
-		if srcIP == nil {
-			// Reject rather than fall back to a wildcard (nil IP) bind, which
-			// would silently ignore the operator-configured source.
-			return nil, fmt.Errorf("invalid source-address %q", sourceAddress)
+		var err error
+		src, err = network.ParseSourceAddress(sourceAddress)
+		if err != nil {
+			return nil, err
 		}
-		localAddr = &net.UDPAddr{IP: srcIP}
 	}
 
-	conn, err := net.DialUDP(network, localAddr, udpAddr)
+	conn, err := network.DialUDP(proto, src, udpAddr)
 	if err != nil {
-		if localAddr != nil {
-			// Attribute the failure to the source binding so a misconfigured
-			// or not-yet-assigned source-address is diagnosable in the log.
-			return nil, fmt.Errorf("bind source-address %s: %w", sourceAddress, err)
-		}
 		return nil, err
 	}
 

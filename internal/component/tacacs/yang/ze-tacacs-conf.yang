@@ -105,6 +105,7 @@ module ze-tacacs-conf {
 
             uses zt:source-address {
                 refine source-address {
+                    mandatory false;
                     description "Ze binds the local end of the outbound TCP connection to
                              this address. Use it where the TACACS+ server accepts
                              one address for this device, for example a loopback

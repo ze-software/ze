@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -120,8 +121,18 @@ func ExtractConfig(tree *config.Tree) (ExtractedConfig, error) {
 			cfg.Retries = int(n)
 		}
 	}
+	// Empty stays auto until Phase 2 moves source-address onto each server entry.
 	if v, ok := radiusTree.Get("source-address"); ok && v != "" {
-		cfg.SourceAddress = net.ParseIP(v)
+		src, err := network.ParseSourceAddress(v)
+		if err != nil {
+			return ExtractedConfig{}, fmt.Errorf("radius: %w", err)
+		}
+		if src.IsListener() {
+			return ExtractedConfig{}, fmt.Errorf("radius: source-address listener is not supported on system authentication radius")
+		}
+		if src.IsAddr() {
+			cfg.SourceAddress = src.IP()
+		}
 	}
 	if v, ok := radiusTree.Get("profile-attribute"); ok {
 		cfg.ProfileAttr = profileAttrType(v)

@@ -69,7 +69,11 @@ func (tacacsBackend) Build(params aaa.BuildParams) (aaa.Contribution, error) {
 	// calls the same one when it builds the connection. Without this refusal
 	// the daemon starts and every login fails behind a per-server warning that
 	// reads as an unreachable server rather than as a typo.
-	if err := (&network.RealDialer{}).SetSourceAddress(cfg.SourceAddress); err != nil {
+	src, err := parseTACACSSourceAddress(cfg.SourceAddress)
+	if err != nil {
+		return aaa.Contribution{}, fmt.Errorf("tacacs: %w", err)
+	}
+	if err := (&network.RealDialer{}).SetSourceAddress(src); err != nil {
 		return aaa.Contribution{}, fmt.Errorf("tacacs: %w", err)
 	}
 

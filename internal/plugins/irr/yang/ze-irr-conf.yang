@@ -40,6 +40,7 @@ module ze-irr-conf {
 
             uses zt:source-address {
                 refine source-address {
+                    mandatory false;
                     description "Ze binds the address on the whois connection only. When the
                              leaf is absent, the kernel picks the source address of the
                              route to the server.";
