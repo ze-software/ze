@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md — peer run loop and session lifecycle
 // Overview: peer.go — Peer struct, accessors, lifecycle API
 // Related: peer_up_delivery.go — startEstablishedSession, what the Established callback owes a published session
+// Related: peer_local_address.go -- awaitLocalAddress, the first question of each start
 
 package reactor
 
@@ -33,8 +34,9 @@ import (
 // The delay doubles after every wait that ran to its end, up to reconnectMax.
 // It returns to reconnectMin after a session that stayed in Established at
 // least reconnectMax (cycleStayedEstablished), and on a local teardown
-// (ErrTeardown), the administrative hold or wake, a wait for the data of an
-// import filter (awaitFilterData), and an inbound connection during the wait.
+// (ErrTeardown), the administrative hold or wake, a wait for the local address
+// (awaitLocalAddress) or for the data of an import filter (awaitFilterData), and
+// an inbound connection during the wait.
 // prefixTeardownCount, which sizes the `reconnect timer` wait
 // of a prefix-limit teardown, restarts on the same stable session only.
 func (p *Peer) run() {
@@ -74,6 +76,17 @@ func (p *Peer) run() {
 		if p.adminDown.Load() {
 			p.holdAdminDown()
 			delay = p.reconnectMin
+			continue
+		}
+
+		// Every start asks for the local address first (peer_local_address.go):
+		// a peer without it asks no plugin and opens no BFD session. A peer that
+		// waited starts with no backoff.
+		addressed, awaited := p.awaitLocalAddress()
+		if awaited {
+			delay = p.reconnectMin
+		}
+		if !addressed {
 			continue
 		}
 
