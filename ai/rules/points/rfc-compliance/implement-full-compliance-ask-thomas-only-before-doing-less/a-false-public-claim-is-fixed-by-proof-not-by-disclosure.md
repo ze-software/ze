@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**A false public support claim MUST be corrected immediately on the surface that carries it to the status the evidence supports.** Reports MUST distinguish implemented-and-tested, implemented-but-unverified and unimplemented capabilities, and name the behavior exercised and any missing proof. Correcting the claim MUST NOT wait for the new tests or the missing implementation that will later make it true.
+**Fix false public support claims immediately to match what evidence proves**, rather than waiting for future tests or code. Keep implemented-and-tested, implemented-but-unverified, and unimplemented capabilities distinct in every report.

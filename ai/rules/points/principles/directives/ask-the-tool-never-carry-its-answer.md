@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST NOT
+kind: note
+level:
 stage:
 ---
-**A rule, a document or a comment MUST NOT carry a copy of what a command already prints.** The tool answers at the moment the answer is actionable, over the tree in hand, and it cannot be stale. A cached copy is stale from the first change and costs every reader who never runs that command. Run it, read what it says, and act on that.
+**Never copy into prose what a command already prints.** A cached copy goes stale on the first edit and costs every reader; run the tool and act on its live output.

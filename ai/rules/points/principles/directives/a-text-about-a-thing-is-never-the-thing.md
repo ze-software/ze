@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Before stating what code does, or acting on a claim about it, you MUST read the function that produces the behavior.** A document, a comment, a commit message, a report from another agent, a test name and a decision record are each a claim by their author on the day they wrote it. They say where to look. They are never the evidence. A self-consistent story is a hypothesis; a coherent explanation that you did not verify at the producer is the shape a fabricated claim takes.
+**Read the producing function before claiming what code does.** Docs, comments, commit messages, agent reports, and test names are claims on the day they were written—they tell you where to look, never what is true.

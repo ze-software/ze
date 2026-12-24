@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST NOT
+kind: note
+level:
 stage:
 ---
-**Recording a defect MUST NOT be presented as fixing the product.** A defect stays open until the code is fixed (`completion.md`), and an absent requirement of an implemented RFC stays a gap until it is implemented (`rfc-compliance.md`). The record describes the missing behavior; it is the start of that work, never its substitute.
+**Recording a defect describes missing work; it never substitutes for fixing it.** A defect stays open until the code is fixed, and an absent RFC requirement stays a gap until implemented.

@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST NOT
+kind: note
+level:
 stage:
 ---
-**Scope MUST NOT be expanded, reduced, renamed, deferred, or tabled without the user deciding it, and an author MUST NOT review their own work.** The owner has already decided what an RFC Ze implements, an agreed design and correct behavior require (`ai/META-DECISIONS.md`): that work is inside scope and MUST NOT be put back to him as a question. Independent review requires a reader who did not author the change.
+**The owner decides scope, and an author never reviews their own work.** Work required by an implemented RFC, an agreed design, or `ai/META-DECISIONS.md` is already inside scope; independent review requires a context that did not write the change.

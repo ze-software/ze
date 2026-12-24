@@ -1,6 +1,6 @@
 ---
-kind: directive
-level: MUST
+kind: note
+level:
 stage:
 ---
-**Every fact MUST be declared once, and every other surface MUST derive from that declaration.** A second copy is not a convenience: it is a future disagreement with nothing to arbitrate it. A hand-written list beside a registry, a table beside the generator that could emit it, a rule restating a page: each drifts, and the reader cannot tell which side is wrong. When a copy is unavoidable, the copy names its source and a check compares them.
+**Declare every fact once and derive every other surface from it.** A second copy is a future disagreement with nothing to arbitrate it; where a copy is unavoidable, name its source and check the two match.

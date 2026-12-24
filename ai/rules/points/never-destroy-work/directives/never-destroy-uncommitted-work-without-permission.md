@@ -1,8 +1,7 @@
 ---
-kind: directive
-level: MUST NOT
+kind: note
+level:
 stage:
 rationale: ai/rationale/never-destroy-work.md
 ---
-**You MUST NOT delete, revert, or overwrite a file holding uncommitted work the user wrote or requested, without explicit permission.**
-**You MUST NOT leave a file undeleted only because deletion needs permission. Ask for the permission instead.**
+**Uncommitted edits are work the user paid for, so a broken tree is better than lost work.** Never delete, revert, or overwrite them to clear lint, fix a refusal, or "start fresh"—even edits you wrote this turn. Generated build artifacts, caches, and your own unused session scratch/commit scripts (plus completed `plan/handover/` files via `./le commit create ... remove`) are disposable; for anything else, ask permission rather than leaving an unwanted file behind.
