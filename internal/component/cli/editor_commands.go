@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -569,12 +570,15 @@ type freeformSettings struct{}
 func (freeformSettings) Get(string) config.Node { return config.Leaf(config.TypeString) }
 
 // refuseUnknownSetting refuses a SetValue whose path or key the schema does not
-// hold. Every surface reaches SetValue (the SSH editor validates first; web,
-// REST, gRPC, gNMI and load do not), and a name the schema lacks would be
-// written to the change file that no parser can then read back, so every later
-// edit and commit of that user would refuse. An editor with no schema has
-// nothing to check against and accepts the name, as it always has. A
-// freeform block takes any word, so nothing under one is refused.
+// hold, or whose last word is a list or a plain container. Every surface
+// reaches SetValue (the SSH editor validates first; web, REST, gRPC, gNMI and
+// load do not), and a name the schema lacks would be written to the change file
+// that no parser can then read back, so every later edit and commit of that
+// user would refuse. A presence container, a one-line list entry
+// (InlineListNode), a flex container, and a freeform block keep accepting
+// values. An editor with no schema has nothing to check against and accepts the
+// name, as it always has. A freeform block takes any word, so nothing under one
+// is refused.
 func (e *Editor) refuseUnknownSetting(path []string, key string) error {
 	if e.schema == nil {
 		return nil
@@ -588,6 +592,14 @@ func (e *Editor) refuseUnknownSetting(path []string, key string) error {
 			return unknownSettingError(words[:i], name, current)
 		}
 		if i == len(words)-1 {
+			switch n := node.(type) {
+			case *config.ListNode:
+				return listTakesNoValueError(words, n)
+			case *config.ContainerNode:
+				if !n.Presence {
+					return containerTakesNoValueError(words)
+				}
+			}
 			return nil
 		}
 		switch n := node.(type) {
@@ -618,6 +630,35 @@ func (e *Editor) refuseUnknownSetting(path []string, key string) error {
 // the names the level accepts.
 func unknownSettingError(parent []string, name string, level schemaGetter) error {
 	return unknownNameError(cmdSet, "a commit could never apply it", parent, name, level)
+}
+
+// listTakesNoValueError refuses a set whose last word is a list.
+func listTakesNoValueError(words []string, list *config.ListNode) error {
+	pathText := textbuf.Join(words, " ")
+	keyLabel := list.FirstKeyLeafName()
+	if keyLabel == "" {
+		return opererr.New(
+			pathText+" is a list, so it takes no value",
+			"each entry is a block, and a value is set on a setting of the entry",
+			"set "+pathText+" <setting> <value>",
+		)
+	}
+	return opererr.New(
+		pathText+" is a list, so it takes no value",
+		"each entry has a key, and a value is set on a setting of the entry",
+		"set "+pathText+" <"+keyLabel+"> <setting> <value>",
+	)
+}
+
+// containerTakesNoValueError refuses a set whose last word is a plain
+// (non-presence) container.
+func containerTakesNoValueError(words []string) error {
+	pathText := textbuf.Join(words, " ")
+	return opererr.New(
+		pathText+" is a container, so it takes no value",
+		"a container holds settings, and a value is set on one of them",
+		"set "+pathText+" <setting> <value>",
+	)
 }
 
 // unknownNameError is the refusal of verb for name under parent, a level of

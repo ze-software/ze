@@ -1,0 +1,35 @@
+# Test: gNMI Set refuses setting a value directly on a list name
+# VALIDATES: AC-41 of spec-outbound-source-address-explicit (Phase 1b with system authentication tacacs server).
+# Why not a unit test: only a real daemon proves the authenticated gNMI listener and
+# session editor return InvalidArgument and leave the running config unchanged.
+
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=gnmi-set-list-name-refusal.conf:terminator=EOF_CONF
+bus {
+    endpoint gnmi-list-name-refusal {
+        external {
+            run "le test fixture plugin/gnmi-set-list-name-refusal 127.0.0.1:$PORT2 api-list-name.pem";
+        }
+        encoding json;
+    }
+}
+environment {
+    gnmi {
+        enabled true;
+        auth-mode secret;
+        secret "secret";
+        tls { cert "api-list-name.pem"; key "api-list-name.key"; }
+        server main { ip 127.0.0.1; port $PORT2; }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=le test fixture config-refusal/tls api-list-name.pem api-list-name.key
+expect=exit:code=0
+cmd=foreground:seq=2:exec=ze start gnmi-set-list-name-refusal.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI refused set on list name with InvalidArgument
+expect=key:path=meta/config/gnmi-set-list-name-refusal.conf/active:exists=true
+expect=key:path=meta/config/gnmi-set-list-name-refusal.conf/candidate:absent=true

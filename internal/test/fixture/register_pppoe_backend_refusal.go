@@ -108,9 +108,12 @@ func pppoeBackendCommit(ctx context.Context, address, certificate string) error 
 	if id == "" {
 		return errors.New("gRPC EnterSession returned no session ID")
 	}
-	for _, setting := range []struct{ path, value string }{
-		{"interface.backend", "vpp"},
-		{"pppoe.interface.access0.max-sessions", "10"},
+	for _, setting := range []struct {
+		path  []string
+		value string
+	}{
+		{[]string{argInterface, leafBackend}, actionVPPTest},
+		{[]string{"pppoe", argInterface, "access0", "max-sessions"}, "10"},
 	} {
 		answer, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: setting.path, Value: setting.value})
 		if err != nil {

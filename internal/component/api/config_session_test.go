@@ -131,7 +131,7 @@ func TestEngineConfigSession(t *testing.T) {
 	assert.NotEmpty(t, id)
 
 	// Set a value.
-	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"})
+	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"})
 	require.NoError(t, err)
 
 	// Diff shows changes.
@@ -164,7 +164,7 @@ func TestConfigSessionCommitHook(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 	require.NoError(t, mgr.Commit(&ConfigCommitRequest{Username: "admin", SessionID: id}))
 	assert.True(t, called, "commit hook should be called")
@@ -187,7 +187,7 @@ func TestConfigSessionCommitHookFailureKeepsSession(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 	err = mgr.Commit(&ConfigCommitRequest{Username: "admin", SessionID: id})
 	require.Error(t, err)
@@ -214,7 +214,7 @@ func TestConfigSessionCommitHookFailureDoesNotRestore(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 	err = mgr.Commit(&ConfigCommitRequest{Username: "admin", SessionID: id})
 	require.Error(t, err)
@@ -247,7 +247,7 @@ func TestConfigSessionValidationHookFailurePreventsSave(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 	err = mgr.Commit(&ConfigCommitRequest{Username: "admin", SessionID: id})
 	require.Error(t, err)
@@ -267,7 +267,7 @@ func TestEngineConfigDiscard(t *testing.T) {
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
 
-	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"})
+	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"})
 	require.NoError(t, err)
 
 	err = mgr.Discard(&ConfigDiscardRequest{Username: "admin", SessionID: id})
@@ -283,7 +283,7 @@ func TestEngineConfigDiscard(t *testing.T) {
 func TestConfigSessionNotFound(t *testing.T) {
 	mgr := NewConfigSessionManager(fakeEditorFactory())
 
-	err := mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: "nonexistent", Path: "bgp.router-id", Value: "10.0.0.1"})
+	err := mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: "nonexistent", Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }
@@ -302,8 +302,8 @@ func TestConfigSessionIndependence(t *testing.T) {
 	assert.NotEqual(t, id1, id2)
 
 	// Set different values in each (using correct owner).
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "alice", SessionID: id1, Path: "bgp.router-id", Value: "1.1.1.1"}))
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id2, Path: "bgp.router-id", Value: "2.2.2.2"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "alice", SessionID: id1, Path: []string{"bgp", "router-id"}, Value: "1.1.1.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id2, Path: []string{"bgp", "router-id"}, Value: "2.2.2.2"}))
 
 	// Commit one, other still exists.
 	require.NoError(t, mgr.Commit(&ConfigCommitRequest{Username: "alice", SessionID: id1}))
@@ -333,7 +333,7 @@ func TestConfigSessionSerializesConcurrentOperations(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			errCh <- mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: fmt.Sprintf("10.0.0.%d", i)})
+			errCh <- mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: fmt.Sprintf("10.0.0.%d", i)})
 		}(i)
 	}
 	close(start)
@@ -355,7 +355,7 @@ func TestConfigSessionOwnership(t *testing.T) {
 	require.NoError(t, err)
 
 	// Bob tries to hijack alice's session.
-	err = mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: "bgp.router-id", Value: "9.9.9.9"})
+	err = mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "9.9.9.9"})
 	assert.ErrorIs(t, err, ErrSessionForbidden)
 
 	_, err = mgr.Diff(&ConfigDiffRequest{Username: "bob", SessionID: id})
@@ -368,7 +368,7 @@ func TestConfigSessionOwnership(t *testing.T) {
 	assert.ErrorIs(t, err, ErrSessionForbidden)
 
 	// Alice can still use her session.
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "alice", SessionID: id, Path: "bgp.router-id", Value: "1.1.1.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "alice", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "1.1.1.1"}))
 }
 
 // VALIDATES: path too short returns error.
@@ -379,7 +379,7 @@ func TestConfigSessionSetShortPath(t *testing.T) {
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
 
-	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "single", Value: "value"})
+	err = mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"single"}, Value: "value"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "path too short")
 }
@@ -397,30 +397,6 @@ func TestConfigSessionFactoryError(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot open config")
 }
 
-// VALIDATES: splitPath handles degenerate dot patterns.
-// PREVENTS: empty segments from leading/trailing/consecutive dots.
-func TestSplitPathEdgeCases(t *testing.T) {
-	tests := []struct {
-		input string
-		want  []string
-	}{
-		{"", nil},
-		{"single", []string{"single"}},
-		{"a.b", []string{"a", "b"}},
-		{"a.b.c", []string{"a", "b", "c"}},
-		{".leading", []string{"leading"}},
-		{"trailing.", []string{"trailing"}},
-		{"a..b", []string{"a", "b"}},
-		{"..a..b..", []string{"a", "b"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := splitPath(tt.input)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
 // VALIDATES: CleanExpired removes stale sessions.
 // PREVENTS: session leak on transport disconnect.
 func TestConfigSessionCleanExpired(t *testing.T) {
@@ -429,7 +405,7 @@ func TestConfigSessionCleanExpired(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+	require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "admin", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 	cleaned := mgr.CleanExpired()
 	assert.Equal(t, 1, cleaned)

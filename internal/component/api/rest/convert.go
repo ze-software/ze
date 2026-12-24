@@ -37,20 +37,12 @@ func fromRESTDescribeCommandRequest(path string) *api.DescribeCommandRequest {
 	return &api.DescribeCommandRequest{Path: path}
 }
 
-func fromRESTConfigSetRequest(username, sessionID, path, value string) *api.ConfigSetRequest {
+func fromRESTConfigSetRequest(username, sessionID string, path []string, value string) *api.ConfigSetRequest {
 	return &api.ConfigSetRequest{
 		Username:  username,
 		SessionID: sessionID,
 		Path:      path,
 		Value:     value,
-	}
-}
-
-func fromRESTConfigDeleteRequest(username, sessionID, path string) *api.ConfigDeleteRequest {
-	return &api.ConfigDeleteRequest{
-		Username:  username,
-		SessionID: sessionID,
-		Path:      path,
 	}
 }
 

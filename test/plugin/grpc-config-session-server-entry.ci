@@ -1,0 +1,55 @@
+# Test: gRPC config sessions edit and delete address-keyed server entries using repeated path words
+# VALIDATES: AC-40, AC-41, AC-42 of spec-outbound-source-address-explicit (Phase 1b with RADIUS server entries).
+# Why not a unit test: only a real daemon proves TLS, ZeConfigService protobuf decoding,
+# the session editor, and the commit hook apply repeated path words and refuse list names.
+
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=grpc-config-session-server-entry.conf:terminator=EOF_CONF
+bus {
+    endpoint grpc-server-entry {
+        external {
+            run "le test fixture plugin/grpc-config-session-server-entry 127.0.0.1:$PORT2 api-path-words.pem";
+        }
+        encoding json;
+    }
+}
+environment {
+    api-server {
+        token "secret";
+        grpc {
+            enabled true;
+            tls-cert "api-path-words.pem";
+            tls-key "api-path-words.key";
+            server main { ip 127.0.0.1; port $PORT2; }
+        }
+    }
+}
+system {
+    authentication {
+        radius {
+            server 192.0.2.10 {
+                port 1812;
+                key "test-radius-key";
+                source-address auto;
+            }
+            server 198.51.100.10 {
+                port 1812;
+                key "test-radius-key";
+                source-address auto;
+            }
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=le test fixture config-refusal/tls api-path-words.pem api-path-words.key
+expect=exit:code=0
+cmd=foreground:seq=2:exec=ze start grpc-config-session-server-entry.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: gRPC refused set on list name with InvalidArgument
+expect=stderr:contains=OK: gRPC refused dotted paths and empty words with InvalidArgument
+expect=stderr:contains=OK: gRPC updated and deleted RADIUS server entries keyed by address
+expect=key:path=meta/config/grpc-config-session-server-entry.conf/active:exists=true
+expect=key:path=meta/config/grpc-config-session-server-entry.conf/candidate:absent=true

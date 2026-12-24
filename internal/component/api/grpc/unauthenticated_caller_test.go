@@ -118,8 +118,8 @@ func TestGRPCHandlersWithNoStoredCallerRunNoCommandAndTouchNoSession(t *testing.
 	} {
 		assert.Equal(t, codes.PermissionDenied, status.Code(refusal), "%s: %v", name, refusal)
 	}
-	_, setErr := config.SetConfig(anonymous, &zepb.ConfigSetRequest{SessionId: id, Path: "bgp.router-id", Value: "192.0.2.2"})
-	_, deleteErr := config.DeleteConfig(anonymous, &zepb.ConfigDeleteRequest{SessionId: id, Path: "bgp.router-id"})
+	_, setErr := config.SetConfig(anonymous, &zepb.ConfigSetRequest{SessionId: id, Path: []string{"bgp", "router-id"}, Value: "192.0.2.2"})
+	_, deleteErr := config.DeleteConfig(anonymous, &zepb.ConfigDeleteRequest{SessionId: id, Path: []string{"bgp", "router-id"}})
 	_, commitErr := config.CommitSession(anonymous, &zepb.CommitRequest{SessionId: id})
 	_, discardErr := config.DiscardSession(anonymous, &zepb.SessionRequest{SessionId: id})
 	for name, refusal := range map[string]error{

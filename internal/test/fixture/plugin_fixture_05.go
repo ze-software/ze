@@ -934,7 +934,7 @@ func p05DriveRESTCommits(ctx context.Context, port int) error {
 		if sessionID == "" {
 			return "", fmt.Errorf("create session response=%v", created)
 		}
-		_, status, text, err = client.request(ctx, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: configPathRouterID, fieldValue: value})
+		_, status, text, err = client.request(ctx, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: []string{namespaceBGP, fieldRouterID}, fieldValue: value})
 		if err != nil || status >= 400 {
 			return "", fmt.Errorf("edit session status=%d body=%s: %w", status, text, err)
 		}

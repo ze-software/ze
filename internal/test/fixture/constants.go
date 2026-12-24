@@ -16,14 +16,17 @@ import (
 // Command words and fields several le fixtures share.
 const (
 	areaSpec              = "spec"
+	containerCapability   = "capability"    // The BGP peer session capability config container.
 	containerConnection   = "connection"    // The BGP peer config container of the local and remote endpoints.
 	containerLookingGlass = "looking-glass" // The looking glass listener's config container.
 	fieldDryRun           = "dry-run"
 	flagJSON              = "--json"
-	leafName              = "name"   // The key leaf of a YANG list keyed by name, as a gNMI path element names it.
-	leafPort              = "port"   // The config leaf that carries a listener or peer port.
-	leafTarget            = "target" // The acme-monitor leaf the external YANG fixture plugin's module defines.
-	mockRadius            = "radius" // The le mock server selector.
+	leafBackend           = "backend" // The interface/firewall backend config leaf.
+	leafName              = "name"    // The key leaf of a YANG list keyed by name, as a gNMI path element names it.
+	leafPort              = "port"    // The config leaf that carries a listener or peer port.
+	leafTarget            = "target"  // The acme-monitor leaf the external YANG fixture plugin's module defines.
+	mockRadius            = "radius"  // The le mock server selector.
+	namespaceSystem       = "system"  // The top-level system config container.
 	programZeLe           = "ze le"
 	sourceRadius          = "radius" // The authentication source recorded after a RADIUS login.
 )
@@ -118,7 +121,6 @@ const (
 	addrTestNet1Second         = "192.0.2.2"
 	addrTestNet2Nexthop        = "198.51.100.162"
 	addrTestNet3Nine           = "203.0.113.9"
-	configPathRouterID         = "bgp.router-id"
 	deviceBestFixture          = "best-fixture0" // The interface the next-hop covers of the best-path scenarios name.
 	distanceKeyIBGP            = "ibgp"          // The rib distance a routing participant declares to apply at the iBGP distance.
 	hostnamePyPeer             = "py-peer"

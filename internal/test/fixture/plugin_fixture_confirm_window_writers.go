@@ -90,7 +90,7 @@ func confirmWindowRESTCommit(ctx context.Context, rest restLifecycle13, value st
 	if err != nil {
 		return err
 	}
-	if err := rest.set(ctx, sid, "bgp.router-id", value); err != nil {
+	if err := rest.set(ctx, sid, []string{namespaceBGP, fieldRouterID}, value); err != nil {
 		return err
 	}
 	return rest.commit(ctx, sid, "router-id "+value)

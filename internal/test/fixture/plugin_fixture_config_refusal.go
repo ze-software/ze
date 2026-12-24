@@ -27,7 +27,6 @@ import (
 const configRefusalFix = "fix: set bgp peer peer1 session capability route-refresh require"
 const configKeyRefusalFix = "fix: set ospf redistribute <connected|static|kernel|bgp|isis> nssa-propagate true"
 const configRefusalLinePrefix = "line "
-const configRefusalRouteRefreshPath = "bgp.peer.peer1.session.capability.route-refresh"
 const configRefusalInvalidRequire = "requre"
 const configRefusalRouteRefreshLeaf = "route-refresh"
 const configRefusalSessionContainer = "session" // The BGP peer container that holds the capability block.
@@ -109,7 +108,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	}
 	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      "ospf.redistribute.bogus.nssa-propagate",
+		Path:      []string{"ospf", "redistribute", cliWireUnclaimedToken, "nssa-propagate"},
 		Value:     valueTrue,
 	})
 	if err := configKeyStatus(err); err != nil {
@@ -118,7 +117,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	fmt.Fprintln(os.Stderr, "OK: gRPC enum key refused with InvalidArgument and the complete set fix")
 	set, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      configRefusalRouteRefreshPath,
+		Path:      []string{namespaceBGP, "peer", "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf},
 		Value:     configRefusalInvalidRequire,
 	})
 	if err != nil {

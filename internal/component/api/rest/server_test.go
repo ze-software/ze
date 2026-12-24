@@ -665,7 +665,7 @@ func TestRESTConfigSession(t *testing.T) {
 
 	// Set value.
 	r = doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id,
-		`{"path":"bgp.router-id","value":"10.0.0.1"}`, headers)
+		`{"path":["bgp","router-id"],"value":"10.0.0.1"}`, headers)
 	assert.Equal(t, http.StatusOK, r.Status)
 
 	// Diff.
@@ -729,7 +729,7 @@ func TestRESTConfigCommitAuditRecord(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(created.Body), &createdBody))
 	id := createdBody["session-id"]
 
-	set := doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id, `{"path":"bgp.router-id","value":"10.0.0.1"}`, headers)
+	set := doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id, `{"path":["bgp","router-id"],"value":"10.0.0.1"}`, headers)
 	require.Equal(t, http.StatusOK, set.Status)
 	commit := doWithHeader(t, srv, "POST", "/api/v1/config/sessions/"+id+"/commit", "", headers)
 	require.Equal(t, http.StatusOK, commit.Status)
@@ -763,7 +763,7 @@ func TestRESTConfigDiscardAuditRecord(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(created.Body), &createdBody))
 	id := createdBody["session-id"]
 
-	set := doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id, `{"path":"bgp.router-id","value":"10.0.0.1"}`, headers)
+	set := doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id, `{"path":["bgp","router-id"],"value":"10.0.0.1"}`, headers)
 	require.Equal(t, http.StatusOK, set.Status)
 	discard := doWithHeader(t, srv, "DELETE", "/api/v1/config/sessions/"+id, "", headers)
 	require.Equal(t, http.StatusOK, discard.Status)
@@ -1505,7 +1505,7 @@ func TestRESTConfigSessionNotFoundFixIsServed(t *testing.T) {
 	id := created["session-id"]
 	require.NotEmpty(t, id)
 	r = doWithHeader(t, srv, "PUT", "/api/v1/config/sessions/"+id,
-		`{"path":"bgp.router-id","value":"10.0.0.1"}`, headers)
+		`{"path":["bgp","router-id"],"value":"10.0.0.1"}`, headers)
 	require.Equal(t, http.StatusOK, r.Status, r.Body)
 
 	// The diff case runs before the commit case, so the diff it follows still

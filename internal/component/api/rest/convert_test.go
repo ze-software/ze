@@ -42,10 +42,10 @@ func TestFromRESTExecuteRequestEmptyParams(t *testing.T) {
 }
 
 func TestFromRESTConfigSetRequest(t *testing.T) {
-	req := fromRESTConfigSetRequest("alice", "sess1", "bgp.router-id", "10.0.0.1")
+	req := fromRESTConfigSetRequest("alice", "sess1", []string{"bgp", "router-id"}, "10.0.0.1")
 	assert.Equal(t, "alice", req.Username)
 	assert.Equal(t, "sess1", req.SessionID)
-	assert.Equal(t, "bgp.router-id", req.Path)
+	assert.Equal(t, []string{"bgp", "router-id"}, req.Path)
 	assert.Equal(t, "10.0.0.1", req.Value)
 }
 

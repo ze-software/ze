@@ -1348,13 +1348,13 @@ type PathAttributes struct {
 
 | Policy | Behavior |
 |--------|----------|
-| `NextHopExplicit` | Returns configured address (no validation) |
-| `NextHopSelf` | Returns `peer.settings.LocalAddress`, validates capability |
+| `NextHopExplicit` | Returns the given address. An IPv6 address for a family RFC 8950 extends needs the negotiated Extended Next Hop pair |
+| `NextHopSelf` | Returns the local address of the connected session (`connectedLocalAddress`), not the configured one. An address of another family than the route needs the negotiated Extended Next Hop pair |
 | `NextHopUnset` | Returns `ErrNextHopUnset` |
 
 **Errors:**
 - `ErrNextHopUnset` - zero value `RouteNextHop`. `AnnounceNLRIBatch` refuses a batch that names no next hop before any peer is tried, established or still coming up, with an operator error caused by it (`announceNextHopMissing`)
-- `ErrNextHopSelfNoLocal` - Self policy but `LocalAddress` not configured
+- `ErrNextHopSelfNoLocal` - Self policy but the session has no usable local address (not connected, or an unspecified or multicast address)
 - `ErrNextHopIncompatible` - the self or explicit next hop is incompatible with the NLRI family (no Extended NH). The returned error is an operator error with `ErrNextHopIncompatible` as its cause (`errors.Is` matches): it names the next hop, the route family, the session's address family and the peer, and the fix line offers a next hop of the route's family (IPv4-mapped, `::ffff:<IPv4>`, for an IPv6 route on an IPv4 session), or next hop self on a session of the route's family, each in its `update text` form (`next-hop <address>`, `next-hop self`) and its `update hex`/`b64` form (`nhop set` with the address encoded, `nhop set self`), because the refusal does not know which command carried the route and `update text` refuses `nhop set`; or `set bgp peer <name> session capability nexthop <family> nhafi <afi>`
 <!-- source: internal/component/bgp/reactor/peer_nexthop_refusal.go -- operatorError -->
 
@@ -2384,7 +2384,7 @@ The gNMI transport is default-on but compile-out-able behind `ze_gnmi`. The hub 
 <!-- source: cmd/ze/hub/gnmi_infra.go -- gnmiBuild, gnmiReloadNotify -->
 <!-- source: internal/component/plugin/all/all_ze_gnmi.go -- gated gNMI imports -->
 
-The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. Set operations use segment-based config paths through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (Ze's dot-separated `splitPath` would break on IPs). An update the session refuses (a list key outside its type, a path the schema does not hold) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`). The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
+The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. REST, gRPC, and gNMI all pass path words through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (the former dot-separated `splitPath` was removed because it broke on addresses). An update the session refuses (a list key outside its type, a path the schema does not hold, or a set on the name of a list or plain container) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`). The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
 <!-- source: internal/component/gnmi/set.go -- applyUpdate, updateRefusal -->
 
 Configuration is YANG-modeled under `environment { gnmi { enabled; auth-mode; secret; tls { cert; key; } server <name> { ip; port; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.auth-mode`, `ze.gnmi.secret`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). The shared-secret leaf is `secret` with no `token` alias. `auth-mode` selects one of two modes (default `user`):

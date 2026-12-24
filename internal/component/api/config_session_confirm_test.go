@@ -62,7 +62,7 @@ func TestConfigSessionCommitRefusedDuringConfirmWindow(t *testing.T) {
 
 			id, err := mgr.Enter("bob")
 			require.NoError(t, err)
-			require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+			require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 
 			err = mgr.Commit(&ConfigCommitRequest{Username: "bob", SessionID: id})
 			var other *confirm.OtherUserError
@@ -93,7 +93,7 @@ func TestConfigSessionCommitWithoutWindowApplies(t *testing.T) {
 
 			id, err := mgr.Enter("bob")
 			require.NoError(t, err)
-			require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: "bgp.router-id", Value: "10.0.0.1"}))
+			require.NoError(t, mgr.Set(&ConfigSetRequest{Username: "bob", SessionID: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"}))
 			require.NoError(t, mgr.Commit(&ConfigCommitRequest{Username: "bob", SessionID: id}))
 			assert.Equal(t, "# config\n", editor.committedContent)
 		})

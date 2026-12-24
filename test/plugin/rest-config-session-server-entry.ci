@@ -1,0 +1,51 @@
+# Test: REST config sessions edit and delete address-keyed server entries using path words
+# VALIDATES: AC-40, AC-41, AC-42 of spec-outbound-source-address-explicit (Phase 1b with RADIUS server entries).
+# Why not a unit test: only a real daemon proves ServeMux, REST JSON decoding,
+# the session editor, and the commit hook apply path words and refuse list names.
+
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=rest-config-session-server-entry.conf:terminator=EOF_CONF
+bus {
+    endpoint rest-server-entry {
+        external {
+            run "le test fixture plugin/rest-config-session-server-entry http://127.0.0.1:$PORT2";
+        }
+        encoding json;
+    }
+}
+environment {
+    api-server {
+        token "secret";
+        rest {
+            enabled true;
+            server main { ip 127.0.0.1; port $PORT2; }
+        }
+    }
+}
+system {
+    authentication {
+        radius {
+            server 192.0.2.10 {
+                port 1812;
+                key "test-radius-key";
+                source-address auto;
+            }
+            server 198.51.100.10 {
+                port 1812;
+                key "test-radius-key";
+                source-address auto;
+            }
+        }
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start rest-config-session-server-entry.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=OK: REST refused set on list name with HTTP 400
+expect=stderr:contains=OK: REST refused dotted paths and empty words with HTTP 400
+expect=stderr:contains=OK: REST updated and deleted RADIUS server entries keyed by address
+expect=key:path=meta/config/rest-config-session-server-entry.conf/active:exists=true
+expect=key:path=meta/config/rest-config-session-server-entry.conf/candidate:absent=true

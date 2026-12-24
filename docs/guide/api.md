@@ -180,7 +180,7 @@ exclude the committing client's address is refused. See
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/v1/commands` | List all commands with metadata |
-| `GET` | `/api/v1/commands/{path}` | Describe one command (e.g., `/bgp/summary`) |
+| `GET` | `/api/v1/commands/{path}` | Describe one command, its words separated by slashes (e.g., `/api/v1/commands/show/bgp/peer`) |
 | `POST` | `/api/v1/execute` | Execute any command |
 | `GET` | `/api/v1/execute/stream?command=...` | Stream a registered streaming command, for example `monitor event`, as Server-Sent Events. It uses the same handler registry, authorization, and accounting path as SSH monitor commands. |
 | `GET` | `/api/v1/complete?partial=...` | Tab completion (future) |
@@ -275,7 +275,8 @@ refused with `400` before anything is sent: the refusal names
 `GET /api/v1/peers`, which lists the configured peer names, and its fix is
 `POST /api/v1/peers/{name}/refresh/<family>` with the family asked, or with
 the family the unknown-family refusal offers when the family asked is not one
-this router knows.
+this router knows. A family the router knows and the session with the peer does
+not carry is refused too, with nothing sent.
 `POST /api/v1/peers/{name}/refresh`
 with no family is not a route and answers `404`, whose fix is the refresh
 route for the same peer with a family ([A path that is not a
@@ -289,8 +290,8 @@ route](#a-path-that-is-not-a-route)).
 |--------|------|-------------|
 | `GET` | `/api/v1/config/running` | The configuration the daemon applied, from memory (`show config running`). After a refused reload it still answers the config in force, not the file. Secret values are replaced with a placeholder |
 | `POST` | `/api/v1/config/sessions` | Start a candidate session, returns `{"session-id": "..."}` |
-| `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":"bgp.router-id","value":"10.0.0.1"}` |
-| `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path |
+| `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":["bgp","router-id"],"value":"10.0.0.1"}` |
+| `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path, one URL segment per word (`%2F` keeps `/` inside a key) |
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes |
 | `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard session |
@@ -313,18 +314,36 @@ two sessions edited the same value.
 
 <!-- source: internal/component/api/config_session.go -- ConfigSessionManager -->
 
+REST and gRPC name a configuration path as a list of words, one element per
+level or list key, so keys that hold dots (such as `192.0.2.53`) stay intact:
+
+- REST `PUT` expects `path` as a JSON array of non-empty strings. Sending a
+  dotted string is refused with HTTP 400 and a `fix` showing the word-list body.
+- REST `DELETE` splits the raw escaped URL into words before percent-decoding
+  each word so `%2F` stays inside one key. A trailing slash (`/system/` or `/`
+  alone) is refused with HTTP 400 and never discards the session. Go's
+  `ServeMux` cleans internal empty words (`/system//name-server`, `/system//`)
+  and answers `307 Temporary Redirect` before the handler runs.
+- gRPC `ConfigSetRequest.path` and `ConfigDeleteRequest.path` are
+  `repeated string` under field number `2`. Empty words and a single dotted
+  word are refused with `InvalidArgument` and the word-list fix.
+
+A set whose last word is a list or a plain (non-presence) container is refused
+on every interface (HTTP 400 on REST, `InvalidArgument` on gRPC and gNMI) with
+the candidate unchanged.
+
 A session refuses a new list key that its YANG type does not accept before
 changing the candidate. The answer lists the accepted keys with their help
 and ends with the complete corrected `set` command, including the setting
 and value after the key. For example, setting
-`ospf.redistribute.bogus.nssa-propagate` to `true` proposes
+`["ospf","redistribute","bogus","nssa-propagate"]` to `true` proposes
 `fix: set ospf redistribute <connected|static|kernel|bgp|isis> nssa-propagate true`.
 REST answers HTTP 400, and gRPC answers `InvalidArgument`. gNMI `Set` uses the
 same editor and answers `InvalidArgument` with the same refusal. A commit
 that refuses a value leaves the running configuration unchanged; the refusal
 follows [Value refusals](../architecture/config/yang-config-design.md#value-refusals).
-<!-- source: internal/component/cli/editor_commands.go -- SetValue -->
-<!-- source: internal/component/api/config_session.go -- Set, SetSegments -->
+<!-- source: internal/component/cli/editor_commands.go -- SetValue, refuseUnknownSetting -->
+<!-- source: internal/component/api/config_session.go -- Set, Delete, SetSegments, DeleteSegments -->
 
 ### A path that is not a route
 
@@ -448,7 +467,7 @@ Typed config session management (same semantics as REST config sessions).
 |-----|---------|
 | `GetRunningConfig` | The configuration the daemon applied, as one JSON object (`show config running`). A daemon with no running configuration yet answers `UNAVAILABLE` |
 | `EnterSession` | Start a candidate session |
-| `SetConfig` / `DeleteConfig` | Modify the candidate |
+| `SetConfig` / `DeleteConfig` | Modify the candidate; `path` is `repeated string` (one word per element, keeping keys with dots intact) |
 | `DiffSession` | Preview pending changes |
 | `CommitSession` | Apply changes |
 | `DiscardSession` | Throw away changes |

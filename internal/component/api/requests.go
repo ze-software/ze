@@ -42,19 +42,21 @@ type DescribeCommandRequest struct {
 	Path   string
 }
 
-// ConfigSetRequest is the domain request for setting a config value.
+// ConfigSetRequest is the domain request for setting a config value. Path
+// holds one element per configuration level or list key word.
 type ConfigSetRequest struct {
 	Username  string
 	SessionID string
-	Path      string
+	Path      []string
 	Value     string
 }
 
-// ConfigDeleteRequest is the domain request for deleting a config path.
+// ConfigDeleteRequest is the domain request for deleting a config path. Path
+// holds one element per configuration level or list key word.
 type ConfigDeleteRequest struct {
 	Username  string
 	SessionID string
-	Path      string
+	Path      []string
 }
 
 // ConfigDiffRequest is the domain request for showing session diff.

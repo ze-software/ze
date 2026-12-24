@@ -45,7 +45,6 @@ const (
 	dpDoorFixFirewallVPP    = "set firewall backend vpp"
 	dpDoorBackendKernelText = "backend kernel"
 	dpDoorBackendVPPText    = "backend vpp"
-	dpDoorInterfaceBackend  = "interface.backend"
 	dpDoorCandidateVPP      = "interface {\n\tbackend vpp;\n}\n"
 	dpDoorStaticVPPCode     = "doctor-static-vpp-channel"
 	// dpDoorStaticSkippedCommand lists only the static routes the plugin
@@ -93,7 +92,7 @@ func runDPDoorAPI(ctx context.Context, plugin *sdk.Plugin, endpoint string) erro
 	session := "/config/sessions/" + sessionID
 
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,
-		map[string]string{fieldPath: dpDoorInterfaceBackend, fieldValue: actionVPPTest}); err != nil {
+		map[string]any{fieldPath: []string{argInterface, leafBackend}, fieldValue: actionVPPTest}); err != nil {
 		return err
 	}
 	refusal, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPost, session+"/commit", nil)

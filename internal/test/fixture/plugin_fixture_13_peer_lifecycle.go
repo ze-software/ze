@@ -197,7 +197,7 @@ func lifecycleSurvivesUnrelatedCommit(ctx context.Context, plugin *sdk.Plugin, d
 	if err != nil {
 		return err
 	}
-	if err := driver.set(ctx, sid, "system.peeringdb.margin", "20"); err != nil {
+	if err := driver.set(ctx, sid, []string{namespaceSystem, "peeringdb", "margin"}, "20"); err != nil {
 		return err
 	}
 	if err := driver.commit(ctx, sid, "unrelated leaf"); err != nil {

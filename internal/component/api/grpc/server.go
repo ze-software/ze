@@ -16,6 +16,7 @@ import (
 	"math"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1183,7 +1184,10 @@ func (s *zeConfigServiceImpl) SetConfig(ctx context.Context, req *zepb.ConfigSet
 	if err := s.requireWriteAccess(ctx, plugin.ConfigAuthSet); err != nil {
 		return nil, err
 	}
-	if err := s.sessions.Set(fromProtoConfigSetRequest(req, usernameFromContext(ctx))); err != nil {
+	if err := validateGRPCConfigPath(req.GetPath()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if err := s.sessions.SetSegments(usernameFromContext(ctx), req.GetSessionId(), req.GetPath(), req.GetValue()); err != nil {
 		return nil, sessionStatusError(err)
 	}
 	return &zepb.ConfigSetResponse{Success: true}, nil
@@ -1196,10 +1200,41 @@ func (s *zeConfigServiceImpl) DeleteConfig(ctx context.Context, req *zepb.Config
 	if err := s.requireWriteAccess(ctx, plugin.ConfigAuthDelete); err != nil {
 		return nil, err
 	}
-	if err := s.sessions.Delete(fromProtoConfigDeleteRequest(req, usernameFromContext(ctx))); err != nil {
+	if err := validateGRPCConfigPath(req.GetPath()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if err := s.sessions.DeleteSegments(usernameFromContext(ctx), req.GetSessionId(), req.GetPath()); err != nil {
 		return nil, sessionStatusError(err)
 	}
 	return &zepb.ConfigDeleteResponse{Success: true}, nil
+}
+
+// validateGRPCConfigPath refuses empty words and a single dotted word sent by
+// an older client whose proto3 string decodes as a one-element repeated field.
+func validateGRPCConfigPath(path []string) *opererr.Error {
+	if slices.Contains(path, "") {
+		return opererr.New(
+			"path contains an empty word",
+			"a path is a list of words naming each level and list key, so no word may be empty",
+			"remove the empty word from the path list",
+		)
+	}
+	if len(path) == 1 && strings.Contains(path[0], ".") {
+		parts := strings.Split(path[0], ".")
+		var tb textbuf.Buffer
+		for i, part := range parts {
+			if i > 0 {
+				tb.Byte(' ')
+			}
+			tb.Str("path: ").Str(strconv.Quote(part))
+		}
+		return opererr.New(
+			"path "+strconv.Quote(path[0])+" is one text",
+			"a path is a list of words, because a key such as 192.0.2.53 holds dots",
+			tb.String(),
+		)
+	}
+	return nil
 }
 
 func (s *zeConfigServiceImpl) DiffSession(ctx context.Context, req *zepb.SessionRequest) (*zepb.DiffResponse, error) {

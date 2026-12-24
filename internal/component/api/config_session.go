@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
@@ -195,51 +197,55 @@ func (m *ConfigSessionManager) Enter(username string) (string, error) {
 
 // Set modifies a config path in the session's candidate.
 func (m *ConfigSessionManager) Set(req *ConfigSetRequest) error {
-	session, err := m.getLocked(req.Username, req.SessionID)
-	if err != nil {
-		return err
-	}
-	defer session.mu.Unlock()
-	parts := splitPath(req.Path)
-	if len(parts) < 2 { //nolint:mnd // path needs at least parent + leaf
-		return fmt.Errorf("path too short: %q", req.Path)
-	}
-	return session.Editor.SetValue(parts[:len(parts)-1], parts[len(parts)-1], req.Value)
+	return m.SetSegments(req.Username, req.SessionID, req.Path, req.Value)
 }
 
-// SetSegments modifies a config path using pre-split path segments.
-// Use instead of Set when the path contains dots that are not separators
-// (e.g., IP addresses in YANG list keys from gNMI).
+// SetSegments modifies a config path using path words, so a key containing
+// dots (such as an IP address) stays one word.
 func (m *ConfigSessionManager) SetSegments(username, sessionID string, path []string, value string) error {
 	session, err := m.getLocked(username, sessionID)
 	if err != nil {
 		return err
 	}
 	defer session.mu.Unlock()
+	if err := refuseEmptyPathWord(path); err != nil {
+		return err
+	}
 	if len(path) < 2 { //nolint:mnd // path needs at least parent + leaf
 		return fmt.Errorf("path too short: %d segments", len(path))
 	}
 	return session.Editor.SetValue(path[:len(path)-1], path[len(path)-1], value)
 }
 
-// DeleteSegments removes a config path using pre-split path segments.
+// DeleteSegments removes a config path using path words.
 func (m *ConfigSessionManager) DeleteSegments(username, sessionID string, path []string) error {
 	session, err := m.getLocked(username, sessionID)
 	if err != nil {
 		return err
 	}
 	defer session.mu.Unlock()
+	if err := refuseEmptyPathWord(path); err != nil {
+		return err
+	}
 	return session.Editor.DeleteByPath(path)
 }
 
 // Delete removes a config path from the session's candidate.
 func (m *ConfigSessionManager) Delete(req *ConfigDeleteRequest) error {
-	session, err := m.getLocked(req.Username, req.SessionID)
-	if err != nil {
-		return err
+	return m.DeleteSegments(req.Username, req.SessionID, req.Path)
+}
+
+// refuseEmptyPathWord refuses a path containing an empty word before it
+// reaches the editor.
+func refuseEmptyPathWord(path []string) error {
+	if slices.Contains(path, "") {
+		return opererr.New(
+			"path contains an empty word",
+			"a path is a list of words naming each level and list key, so no word may be empty",
+			"remove the empty word from the path list",
+		)
 	}
-	defer session.mu.Unlock()
-	return session.Editor.DeleteByPath(splitPath(req.Path))
+	return nil
 }
 
 // Diff returns the pending changes for a session.
@@ -399,25 +405,4 @@ func generateSessionID() (string, error) {
 		return "", fmt.Errorf("crypto/rand: %w", err)
 	}
 	return hex.EncodeToString(b), nil
-}
-
-// splitPath splits a dot-separated config path into parts.
-func splitPath(path string) []string {
-	if path == "" {
-		return nil
-	}
-	var parts []string
-	start := 0
-	for i := range path {
-		if path[i] == '.' {
-			if i > start {
-				parts = append(parts, path[start:i])
-			}
-			start = i + 1
-		}
-	}
-	if start < len(path) {
-		parts = append(parts, path[start:])
-	}
-	return parts
 }

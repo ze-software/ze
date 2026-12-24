@@ -54,14 +54,6 @@ func fromProtoConfigSetRequest(pb *zepb.ConfigSetRequest, username string) *api.
 	}
 }
 
-func fromProtoConfigDeleteRequest(pb *zepb.ConfigDeleteRequest, username string) *api.ConfigDeleteRequest {
-	return &api.ConfigDeleteRequest{
-		Username:  username,
-		SessionID: pb.GetSessionId(),
-		Path:      pb.GetPath(),
-	}
-}
-
 func fromProtoSessionRequest(pb *zepb.SessionRequest, username string) *api.ConfigDiffRequest {
 	return &api.ConfigDiffRequest{
 		Username:  username,

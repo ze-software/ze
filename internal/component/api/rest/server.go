@@ -23,6 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
@@ -833,8 +834,8 @@ func (s *RESTServer) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Path  string `json:"path"`
-		Value string `json:"value"`
+		Path  json.RawMessage `json:"path"`
+		Value string          `json:"value"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -844,12 +845,93 @@ func (s *RESTServer) handleConfigSet(w http.ResponseWriter, r *http.Request) {
 	if !s.requireWriteAccess(w, caller, plugin.ConfigAuthSet) {
 		return
 	}
+	pathWords, pathErr := parseRESTConfigPath(req.Path, req.Value)
+	if pathErr != nil {
+		writeError(w, http.StatusBadRequest, pathErr.Error())
+		return
+	}
 	username := caller.Username
-	if err := s.sessions.Set(fromRESTConfigSetRequest(username, id, req.Path, req.Value)); err != nil {
+	if err := s.sessions.SetSegments(username, id, pathWords, req.Value); err != nil {
 		writeSessionError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
+}
+
+// exampleRESTConfigSetBody is the example word-list payload shown in REST
+// config-session path refusals.
+const exampleRESTConfigSetBody = `{"path":["bgp","router-id"],"value":"10.0.0.1"}`
+
+// parseRESTConfigPath parses the JSON path field of a PUT config session body.
+// A JSON string is refused with the word-list form in the fix. Empty words are
+// refused so every word names one level or list key.
+func parseRESTConfigPath(raw json.RawMessage, value string) ([]string, error) {
+	trimmed := strings.TrimLeftFunc(string(raw), unicode.IsSpace)
+	if trimmed == "" {
+		return nil, opererr.New(
+			"path is required",
+			"a path is a list of words naming each configuration level and list key",
+			exampleRESTConfigSetBody,
+		)
+	}
+	if trimmed == "null" {
+		return nil, opererr.New(
+			"path is required",
+			"a path is a list of words naming each configuration level and list key",
+			exampleRESTConfigSetBody,
+		)
+	}
+	if trimmed[0] == '"' {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, fmt.Errorf("decode path: %w", err)
+		}
+		return nil, dottedRESTPathError(text, value)
+	}
+	var words []string
+	if err := json.Unmarshal(raw, &words); err != nil {
+		return nil, opererr.New(
+			"path must be a JSON array of strings",
+			"a path is a list of words, because a key such as 192.0.2.53 holds dots",
+			exampleRESTConfigSetBody,
+		)
+	}
+	if len(words) == 0 {
+		return nil, opererr.New(
+			"path must not be empty",
+			"a path is a list of words naming each configuration level and list key",
+			exampleRESTConfigSetBody,
+		)
+	}
+	if slices.Contains(words, "") {
+		return nil, opererr.New(
+			"path contains an empty word",
+			"a path is a list of words naming each level and list key, so no word may be empty",
+			"remove the empty word from the path list",
+		)
+	}
+	return words, nil
+}
+
+// dottedRESTPathError builds the refusal when a REST PUT body sends path as a
+// single JSON string instead of a JSON array of words.
+func dottedRESTPathError(raw, value string) *opererr.Error {
+	fixBody := struct {
+		Path  []string `json:"path"`
+		Value string   `json:"value"`
+	}{
+		Path:  strings.Split(raw, "."),
+		Value: value,
+	}
+	fix := exampleRESTConfigSetBody
+	if encoded, err := json.Marshal(fixBody); err == nil {
+		fix = string(encoded)
+	}
+	return opererr.New(
+		"path "+strconv.Quote(raw)+" is one text",
+		"a path is a list of words, because a key such as 192.0.2.53 holds dots",
+		fix,
+	)
 }
 
 func (s *RESTServer) handleConfigDeleteOrDiscard(w http.ResponseWriter, r *http.Request) {
@@ -857,15 +939,29 @@ func (s *RESTServer) handleConfigDeleteOrDiscard(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusServiceUnavailable, "config sessions not available")
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, configSessionsPrefix)
-	parts := strings.SplitN(path, "/", 2) //nolint:mnd // id/path split
-	id := parts[0]
+	// Split the raw escaped path before percent-decoding each word so %2F
+	// inside a list key stays inside that word.
+	rawPath := strings.TrimPrefix(r.URL.EscapedPath(), configSessionsPrefix)
+	rawID, rawRest, hasPath := strings.Cut(rawPath, "/")
+	id, idErr := url.PathUnescape(rawID)
+	if idErr != nil {
+		writeError(w, http.StatusBadRequest, opererr.New(
+			"invalid session ID: "+strconv.Quote(rawID),
+			"the session ID in the URL path could not be percent-decoded",
+			"pass the exact session-id returned by POST /api/v1/config/sessions",
+		).Error())
+		return
+	}
 	if err := validateSessionID(id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, opererr.New(
+			err.Error(),
+			"a config session request requires a valid session ID",
+			"pass the exact session-id returned by POST /api/v1/config/sessions",
+		).Error())
 		return
 	}
 	caller := s.callerIdentity(r)
-	discardRequest := len(parts) == 1 // safe: validateSessionID(id) rejected the empty-id case above
+	discardRequest := !hasPath // safe: validateSessionID(id) rejected the empty-id case above; trailing "/" reaches delete and is refused below
 	authCommand := plugin.ConfigAuthDelete
 	if discardRequest {
 		authCommand = plugin.ConfigAuthDiscard
@@ -891,12 +987,50 @@ func (s *RESTServer) handleConfigDeleteOrDiscard(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "discarded"})
 		return
 	}
-	configPath := strings.ReplaceAll(parts[1], "/", ".")
-	if err := s.sessions.Delete(fromRESTConfigDeleteRequest(username, id, configPath)); err != nil {
+	words, pathErr := decodeRESTDeletePath(id, rawRest)
+	if pathErr != nil {
+		writeError(w, http.StatusBadRequest, pathErr.Error())
+		return
+	}
+	if err := s.sessions.DeleteSegments(username, id, words); err != nil {
 		writeSessionError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
+}
+
+// decodeRESTDeletePath splits the escaped delete path into words before
+// percent-decoding each word, refusing empty words (including a trailing slash)
+// and a single dotted word.
+func decodeRESTDeletePath(sessionID, rawRest string) ([]string, *opererr.Error) {
+	rawWords := strings.Split(rawRest, "/")
+	words := make([]string, len(rawWords))
+	for i, raw := range rawWords {
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			return nil, opererr.New(
+				"path word "+strconv.Quote(raw)+" has invalid percent-encoding",
+				"each URL segment of a delete path is percent-decoded on its own, with reserved characters such as / encoded as %2F",
+				"DELETE "+configSessionsPrefix+sessionID+"/<path>",
+			)
+		}
+		if decoded == "" {
+			return nil, opererr.New(
+				"delete path contains an empty word",
+				"each URL segment names one configuration level or list key, so empty or trailing segments are refused",
+				"DELETE "+configSessionsPrefix+sessionID+"/<path>",
+			)
+		}
+		words[i] = decoded
+	}
+	if len(words) == 1 && strings.Contains(words[0], ".") {
+		return nil, opererr.New(
+			"path "+strconv.Quote(words[0])+" is one text",
+			"a path is a list of words separated by slashes, because a key such as 192.0.2.53 holds dots",
+			"DELETE "+configSessionsPrefix+sessionID+"/"+strings.ReplaceAll(words[0], ".", "/"),
+		)
+	}
+	return words, nil
 }
 
 func (s *RESTServer) handleConfigDiff(w http.ResponseWriter, r *http.Request) {

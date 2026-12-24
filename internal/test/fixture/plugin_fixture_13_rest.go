@@ -255,7 +255,7 @@ func (r restLifecycle13) createSession(ctx context.Context) (string, error) {
 	return sid, nil
 }
 
-func (r restLifecycle13) set(ctx context.Context, sid, path, value string) error {
+func (r restLifecycle13) set(ctx context.Context, sid string, path []string, value string) error {
 	_, err := r.request(ctx, http.MethodPut, "/config/sessions/"+sid, map[string]any{fieldPath: path, fieldValue: value})
 	return err
 }
@@ -270,20 +270,22 @@ func (r restLifecycle13) diff(ctx context.Context, sid string) (string, error) {
 }
 
 func (r restLifecycle13) addPeer(ctx context.Context, sid, name, remoteIP string, remoteAS int) error {
-	prefix := "bgp.peer." + name
-	values := [][2]string{
-		{prefix + ".connection.remote.ip", remoteIP},
-		{prefix + ".connection.remote.port", r.peerPort},
-		{prefix + ".connection.local.ip", remoteIP},
-		{prefix + ".connection.local.accept", valueFalse},
-		{prefix + ".session.asn.local", "65000"},
-		{prefix + ".session.asn.remote", strconv.Itoa(remoteAS)},
-		{prefix + ".session.router-id", "1.2.3.4"},
-		{prefix + ".session.family.ipv4/unicast.prefix.maximum", "10000"},
-		{prefix + ".behavior.group-updates", valueFalse},
+	values := []struct {
+		path  []string
+		value string
+	}{
+		{[]string{namespaceBGP, "peer", name, containerConnection, "remote", "ip"}, remoteIP},
+		{[]string{namespaceBGP, "peer", name, containerConnection, "remote", leafPort}, r.peerPort},
+		{[]string{namespaceBGP, "peer", name, containerConnection, directionLocal, "ip"}, remoteIP},
+		{[]string{namespaceBGP, "peer", name, containerConnection, directionLocal, actionAccept}, valueFalse},
+		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "asn", directionLocal}, "65000"},
+		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "asn", "remote"}, strconv.Itoa(remoteAS)},
+		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, fieldRouterID}, "1.2.3.4"},
+		{[]string{namespaceBGP, "peer", name, configRefusalSessionContainer, "family", "ipv4/unicast", columnPrefix, "maximum"}, "10000"},
+		{[]string{namespaceBGP, "peer", name, "behavior", "group-updates"}, valueFalse},
 	}
-	for _, value := range values {
-		if err := r.set(ctx, sid, value[0], value[1]); err != nil {
+	for _, entry := range values {
+		if err := r.set(ctx, sid, entry.path, entry.value); err != nil {
 			return err
 		}
 	}

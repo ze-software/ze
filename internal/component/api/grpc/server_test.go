@@ -203,7 +203,7 @@ func startTestServerWithEngine(t *testing.T, token string, engine *api.APIEngine
 	t.Helper()
 	return startTestServerWithEngineAndAudit(t, token, engine, nil)
 }
-func startTestServerWithSessionFactory(t *testing.T, token string, factory api.ConfigEditorFactory) (zepb.ZeServiceClient, zepb.ZeConfigServiceClient) {
+func startTestServerWithSessionFactory(t *testing.T, token string, factory api.ConfigEditorFactory) zepb.ZeConfigServiceClient {
 	t.Helper()
 
 	engine := testEngine()
@@ -230,7 +230,7 @@ func startTestServerWithSessionFactory(t *testing.T, token string, factory api.C
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
-	return zepb.NewZeServiceClient(conn), zepb.NewZeConfigServiceClient(conn)
+	return zepb.NewZeConfigServiceClient(conn)
 }
 
 func startTestServerWithEngineAndAudit(t *testing.T, token string, engine *api.APIEngine, recorder audit.Recorder) (zepb.ZeServiceClient, zepb.ZeConfigServiceClient) {
@@ -565,7 +565,7 @@ func TestGRPCStream(t *testing.T) {
 // PREVENTS: config RPCs broken.
 func TestGRPCConfigSession(t *testing.T) {
 	var editor *fakeEditor
-	_, cfg := startTestServerWithSessionFactory(t, "secret", func() (api.ConfigEditor, error) {
+	cfg := startTestServerWithSessionFactory(t, "secret", func() (api.ConfigEditor, error) {
 		editor = &fakeEditor{values: make(map[string]string)}
 		return editor, nil
 	})
@@ -580,7 +580,7 @@ func TestGRPCConfigSession(t *testing.T) {
 
 	// Set config.
 	_, err = cfg.SetConfig(ctx, &zepb.ConfigSetRequest{
-		SessionId: id, Path: "bgp.router-id", Value: "10.0.0.1",
+		SessionId: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1",
 	})
 	require.NoError(t, err)
 
@@ -646,7 +646,7 @@ func TestGRPCConfigCommitAuditRecord(t *testing.T) {
 	require.NoError(t, err)
 	id := sessResp.GetSessionId()
 
-	_, err = cfg.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: "bgp.router-id", Value: "10.0.0.1"})
+	_, err = cfg.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"})
 	require.NoError(t, err)
 	_, err = cfg.CommitSession(ctx, &zepb.CommitRequest{SessionId: id})
 	require.NoError(t, err)
@@ -672,7 +672,7 @@ func TestGRPCConfigDiscardAuditRecord(t *testing.T) {
 	require.NoError(t, err)
 	id := sessResp.GetSessionId()
 
-	_, err = cfg.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: "bgp.router-id", Value: "10.0.0.1"})
+	_, err = cfg.SetConfig(ctx, &zepb.ConfigSetRequest{SessionId: id, Path: []string{"bgp", "router-id"}, Value: "10.0.0.1"})
 	require.NoError(t, err)
 	_, err = cfg.DiscardSession(ctx, &zepb.SessionRequest{SessionId: id})
 	require.NoError(t, err)

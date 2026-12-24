@@ -156,7 +156,7 @@ func auditConfigCommit02(ctx context.Context, plugin *sdk.Plugin) error {
 	if sessionID == "" {
 		return fmt.Errorf("create session response=%v", created)
 	}
-	if _, err := auditRequest02(ctx, client, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: configPathRouterID, fieldValue: addrPeerTwo}); err != nil {
+	if _, err := auditRequest02(ctx, client, http.MethodPut, "/config/sessions/"+sessionID, map[string]any{fieldPath: []string{namespaceBGP, fieldRouterID}, fieldValue: addrPeerTwo}); err != nil {
 		return err
 	}
 	committed, err := auditRequest02(ctx, client, http.MethodPost, "/config/sessions/"+sessionID+"/commit", nil)
@@ -210,7 +210,7 @@ func auditConfigCommit02(ctx context.Context, plugin *sdk.Plugin) error {
 	if discardID == "" {
 		return fmt.Errorf("create discard session response=%v", created)
 	}
-	if _, err := auditRequest02(ctx, client, http.MethodPut, "/config/sessions/"+discardID, map[string]any{fieldPath: configPathRouterID, fieldValue: addrPeerThree}); err != nil {
+	if _, err := auditRequest02(ctx, client, http.MethodPut, "/config/sessions/"+discardID, map[string]any{fieldPath: []string{namespaceBGP, fieldRouterID}, fieldValue: addrPeerThree}); err != nil {
 		return err
 	}
 	discarded, err := auditRequest02(ctx, client, http.MethodDelete, "/config/sessions/"+discardID, nil)

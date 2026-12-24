@@ -47,14 +47,14 @@ func TestFromProtoExecuteRequestBadParams(t *testing.T) {
 func TestFromProtoConfigSetRequest(t *testing.T) {
 	pb := &zepb.ConfigSetRequest{
 		SessionId: "abc123",
-		Path:      "bgp.router-id",
+		Path:      []string{"bgp", "router-id"},
 		Value:     "10.0.0.1",
 	}
 
 	req := fromProtoConfigSetRequest(pb, "alice")
 	assert.Equal(t, "alice", req.Username)
 	assert.Equal(t, "abc123", req.SessionID)
-	assert.Equal(t, "bgp.router-id", req.Path)
+	assert.Equal(t, []string{"bgp", "router-id"}, req.Path)
 	assert.Equal(t, "10.0.0.1", req.Value)
 }
 

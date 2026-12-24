@@ -145,10 +145,12 @@ message SessionResponse {
   string session_id = 1 [json_name = "session-id"];
 }
 
-// ConfigSetRequest modifies a config path.
+// ConfigSetRequest modifies a config path. path holds one element per level or
+// list key word, so a key containing dots (such as an IP address) stays one
+// word.
 message ConfigSetRequest {
   string session_id = 1 [json_name = "session-id"];
-  string path = 2;
+  repeated string path = 2;
   string value = 3;
 }
 
@@ -158,10 +160,12 @@ message ConfigSetResponse {
   string message = 2;
 }
 
-// ConfigDeleteRequest removes a config path.
+// ConfigDeleteRequest removes a config path. path holds one element per level
+// or list key word, so a key containing dots (such as an IP address) stays
+// one word.
 message ConfigDeleteRequest {
   string session_id = 1 [json_name = "session-id"];
-  string path = 2;
+  repeated string path = 2;
 }
 
 // ConfigDeleteResponse indicates success or failure.
