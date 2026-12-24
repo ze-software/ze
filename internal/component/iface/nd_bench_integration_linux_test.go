@@ -34,6 +34,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
+	"github.com/ze-software/ze/internal/core/nldump"
 )
 
 const (
@@ -305,7 +306,9 @@ func (b *ndBench) applyRole(role ndRole) {
 
 func (b *ndBench) addresses() []netlink.Addr {
 	b.t.Helper()
-	list, err := netlink.AddrList(b.link, netlink.FAMILY_V6)
+	list, err := nldump.Complete(func() ([]netlink.Addr, error) {
+		return netlink.AddrList(b.link, netlink.FAMILY_V6)
+	})
 	if err != nil {
 		b.t.Fatalf("read addresses of %s: %v", ndDevice, err)
 	}
@@ -370,7 +373,9 @@ func (b *ndBench) autoconfigured(prefix netip.Prefix) netip.Addr {
 // neighbors lists the unicast entries of the interface's Neighbor Cache.
 func (b *ndBench) neighbors() []netlink.Neigh {
 	b.t.Helper()
-	list, err := netlink.NeighList(b.link.Attrs().Index, netlink.FAMILY_V6)
+	list, err := nldump.Complete(func() ([]netlink.Neigh, error) {
+		return netlink.NeighList(b.link.Attrs().Index, netlink.FAMILY_V6)
+	})
 	if err != nil {
 		b.t.Fatalf("read the Neighbor Cache of %s: %v", ndDevice, err)
 	}
