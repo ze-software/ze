@@ -5,16 +5,14 @@
 
 ## Directives
 
-**A change that adds or changes a surface future agents use, verify, document, or avoid MUST update its canonical discovery sources in the same work: `// Design:` headers on Go files, `<!-- source: -->` anchors on docs, directory and subsystem `README.md` indexes, `ai/doors/system.md`, `ai/digests/*.md`, `ai/INDEX.md`, the owning `docs/architecture/` page for a contract, and a registered `ze doctor` check for a new runtime dependency.** Do not edit the untracked derived indexes (`ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md`, `ai/PACKAGE-MAP.md`) directly, because they regenerate from those canonical sources. A private change owes none of that only when it changes no user or agent behavior, breaks no documented contract or invariant, makes no page stale, and sets no pattern later work uses.
+**Update canonical discovery sources in the same change** (`// Design:` headers, `<!-- source: -->` anchors, directory/subsystem `README.md` indexes, `ai/doors/system.md`, `ai/digests/*.md`, `ai/INDEX.md`, owning `docs/architecture/` pages, and a `ze doctor` check for new runtime dependencies). Never hand-edit untracked derived indexes (`ai/CODE-TO-DOCS.md`, `ai/DOCS-TO-CODE.md`, `ai/PACKAGE-MAP.md`). Hook reminders that belong in model context write to stdout (one line for `UserPromptSubmit`); zero-token banners write to stderr.
 
-**A new verification gate MUST be registered in `StagesForMode` (`internal/le/verify/engine/stages.go`), and a gate that runs in some modes only MUST be added to each one it belongs in: `fullStages`, `staticcheckStages` and `fastStages` are separate lists.** A gate absent from every list is code that compiles, passes its own unit test, and judges nothing, which is the fail-open shape `ai/rules/evidence.md` bans. Read the three functions and say which lists the gate joins, rather than adding it to the first one you find.
+**Wire every new verification gate into `StagesForMode`** (`internal/le/verify/engine/stages.go`), explicitly naming which of `fullStages`, `staticcheckStages`, and `fastStages` it joins. An unregistered gate compiles, passes unit tests, and checks nothing.
 
 **A commit that first imports a third-party module into code that ships MUST carry the module's entry in `website/data/dependencies.json` and the credits data `./le deps credits update` generates from it (`internal/core/credits/data/`), and a commit that changes the declaration, the data, or a credited work's licence or notice file MUST carry data generated from the declaration it leaves.** The `deps credits` change-set check refuses the commit otherwise. What the entry holds is in `docs/contributing/dependency-approval.md`, "What a new dependency owes".
 
 **A CI job or a suite that ran zero tests MUST report red, whether or not it blocks a push.** "Advisory" says the job does not block a push. It never says that a job can die before its first test unseen: that job hides every defect in what it would have run, for as long as nobody reads it.
 **The setup a CI job depends on (the binaries it builds, the restriction it lifts, the tool it installs) MUST be pinned by a test in `internal/le/workflowcheck`, and MUST be built through the native action that owns the list, never a hand-written step.** `TestQEMUNightlyBuildsEveryGuestDaemon` and `TestDockerPeersLiftsTheUsernsRestrictionBeforeItsTests` are the shape: each goes red when the step is missing from the workflow.
-
-**A hook reminder that MUST land in the model's context writes to stdout; a banner that MUST cost no context tokens writes to stderr.** A `UserPromptSubmit` reminder fires on every turn, so each one MUST stay a single line.
 
 ## Canonical Sources and Sync Direction
 

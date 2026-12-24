@@ -37,14 +37,19 @@ nothing here is ordered: it waits until he returns to it.
   during design, and once answered and approved by `ze-design-judge`, move
   straight to `ready` and implement.
 
+- Rewrote the 16 remaining domain rules (`df1542cf03`, `56c0a78e8d`,
+  `25da20c3de`, plus the Wave 2 render commit): framed `go-standards` with an
+  opening 4-cause note while keeping all 13 prescriptive directives intact, and
+  rewrote `testing`, `platform-linux`, `rfc-conformance`, `cli`,
+  `architecture`, `context-economy`, `evidence`, `plugins`, `repo-maintenance`,
+  `user-facing-errors`, `config`, `simplicity`, `performance`, `protocol`, and
+  `quality` around root causes (retiring 65 redundant point files total, from
+  248 down to 184 points, cutting ungated directives from 147 to 29 while
+  preserving all 55 gated bindings).
+
 ## Still to rewrite
 
-- `ai/rules/points/`: the remaining routed domain rules (`platform-linux`,
-  `testing`, `go-standards`, `cli`, `rfc-conformance`, `plugins`,
-  `architecture`, `repo-maintenance`, `context-economy`, `evidence`,
-  `user-facing-errors`, `performance`, `config`, `simplicity`, `protocol`,
-  `quality`), plus `documentation` and `writing` once concurrent edits in
-  the working tree land.
+- `documentation` and `writing` once concurrent edits in the working tree land.
 - `ai/META-DECISIONS-SITUATIONAL.md` (and remaining product-scope rulings in
   `ai/META-DECISIONS.md`) still hold product decisions whose home is the
   `## Design decisions` section of a design page.
