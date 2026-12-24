@@ -88,6 +88,13 @@ And on a machine without Ze's VPP:
 
 > Yes, if the user doesn't install our VPP, we refuse to run the backend.
 
+Asked whether this changes the decision of 2026-11-23, by which Ze reports a VPP
+it does not recognise and keeps working with it:
+
+> Yes, correct. We changed the requirement because the patching situation of VPP
+> changed and is probably going to get more patched. Therefore, we cannot make
+> sure the software works if it's not our version.
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
@@ -134,7 +141,8 @@ server" is "a Linux server".
 - "Add our move interfaces" is read as "add or move interfaces", and an address
   that returns to an interface already there counts too.
 - The ruling of 2026-11-23 on a process that is not in the configured unit
-  (reported, never killed for that reason) still holds while that process works.
-  When it fails, Ze ends it and starts VPP in the configured way.
+  (reported, never killed for that reason) still holds for Ze's own VPP while it
+  works. When it fails, Ze ends it and starts VPP in the configured way. A VPP
+  that is not Ze's own is not used at all.
 - The wait goes back to 60 s once VPP has run for 10 minutes. The proposal said
   so, and he answered that it works.
