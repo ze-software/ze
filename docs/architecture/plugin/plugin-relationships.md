@@ -145,7 +145,7 @@ and it does not subscribe to `bgp-rib/best-change`.
 
 | Topic | When |
 |-------|------|
-| `fib/external-change` | External kernel route modification detected |
+| `fib/external-change` | Another program changed a route Ze manages. The event names the prefix and the route table, because one prefix in two tables is two routes |
 | `system-rib/replay-request` | Requests rib replay on startup |
 
 **Bus subscribes:** `system-rib/best-change` (programs OS routes from system best),
