@@ -958,6 +958,112 @@ func TestTrimKeepsNewestTwoBuilds(t *testing.T) {
 	})
 }
 
+// TestTrimBuildsTrimsZoneDirsAndKeepsThemOutOfAgentFiles proves every
+// bin/builds-<zone> directory shares build retention with bin/builds and is
+// never judged by trimAgentFiles.
+//
+// VALIDATES: IsBuildsDirName recognizes builds and builds-<zone> only; every
+// bin/builds-<zone> keeps its newest two runnable builds, removes older aged
+// builds (even when bin/builds is absent), respects running argv references,
+// and is excluded from the agent-files row.
+// PREVENTS: per-zone build directories growing without bound or being swept
+// whole as idle agent scratch directories by trimAgentFiles.
+func TestTrimBuildsTrimsZoneDirsAndKeepsThemOutOfAgentFiles(t *testing.T) {
+	now := time.Now()
+	day := 25 * time.Hour
+
+	t.Run("IsBuildsDirName", func(t *testing.T) {
+		for _, want := range []string{"builds", "builds-ze", "builds-lab"} {
+			if !gotoolchain.IsBuildsDirName(want) {
+				t.Errorf("IsBuildsDirName(%q) = false, want true", want)
+			}
+		}
+		for _, reject := range []string{"builds-", "build", "other", "le-builds"} {
+			if gotoolchain.IsBuildsDirName(reject) {
+				t.Errorf("IsBuildsDirName(%q) = true, want false", reject)
+			}
+		}
+	})
+
+	t.Run("alongside bin/builds", func(t *testing.T) {
+		root := t.TempDir()
+		builds := gotoolchain.BuildsDir(root)
+		zeBuilds := gotoolchain.ZoneBuildsDir(root, "ze")
+		labBuilds := gotoolchain.ZoneBuildsDir(root, "lab")
+		for _, name := range []string{"20261001T000000Z-aaaaaaa", "20261002T000000Z-bbbbbbb", "20261003T000000Z-ccccccc"} {
+			agedBuild(t, filepath.Join(builds, name), now, day)
+		}
+		agedDir(t, builds, now, day)
+		for _, name := range []string{"20261001T000000Z-1111111", "20261002T000000Z-2222222", "20261003T000000Z-3333333", "20261004T000000Z-4444444"} {
+			agedBuild(t, filepath.Join(zeBuilds, name), now, day)
+		}
+		agedDir(t, zeBuilds, now, day)
+		for _, name := range []string{"20261001T000000Z-ddddddd", "20261002T000000Z-eeeeeee", "20261003T000000Z-fffffff"} {
+			agedBuild(t, filepath.Join(labBuilds, name), now, day)
+		}
+		agedDir(t, labBuilds, now, day)
+		running := procscan.Process{PID: 9, Start: "r", Argv: []string{filepath.Join(zeBuilds, "20261002T000000Z-2222222", "le"), "help"}}
+
+		var removed []string
+		rows := trimLiveness(t.Context(), root, &livenessPass{
+			now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now), running}, judge: judgeIn(t, root),
+			startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
+		})
+		buildsRow := rowNamed(t, rows, buildsStore)
+		wantRemoved := []string{"20261001T000000Z-1111111", "20261001T000000Z-aaaaaaa", "20261001T000000Z-ddddddd"}
+		gotRemoved := sortedBases(removed)
+		if !slices.Equal(gotRemoved, wantRemoved) {
+			t.Errorf("removed %v, want %v", gotRemoved, wantRemoved)
+		}
+		if buildsRow.EntriesRemoved != len(wantRemoved) || buildsRow.Skipped != "" || buildsRow.Error != "" {
+			t.Errorf("builds row = %+v, want %d removed and no skip/error", buildsRow, len(wantRemoved))
+		}
+		agentRow := rowNamed(t, rows, agentFilesStore)
+		if agentRow.EntriesRemoved != 0 || agentRow.Kept != 0 || agentRow.Error != "" {
+			t.Errorf("agent-files row = %+v, want bin/builds-<zone> excluded from judgement", agentRow)
+		}
+		for _, kept := range []string{"20261002T000000Z-2222222", "20261003T000000Z-3333333", "20261004T000000Z-4444444"} {
+			if !exists(t, filepath.Join(zeBuilds, kept)) {
+				t.Errorf("bin/builds-ze/%s was removed", kept)
+			}
+		}
+		for _, kept := range []string{"20261002T000000Z-eeeeeee", "20261003T000000Z-fffffff"} {
+			if !exists(t, filepath.Join(labBuilds, kept)) {
+				t.Errorf("bin/builds-lab/%s was removed", kept)
+			}
+		}
+	})
+
+	t.Run("when bin/builds is absent", func(t *testing.T) {
+		root := t.TempDir()
+		zeBuilds := gotoolchain.ZoneBuildsDir(root, "ze")
+		for _, name := range []string{"20261001T000000Z-1111111", "20261002T000000Z-2222222", "20261003T000000Z-3333333"} {
+			agedBuild(t, filepath.Join(zeBuilds, name), now, day)
+		}
+		agedDir(t, zeBuilds, now, day)
+
+		var removed []string
+		rows := trimLiveness(t.Context(), root, &livenessPass{
+			now: now, scope: hostScope(), processes: []procscan.Process{claudeCLI(now)}, judge: judgeIn(t, root),
+			startedAt: func(int) time.Time { return time.Time{} }, remove: recordingRemove(t, &removed),
+		})
+		buildsRow := rowNamed(t, rows, buildsStore)
+		if buildsRow.Skipped != "" || buildsRow.Error != "" || buildsRow.EntriesRemoved != 1 || buildsRow.Kept != 2 {
+			t.Errorf("builds row = %+v, want 1 removed, 2 kept, no skip and no error", buildsRow)
+		}
+		if gotRemoved := sortedBases(removed); !slices.Equal(gotRemoved, []string{"20261001T000000Z-1111111"}) {
+			t.Errorf("removed %v, want [20261001T000000Z-1111111]", gotRemoved)
+		}
+		agentRow := rowNamed(t, rows, agentFilesStore)
+		if agentRow.EntriesRemoved != 0 || agentRow.Kept != 0 || agentRow.Error != "" {
+			t.Errorf("agent-files row = %+v, want bin/builds-ze excluded from judgement", agentRow)
+		}
+		if !exists(t, zeBuilds) {
+			t.Errorf("bin/builds-ze directory was removed")
+		}
+	})
+}
+
 // TestTrimBuildLeftovers proves the rules for what the launcher leaves beside
 // its builds.
 //

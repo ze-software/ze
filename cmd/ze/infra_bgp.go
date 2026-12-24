@@ -25,8 +25,12 @@
 // gate it held the BGP filter plugins that declare a peer obligation and not
 // the package that enforces one, so infra.ValidateBGPPeers answered nil and
 // test/editor/lifecycle/commit-blocked-missing-leak-filter.et could never pass.
+//
+// Under zone_scoped, only zone_ze includes this ze-zone import: the in-process
+// editor/BGP harness runs in the ze-zone bridge build (bin/builds-ze/), never
+// in the default shared + le build (bin/builds/).
 
-//go:build ze_bgp
+//go:build ze_bgp && (!zone_scoped || zone_ze)
 
 package main
 

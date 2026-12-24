@@ -20,6 +20,9 @@ fi
 # the choice made here. Lock, staging and set-aside entries start with a dot,
 # so no listing ever reads one as a build.
 builds=$root/bin/builds
+builds_rel=bin/builds
+le_zone=le
+le_build_tags_extra=zone_scoped
 
 # Makes $root/cache the link to the per-user cache, the one Go build cache of
 # this host, before build_le's mkdir would make it a real directory. The Go copy
@@ -168,7 +171,11 @@ build_le() {
 	# it (feature-tags). An empty answer is an error there, so no branch here
 	# tolerates a feature-less build.
 	. "$source_dir/feature-tags" || return 1
-	tags=ze_le,$(feature_tags "$source_dir/feature-gates.txt" ",") || return 1
+	if [ -n "$le_build_tags_extra" ]; then
+		tags=ze_le,$le_build_tags_extra,$(feature_tags "$source_dir/feature-gates.txt" ",") || return 1
+	else
+		tags=ze_le,$(feature_tags "$source_dir/feature-gates.txt" ",") || return 1
+	fi
 
 	require_go "$source_dir" || return 1
 
@@ -243,19 +250,69 @@ build_le() {
 	(cd "$source_dir" && eval "$host_target_only" && GOROOT="$tree" GOTOOLCHAIN=local GOMAXPROCS="$le_procs" PATH="$tree/bin:$PATH" "$tree/bin/go" build -p "$le_pkgs" -tags "$tags" -o "$out" ./cmd/ze)
 }
 
-# The build inputs of the le personality, as git paths: the module's own Go and
-# every file go:embed bakes in, the vendored dependencies, the three files that
-# decide how any of it compiles, and the shell reader of the feature manifest.
+# The build inputs of the shared + le zones (zone_scoped), as git paths.
+# Other zones are excluded so commits there never trigger a default le rebuild.
+# TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep pins that every
+# dependency of zone_scoped is covered here.
+le_inputs='cmd/ze internal/analyze internal/appliance internal/component/aaa internal/component/aihelp/reference internal/component/authz internal/component/bgp/message internal/component/cli internal/component/command internal/component/config internal/component/host internal/component/kernelcap internal/component/pki internal/component/plugin internal/component/radius internal/component/resolve/cache internal/component/resolve/irr internal/component/tacacs internal/core internal/le internal/mrt internal/perf internal/plugins/completion/script internal/plugins/fib/dummy/yang internal/plugins/fib/kernel/yang internal/plugins/fib/p4/yang internal/plugins/fib/vpp/yang internal/plugins/systemd internal/test/buildflavor internal/test/ci internal/test/cirunner internal/test/commandflag internal/test/decode internal/test/dnsquery internal/test/editorcase internal/test/ext4fixture internal/test/failsyscall internal/test/fixturedecl internal/test/gptfixture internal/test/labconfig internal/test/layout internal/test/mock internal/test/ociregistry internal/test/peer internal/test/perfrunner internal/test/runner internal/test/sessionpath internal/test/syslog internal/test/tmpfs internal/test/trace internal/thirdparty pkg/fleet pkg/plugin pkg/updatesig pkg/ze pkg/zefs vendor go.mod go.sum feature-gates.txt feature-tags'
+
+# The full input set across all zones, and the export set used for build_staging
+# so yang/glue/gen ensure sees the same checkout layout as the main tree.
 # third_party/gokrazy/modcache holds 57,000 more .go files that no package imports, so it is
 # not an input.
-le_inputs='internal cmd pkg api vendor go.mod go.sum feature-gates.txt feature-tags'
+all_zone_inputs='internal cmd pkg api vendor go.mod go.sum feature-gates.txt feature-tags'
+zone_inputs_ze=$all_zone_inputs
 
-# Prints the input key of commit $1: the git object id of every input, one per
-# line. A commit that changes no input has the key of its parent, so it reuses
-# the build its parent had. One git call, and no walk of the working tree:
-# nothing uncommitted can change the answer.
+active_inputs=$le_inputs
+
+# Sets le_zone to the zone required by the command (default: le).
+# Adding a new zone requires a new case here, its zone_inputs_<zone>,
+# and internal/le/register_<zone>.go gated on !zone_scoped || zone_<zone>.
+le_command_zone() {
+	if [ "${1-}" = help ] && [ "$#" -ge 2 ]; then
+		shift
+	fi
+	case ${1-}:${2-} in
+	arch:enumeration | \
+		chaos:fuzz | chaos:run | \
+		cli:catalog | cli:dispatch | cli:grammar | cli:list | \
+		config:claims | config:ports | \
+		doc:check | doc:coverage | doc:wiring | doc:yang-contract | \
+		feature:* | \
+		mock:engine-steps | mock:httpd | mock:lg | mock:plugin-external | mock:record-plugin | mock:syslog | mock:text-plugin | \
+		push:* | \
+		rfc:record | \
+		setup:docker | \
+		site:* | \
+		test:bgp | test:deployment | test:editor | test:exabgp | test:fixture | test:http-get | test:integration | test:interop-bgp | test:json-ip-bytes | test:local-data-coverage | test:mcp | test:peer | test:qemu | test:redwalk | test:replay | test:scale | test:smoke | test:stress-repro | test:vpp | test:web | \
+		verify:*)
+		le_zone=ze
+		return 0
+		;;
+	esac
+	le_zone=le
+}
+
+select_le_zone() {
+	le_command_zone "$@"
+	if [ "$le_zone" != le ]; then
+		le_build_tags_extra=zone_scoped,zone_$le_zone
+		case $le_zone in
+		ze) active_inputs=$zone_inputs_ze ;;
+		*) active_inputs=$all_zone_inputs ;;
+		esac
+		builds=$root/bin/builds-$le_zone
+		builds_rel=bin/builds-$le_zone
+		lock=$builds/.building
+	fi
+}
+
+# Prints the input key of commit $1: the git object id of every active input,
+# one per line. A commit that changes no active input has the key of its parent,
+# so it reuses the build its parent had. One git call, and no walk of the
+# working tree: nothing uncommitted can change the answer.
 le_input_key() {
-	git -C "$root" ls-tree "$1" -- $le_inputs
+	git -C "$root" ls-tree "$1" -- $active_inputs
 }
 
 # Writes the inputs of commit $1 into directory $2, which this creates. This is
@@ -265,7 +322,7 @@ le_input_key() {
 # git's, so a peer's half-written edit never reaches it.
 export_commit() {
 	mkdir -p "$2" || return 1
-	export_paths=$(git -C "$root" ls-tree --name-only "$1" -- $le_inputs) || return 1
+	export_paths=$(git -C "$root" ls-tree --name-only "$1" -- $all_zone_inputs) || return 1
 	# When the commit's vendor tree matches a clean HEAD working-tree vendor/,
 	# symlink it instead of archiving and extracting ~132 MB on every HEAD build.
 	link_vendor=
@@ -512,7 +569,7 @@ set_aside() {
 next_label() {
 	choose_build
 	if [ -n "$build_dir" ]; then
-		next_label=bin/builds/${build_dir##*/}
+		next_label=$builds_rel/${build_dir##*/}
 	else
 		next_label="a build of HEAD, made on the next call"
 	fi
@@ -788,12 +845,12 @@ head_rejected() {
 	head_full=$(git -C "$root" rev-parse HEAD) || return 1
 	rejection=
 	if [ -f "$builds/.failed-$head_full.log" ]; then
-		rejection="did not build; the log is bin/builds/.failed-$head_full.log"
+		rejection="did not build; the log is $builds_rel/.failed-$head_full.log"
 	else
 		for aside in "$builds"/.failed-*; do
 			[ -f "$aside/inputs" ] || continue
 			[ "$(cat "$aside/inputs")" = "$1" ] || continue
-			rejection="was built as bin/builds/${aside##*/.failed-} and rolled back"
+			rejection="was built as $builds_rel/${aside##*/.failed-} and rolled back"
 			break
 		done
 	fi
@@ -986,6 +1043,8 @@ case ${1:-} in
 	;;
 esac
 
+select_le_zone "$@"
+
 if [ -n "$named" ]; then
 	if [ "$name" = session ]; then
 		session_name
@@ -1042,7 +1101,7 @@ if [ "${1:-}" = rollback ] && [ "$rollback_kind" = act ]; then
 	rolled=${build_dir##*/}
 	set_aside "$build_dir"
 	next_label
-	echo "le: moved bin/builds/$rolled aside to bin/builds/.failed-$rolled; the next call runs $next_label" >&2
+	echo "le: moved $builds_rel/$rolled aside to $builds_rel/.failed-$rolled; the next call runs $next_label" >&2
 	exit 0
 fi
 
@@ -1053,7 +1112,7 @@ while [ -n "$build_dir" ] && ! build_starts "$build_dir"; do
 	failed=${build_dir##*/}
 	set_aside "$build_dir"
 	next_label
-	echo "le: bin/builds/$failed does not start; moved it aside to bin/builds/.failed-$failed, and this call runs $next_label" >&2
+	echo "le: $builds_rel/$failed does not start; moved it aside to $builds_rel/.failed-$failed, and this call runs $next_label" >&2
 done
 
 if [ -z "$build_dir" ]; then
@@ -1124,7 +1183,7 @@ else
 	# has no key, and runs what it has.
 	if head_key=$(le_input_key HEAD 2>/dev/null) && [ -n "$head_key" ]; then
 		if [ "$head_key" != "$(cat "$build_dir/inputs" 2>/dev/null)" ]; then
-			if ! build_young "$build_dir" && ! lock_busy && ! head_rejected "$head_key" "bin/builds/${build_dir##*/}"; then
+			if ! build_young "$build_dir" && ! lock_busy && ! head_rejected "$head_key" "$builds_rel/${build_dir##*/}"; then
 				start_candidate "$build_suffix"
 			fi
 		fi

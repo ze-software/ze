@@ -223,30 +223,63 @@ func trimLaunchers(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 	}
 }
 
-// trimBuilds removes what the launcher leaves in bin/builds once nothing needs
-// it (AC-12): builds older than the newest buildsKept of their platform, a
-// rolled-back or failed build once a newer one landed, a staging directory
-// whose builder died, and the legacy binary once a build of this checkout's
-// platform exists. Each also needs no running process to name its path, so a
-// command still running from a superseded build keeps its file. The lock and
-// any entry the launcher does not write are never removed.
+// trimBuilds removes what the launcher leaves in bin/builds and every
+// bin/builds-<zone> directory once nothing needs it (AC-12): builds older than
+// the newest buildsKept of their platform, a rolled-back or failed build once a
+// newer one landed, a staging directory whose builder died, and the legacy
+// binary once a build of this checkout's platform exists. Each also needs no
+// running process to name its path, so a command still running from a
+// superseded build keeps its file. The lock and any entry the launcher does not
+// write are never removed.
 func trimBuilds(ctx context.Context, row *StoreTrim, pass *livenessPass) {
-	entries, err := os.ReadDir(row.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		row.Skipped = "no bin/builds directory"
-		return
-	}
-	if err != nil {
-		row.Error = err.Error()
-		return
-	}
-	published, err := publishedBuilds(row.Path, entries)
-	if err != nil {
-		row.Error = err.Error()
+	found := trimBuildsDir(ctx, row, pass, row.Path, gotoolchain.BuildsDir(""))
+	binDir := filepath.Dir(row.Path)
+	defaultName := filepath.Base(row.Path)
+	entries, err := os.ReadDir(binDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if row.Error == "" {
+			row.Error = err.Error()
+		}
 		return
 	}
 	for _, entry := range entries {
-		path := filepath.Join(row.Path, entry.Name())
+		name := entry.Name()
+		if name == defaultName {
+			continue
+		}
+		if !gotoolchain.IsBuildsDirName(name) {
+			continue
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		if trimBuildsDir(ctx, row, pass, filepath.Join(binDir, name), filepath.Join("bin", name)) {
+			found = true
+		}
+	}
+	if !found {
+		row.Skipped = "no bin/builds directory"
+	}
+}
+
+// trimBuildsDir trims one launcher build store directory into row and answers
+// whether the directory existed.
+func trimBuildsDir(ctx context.Context, row *StoreTrim, pass *livenessPass, dir, relPrefix string) bool {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		row.Error = err.Error()
+		return true
+	}
+	published, err := publishedBuilds(dir, entries)
+	if err != nil {
+		row.Error = err.Error()
+		return true
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		size := measureEntry(row, path)
 		removable, judgeErr := buildEntryRemovable(path, entry, published, pass.now)
 		if judgeErr != nil {
@@ -258,12 +291,13 @@ func trimBuilds(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 			row.Kept++
 			continue
 		}
-		if pathNamedInArgv(pass.processes, filepath.Join(gotoolchain.BuildsDir(""), entry.Name())) {
+		if pathNamedInArgv(pass.processes, filepath.Join(relPrefix, entry.Name())) {
 			row.Kept++
 			continue
 		}
 		removeLivenessEntry(ctx, row, pass, path, size)
 	}
+	return true
 }
 
 // publishedBuild is one build in bin/builds that the launcher could run: its
@@ -441,7 +475,7 @@ func trimAgentFiles(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 // leOwnedBinEntry answers whether a bin/ entry is le's or ze's, which the
 // agent-files row never judges: the dispatcher bin/le and its le.new.<pid>
 // while it is replaced, the named launchers bin/le-<name>/ (the launchers
-// row's), the builds directory (the builds row's) and every ze binary.
+// row's), the builds directories (the builds row's) and every ze binary.
 func leOwnedBinEntry(name string) bool {
 	if name == "le" {
 		return true
@@ -455,7 +489,7 @@ func leOwnedBinEntry(name string) bool {
 	if strings.HasPrefix(name, "ze") {
 		return true
 	}
-	return name == filepath.Base(gotoolchain.BuildsDir(""))
+	return gotoolchain.IsBuildsDirName(name)
 }
 
 // pathNamedInArgv answers whether a running process names a path under the

@@ -19,6 +19,10 @@ import (
 // with `le`, so a shell completing `bin/le` meets only the dispatcher.
 const buildsEntry = "builds"
 
+// buildsZonePrefix prefixes per-zone build directories beside bin/builds:
+// bin/builds-<zone>/<name>/le.
+const buildsZonePrefix = buildsEntry + "-"
+
 // buildBinaryName is the file every build holds. The personality is chosen
 // from the binary's file name (cmd/ze, binaryName), so it is always `le`.
 const buildBinaryName = "le"
@@ -59,6 +63,22 @@ const (
 // script holds the one copy that cannot ask this function.
 func BuildsDir(root string) string {
 	return filepath.Join(root, "bin", buildsEntry)
+}
+
+// ZoneBuildsDir answers bin/builds when zone is empty, or bin/builds-<zone>
+// where the launcher stores builds for an additional zone as
+// bin/builds-<zone>/<UTC commit time>-<short sha>[-<goos>-<goarch>]/le.
+func ZoneBuildsDir(root, zone string) string {
+	if zone == "" {
+		return BuildsDir(root)
+	}
+	return filepath.Join(root, "bin", buildsZonePrefix+zone)
+}
+
+// IsBuildsDirName answers whether a bin/ entry name is the default builds
+// directory (builds) or any per-zone builds directory (builds-<zone>).
+func IsBuildsDirName(name string) bool {
+	return name == buildsEntry || (strings.HasPrefix(name, buildsZonePrefix) && len(name) > len(buildsZonePrefix))
 }
 
 // RunnableBuild answers whether a build directory holds the regular le the

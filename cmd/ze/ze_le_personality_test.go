@@ -63,6 +63,70 @@ func TestNormalZeLinksNoInternalLe(t *testing.T) {
 	}
 }
 
+// VALIDATES: zone_scoped le (shared + le zones) links no other zone's packages
+// (such as ze), and le's le_inputs covers every first-party dep of zone_scoped.
+// PREVENTS: other zones' edits rebuilding default le, or a new shared/le import
+// missing from le_inputs so default le silently runs stale code.
+func TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep(t *testing.T) {
+	root := personalityRepoRoot(t)
+	featureTags := personalityFeatureTags(t, root)
+	leOnlyDeps := personalityDeps(t, root, append([]string{"ze_le", "zone_scoped"}, featureTags...))
+	for _, forbidden := range []string{
+		"github.com/ze-software/ze/internal/component/plugin/all",
+		testFixtureImport,
+		"github.com/ze-software/ze/internal/component/bgp/reactor",
+		"github.com/ze-software/ze/internal/component/l2tp",
+		"github.com/ze-software/ze/internal/component/vpp",
+		"github.com/ze-software/ze/internal/component/firewall",
+	} {
+		if slices.Contains(leOnlyDeps, forbidden) {
+			t.Errorf("zone_scoped le build links forbidden ze-zone package %s", forbidden)
+		}
+	}
+
+	script, err := os.ReadFile(filepath.Join(root, "le"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const assignment = "\nle_inputs='"
+	_, rest, found := strings.Cut(string(script), assignment)
+	if !found {
+		t.Fatalf("le script missing %q", strings.TrimSpace(assignment))
+	}
+	rawInputs, _, _ := strings.Cut(rest, "'")
+	inputs := strings.Fields(rawInputs)
+	covered := func(rel string) bool {
+		for _, prefix := range inputs {
+			if rel == prefix || strings.HasPrefix(rel, prefix+"/") {
+				return true
+			}
+		}
+		return false
+	}
+
+	const modulePrefix = "github.com/ze-software/ze/"
+	for _, pkg := range leOnlyDeps {
+		if !strings.HasPrefix(pkg, modulePrefix) {
+			continue
+		}
+		rel := strings.TrimPrefix(pkg, modulePrefix)
+		if !covered(rel) {
+			t.Errorf("zone_scoped le dep %s is not covered by le_inputs in le", rel)
+		}
+	}
+	for _, excluded := range []string{
+		"internal/component/bgp/reactor",
+		"internal/plugins/ospf",
+		"internal/plugins/isis",
+		"internal/plugins/vpp",
+		"internal/plugins/firewall",
+	} {
+		if covered(excluded) {
+			t.Errorf("ze-zone package %s should not be in le_inputs", excluded)
+		}
+	}
+}
+
 // VALIDATES: fixture schemas and their handlers link only into zetest builds.
 // PREVENTS: shipping fake commands or RPCs with no implementation in production.
 func TestTestPluginSchemasLinkOnlyUnderZetest(t *testing.T) {

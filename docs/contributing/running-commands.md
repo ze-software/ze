@@ -344,18 +344,47 @@ and completion knows the new commands once that build lands.
 
 ## Launcher builds do not overwrite running binaries
 
-`./le` is a dispatcher. It runs the newest build of le in `bin/builds/`, one
-directory per build named `<UTC commit time>-<short sha>`, so a byte-order
-listing sorts the newest last. `bin/le` is a copy of the same script, which
-`./le` installs by rename whenever the two differ, and it chooses exactly as
-`./le` does. Go code reads the same names through `gotoolchain.ParseBuildName`
-and `gotoolchain.RunnableBuild`, which the store trim uses to judge builds.
+`./le` is a dispatcher aligned with the repository's extensible zone model:
+**`shared`** core plus named zones (currently **`le`** and **`ze`**, open to
+additional zones such as `zem`, `lab`, or `site`) so commits in one zone never
+trigger rebuilds of everyday developer tools:
 
-Builds follow HEAD, never the working tree. Each build records its input key:
-the git object id of `internal cmd pkg api vendor go.mod go.sum
-feature-gates.txt feature-tags` at the commit it was built from. When HEAD's key
-differs from the newest build's, and that build landed 15 minutes ago or more
-(`build_young`), the call starts one detached build and still
+- **Default `le` zone (`bin/builds/`, `zone_scoped`, shared + `le`):** the
+  default build for everyday commands (`ai`, `commit`, `go`, `job`, `rfc`,
+  `scratch`, `session`, `spec`, `test unit`, `test functional`, and the rest).
+  With `zone_scoped` set and no `zone_<name>` tag, every optional zone file
+  (`!zone_scoped || zone_<name>`) is omitted automatically: today that omits
+  the 51 `ze`-zone bridge packages in `internal/le/register_ze.go` and
+  `cmd/ze/infra_bgp.go` (zero `plugin/all`, `internal/test/fixture`,
+  `bgp/reactor`, `l2tp`, `vpp`, or `firewall`). Its input key hashes only the
+  `le_inputs` paths (`TestZoneScopedLeLinksNoOtherZoneAndInputsCoverEveryDep`).
+- **Named zone builds (`bin/builds-<zone>/`, `zone_scoped,zone_<zone>`):**
+  selected lazily by `le_command_zone` for commands that need another zone.
+  Today the only additional zone is `ze` (`bin/builds-ze/`), covering the 51
+  bridge commands that inspect or run compiled `ze` code (`arch enumeration`,
+  `chaos fuzz|run`, `cli catalog|dispatch|grammar|list`, `config claims|ports`,
+  `doc check|coverage|wiring|yang-contract`, `feature`, `push`, `rfc record`,
+  `setup docker`, `site`, `verify`, the in-process `mock/*` and `test/*`
+  harnesses, `test deployment`, `test qemu`, and `test smoke`). Each zone's
+  input key hashes `zone_inputs_<zone>` (falling back to `all_zone_inputs`:
+  `internal cmd pkg api vendor go.mod go.sum feature-gates.txt feature-tags`).
+  Adding a new zone adds `register_<zone>.go` gated on
+  `!zone_scoped || zone_<zone>`, its `zone_inputs_<zone>`, and a case in
+  `le_command_zone`; unscoped builds (without `zone_scoped`) continue to link
+  all zones together.
+
+One directory per build is named `<UTC commit time>-<short sha>`, so a
+byte-order listing sorts the newest last. `bin/le` is a copy of the same script,
+which `./le` installs by rename whenever the two differ, and it chooses exactly
+as `./le` does. Go code reads the same names through `gotoolchain.ParseBuildName`,
+`gotoolchain.ZoneBuildsDir`, `gotoolchain.IsBuildsDirName`, and
+`gotoolchain.RunnableBuild`, and the store trim (`trimBuilds`) discovers and
+trims `bin/builds/` and every `bin/builds-<zone>/` directory automatically.
+
+Builds follow HEAD, never the working tree. Each build records the git object
+ids of its zone's active input paths at the commit it was built from. When
+HEAD's key differs from the newest build's, and that build landed 15 minutes ago
+or more (`build_young`), the call starts one detached build and still
 runs the newest; later calls see the lock (`bin/builds/.building`) and run the
 newest too. The builder exports HEAD with `git archive` into the lock directory
 (symlinking `vendor/` to the checkout's clean `HEAD` directory when its tree

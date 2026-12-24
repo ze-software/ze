@@ -31,7 +31,7 @@ import (
 
 func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 	root := personalityRepoRoot(t)
-	const leTags = "ze_le,ze_alpha,ze_beta"
+	const leTags = "ze_le,zone_scoped,ze_alpha,ze_beta"
 	const zeTags = "ze_core,ze_distro,ze_alpha,ze_beta"
 	// zem and zem-demo build from their script's own tag line and never read the
 	// fixture's manifest, so ze_alpha and ze_beta must not reach their build.
@@ -340,6 +340,53 @@ func TestLeLauncherBuildsForTheHostUnderACrossTarget(t *testing.T) {
 	assertLauncherRecord(t, execRecord, []string{"probe"})
 }
 
+// TestLeLauncherRoutesZoneCommandsToZoneBuilds proves commands assigned to a
+// non-default zone build with zone_scoped,zone_<zone> into bin/builds-<zone>/
+// while default le commands build with zone_scoped into bin/builds/.
+func TestLeLauncherRoutesZoneCommandsToZoneBuilds(t *testing.T) {
+	root := personalityRepoRoot(t)
+	fixture := launcherFixture(t, root, "le")
+	writeFakeGo(t, fixture)
+	goRecord := filepath.Join(fixture, "go.record")
+	execRecord := filepath.Join(fixture, "exec.record")
+	env := []string{
+		"ZE_GO_RECORD=" + goRecord,
+		"ZE_EXEC_RECORD=" + execRecord,
+		"ZE_EXEC_EXIT=0",
+	}
+
+	if code := runLauncher(t, fixture, []string{"probe"}, env); code != 0 {
+		t.Fatalf("le-zone command exit = %d, want 0", code)
+	}
+	leLog, err := os.ReadFile(goRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(leLog), "ze_le,zone_scoped,ze_alpha,ze_beta") || strings.Contains(string(leLog), "zone_ze") {
+		t.Fatalf("le-zone command did not build with zone_scoped only:\n%s", leLog)
+	}
+	if _, err := os.Stat(filepath.Join(fixture, "bin", "builds", headBuildName(t, fixture), "le")); err != nil {
+		t.Fatalf("le-zone command did not publish into bin/builds/: %v", err)
+	}
+
+	if err := os.Remove(goRecord); err != nil {
+		t.Fatal(err)
+	}
+	if code := runLauncher(t, fixture, []string{"cli", "grammar"}, env); code != 0 {
+		t.Fatalf("ze-zone command exit = %d, want 0", code)
+	}
+	zeLog, err := os.ReadFile(goRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(zeLog), "ze_le,zone_scoped,zone_ze,ze_alpha,ze_beta") {
+		t.Fatalf("ze-zone command did not build with zone_scoped,zone_ze:\n%s", zeLog)
+	}
+	if _, err := os.Stat(filepath.Join(fixture, "bin", "builds-ze", headBuildName(t, fixture), "le")); err != nil {
+		t.Fatalf("ze-zone command did not publish into bin/builds-ze/: %v", err)
+	}
+}
+
 // TestLeLauncherNameBuildsPrivateBinary drives `./le --name <name>` through both
 // option spellings and proves the three things the option promises: the build
 // lands beside the shared binary rather than on it, it happens on every call so
@@ -491,7 +538,7 @@ func TestLeLauncherPublishesOverRunningELF(t *testing.T) {
 	source := filepath.Join(fixture, "cmd", "ze", "main.go")
 	writeProbe := func(generation string) {
 		t.Helper()
-		writeExecutable(t, source, `//go:build ze_le && ze_alpha && ze_beta
+		writeExecutable(t, source, `//go:build ze_le && zone_scoped && ze_alpha && ze_beta
 
 package main
 import ("fmt"; "os"; "path/filepath")
