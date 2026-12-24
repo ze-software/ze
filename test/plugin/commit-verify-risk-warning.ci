@@ -1,0 +1,53 @@
+# Test: SSH commit verify surfaces live external plugin risk warning without applying; plain commit now aborts; commit confirmed applies
+# One question: Does a remote SSH commit flow end-to-end through the hub SessionRoute/VerifyOrigin pipeline to an external plugin's OnConfigVerifyWithContext, returning structured risk warnings on commit verify without mutating state, blocking plain commit now, and allowing commit confirmed?
+# Why a unit test cannot decide it: Unit tests mock either the SSH/hub hook or the plugin RPC bridge; only a live daemon with a forked external plugin and real SSH editor proves wire parity, EventVerifyAbort non-mutation, and confirmed-commit promotion together.
+# VALIDATES: AC-1, AC-2, AC-3, AC-4, AC-5, AC-8, AC-9
+# PREVENTS: SSH commit verify skipping live external plugins or plain remote commit now bypassing the risk-warning gate.
+
+option=storage:value=disk
+option=timeout:value=45s
+
+tmpfs=commit-verify-risk.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bus {
+    endpoint commit-verify-risk {
+        external {
+            run "le test fixture plugin/commit-verify-risk-plugin";
+        }
+        encoding json;
+    }
+}
+
+bgp {
+    session {
+        asn {
+            local 65000;
+        }
+    }
+    router-id 1.2.3.4
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start commit-verify-risk.conf:timeout=45s
+cmd=foreground:seq=2:exec=le test fixture plugin/commit-verify-risk-driver $PORT2:timeout=45s
+expect=exit:code=0
+expect=key:path=meta/config/commit-verify-risk.conf/active:exists=true
+expect=key:path=meta/config/commit-verify-risk.conf/candidate:absent=true
+expect=file:path=commit-verify-risk.conf:contains=router-id 2.2.2.2
