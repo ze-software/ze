@@ -95,9 +95,8 @@ func walkBackendFeaturesTree(
 				continue
 			}
 			selectorByPath[clean] = sel
-			parts := SplitPath(clean)
-			for i := 1; i < len(parts); i++ {
-				hasNestedPrefix[textbuf.Join(parts[:i], PathSep)] = true
+			for _, prefix := range nestedPrefixes(clean) {
+				hasNestedPrefix[prefix] = true
 			}
 		}
 	}
@@ -156,6 +155,10 @@ func walkSubtreeWithSelectors(
 			walkSubtreeUnderSelector(node, data, relPath, primary, emittedHostVerdict, findings)
 			return
 		}
+		if fields, isList := listSchema(node); isList {
+			walkListEntriesWithSelectors(node, fields, m, relPath, primary, selectorByPath, hasNestedPrefix, emittedHostVerdict, findings)
+			return
+		}
 		var pb textbuf.Buffer
 		for _, key := range sortedKeysAny(m) {
 			childNode := childSchemaNode(node, key)
@@ -177,6 +180,79 @@ func walkSubtreeWithSelectors(
 		return
 	}
 	walkSubtreeUnderSelector(node, data, relPath, primary, emittedHostVerdict, findings)
+}
+
+// listSchema returns node as the provider of its entries' children when node is
+// a list, and reports false for other node kinds.
+func listSchema(node Node) (ChildProvider, bool) {
+	switch n := node.(type) {
+	case *ListNode:
+		return n, true
+	case *InlineListNode:
+		return n, true
+	default:
+		return nil, false
+	}
+}
+
+// walkListEntriesWithSelectors dispatches the parts of a list that a selector
+// claims, such as "network/instance[red]/firewall", each to its own selector.
+// What no selector claims stays one list under primary, so an annotation of the
+// list itself is judged once for each entry as without a claim.
+func walkListEntriesWithSelectors(
+	node Node,
+	fields ChildProvider,
+	entries map[string]any,
+	relPath string,
+	primary backendWalkSelector,
+	selectorByPath map[string]backendWalkSelector,
+	hasNestedPrefix, emittedHostVerdict map[string]bool,
+	findings *[]backendWalkFinding,
+) {
+	unclaimed := make(map[string]any, len(entries))
+	for _, key := range sortedKeysAny(entries) {
+		entryRel := listEntryPath(relPath, key)
+		if sel, claimed := selectorByPath[entryRel]; claimed {
+			walkSubtreeUnderSelector(node, map[string]any{key: entries[key]}, relPath, sel, emittedHostVerdict, findings)
+			continue
+		}
+		unclaimed[key] = entries[key]
+		if !hasNestedPrefix[entryRel] {
+			continue
+		}
+		entry, ok := entries[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		kept := make(map[string]any, len(entry))
+		for _, name := range sortedKeysAny(entry) {
+			childRel := AppendPath(entryRel, name)
+			_, claimed := selectorByPath[childRel]
+			if !claimed && !hasNestedPrefix[childRel] {
+				kept[name] = entry[name]
+				continue
+			}
+			childNode := fields.Get(name)
+			if childNode == nil {
+				continue
+			}
+			walkSubtreeWithSelectors(
+				childNode,
+				entry[name],
+				childRel,
+				primary,
+				selectorByPath,
+				hasNestedPrefix,
+				emittedHostVerdict,
+				findings,
+			)
+		}
+		unclaimed[key] = kept
+	}
+	if len(unclaimed) == 0 {
+		return
+	}
+	walkSubtreeUnderSelector(node, unclaimed, relPath, primary, emittedHostVerdict, findings)
 }
 
 // childSchemaNode returns the named child schema node of a container or flex
@@ -225,12 +301,19 @@ func walkSubtreeUnderSelector(
 }
 
 // containerPathSteps builds the initial container step slice for a
-// PathSep-separated root path (for example, "interface" or "traffic/control").
+// PathSep-separated root path (for example, "interface", "traffic/control" or
+// "network/instance[red]/firewall").
 func containerPathSteps(relPath string) []treePathStep {
-	parts := SplitPath(strings.TrimPrefix(relPath, PathSep))
+	parts := splitTreePath(strings.TrimPrefix(relPath, PathSep))
 	steps := make([]treePathStep, len(parts))
 	for i, seg := range parts {
-		steps[i] = treePathStep{name: seg}
+		name, key, isEntry, ok := parseTreePathSegment(seg)
+		if !ok {
+			// No node has this name, so the removal finds nothing and the start refuses.
+			steps[i] = treePathStep{name: seg}
+			continue
+		}
+		steps[i] = treePathStep{name: name, listKey: key, isListEntry: isEntry}
 	}
 	return steps
 }

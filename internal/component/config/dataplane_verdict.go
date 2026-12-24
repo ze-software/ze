@@ -1,5 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- parsed-config readiness checks and diagnostic codes
 // Related: dataplane_start_exclude.go -- LoadConfigForStart exclusion of mismatched features
+// Related: dataplane_entries.go -- the list entries that a declared path crosses
 // Related: backend_gate.go -- engine-owned whole-tree ze:backend walk called by evaluateDataPlaneVerdict
 // Related: loader.go -- loadConfig door calling refuseDataPlaneMismatches
 // Related: plugin_verify.go -- verifyTree door calling refuseDataPlaneMismatches
@@ -68,9 +69,15 @@ func (f dataPlaneFinding) diagnostic() diagnostic.Diagnostic {
 // registeredSelector holds one component's declared DataPlaneSelector together
 // with the values resolved from a candidate configuration and schema.
 type registeredSelector struct {
-	reg        *registry.Registration
-	sel        *registry.DataPlaneSelector
-	display    string
+	reg *registry.Registration
+	sel *registry.DataPlaneSelector
+	// display is the selector leaf as a command writes it, and label is the
+	// leaf as a refusal names it. They differ only for a leaf in a list entry.
+	display string
+	label   string
+	// entry is the path of the list entry that holds the leaf
+	// ("network/instance[red]"), and empty for a leaf outside every list.
+	entry      string
 	backends   []string
 	value      string
 	defaultVal string
@@ -94,8 +101,10 @@ type activeFeatureMatch struct {
 	owner      *registry.Registration
 	feat       registry.DataPlaneFeature
 	configPath string
-	secondFix  string
-	source     pluginSelectionSource
+	// entries are the present roots of owner that stand in a list entry.
+	entries   []string
+	secondFix string
+	source    pluginSelectionSource
 }
 
 // dataPlaneVerdictEntry pairs one dataPlaneFinding with its start-time
@@ -435,6 +444,7 @@ func evaluateDataPlaneEntries(tree *Tree, schema *Schema, selection []plugin.Plu
 	}
 
 	presentPaths := presentPathSet(tree)
+	secondaries = expandDeclaredEntries(tree, regs, primary, secondaries, presentPaths)
 	lowered := &lazyLoweredTree{tree: tree}
 	standalone := registry.StandaloneDataPlaneFeatures()
 	producersBySelector := collectFollowsSelectorMatches(tree, regs, standalone, presentPaths, selection, lowered)
@@ -444,7 +454,7 @@ func evaluateDataPlaneEntries(tree *Tree, schema *Schema, selection []plugin.Plu
 
 	for _, sec := range secondaries {
 		_, written := selectorLeafWritten(tree, sec.sel.LeafPath)
-		if !written && !selectorHasPresentRoot(sec, presentPaths) && len(producersBySelector[sec.reg.Name]) == 0 {
+		if !written && !selectorHasPresentRoot(sec, presentPaths) && len(selectorProducers(sec, producersBySelector)) == 0 {
 			continue
 		}
 		entries = append(entries, hardVerdictEntries(resolveSelectorEntry(tree, schema, regs, sec))...)
@@ -555,6 +565,7 @@ func collectRegisteredSelectors(regs []*registry.Registration) (*registeredSelec
 			reg:     reg,
 			sel:     reg.DataPlaneSelector,
 			display: configPathDisplay(reg.DataPlaneSelector.LeafPath),
+			label:   configPathDisplay(reg.DataPlaneSelector.LeafPath),
 		}
 		if reg.DataPlaneSelector.SelectsDataPlane {
 			primary = entry
@@ -573,7 +584,7 @@ func resolveSelectorEntry(tree *Tree, schema *Schema, regs []*registry.Registrat
 	val, defVal, explicit, err := resolveSelectorLeaf(tree, schema, entry.reg.Name, entry.sel)
 	if err != nil {
 		return []dataPlaneFinding{{
-			problem: "data-plane selector " + entry.display + " could not be read",
+			problem: "data-plane selector " + entry.label + " could not be read",
 			why:     err.Error(),
 			fix:     fixValidateCmd,
 		}}
@@ -597,7 +608,7 @@ func resolveSelectorEntry(tree *Tree, schema *Schema, regs []*registry.Registrat
 // value names no backend registered in this build.
 func unknownBackendFinding(entry *registeredSelector) dataPlaneFinding {
 	var problem textbuf.Buffer
-	problem.Str(entry.display).Str(` "`).Str(entry.value).Str(`" names no backend this build registers`)
+	problem.Str(entry.label).Str(` "`).Str(entry.value).Str(`" names no backend this build registers`)
 
 	var why textbuf.Buffer
 	if len(entry.backends) > 0 {
@@ -646,16 +657,16 @@ func evaluateSecondarySelectors(
 		if sec.value == primary.value {
 			continue
 		}
-		presentRoot, hasRoot := firstPresentSelectorRoot(sec, presentPaths)
+		rootsLabel, hasRoot := presentRootsLabel(sec.sel.Roots, presentPaths)
 		if hasRoot || sec.explicit {
 			roots := append(slices.Clone(sec.sel.Roots), sec.sel.LeafPath)
 			entries = append(entries, dataPlaneVerdictEntry{
-				finding:     secondarySelectorMismatchFinding(primary, sec, presentRoot),
+				finding:     secondarySelectorMismatchFinding(primary, sec, rootsLabel),
 				removeRoots: roots,
 				stripPlugin: sec.reg.Name,
 			})
 		}
-		matches := producersBySelector[sec.reg.Name]
+		matches := selectorProducers(sec, producersBySelector)
 		for i := range matches {
 			entries = append(entries, featureMatchVerdictEntry(
 				followsSelectorProducerFinding(primary, sec, matches[i]),
@@ -695,18 +706,19 @@ func featureMatchVerdictEntry(finding dataPlaneFinding, match activeFeatureMatch
 }
 
 // secondarySelectorMismatchFinding builds the AC-3 / AC-4 refusal when a
-// secondary selector's backend differs from the primary data plane.
-func secondarySelectorMismatchFinding(primary, sec *registeredSelector, presentRoot string) dataPlaneFinding {
-	subject := sec.display
-	if presentRoot != "" {
-		subject = configPathDisplay(presentRoot)
+// secondary selector's backend differs from the primary data plane. rootsLabel
+// names where the governed roots stand, and is empty when none is present.
+func secondarySelectorMismatchFinding(primary, sec *registeredSelector, rootsLabel string) dataPlaneFinding {
+	subject := sec.label
+	if rootsLabel != "" {
+		subject = rootsLabel
 	}
 
 	var problem textbuf.Buffer
 	if sec.explicit {
-		problem.Str(sec.display).Str(` is "`).Str(sec.value).Str(`", and `).Str(primary.display).Str(` is "`).Str(primary.value).Byte('"')
+		problem.Str(sec.label).Str(` is "`).Str(sec.value).Str(`", and `).Str(primary.display).Str(` is "`).Str(primary.value).Byte('"')
 	} else {
-		problem.Str(subject).Str(" uses ").Str(sec.display).Str(` "`).Str(sec.value).Str(`", and `).Str(primary.display).Str(` is "`).Str(primary.value).Byte('"')
+		problem.Str(subject).Str(" uses ").Str(sec.label).Str(` "`).Str(sec.value).Str(`", and `).Str(primary.display).Str(` is "`).Str(primary.value).Byte('"')
 	}
 
 	var why textbuf.Buffer
@@ -732,7 +744,7 @@ func followsSelectorProducerFinding(primary, sec *registeredSelector, match acti
 	subject := featureSubject(match)
 
 	var problem textbuf.Buffer
-	problem.Str(subject).Str(" uses ").Str(sec.display).Str(` "`).Str(sec.value).
+	problem.Str(subject).Str(" uses ").Str(sec.label).Str(` "`).Str(sec.value).
 		Str(`", and `).Str(primary.display).Str(` is "`).Str(primary.value).Byte('"')
 
 	var why textbuf.Buffer
@@ -855,9 +867,9 @@ func evaluateFIBWriters(
 			continue
 		}
 		if reg.DataPlane == primary.value && selectedPlaneFIBRoot == "" && len(reg.ConfigRoots) > 0 {
-			selectedPlaneFIBRoot = configPathDisplay(reg.ConfigRoots[0])
+			selectedPlaneFIBRoot = configPathCommand(reg.ConfigRoots[0])
 		}
-		root, present := firstPresentRoot(reg.ConfigRoots, presentPaths)
+		rootLabel, present := presentRootsLabel(reg.ConfigRoots, presentPaths)
 		if !present {
 			continue
 		}
@@ -866,7 +878,7 @@ func evaluateFIBWriters(
 		}
 		configured = append(configured, configuredFIB{
 			reg:       reg,
-			rootLabel: configPathDisplay(root),
+			rootLabel: rootLabel,
 		})
 	}
 
@@ -944,9 +956,12 @@ const (
 // fibPluginUse records one active ProgramsFIB plugin and how it was selected
 // in the candidate configuration.
 type fibPluginUse struct {
-	reg         *registry.Registration
-	kind        fibUseKind
+	reg  *registry.Registration
+	kind fibUseKind
+	// rootLabel names every place the plugin's roots stand, and rootCommand is
+	// the first of them as a command writes it.
 	rootLabel   string
+	rootCommand string
 	endpointKey string
 	cliArg      string
 }
@@ -1038,10 +1053,12 @@ func resolveFIBPluginUse(
 	selection []plugin.PluginConfig,
 ) fibPluginUse {
 	if root, present := firstPresentRoot(reg.ConfigRoots, presentPaths); present {
+		plain, places := presentRootPlaces(reg.ConfigRoots, presentPaths)
 		return fibPluginUse{
-			reg:       reg,
-			kind:      fibUseConfigRoot,
-			rootLabel: configPathDisplay(root),
+			reg:         reg,
+			kind:        fibUseConfigRoot,
+			rootLabel:   placesLabel(configPathDisplay(plain), places),
+			rootCommand: configPathCommand(root),
 		}
 	}
 
@@ -1124,7 +1141,7 @@ func fibUseDisplayName(u fibPluginUse) string {
 func fibUseDeleteAction(u fibPluginUse) string {
 	switch u.kind {
 	case fibUseConfigRoot:
-		return "delete " + u.rootLabel
+		return "delete " + u.rootCommand
 	case fibUseBusEndpoint:
 		return "delete bus endpoint " + u.endpointKey
 	case fibUseCLIPlugin:
@@ -1190,18 +1207,27 @@ func evaluateFeatureInUse(
 		if owner == nil {
 			return activeFeatureMatch{}, false
 		}
-		if _, present := firstPresentRoot(owner.ConfigRoots, presentPaths); !present {
+		plain, places := presentRootPlaces(owner.ConfigRoots, presentPaths)
+		subject := ""
+		if plain != "" {
+			subject = configPathDisplay(feat.ConfigPath)
+		}
+		configPath := placesLabel(subject, places)
+		if configPath == "" {
 			return activeFeatureMatch{}, false
 		}
 		return activeFeatureMatch{
 			owner:      owner,
 			feat:       feat,
-			configPath: configPathDisplay(feat.ConfigPath),
+			configPath: configPath,
+			entries:    places,
 		}, true
 	case registry.DataPlaneInUsePredicate:
 		if feat.InUse == nil {
 			return activeFeatureMatch{}, false
 		}
+		// The predicate reads the whole tree, list entries included, and names
+		// the entry it found in ConfigPath.
 		use := feat.InUse(lowered.get())
 		if !use.InUse {
 			return activeFeatureMatch{}, false
@@ -1335,7 +1361,7 @@ func resolveSelectorLeaf(
 	if cleanPath == "" {
 		return "", "", false, fmt.Errorf("plugin %q declares an empty selector leaf path", ownerName)
 	}
-	node, lookupErr := schema.Lookup(cleanPath)
+	node, lookupErr := schema.Lookup(schemaPath(cleanPath))
 	if lookupErr != nil {
 		return "", "", false, fmt.Errorf("selector leaf %q not found in schema: %w", sel.LeafPath, lookupErr)
 	}
@@ -1354,22 +1380,27 @@ func resolveSelectorLeaf(
 }
 
 // selectorLeafWritten reads the written value of leafPath from tree, ignoring
-// inactive containers and inactive leaves.
+// inactive containers, list entries and leaves. A segment "list[key]" reads
+// that entry.
 func selectorLeafWritten(tree *Tree, leafPath string) (string, bool) {
 	if tree == nil {
 		return "", false
 	}
 	cleanPath := strings.TrimPrefix(leafPath, PathSep)
-	parts := SplitPath(cleanPath)
+	parts := splitTreePath(cleanPath)
 	if len(parts) == 0 {
 		return "", false
 	}
 	cur := tree
 	for _, seg := range parts[:len(parts)-1] {
-		if seg == "" {
+		name, key, isEntry, ok := parseTreePathSegment(seg)
+		if !ok {
 			return "", false
 		}
-		next := cur.GetContainer(seg)
+		next := cur.GetContainer(name)
+		if isEntry {
+			next = cur.getListEntry(name, key)
+		}
 		if next == nil {
 			return "", false
 		}
@@ -1397,7 +1428,7 @@ func selectorLeafWritten(tree *Tree, leafPath string) (string, bool) {
 // true, refuseAbsentOptionalProviders owns refusing that setting with the
 // build-tag guidance (U-4).
 func coveredByUnmetConfigNeed(regs []*registry.Registration, leafPath, value string) bool {
-	parts := SplitPath(strings.TrimPrefix(leafPath, PathSep))
+	parts := declaredSegments(leafPath)
 	for _, reg := range regs {
 		for _, need := range reg.ConfigNeeds {
 			if need.Value != value {
@@ -1434,14 +1465,8 @@ func presentPathSet(tree *Tree) map[string]bool {
 // selectorHasPresentRoot reports whether any root governed by sec is present
 // in presentPaths.
 func selectorHasPresentRoot(sec *registeredSelector, presentPaths map[string]bool) bool {
-	_, present := firstPresentSelectorRoot(sec, presentPaths)
+	_, present := firstPresentRoot(sec.sel.Roots, presentPaths)
 	return present
-}
-
-// firstPresentSelectorRoot returns the first governed root of sec present in
-// presentPaths.
-func firstPresentSelectorRoot(sec *registeredSelector, presentPaths map[string]bool) (string, bool) {
-	return firstPresentRoot(sec.sel.Roots, presentPaths)
 }
 
 // firstPresentRoot returns the first root in roots that exists in presentPaths.
