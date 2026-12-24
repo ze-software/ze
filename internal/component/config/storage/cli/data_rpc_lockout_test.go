@@ -12,12 +12,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/component/policy"
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -233,4 +235,43 @@ func TestManagedDeviceFreezePrecedesLockoutCheck(t *testing.T) {
 	assert.Contains(t, rollbackResp.Error, "this device is managed by a hub")
 	assert.Equal(t, "fix: request fleet disable", lastLine(rollbackResp.Error))
 	assert.False(t, reloaded, "frozen rollback must not reload")
+}
+
+// VALIDATES: during rescue, update data config runs the rescue gate inside
+// confirm.WriteOutside before freeze and lockout checks, returning the rescue
+// refusal instead of a lockout refusal for a self-locking replacement.
+// PREVENTS: importDaemonConfig reporting a lockout error while Ze runs an
+// earlier configuration (matching rollbackDaemonConfig).
+func TestUpdateDataConfigRescuePrecedesLockout(t *testing.T) {
+	var store storage.Storage
+	var configPath string
+	reloaded := false
+	store, configPath = dataRPCStore(t, func(context.Context) error {
+		reloaded = true
+		return storage.PromoteCandidate(store, configPath)
+	})
+	_, err := storage.RestoreConfig(store, configPath, []byte(lockoutRPCBaseConfig))
+	require.NoError(t, err)
+
+	window := confirm.NewWindow(func([]byte) error { return nil }, confirmNopRecorder{})
+	t.Cleanup(window.Stop)
+	rescueErr := opererr.New("the configuration was not changed: Ze runs an earlier configuration", "refused startup text", "ze signal reload")
+	window.SetRescueGate(func(confirm.WriteKind) error { return rescueErr })
+
+	target := dataRPC.Load()
+	require.NotNil(t, target)
+	target.Window = func() *confirm.Window { return window }
+
+	sshCtx := &pluginserver.CommandContext{
+		RequestContext: t.Context(),
+		Surface:        audit.SSH,
+		RemoteAddr:     "198.51.100.7:54321",
+	}
+
+	resp, err := handleDataConfigUpdate(sshCtx, configArgs(t, importOwnName, lockoutRPCDenyConfig))
+	require.NoError(t, err)
+	require.Equal(t, zePlugin.StatusError, resp.Status)
+	assert.Contains(t, resp.Error, "earlier configuration")
+	assert.NotContains(t, resp.Error, "198.51.100.7")
+	assert.False(t, reloaded, "rescued import must not reload")
 }

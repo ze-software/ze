@@ -186,26 +186,34 @@ const fixValidateConfigFile = "ze config validate <file>"
 // importDaemonConfig imports content as the daemon's own config, through the
 // reload, inside the confirmed-commit window's worker.
 func importDaemonConfig(ctx context.Context, target *DataRPCTarget, name string, content []byte) *zePlugin.Response {
-	if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
-		return zePlugin.OperatorErrorResponse(freezeErr)
-	}
-	if lockErr := checkDaemonConfigLockout(ctx, target, content,
-		pathUpdateDataConfig+": "+name+" was not imported", fixValidateConfigFile); lockErr != nil {
-		if opErr, ok := errors.AsType[*opererr.Error](lockErr); ok {
-			return zePlugin.OperatorErrorResponse(opErr)
-		}
-		return zePlugin.OperatorErrorResponse(daemonConfigImportRefusal(name, lockErr))
-	}
 	var window *confirm.Window
 	if target.Window != nil {
 		window = target.Window()
 	}
 	var stamp string
+	var refusalErr error
 	err := confirm.WriteOutside(window, confirm.WriteReplacement, func() error {
+		// Check freeze and lockout inside WriteOutside so the rescue gate runs
+		// first while Ze serves an earlier configuration (matching rollbackDaemonConfig).
+		if freezeErr := checkDaemonConfigNotFrozen(target); freezeErr != nil {
+			refusalErr = freezeErr
+			return freezeErr
+		}
+		if lockErr := checkDaemonConfigLockout(ctx, target, content,
+			pathUpdateDataConfig+": "+name+" was not imported", fixValidateConfigFile); lockErr != nil {
+			refusalErr = lockErr
+			return lockErr
+		}
 		var stageErr error
 		stamp, stageErr = restoreDaemonConfig(ctx, target, content)
 		return stageErr
 	})
+	if refusalErr != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](refusalErr); ok {
+			return zePlugin.OperatorErrorResponse(opErr)
+		}
+		return zePlugin.OperatorErrorResponse(daemonConfigImportRefusal(name, refusalErr))
+	}
 	if err != nil {
 		return zePlugin.OperatorErrorResponse(daemonConfigImportRefusal(name, err))
 	}

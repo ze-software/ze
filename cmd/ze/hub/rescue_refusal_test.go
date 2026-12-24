@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
 // VALIDATES: during rescue, Now, Confirmed, and WriteOutside enforce write
@@ -165,7 +166,8 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 				t.Fatalf("WriteHubPush = (ran=%v, err=%v), want allowed", pushRan, pushErr)
 			}
 
-			// Verify configMutationOwner.Upload passes rescue refusal unchanged on explicit file.
+			// Verify configMutationOwner.Upload passes rescue refusal unchanged on explicit file,
+			// even when the candidate would otherwise trigger a management lockout.
 			if mode.sourceMode == storage.ConfigSourceFile {
 				var owner configMutationOwner
 				if err := owner.bind(bound, path, window, func(context.Context) error { return nil }); err != nil {
@@ -174,6 +176,13 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 				err := owner.Upload(context.Background(), running)
 				if err == nil || !strings.Contains(err.Error(), "earlier configuration") || !strings.Contains(err.Error(), path) {
 					t.Fatalf("owner.Upload on explicit file during rescue = %v, want rescue refusal naming file", err)
+				}
+				lockoutCtx := sourceaccess.WithCommitOrigin(context.Background(),
+					sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, false))
+				lockoutCfg := []byte("environment {\n\tssh {\n\t\tallow-from [ 192.0.2.1 ];\n\t}\n}\n")
+				err = owner.Upload(lockoutCtx, lockoutCfg)
+				if err == nil || !strings.Contains(err.Error(), "earlier configuration") || strings.Contains(err.Error(), "198.51.100.7") {
+					t.Fatalf("owner.Upload lockout candidate during rescue = %v, want rescue refusal first", err)
 				}
 			}
 		})
