@@ -27,26 +27,60 @@ doubles to 10 minutes, and a question on a VPP that Ze did not start:
 > more useful in the case where it's the index server and the spawning ourself
 > will be required when we run the appliance.
 
+Third message, after a review that said the systemd choice contradicts the
+decision that Ze starts only its own VPP:
+
+> No, you are misrecording my intention. The Z should control how VPP runs and
+> starts. It may not have to start itself, it may delegate the starting to
+> systemd. On Ubuntu we may accept, for example, to use the provided VPP by the
+> OS. On the appliance we will have to provide our own. We may also decide that
+> we want to provide our own copy because we patch it and therefore not accept
+> it. So I don't know if we patch it or not. If we patch it, we should not
+> accept the built-in of the OS. However, we may accept the management to be
+> done by systemd.
+
+Fourth message, on a review that proposed a short wait before Ze stops a
+session whose local address went away:
+
+> Yes, if you bond an interface, I think you may be able to keep BGP alive. I
+> think what should happen is we should not re-establish BGP if he lose its
+> established state, if the IP is removed. And every time we add our move
+> interfaces, we should check the BGP peers to see if some of them should be
+> moved back from dormant state to a normal state.
+
+Fifth message, on the log of a VPP that keeps failing (the first failure, each
+change of state, and the number of attempts when it recovers): "On the log, we
+agree."
+
 "For free" is "for three", "VPPNZ" is "VPP and Ze", "Z" is "Ze", "the index
 server" is "a Linux server".
 
 ## What was settled
 
 - **BGP and its local address.** A commit that removes an address BGP uses is
-  refused. When the address goes away in another way, Ze handles it.
+  refused. When the address goes away in another way, Ze does not stop the
+  session. If the session then leaves Established, the peer is dormant: Ze does
+  not try to establish it. Each time an interface is added or moved, Ze looks at
+  the dormant peers and brings back each one whose address is there again.
 - **Control of VPP.** Ze starts VPP in one of two ways that it controls: it
   spawns the process itself, as the appliance needs, or it drives a systemd
   unit, as a Linux server needs. A configuration with neither is refused. An
   operator who starts VPP themselves accepts that Ze takes over its restart when
   it crashes.
+- **Who starts it and which VPP it is are two questions.** Ze controls how VPP
+  runs and starts, and may leave the starting to systemd. Which VPP runs depends
+  on the patches: while Ze patches VPP, the VPP of the operating system is not
+  accepted. The appliance always carries Ze's own.
 - **Return after repeated crashes.** The interfaces wait before they return. The
   wait starts at 60 s, doubles, and has a maximum of 10 minutes.
 - **Subscriber rate.** One setting for every backend, and none that names VPP.
 
 ## An agent's reading, not Thomas's words
 
-- "As long as the log are the duplicating entries" is read as: the log does not
-  repeat the same entry at each attempt.
+- "As long as the log are the duplicating entries" was read as: the log does not
+  repeat the same entry at each attempt. His fifth message agrees.
+- "Add our move interfaces" is read as "add or move interfaces", and an address
+  that returns to an interface already there counts too.
 - The ruling of 2026-11-23 on a process that is not in the configured unit
   (reported, never killed for that reason) still holds while that process works.
   When it fails, Ze ends it and starts VPP in the configured way.
