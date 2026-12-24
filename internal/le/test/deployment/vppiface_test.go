@@ -74,8 +74,8 @@ func fixtureVPPIface(t *testing.T) *vppIface {
 // PREVENTS: a new scenario added with a field left empty, which would probe
 // nothing and pass on the first poll.
 func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
-	if len(vppScenarios) != 7 {
-		t.Fatalf("the table holds %d scenarios, want 7", len(vppScenarios))
+	if len(vppScenarios) != 8 {
+		t.Fatalf("the table holds %d scenarios, want 8", len(vppScenarios))
 	}
 
 	files := map[string]bool{}
