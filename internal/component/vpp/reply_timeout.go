@@ -19,8 +19,8 @@ const (
 	maxReplyTimeout = 60 * time.Second
 )
 
-// replyTimeoutKey names the setting. firewall-vpp and traffic-vpp each have a
-// setting of their own, which they apply on top of this one.
+// replyTimeoutKey names the setting. firewall-vpp, traffic-vpp and fib-vpp each
+// have a setting of their own, which they apply on top of this one.
 const replyTimeoutKey = "ze.vpp.reply-timeout"
 
 var _ = env.MustRegister(env.EnvEntry{
