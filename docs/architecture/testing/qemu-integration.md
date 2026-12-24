@@ -599,6 +599,14 @@ capability on a `nosuid` mount and gokrazy, the init of Ze's own image, mounts
 an ipsec daemon's XFRM install answered `operation not permitted`. The
 preparation refuses a `nosuid` mount it finds on `/tmp/zebin`.
 
+Before the first namespace the runner makes `/run/netns` a shared mount of its own
+(`shareNetnsDir`), as `ip netns add` does. Without it, the first `ip netns add` of a
+test binds the directory over itself with the namespace files already mounted there.
+Each then has a second, hidden mount, its file cannot be removed, and the next test
+with the same name and port fails with "file exists".
+
+<!-- source: internal/test/runner/netns_linux.go -- shareNetnsDir -->
+
 A routed suite itself runs the `le` copy, never the shim link
 (`suiteExecutable`). The `.ci` runner starts `le test peer`, every `le` exec
 head and its own PATH shim with its own file, as uid 1000, so a runner started

@@ -8,9 +8,11 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"runtime"
 
 	"github.com/vishvananda/netlink"
@@ -60,6 +62,12 @@ func enterTestNetns(name string) (restore func(), hostInode uint64, err error) {
 	// (port), so this never removes a live peer's namespace.
 	netns.DeleteNamed(name) //nolint:errcheck // best-effort; absent name is fine
 
+	if err := shareNetnsDir(netnsDir); err != nil {
+		orig.Close() //nolint:errcheck // best-effort close on cleanup/error path
+		runtime.UnlockOSThread()
+		return nil, 0, err
+	}
+
 	newNS, err := netns.NewNamed(name)
 	if err != nil {
 		orig.Close() //nolint:errcheck // best-effort close on cleanup/error path
@@ -91,6 +99,48 @@ func enterTestNetns(name string) (restore func(), hostInode uint64, err error) {
 		runtime.UnlockOSThread()
 	}
 	return restore, hostInode, nil
+}
+
+// netnsDir holds the file of each named network namespace, for the netns package
+// and for `ip netns`.
+const netnsDir = "/run/netns"
+
+// shareNetnsDir makes dir a shared mount of its own, which is what `ip netns add`
+// makes of it when it is not one yet. `ip` does that with a recursive bind of the
+// directory over itself, so a namespace file that is mounted there already gets a
+// second mount, hidden under the first. The runner then unmounts only the first,
+// the file stays busy, and the next test with the same name cannot start. A
+// directory that is shared before the first namespace is left alone by `ip`.
+//
+// The lock on dir keeps two runners from binding it at the same time, where the
+// second would do to the first what `ip` does.
+func shareNetnsDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // the mode that `ip netns` gives it, for users who list namespaces
+		return fmt.Errorf("create the directory of the named network namespaces: %w", err)
+	}
+	lock, err := os.Open(dir) //nolint:gosec // a fixed path, or the directory of a test
+	if err != nil {
+		return fmt.Errorf("open %s to lock it: %w", dir, err)
+	}
+	defer lock.Close() //nolint:errcheck // a read-only handle; closing it releases the lock
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		return fmt.Errorf("lock %s: %w", dir, err)
+	}
+	err = unix.Mount("", dir, "none", unix.MS_SHARED|unix.MS_REC, "")
+	if err == nil {
+		return nil
+	}
+	// EINVAL is the answer for a directory that is not a mount point.
+	if !errors.Is(err, unix.EINVAL) {
+		return fmt.Errorf("share the mounts of %s: %w", dir, err)
+	}
+	if err := unix.Mount(dir, dir, "none", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("mount %s over itself: %w", dir, err)
+	}
+	if err := unix.Mount("", dir, "none", unix.MS_SHARED|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("share the mounts of %s: %w", dir, err)
+	}
+	return nil
 }
 
 // provisionNetnsLinks creates each requested interface inside the current

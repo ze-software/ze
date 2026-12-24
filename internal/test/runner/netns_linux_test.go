@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -246,5 +248,50 @@ func TestNetnsDialContextReachesTheTestNamespace(t *testing.T) {
 	if response, err := outside.Get(url); err == nil { //nolint:noctx // the client timeout bounds the request
 		response.Body.Close() //nolint:errcheck // empty body
 		t.Fatalf("GET %s from the original namespace answered %d: the listener is not inside %q, so this test proves nothing", url, response.StatusCode, nsName)
+	}
+}
+
+// The directory of the named namespaces is shared before the first one is made.
+//
+// VALIDATES: a second call, and the call with which `ip netns add` begins, leave
+// the mount of a namespace file single, so that it can be removed after one unmount.
+// PREVENTS: a namespace file that stays busy after its test, which makes the next
+// test of that name fail with "file exists".
+//
+// MUTATION: return nil at the top of shareNetnsDir.
+func TestShareNetnsDirKeepsOneMountOfEachNamespace(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	dir := t.TempDir()
+	if err := shareNetnsDir(dir); err != nil {
+		t.Fatalf("share the directory: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := unix.Unmount(dir, unix.MNT_DETACH); err != nil {
+			t.Errorf("unmount the directory: %v", err)
+		}
+	})
+	file := filepath.Join(dir, "red")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatalf("write the namespace file: %v", err)
+	}
+	if err := unix.Mount("/proc/self/ns/net", file, "none", unix.MS_BIND, ""); err != nil {
+		t.Fatalf("mount the namespace: %v", err)
+	}
+
+	// `ip netns add` binds the directory over itself only when this call fails.
+	if err := unix.Mount("", dir, "none", unix.MS_SHARED|unix.MS_REC, ""); err != nil {
+		t.Fatalf("`ip netns add` would bind the directory over itself: %v", err)
+	}
+	if err := shareNetnsDir(dir); err != nil {
+		t.Fatalf("share the directory again: %v", err)
+	}
+
+	if err := unix.Unmount(file, unix.MNT_DETACH); err != nil {
+		t.Fatalf("unmount the namespace: %v", err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatalf("remove the namespace file after one unmount: %v", err)
 	}
 }
