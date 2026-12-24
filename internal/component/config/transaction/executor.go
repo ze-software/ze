@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // DefaultRoutingStagger is the start-to-start interval between successive
@@ -61,8 +62,10 @@ type OperationExecutor struct {
 	mgmtUndo     func(context.Context) error
 	// failedOwner and failedErr capture the owner and error of the first
 	// failing operation or section apply for reload-history diagnostics.
-	failedOwner string
-	failedErr   string
+	failedOwner  string
+	failedErr    string
+	verifyOrigin *rpc.VerifyOrigin
+	warnings     []recordedWarning
 }
 
 // NewOperationExecutor creates an executor for one transaction.
@@ -77,6 +80,23 @@ func NewOperationExecutor(gateway EventGateway, txID string) *OperationExecutor 
 
 // SetDeadlineMS sets the Unix-millis deadline propagated to per-operation events.
 func (e *OperationExecutor) SetDeadlineMS(ms int64) { e.deadlineMS = ms }
+
+// SetVerifyOrigin attaches the optional trusted committing session origin
+// forwarded on ConfigOperationVerifyEvent payloads.
+func (e *OperationExecutor) SetVerifyOrigin(origin *rpc.VerifyOrigin) {
+	e.verifyOrigin = cloneVerifyOrigin(origin)
+}
+
+// Warnings returns the raw structured warnings collected during the most recent
+// Verify call, preserving each owning plugin name.
+func (e *OperationExecutor) Warnings() []recordedWarning {
+	if len(e.warnings) == 0 {
+		return nil
+	}
+	out := make([]recordedWarning, len(e.warnings))
+	copy(out, e.warnings)
+	return out
+}
 
 // SetRollbackBudget reserves a fresh interval for undo, independent of apply.
 // The operation undo and the section restore that follows it share it.
@@ -185,6 +205,7 @@ func (e *OperationExecutor) Verify(ctx context.Context, ops []ConfigOperation) e
 	}
 	defer unsubscribeAll(unsubs)
 
+	e.warnings = nil
 	for i := range ops {
 		op := &ops[i]
 		// A coarse node owes no verify: phase 1 verified the whole candidate
@@ -197,14 +218,23 @@ func (e *OperationExecutor) Verify(ctx context.Context, ops []ConfigOperation) e
 			return fmt.Errorf("operation %q has no owner", op.ID)
 		}
 		verifyFilter.set(op.ID)
-		payload, err := json.Marshal(ConfigOperationVerifyEvent{TransactionID: e.txID, Operation: *op, DeadlineMS: e.deadlineMS})
+		payload, err := json.Marshal(ConfigOperationVerifyEvent{
+			TransactionID: e.txID,
+			Operation:     *op,
+			DeadlineMS:    e.deadlineMS,
+			Origin:        e.verifyOrigin,
+		})
 		if err != nil {
 			return fmt.Errorf("marshal operation verify %s: %w", op.ID, err)
 		}
 		if _, err := e.gateway.EmitConfigEvent(EventOperationVerifyFor(op.Owner), payload); err != nil {
 			return fmt.Errorf("emit operation verify %s: %w", op.ID, err)
 		}
-		if err := waitVerifyAck(ctx, op.ID, verifyOKCh, verifyFailedCh); err != nil {
+		ack, err := waitVerifyAck(ctx, op.ID, verifyOKCh, verifyFailedCh)
+		for _, w := range ack.Warnings {
+			e.warnings = append(e.warnings, recordedWarning{plugin: op.Owner, warning: w})
+		}
+		if err != nil {
 			return err
 		}
 		verifyFilter.clear()
@@ -882,7 +912,7 @@ func payloadMapValues(obj map[string]any) []string {
 	return values
 }
 
-func waitVerifyAck(ctx context.Context, opID string, okCh, failedCh <-chan ConfigOperationVerifyAck) error {
+func waitVerifyAck(ctx context.Context, opID string, okCh, failedCh <-chan ConfigOperationVerifyAck) (ConfigOperationVerifyAck, error) {
 	for {
 		select {
 		case ack := <-okCh:
@@ -890,16 +920,16 @@ func waitVerifyAck(ctx context.Context, opID string, okCh, failedCh <-chan Confi
 				continue
 			}
 			if ack.Status != CodeOK {
-				return fmt.Errorf("operation %s verify failed: %s", opID, ack.Error)
+				return ack, fmt.Errorf("operation %s verify failed: %s", opID, ack.Error)
 			}
-			return nil
+			return ack, nil
 		case ack := <-failedCh:
 			if ack.OperationID != opID {
 				continue
 			}
-			return fmt.Errorf("operation %s verify failed: %s", opID, ack.Error)
+			return ack, fmt.Errorf("operation %s verify failed: %s", opID, ack.Error)
 		case <-ctx.Done():
-			return ctx.Err()
+			return ConfigOperationVerifyAck{}, ctx.Err()
 		}
 	}
 }

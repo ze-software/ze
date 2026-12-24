@@ -167,6 +167,18 @@ type ConfigDiffSection = rpc.ConfigDiffSection
 // ConfigVerifyOutput is the output for config-verify (reload).
 type ConfigVerifyOutput = rpc.ConfigVerifyOutput
 
+// VerifyOrigin carries the trusted committing session origin and hub-resolved
+// SessionRoute delivered to plugins during config verification.
+type VerifyOrigin = rpc.VerifyOrigin
+
+// SessionRoute is the hub-resolved egress route snapshot for the committing
+// session's remote peer address.
+type SessionRoute = rpc.SessionRoute
+
+// VerifyWarning is a structured warning returned by a plugin during config
+// verification or operation verification.
+type VerifyWarning = rpc.VerifyWarning
+
 // ConfigApplyOutput is the output for config-apply (reload).
 type ConfigApplyOutput = rpc.ConfigApplyOutput
 

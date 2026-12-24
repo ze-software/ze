@@ -131,6 +131,10 @@ type TxResult struct {
 	// PluginSteps records per-plugin verify/apply/rollback timings and outcomes,
 	// sorted deterministically by plugin name.
 	PluginSteps []PluginStepResult
+	// Warnings holds all structured verify warnings collected during Phase 1
+	// (section verify and operation verify), sorted deterministically by
+	// plugin, code, subject, and message.
+	Warnings []rpc.VerifyWarning
 }
 
 // RestartFunc restarts a broken plugin via the 5-stage protocol. An error
@@ -180,6 +184,8 @@ type TxCoordinator struct {
 
 	// Ack collection.
 	mu           sync.Mutex
+	verifyOrigin *rpc.VerifyOrigin
+	warnings     []recordedWarning
 	verifyAcks   map[string]VerifyAck
 	applyAcks    map[string]ApplyAck
 	rollbackAcks map[string]RollbackAck
@@ -337,7 +343,7 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 			return o.abortForShutdown("verify", err)
 		}
 		o.publishAbort(ctx, "verify", err.Error())
-		return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
+		return &TxResult{State: StateAborted, Err: err, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
 	}
 
 	// Phase 2, ordered: every participant with a diff is a node in the
@@ -348,30 +354,25 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 	// whole transaction as soon as one participant could not be decomposed,
 	// and the operations that WERE ordered lost their order with it.
 	if o.operationPlanner != nil {
-		ops, err := o.operationPlanner(ctx, OperationPlanRequest{TransactionID: o.txID, Diffs: diffs})
+		sorted, phase, err := o.verifyOperationPlan(ctx, diffs)
 		if err != nil {
 			if canceledByShutdown(ctx) {
-				return o.abortForShutdown("operation planning", err)
+				return o.abortForShutdown(phase, err)
 			}
-			o.publishAbort(ctx, "operation planning", err.Error())
-			return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
+			o.publishAbort(ctx, phase, err.Error())
+			return &TxResult{State: StateAborted, Err: err, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
 		}
-		// The verb and the declared resources are what the graph orders by,
-		// so an operation missing either cannot be placed. It aborts the
-		// transaction here, before anything is applied, rather than being
-		// ordered as if it depended on nothing.
-		if err := ValidateOperations(ops); err != nil {
-			o.publishAbort(ctx, "operation planning", err.Error())
-			return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
+		if riskErr := o.checkRiskGate(); riskErr != nil {
+			o.emitVerifyAbort(riskErr.Error())
+			return &TxResult{State: StateAborted, Err: riskErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
 		}
-		// A participant that decomposed one of its roots and not another is
-		// covered as far as the synthesis below can see, and the root it left
-		// would reach nothing while this transaction committed.
-		if err := o.checkOperationRootCoverage(ops, diffs); err != nil {
-			o.publishAbort(ctx, "operation planning", err.Error())
-			return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
-		}
-		return o.runOperationPath(ctx, o.operationNodes(ops, diffs), diffs)
+		return o.runOperationPath(ctx, sorted, diffs)
+	}
+
+	// Phase 1 -> Phase 2 risk warning gate (unordered path).
+	if riskErr := o.checkRiskGate(); riskErr != nil {
+		o.emitVerifyAbort(riskErr.Error())
+		return &TxResult{State: StateAborted, Err: riskErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateAborted)}
 	}
 
 	// Phase 2, unordered: the section apply, which is the path when no
@@ -383,7 +384,9 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 			if canceledByShutdown(ctx) {
 				return o.abortForShutdown("apply", err)
 			}
-			return o.rollBack(ctx, fmt.Errorf("management apply failed: %w", err))
+			res := o.rollBack(ctx, fmt.Errorf("management apply failed: %w", err))
+			res.Warnings = o.snapshotWarnings()
+			return res
 		}
 		mgmtUndo = undo
 	}
@@ -391,7 +394,9 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("apply", err)
 		}
-		return o.rollBackWithManagementUndo(ctx, err, mgmtUndo)
+		res := o.rollBackWithManagementUndo(ctx, err, mgmtUndo)
+		res.Warnings = o.snapshotWarnings()
+		return res
 	}
 
 	// Phase 3: Commit.
@@ -401,6 +406,7 @@ func (o *TxCoordinator) Execute(ctx context.Context, diffs map[string][]DiffSect
 	return &TxResult{
 		State:          StateCommitted,
 		ManagementUndo: mgmtUndo,
+		Warnings:       o.snapshotWarnings(),
 		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
 	}
 }
@@ -554,6 +560,7 @@ func (o *TxCoordinator) runVerify(ctx context.Context, diffs map[string][]DiffSe
 			TransactionID: o.txID,
 			Diffs:         pluginDiffs,
 			DeadlineMS:    deadlineMS,
+			Origin:        o.getVerifyOrigin(),
 		}
 		payload, err := json.Marshal(ev)
 		if err != nil {
@@ -586,6 +593,7 @@ func (o *TxCoordinator) runVerify(ctx context.Context, diffs map[string][]DiffSe
 				o.updateParticipantApplyBudget(ack.Plugin, ack.ApplyBudgetSecs)
 			}
 			o.mu.Unlock()
+			o.recordWarnings(ack.Plugin, ack.Warnings)
 			o.recordVerifyResult(ack.Plugin, false, "")
 		case ack := <-o.verifyFailedCh:
 			if _, ok := expected[ack.Plugin]; !ok {
@@ -597,6 +605,7 @@ func (o *TxCoordinator) runVerify(ctx context.Context, diffs map[string][]DiffSe
 			o.mu.Lock()
 			o.verifyAcks[ack.Plugin] = ack
 			o.mu.Unlock()
+			o.recordWarnings(ack.Plugin, ack.Warnings)
 			o.recordVerifyResult(ack.Plugin, true, ack.Error)
 			return fmt.Errorf("plugin %s verify failed: %s", ack.Plugin, ack.Error)
 		case <-timer.C:
@@ -764,18 +773,8 @@ func (o *TxCoordinator) sectionDiffsFor(diffs map[string][]DiffSection) SectionD
 	}
 }
 
-func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperation, diffs map[string][]DiffSection) *TxResult {
-	graph, err := BuildOperationGraph(ops, ConstraintRules())
-	if err != nil {
-		o.publishAbort(ctx, "operation ordering", err.Error())
-		return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
-	}
+func (o *TxCoordinator) runOperationPath(ctx context.Context, sorted []ConfigOperation, diffs map[string][]DiffSection) *TxResult {
 	priorities := RoutingPrioritiesFromParticipants(o.participants)
-	sorted, err := TopologicalSortWithPriorities(graph, priorities)
-	if err != nil {
-		o.publishAbort(ctx, "operation ordering", err.Error())
-		return &TxResult{State: StateAborted, Err: err, PluginSteps: o.snapshotPluginSteps(StateAborted)}
-	}
 	executor := NewOperationExecutor(o.gateway, o.txID)
 	executor.SetSectionDiffs(o.sectionDiffsFor(diffs))
 	executor.SetRoutingPriorities(priorities)
@@ -790,19 +789,6 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 	o.mu.Unlock()
 	executor.SetRollbackBudget(o.computeRollbackDeadline())
 	executor.afterRollback = o.restoreSectionsAfterOperationUndo
-
-	verifyCtx, verifyCancel := context.WithTimeout(ctx, o.computeVerifyDeadline())
-	verifyDeadlineAt, _ := verifyCtx.Deadline()
-	executor.SetDeadlineMS(verifyDeadlineAt.UnixMilli())
-	verifyErr := executor.Verify(verifyCtx, sorted)
-	verifyCancel()
-	if verifyErr != nil {
-		if canceledByShutdown(ctx) {
-			return o.abortForShutdown("operation verify", verifyErr)
-		}
-		o.publishAbort(ctx, "operation verify", verifyErr.Error())
-		return &TxResult{State: StateAborted, Err: verifyErr, PluginSteps: o.snapshotPluginSteps(StateAborted)}
-	}
 
 	applyStart := time.Now()
 	for i := range sorted {
@@ -836,7 +822,7 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("operation apply", applyErr)
 		}
-		return &TxResult{State: StateRolledBack, Err: applyErr, PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
+		return &TxResult{State: StateRolledBack, Err: applyErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 	}
 
 	// The commit phase gets an interval of its own, as long as the apply
@@ -848,13 +834,14 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 	// commit reaches the same owners one at a time, so the same sum bounds it.
 	commitBase := ctx
 	if o.operationCutover != nil {
+		var err error
 		commitBase, err = o.operationCutover(ctx)
 		if err != nil {
 			rollbackErr := executor.Rollback(ctx, sorted, err)
 			if canceledByShutdown(ctx) {
 				return o.abortForShutdown("operation cutover", rollbackErr)
 			}
-			return &TxResult{State: StateRolledBack, Err: rollbackErr, PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
+			return &TxResult{State: StateRolledBack, Err: rollbackErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 		}
 	}
 	commitCtx, commitCancel := context.WithTimeout(commitBase, deadline)
@@ -869,7 +856,7 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 		if canceledByShutdown(ctx) {
 			return o.abortForShutdown("operation rollback", rollbackErr)
 		}
-		return &TxResult{State: StateRolledBack, Err: rollbackErr, PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
+		return &TxResult{State: StateRolledBack, Err: rollbackErr, Warnings: o.snapshotWarnings(), PluginSteps: o.snapshotPluginSteps(StateRolledBack)}
 	}
 	o.publishCommitted()
 	o.publishApplied()
@@ -877,6 +864,7 @@ func (o *TxCoordinator) runOperationPath(ctx context.Context, ops []ConfigOperat
 		State:          StateCommitted,
 		Operations:     sorted,
 		ManagementUndo: executor.ManagementUndo(),
+		Warnings:       o.snapshotWarnings(),
 		PluginSteps:    o.snapshotPluginSteps(StateCommitted),
 	}
 }
@@ -1095,15 +1083,7 @@ func (o *TxCoordinator) expectedParticipants(diffs map[string][]DiffSection) map
 // name a plugin subscribes to for "this transaction ended before apply", which
 // is what every caller here means, and the phase is carried by the report.
 func (o *TxCoordinator) publishAbort(ctx context.Context, phase, reason string) {
-	ev := AbortEvent{TransactionID: o.txID, Reason: reason}
-	payload, err := json.Marshal(ev)
-	if err != nil {
-		logger().Error("marshal abort event", "error", err)
-		return
-	}
-	if _, err := o.gateway.EmitConfigEvent(EventVerifyAbort, payload); err != nil {
-		logger().Error("emit verify-abort event", "error", err)
-	}
+	o.emitVerifyAbort(reason)
 	// Surface the abort on the operational report bus so `ze show errors`
 	// reflects commit failures alongside BGP events. The bus is a separate
 	// concern from the transaction event stream; this call is additive.
@@ -1127,6 +1107,7 @@ func (o *TxCoordinator) abortForShutdown(phase string, err error) *TxResult {
 	return &TxResult{
 		State:       StateAborted,
 		Err:         fmt.Errorf("%w during %s: %w", ErrShutdown, phase, err),
+		Warnings:    o.snapshotWarnings(),
 		PluginSteps: o.snapshotPluginSteps(StateAborted),
 	}
 }

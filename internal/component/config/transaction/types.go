@@ -11,9 +11,10 @@ import (
 // VerifyEvent is published by the engine to a per-plugin topic.
 // Contains the config diffs filtered to roots this plugin owns or watches.
 type VerifyEvent struct {
-	TransactionID string        `json:"transaction-id"`
-	Diffs         []DiffSection `json:"diffs"`
-	DeadlineMS    int64         `json:"deadline-ms"` // Unix millis for verify deadline.
+	TransactionID string            `json:"transaction-id"`
+	Diffs         []DiffSection     `json:"diffs"`
+	DeadlineMS    int64             `json:"deadline-ms"` // Unix millis for verify deadline.
+	Origin        *rpc.VerifyOrigin `json:"origin,omitempty"`
 }
 
 // ApplyEvent is published by the engine to a per-plugin topic.
@@ -49,9 +50,10 @@ type ConfigOperationDecomposeEvent struct {
 
 // ConfigOperationVerifyEvent asks one plugin to verify one operation.
 type ConfigOperationVerifyEvent struct {
-	TransactionID string          `json:"transaction-id"`
-	Operation     ConfigOperation `json:"operation"`
-	DeadlineMS    int64           `json:"deadline-ms,omitempty"`
+	TransactionID string            `json:"transaction-id"`
+	Operation     ConfigOperation   `json:"operation"`
+	DeadlineMS    int64             `json:"deadline-ms,omitempty"`
+	Origin        *rpc.VerifyOrigin `json:"origin,omitempty"`
 }
 
 // ConfigOperationCommitEvent asks one plugin to acknowledge reversible commit.
@@ -97,12 +99,13 @@ type AppliedEvent struct {
 
 // VerifyAck is published by a plugin to acknowledge verify.
 type VerifyAck struct {
-	TransactionID    string `json:"transaction-id"`
-	Plugin           string `json:"plugin"`
-	Status           string `json:"status"` // CodeOK or CodeError.
-	Error            string `json:"error,omitempty"`
-	ApplyBudgetSecs  int    `json:"apply-budget-secs,omitempty"`  // Estimated apply time.
-	VerifyBudgetSecs int    `json:"verify-budget-secs,omitempty"` // Updated verify estimate.
+	TransactionID    string              `json:"transaction-id"`
+	Plugin           string              `json:"plugin"`
+	Status           string              `json:"status"` // CodeOK or CodeError.
+	Error            string              `json:"error,omitempty"`
+	ApplyBudgetSecs  int                 `json:"apply-budget-secs,omitempty"`  // Estimated apply time.
+	VerifyBudgetSecs int                 `json:"verify-budget-secs,omitempty"` // Updated verify estimate.
+	Warnings         []rpc.VerifyWarning `json:"warnings,omitempty"`
 }
 
 // ApplyAck is published by a plugin to acknowledge apply.
@@ -137,11 +140,12 @@ type ConfigOperationDecomposeAck struct {
 
 // ConfigOperationVerifyAck acknowledges one operation verify callback.
 type ConfigOperationVerifyAck struct {
-	TransactionID string `json:"transaction-id"`
-	Plugin        string `json:"plugin"`
-	OperationID   string `json:"operation-id"`
-	Status        string `json:"status"`
-	Error         string `json:"error,omitempty"`
+	TransactionID string              `json:"transaction-id"`
+	Plugin        string              `json:"plugin"`
+	OperationID   string              `json:"operation-id"`
+	Status        string              `json:"status"`
+	Error         string              `json:"error,omitempty"`
+	Warnings      []rpc.VerifyWarning `json:"warnings,omitempty"`
 }
 
 // ConfigOperationCommitAck acknowledges one operation commit callback.

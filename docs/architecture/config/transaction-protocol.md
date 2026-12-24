@@ -213,6 +213,47 @@ The deadline is plugin-decided but engine-enforced. Plugins know their workload
 after inspecting the diffs during verify. The engine adds up what every
 participant declared and enforces the total as the transaction deadline.
 
+### Verify origin, structured warnings, verify-only, and risk gate
+
+Section and operation verify events (`VerifyEvent`, `ConfigOperationVerifyEvent`)
+carry an optional `origin` (`*rpc.VerifyOrigin`) holding the committing session's
+trusted socket identity (`surface`, `remote-addr`, `local-addr`,
+`local-verified`, `confirmed`, `supports-confirm`, `force`) and optional
+hub-resolved `session-route` (`egress-interface`, `vrf`, `route-prefix`,
+`route-protocol`, `next-hop`). `ApplyEvent` bytes are unchanged when `origin`
+is omitted (`omitempty`).
+
+Plugins opt in via `sdk.Plugin.OnConfigVerifyWithContext` and
+`sdk.Plugin.OnConfigOperationVerifyWithContext` to inspect `origin` and return
+optional structured `warnings` (`code`, `severity`, `subject`, `message`,
+`fix`) on `VerifyAck`, `ConfigOperationVerifyAck`, and `TxResult.Warnings`
+(sorted deterministically by plugin, code, subject, and message). Legacy
+`OnConfigVerify` and `OnConfigOperationVerify` handlers ignore `origin` and
+emit zero warnings. `composeCapabilityVerify` preserves `warnings` when
+attaching candidate OPEN capabilities.
+
+- `TxCoordinator.VerifyOnly` runs section verification and (when an operation
+  planner is installed) operation verification without applying or mutating
+  state. It emits `EventVerifyAbort` directly (reason `"verify-only"`) without
+  calling `publishAbort`, so staged OPEN capabilities are discarded and no
+  `reportCodeCommitAborted` error is raised on `ze show errors`.
+- In `TxCoordinator.Execute`, at the Phase 1 to Phase 2 boundary (after both
+  section verify and operation verify complete), any warning with severity
+  `"risk"` (unknown severities are logged and treated as `"info"`) blocks a
+  plain remote commit (`origin == nil`, or `!LocalVerified && !Confirmed &&
+  !Force`). The coordinator emits `EventVerifyAbort` directly and returns
+  `StateAborted` with an `*opererr.Error` listing each risk warning and fix
+  (`commit confirmed <seconds>` or `commit now force`). `"info"` warnings alone
+  do not block. Direct ACL/VRF lockouts checked by
+  `sourceaccess.CheckCommitLockout` ignore `Force` and remain hard-gated on
+  `commit confirmed`.
+<!-- source: pkg/plugin/rpc/types.go -- VerifyOrigin, SessionRoute, VerifyWarning -->
+<!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->
+<!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.VerifyOnly, TxCoordinator.checkRiskGate, TxCoordinator.emitVerifyAbort -->
+<!-- source: internal/component/plugin/server/verify_origin.go -- WithVerifyOrigin, verifyOriginFrom -->
+<!-- test: internal/component/config/transaction/verify_risk_test.go TestVerifyOnlyDiscardsStagedCapabilities -->
+<!-- test: internal/component/config/transaction/verify_risk_test.go TestExecuteGatesRiskWarnings -->
+
 ### Phase 2: Apply
 
 After all verifications pass, the engine emits the per-plugin apply event. The

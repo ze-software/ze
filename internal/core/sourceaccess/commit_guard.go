@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // CommitSurface names the transport surface that initiated a configuration
@@ -103,6 +104,14 @@ type CommitOrigin struct {
 	LocalVerified   bool
 	Confirmed       bool
 	SupportsConfirm bool
+	// Force authorizes proceeding past plugin "risk" verify warnings on a
+	// remote commit. It is strictly separate from Confirmed: CheckCommitLockout
+	// MUST ignore Force so direct management ACL and VRF lockouts remain
+	// hard-gated on commit confirmed.
+	Force bool
+	// SessionRoute holds the optional hub-resolved egress route snapshot for
+	// RemoteAddr, delivered to plugins during verify.
+	SessionRoute *rpc.SessionRoute
 }
 
 // LocalCommitOrigin returns an origin for a positively verified local console
@@ -137,6 +146,42 @@ func (o CommitOrigin) WithConfirmed(confirmed bool) CommitOrigin {
 func (o CommitOrigin) WithSupportsConfirm(supports bool) CommitOrigin {
 	o.SupportsConfirm = supports
 	return o
+}
+
+// WithForce returns a copy of o with Force set to force.
+func (o CommitOrigin) WithForce(force bool) CommitOrigin {
+	o.Force = force
+	return o
+}
+
+// WithSessionRoute returns a copy of o with SessionRoute set to route.
+func (o CommitOrigin) WithSessionRoute(route *rpc.SessionRoute) CommitOrigin {
+	o.SessionRoute = route
+	return o
+}
+
+// ToVerifyOrigin projects o into the plugin RPC VerifyOrigin wire payload.
+func (o CommitOrigin) ToVerifyOrigin() *rpc.VerifyOrigin {
+	vo := &rpc.VerifyOrigin{
+		LocalVerified:   o.LocalVerified,
+		Confirmed:       o.Confirmed,
+		SupportsConfirm: o.SupportsConfirm,
+		Force:           o.Force,
+	}
+	if o.Surface != SurfaceUnspecified {
+		vo.Surface = o.Surface.String()
+	}
+	if o.RemoteAddr.IsValid() {
+		vo.RemoteAddr = o.RemoteAddr.String()
+	}
+	if o.LocalAddr.IsValid() {
+		vo.LocalAddr = o.LocalAddr.String()
+	}
+	if o.SessionRoute != nil {
+		copied := *o.SessionRoute
+		vo.SessionRoute = &copied
+	}
+	return vo
 }
 
 // ConfirmFix answers the fix line of a refusal that a confirmed commit gets past: the

@@ -1920,10 +1920,53 @@ type ReadyInput struct {
 	Envelope  bool   `json:"envelope,omitempty"`
 }
 
+// VerifyWarningSeverityInfo and VerifyWarningSeverityRisk are the defined
+// severities for VerifyWarning. Unknown severities are logged and treated as
+// VerifyWarningSeverityInfo by the transaction coordinator.
+const (
+	VerifyWarningSeverityInfo = "info"
+	VerifyWarningSeverityRisk = "risk"
+)
+
+// SessionRoute is the hub-resolved egress route snapshot for the committing
+// session's remote peer address. Unresolved fields are omitted when the route
+// table cannot determine them.
+type SessionRoute struct {
+	EgressInterface string `json:"egress-interface,omitempty"`
+	VRF             string `json:"vrf,omitempty"`
+	RoutePrefix     string `json:"route-prefix,omitempty"`
+	RouteProtocol   string `json:"route-protocol,omitempty"`
+	NextHop         string `json:"next-hop,omitempty"`
+}
+
+// VerifyOrigin carries the trusted committing session origin and hub-resolved
+// SessionRoute delivered to plugins during config verification.
+type VerifyOrigin struct {
+	Surface         string        `json:"surface,omitempty"`
+	RemoteAddr      string        `json:"remote-addr,omitempty"`
+	LocalAddr       string        `json:"local-addr,omitempty"`
+	LocalVerified   bool          `json:"local-verified,omitempty"`
+	Confirmed       bool          `json:"confirmed,omitempty"`
+	SupportsConfirm bool          `json:"supports-confirm,omitempty"`
+	Force           bool          `json:"force,omitempty"`
+	SessionRoute    *SessionRoute `json:"session-route,omitempty"`
+}
+
+// VerifyWarning is a structured warning returned by a plugin during config
+// verification or operation verification.
+type VerifyWarning struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"` // "info" or "risk"; unknown treated as "info"
+	Subject  string `json:"subject,omitempty"`
+	Message  string `json:"message"`
+	Fix      string `json:"fix,omitempty"`
+}
+
 // ConfigVerifyInput is the input for ze-plugin-callback:config-verify.
 // The engine sends the full candidate config sections for the plugin to validate.
 type ConfigVerifyInput struct {
 	Sections []ConfigSection `json:"sections"`
+	Origin   *VerifyOrigin   `json:"origin,omitempty"`
 }
 
 // ConfigVerifyOutput is the output for ze-plugin-callback:config-verify.
@@ -1939,6 +1982,7 @@ type ConfigVerifyOutput struct {
 	Status       string                    `json:"status"`                 // "ok" or "error"
 	Error        string                    `json:"error,omitempty"`        // Reason for rejection
 	Capabilities *DeclareCapabilitiesInput `json:"capabilities,omitempty"` // Candidate declaration; nil keeps the current one
+	Warnings     []VerifyWarning           `json:"warnings,omitempty"`     // Structured verification warnings
 }
 
 // ConfigDiffSection describes what changed in a single config root, or in the
@@ -2114,12 +2158,14 @@ type ConfigOperationVerifyInput struct {
 	TransactionID string          `json:"transaction-id"`
 	Operation     ConfigOperation `json:"operation"`
 	DeadlineMS    int64           `json:"deadline-ms,omitempty"`
+	Origin        *VerifyOrigin   `json:"origin,omitempty"`
 }
 
 // ConfigOperationVerifyOutput is the output for config-operation-verify.
 type ConfigOperationVerifyOutput struct {
-	Status string `json:"status"`
-	Error  string `json:"error,omitempty"`
+	Status   string          `json:"status"`
+	Error    string          `json:"error,omitempty"`
+	Warnings []VerifyWarning `json:"warnings,omitempty"`
 }
 
 // ConfigOperationApplyInput is the input for config-operation-apply.

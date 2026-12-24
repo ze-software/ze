@@ -217,61 +217,61 @@ func (p phaseKind) eventType(name string) string {
 // is the same ApplyEvent either way, so the bridge needs no way to tell them
 // apart, and a participant that never registered an operation callback is
 // reached through the `config-apply` one it did.
-func (p phaseKind) runRPC(ctx context.Context, conn *ipc.PluginConn, verifySections []rpc.ConfigSection, applyDiffs []transaction.DiffSection) (statusErr string, declared *rpc.DeclareCapabilitiesInput, err error) {
+func (p phaseKind) runRPC(ctx context.Context, conn *ipc.PluginConn, verifySections []rpc.ConfigSection, applyDiffs []transaction.DiffSection, origin *rpc.VerifyOrigin) (statusErr string, declared *rpc.DeclareCapabilitiesInput, warnings []rpc.VerifyWarning, err error) {
 	if p == phaseApply {
 		out, rpcErr := conn.SendConfigApply(ctx, diffSectionsToDiffRPCSections(applyDiffs))
 		if rpcErr != nil {
-			return "", nil, rpcErr
+			return "", nil, nil, rpcErr
 		}
 		if out != nil && out.Status == plugin.StatusError {
-			return out.Error, nil, nil
+			return out.Error, nil, nil, nil
 		}
-		return "", nil, nil
+		return "", nil, nil, nil
 	}
-	out, rpcErr := conn.SendConfigVerify(ctx, verifySections)
+	out, rpcErr := conn.SendConfigVerifyWithOrigin(ctx, verifySections, origin)
 	if rpcErr != nil {
-		return "", nil, rpcErr
+		return "", nil, nil, rpcErr
 	}
 	if out == nil {
-		return "", nil, nil
+		return "", nil, nil, nil
 	}
 	if out.Status == plugin.StatusError {
-		return out.Error, nil, nil
+		return out.Error, nil, out.Warnings, nil
 	}
-	return "", out.Capabilities, nil
+	return "", out.Capabilities, out.Warnings, nil
 }
 
 // emitFailed publishes the phase's failure ack. The orchestrator keys its
 // ack channels off the event type, so verify-failed and apply-failed land
 // on different channels even though the payload shapes are identical.
-func (p phaseKind) emitFailed(b *configTxBridge, txID, name, errMsg string) {
+func (p phaseKind) emitFailed(b *configTxBridge, txID, name, errMsg string, warnings []rpc.VerifyWarning) {
 	if p == phaseApply {
 		b.emitApplyFailed(txID, name, errMsg)
 		return
 	}
-	b.emitVerifyFailed(txID, name, errMsg)
+	b.emitVerifyFailed(txID, name, errMsg, warnings)
 }
 
 // emitOK publishes the phase's success ack, echoing the plugin's declared
 // budgets so the orchestrator picks up fresh estimates for the next tx.
-func (p phaseKind) emitOK(b *configTxBridge, txID, name string, proc *process.Process) {
+func (p phaseKind) emitOK(b *configTxBridge, txID, name string, proc *process.Process, warnings []rpc.VerifyWarning) {
 	if p == phaseApply {
 		b.emitApplyOK(txID, name, proc)
 		return
 	}
-	b.emitVerifyOK(txID, name, proc)
+	b.emitVerifyOK(txID, name, proc, warnings)
 }
 
 // phaseEnvelope is the common decoded shape for VerifyEvent and ApplyEvent.
 // The two payload types from transaction/types.go share their wire format
-// exactly (transaction id + diffs + deadline), so decoding once against a
-// neutral local type avoids duplicating the subscribe handler for the two
-// phases. Verify ignores Diffs and uses the bridge's cached sections; apply
-// consumes Diffs directly.
+// (transaction id + diffs + deadline), with VerifyEvent adding optional Origin.
+// Verify ignores Diffs and uses the bridge's cached sections; apply consumes
+// Diffs directly and leaves ApplyEvent bytes unchanged when Origin is omitted.
 type phaseEnvelope struct {
 	TransactionID string                    `json:"transaction-id"`
 	Diffs         []transaction.DiffSection `json:"diffs"`
 	DeadlineMS    int64                     `json:"deadline-ms"`
+	Origin        *rpc.VerifyOrigin         `json:"origin,omitempty"`
 }
 
 // txIDProbe is a minimal unmarshal target used to recover the transaction
@@ -318,18 +318,18 @@ func (b *configTxBridge) subscribePhase(parentCtx context.Context, name string, 
 				"plugin", name, "event-type", eventType, "error", err,
 				"code", diagnostic.CodeDoctorInternalDefect)
 			raiseServerEvent(diagnostic.CodeDoctorInternalDefect, name, "config tx bridge: unmarshal phase event: "+err.Error())
-			ph.emitFailed(b, probe.TransactionID, name, "unmarshal phase event: "+err.Error())
+			ph.emitFailed(b, probe.TransactionID, name, "unmarshal phase event: "+err.Error(), nil)
 			return
 		}
 
 		proc := b.lookupProcess(name)
 		if proc == nil {
-			ph.emitFailed(b, env.TransactionID, name, "plugin process not found (crashed?)")
+			ph.emitFailed(b, env.TransactionID, name, "plugin process not found (crashed?)", nil)
 			return
 		}
 		conn := b.participants[name].conn
 		if conn == nil {
-			ph.emitFailed(b, env.TransactionID, name, "plugin connection closed (crashed?)")
+			ph.emitFailed(b, env.TransactionID, name, "plugin connection closed (crashed?)", nil)
 			return
 		}
 
@@ -338,27 +338,27 @@ func (b *configTxBridge) subscribePhase(parentCtx context.Context, name string, 
 
 		if ph == phaseApply {
 			if err := b.installStagedCapabilities(); err != nil {
-				ph.emitFailed(b, env.TransactionID, name, err.Error())
+				ph.emitFailed(b, env.TransactionID, name, err.Error(), nil)
 				return
 			}
 		}
 		verifySections := b.verifySections[name]
-		statusErr, declared, err := ph.runRPC(rpcCtx, conn, verifySections, env.Diffs)
+		statusErr, declared, warnings, err := ph.runRPC(rpcCtx, conn, verifySections, env.Diffs, env.Origin)
 		if err != nil {
-			ph.emitFailed(b, env.TransactionID, name, err.Error())
+			ph.emitFailed(b, env.TransactionID, name, err.Error(), warnings)
 			return
 		}
 		if statusErr != "" {
-			ph.emitFailed(b, env.TransactionID, name, statusErr)
+			ph.emitFailed(b, env.TransactionID, name, statusErr, warnings)
 			return
 		}
 		if ph == phaseVerify {
 			if refusal := b.stageVerifiedCapabilities(name, declared); refusal != "" {
-				ph.emitFailed(b, env.TransactionID, name, refusal)
+				ph.emitFailed(b, env.TransactionID, name, refusal, warnings)
 				return
 			}
 		}
-		ph.emitOK(b, env.TransactionID, name, proc)
+		ph.emitOK(b, env.TransactionID, name, proc, warnings)
 	})
 	b.addUnsub(unsub)
 }
@@ -490,34 +490,43 @@ func (b *configTxBridge) subscribeOperationVerify(parentCtx context.Context, nam
 				"plugin", name, "event-type", eventType, "error", err,
 				"code", diagnostic.CodeDoctorInternalDefect)
 			raiseServerEvent(diagnostic.CodeDoctorInternalDefect, name, "config tx bridge: unmarshal operation verify event: "+err.Error())
-			b.emitOperationVerifyFailed(probe.TransactionID, name, probe.Operation.ID, "unmarshal operation verify event: "+err.Error())
+			b.emitOperationVerifyFailed(probe.TransactionID, name, probe.Operation.ID, "unmarshal operation verify event: "+err.Error(), nil)
 			return
 		}
 
 		proc := b.lookupProcess(name)
 		if proc == nil {
-			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, "plugin process not found (crashed?)")
+			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, "plugin process not found (crashed?)", nil)
 			return
 		}
 		conn := b.participants[name].conn
 		if conn == nil {
-			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, "plugin connection closed (crashed?)")
+			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, "plugin connection closed (crashed?)", nil)
 			return
 		}
 
 		rpcCtx, cancel := deadlineCtx(parentCtx, ev.DeadlineMS)
 		defer cancel()
 
-		out, err := conn.SendConfigOperationVerify(rpcCtx, &rpc.ConfigOperationVerifyInput{TransactionID: ev.TransactionID, Operation: ev.Operation, DeadlineMS: callbackDeadlineMS(rpcCtx)})
+		out, err := conn.SendConfigOperationVerify(rpcCtx, &rpc.ConfigOperationVerifyInput{
+			TransactionID: ev.TransactionID,
+			Operation:     ev.Operation,
+			DeadlineMS:    callbackDeadlineMS(rpcCtx),
+			Origin:        ev.Origin,
+		})
 		if err != nil {
-			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, err.Error())
+			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, err.Error(), nil)
 			return
+		}
+		var warnings []rpc.VerifyWarning
+		if out != nil {
+			warnings = out.Warnings
 		}
 		if out != nil && out.Status == plugin.StatusError {
-			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, out.Error)
+			b.emitOperationVerifyFailed(ev.TransactionID, name, ev.Operation.ID, out.Error, warnings)
 			return
 		}
-		b.emitOperationVerifyOK(ev.TransactionID, name, ev.Operation.ID)
+		b.emitOperationVerifyOK(ev.TransactionID, name, ev.Operation.ID, warnings)
 	})
 	b.addUnsub(unsub)
 }
@@ -957,25 +966,27 @@ func (b *configTxBridge) lookupProcess(name string) *process.Process {
 // emitVerifyOK publishes a verify-ok ack. Budgets come straight from the
 // plugin registration so the orchestrator's flight deadline math reflects
 // the latest declared estimates without plumbing SDK-side updates today.
-func (b *configTxBridge) emitVerifyOK(txID, name string, proc *process.Process) {
+func (b *configTxBridge) emitVerifyOK(txID, name string, proc *process.Process, warnings []rpc.VerifyWarning) {
 	ack := transaction.VerifyAck{
 		TransactionID:    txID,
 		Plugin:           name,
 		Status:           transaction.CodeOK,
 		VerifyBudgetSecs: registrationVerifyBudget(proc),
 		ApplyBudgetSecs:  registrationApplyBudget(proc),
+		Warnings:         warnings,
 	}
 	b.emitAck(transaction.EventVerifyOK, ack, txID, name)
 }
 
 // emitVerifyFailed publishes a verify-failed ack with the provided error
 // message. The orchestrator treats any verify-failed as an abort trigger.
-func (b *configTxBridge) emitVerifyFailed(txID, name, errMsg string) {
+func (b *configTxBridge) emitVerifyFailed(txID, name, errMsg string, warnings []rpc.VerifyWarning) {
 	ack := transaction.VerifyAck{
 		TransactionID: txID,
 		Plugin:        name,
 		Status:        transaction.CodeError,
 		Error:         errMsg,
+		Warnings:      warnings,
 	}
 	b.emitAck(transaction.EventVerifyFailed, ack, txID, name)
 }
@@ -1027,23 +1038,25 @@ func (b *configTxBridge) emitOperationDecomposeFailed(txID, name, root, errMsg s
 	b.emitAck(transaction.EventOperationDecomposeFailed, ack, txID, name)
 }
 
-func (b *configTxBridge) emitOperationVerifyOK(txID, name, operationID string) {
+func (b *configTxBridge) emitOperationVerifyOK(txID, name, operationID string, warnings []rpc.VerifyWarning) {
 	ack := transaction.ConfigOperationVerifyAck{
 		TransactionID: txID,
 		Plugin:        name,
 		OperationID:   operationID,
 		Status:        transaction.CodeOK,
+		Warnings:      warnings,
 	}
 	b.emitAck(transaction.EventOperationVerifyOK, ack, txID, name)
 }
 
-func (b *configTxBridge) emitOperationVerifyFailed(txID, name, operationID, errMsg string) {
+func (b *configTxBridge) emitOperationVerifyFailed(txID, name, operationID, errMsg string, warnings []rpc.VerifyWarning) {
 	ack := transaction.ConfigOperationVerifyAck{
 		TransactionID: txID,
 		Plugin:        name,
 		OperationID:   operationID,
 		Status:        transaction.CodeError,
 		Error:         errMsg,
+		Warnings:      warnings,
 	}
 	b.emitAck(transaction.EventOperationVerifyFailed, ack, txID, name)
 }

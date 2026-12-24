@@ -587,9 +587,15 @@ func valueAnswer(out *rpc.ExecuteCommandOutput) *rpc.Answer {
 }
 
 // SendConfigVerify sends a config verification request to the plugin.
-// Returns the plugin's validation result (status + optional error).
+// Returns the plugin's validation result (status + optional error + warnings).
 func (pc *PluginConn) SendConfigVerify(ctx context.Context, sections []rpc.ConfigSection) (*rpc.ConfigVerifyOutput, error) {
-	input := &rpc.ConfigVerifyInput{Sections: sections}
+	return pc.SendConfigVerifyWithOrigin(ctx, sections, nil)
+}
+
+// SendConfigVerifyWithOrigin sends a config verification request carrying an
+// optional trusted committing session origin.
+func (pc *PluginConn) SendConfigVerifyWithOrigin(ctx context.Context, sections []rpc.ConfigSection, origin *rpc.VerifyOrigin) (*rpc.ConfigVerifyOutput, error) {
+	input := &rpc.ConfigVerifyInput{Sections: sections, Origin: origin}
 	result, err := pc.CallRPC(ctx, "ze-plugin-callback:config-verify", input)
 	if err != nil {
 		return nil, err

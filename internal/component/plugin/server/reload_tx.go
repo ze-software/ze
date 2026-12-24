@@ -684,6 +684,9 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 	}
 	coordinator.SetClock(s.clock())
 	coordinator.SetRoutingStagger(s.RoutingStagger())
+	if origin := verifyOriginFrom(ctx); origin != nil {
+		coordinator.SetVerifyOrigin(origin)
+	}
 	if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
 		coordinator.SetManagementApplyHook(mgmtHook)
 	}
