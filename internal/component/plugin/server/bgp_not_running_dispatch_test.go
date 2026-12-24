@@ -21,7 +21,7 @@ var bgpLinesOnARouterWithoutBGP = []string{
 	"show bgp peer",
 	"show policy chain",
 	"show announcements",
-	"create bgp peer 192.0.2.7 asn 65002",
+	"create bgp peer 192.0.2.7 asn 65002 local-address auto",
 	"delete bgp peer 192.0.2.1",
 	"update bgp config",
 	"clear bgp rib advertised *",

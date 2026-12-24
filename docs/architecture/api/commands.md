@@ -2388,7 +2388,7 @@ request peer <selector> teardown <cease-subcode> [<message>]  # Disconnect peer 
 request peer <selector> disable [<message>]                   # Hold the peer administratively down
 request peer <selector> notify <code> <subcode> [<text>]      # Disconnect one peer with any NOTIFICATION
 request peer <selector> notify <code> <subcode> hex <octets>  # The same, the Data field verbatim in hex
-create bgp peer <address> asn <asn> [...]                     # Add a peer to the running daemon
+create bgp peer <address> asn <asn> local-address <ip|auto> [...] # Add a peer to the running daemon
 delete bgp peer <name>                                        # Stop a peer, configured or created, and remove it from the running set
 update bgp config                                             # Write the running peer set to the config file
 request peer <sel> flush                                      # Wait for forward pool to drain (barrier)
@@ -2556,7 +2556,10 @@ recorded. No row has a `peer` field.
 
 `create bgp peer` (`ze-bgp:peer-create`) and `delete bgp peer`
 (`ze-bgp:peer-delete`) change the running peer set and never write the
-configuration file. A commit or a reload whose configuration does not declare a
+configuration file. `create bgp peer` requires `asn` and `local-address`
+(`<ip | auto>`); omitting `local-address` is refused naming both forms, and
+`0.0.0.0`, `::`, `::0` and `::ffff:0:0` are refused when `accept` is `false`. A
+commit or a reload whose configuration does not declare a
 created peer keeps it running: the reload leaves the created peers the
 candidate does not name out of the running tree it compares against, so the
 diff plans no removal, and carries them into the tree that replaces it.

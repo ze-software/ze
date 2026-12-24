@@ -83,16 +83,16 @@ func TestAddDynamicPeerReadsTheTreeItWasGiven(t *testing.T) {
 		"the endpoint may send messages toward this peer")
 }
 
-// TestAddDynamicPeerDefaultsTheLocalAddress holds the one leaf the caller may
-// leave out.
+// TestAddDynamicPeerDefaultsTheLocalAddress holds AC-18: AddDynamicPeer no
+// longer invents `auto` when `connection/local/ip` is omitted.
 //
-// GOAL: a command that names no local address gets "auto", which is what
-// applyLocalAddress requires and what leaves the kernel to choose the source.
+// GOAL: a tree that names no local address is refused rather than silently
+// defaulting to `auto`.
 // METHOD: call AddDynamicPeer with a tree stating no local ip.
 //
-// VALIDATES: the peer is created and its LocalAddress stays unset.
-// PREVENTS: "local ip is required" reaching an operator who was never asked for
-// one, which is what the parser answers when nothing fills the leaf.
+// VALIDATES: the call returns an error naming `local ip` and `auto`, and no
+// peer is left in the reactor.
+// PREVENTS: AddDynamicPeer inventing `auto` that the caller never stated.
 func TestAddDynamicPeerDefaultsTheLocalAddress(t *testing.T) {
 	r := newDynamicPeerReactor(t, 65001, 0x0A000001)
 
@@ -101,17 +101,15 @@ func TestAddDynamicPeerDefaultsTheLocalAddress(t *testing.T) {
 	}
 
 	addr := netip.MustParseAddr("192.0.2.8")
-	require.NoError(t, r.AddDynamicPeer(addr, tree))
+	err := r.AddDynamicPeer(addr, tree)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "local ip")
+	assert.Contains(t, err.Error(), "auto")
 
 	r.mu.RLock()
-	peer, exists := r.findPeerByAddr(addr)
+	_, exists := r.findPeerByAddr(addr)
 	r.mu.RUnlock()
-	require.True(t, exists)
-
-	settings := peer.Settings()
-	assert.False(t, settings.LocalAddress.IsValid(), "auto leaves the source address to the kernel")
-	assert.Equal(t, uint32(65001), settings.LocalAS, "the reactor's own local AS is the default")
-	assert.Equal(t, uint32(0x0A000001), settings.RouterID, "the reactor's own router id is the default")
+	assert.False(t, exists, "a refused peer leaves nothing in the reactor")
 }
 
 // TestAddDynamicPeerRefusesAnIncompleteTree keeps the parser's refusal reaching
@@ -175,7 +173,10 @@ func TestAddDynamicPeerRefusesAPeerWithNoIdentity(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := netip.AddrFrom4([4]byte{192, 0, 2, byte(20 + i)})
-			err := r.AddDynamicPeer(addr, map[string]any{"session": tc.session})
+			err := r.AddDynamicPeer(addr, map[string]any{
+				"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+				"session":    tc.session,
+			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 
@@ -204,6 +205,7 @@ func TestAddDynamicPeerAcceptsItsOwnIdentity(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.30")
 	require.NoError(t, r.AddDynamicPeer(addr, map[string]any{
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
 		"session": map[string]any{
 			"asn":       map[string]any{"remote": "65002", "local": "65001"},
 			"router-id": "1.2.3.4",
@@ -416,6 +418,7 @@ func TestAddDynamicPeerRecordsTheRunningConfig(t *testing.T) {
 	api := &reactorAPIAdapter{r: r}
 
 	tree := map[string]any{
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
 		"session": map[string]any{
 			"asn": map[string]any{"remote": "65002"},
 			"family": map[string]any{
@@ -460,7 +463,8 @@ func TestRemovePeerDropsTheRunningConfig(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	require.Contains(t, runningPeerList(t, api), "peer-192.0.2.7")
 
@@ -502,7 +506,8 @@ func TestRunningConfigKeepsTheEntryOrder(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 
 	bgp := runningBGPBlock(t, api)
@@ -537,7 +542,8 @@ func TestReloadRemovalLeavesTheRunningConfig(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 
 	require.NoError(t, r.RemovePeer(addr))
@@ -586,7 +592,8 @@ func TestUnrelatedReloadKeepsACreatedPeer(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	peer, held := r.findPeerByAddr(addr)
 	require.True(t, held)
@@ -634,7 +641,8 @@ func TestCandidateNamingACreatedPeerTakesItOver(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	entry := runningPeerList(t, api)["peer-192.0.2.7"]
 
@@ -691,7 +699,8 @@ func TestReloadRightAfterThePeerIsPublishedKeepsIt(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, r.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 
 	candidate := map[string]any{"bgp": map[string]any{}}

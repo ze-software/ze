@@ -306,3 +306,100 @@ expect=exit:code=1
 expect=stdout:contains=::
 expect=stdout:contains=auto
 expect=stdout:contains=set policy address-group feed source-address auto
+
+# AC-29: BGP local ip 0.0.0.0 and :: refused with accept false, accepted with accept true.
+stdin=bgp-peer-v4-refused:terminator=EOF_BPR4
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer p1 {
+		connection {
+			local { ip 0.0.0.0; accept false; }
+			remote { ip 192.0.2.1; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_BPR4
+
+stdin=bgp-peer-v6-refused:terminator=EOF_BPR6
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer p1 {
+		connection {
+			local { ip ::; accept false; }
+			remote { ip 2001:db8::1; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_BPR6
+
+stdin=bgp-group-v4-refused:terminator=EOF_BGR4
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	group g1 {
+		connection {
+			local { ip 0.0.0.0; accept false; }
+		}
+		peer p1 {
+			connection { remote { ip 192.0.2.1; } }
+			session { asn { remote 65001; } }
+		}
+	}
+}
+EOF_BGR4
+
+stdin=bgp-peer-v4-accept:terminator=EOF_BPA4
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer p1 {
+		connection {
+			local { ip 0.0.0.0; accept true; }
+			remote { ip 192.0.2.1; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_BPA4
+
+stdin=bgp-peer-v6-accept:terminator=EOF_BPA6
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer p1 {
+		connection {
+			local { ip ::; accept true; }
+			remote { ip 2001:db8::1; }
+		}
+		session { asn { remote 65001; } }
+	}
+}
+EOF_BPA6
+
+cmd=foreground:seq=18:exec=ze config validate -:stdin=bgp-peer-v4-refused
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=local ip
+
+cmd=foreground:seq=19:exec=ze config validate -:stdin=bgp-peer-v6-refused
+expect=exit:code=1
+expect=stdout:contains=::
+expect=stdout:contains=auto
+expect=stdout:contains=local ip
+
+cmd=foreground:seq=20:exec=ze config validate -:stdin=bgp-group-v4-refused
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=local ip
+
+cmd=foreground:seq=21:exec=ze config validate -:stdin=bgp-peer-v4-accept
+expect=exit:code=0
+
+cmd=foreground:seq=22:exec=ze config validate -:stdin=bgp-peer-v6-accept
+expect=exit:code=0

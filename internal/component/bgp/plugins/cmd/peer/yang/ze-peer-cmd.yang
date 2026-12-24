@@ -9,6 +9,7 @@ module ze-peer-cmd {
     // and request peer command surface. Its subtrees container-merge onto the
     // show, create, delete, update, clear, and request verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
+    revision 2026-12-24 { description "Require local-address (IP address or 'auto') on create bgp peer."; }
     revision 2026-12-19 { description "Use name as the default key of show bgp peer. The name key selects configured names only. The ip key selects remote addresses, lists and patterns. The asn key selects the remote AS."; }
     revision 2026-12-14 { description "The BGP peers are their own subject, show bgp peer (ze-bgp:peers), answering the peer rows as a list with the configured name under name: one word after it selects peers, | limit peer and | limit family narrow, | history and | session-facts are its views, and | capabilities and | statistics are short names for a | select. show bgp (ze-bgp:overview) answers the whole BGP data, with | summary and | status as its views. | peers and | extensive go."; }
     revision 2026-12-11 { description "The Shutdown Communication of request peer teardown is the message leaf, and the message of request peer disable carries ze:rest-of-line. Both take every word after their grammar, so the dispatcher's refusal of a word left over after a command's declared grammar never refuses a word of the text."; }
@@ -157,7 +158,7 @@ is the one command under it.";
 
                 ze:command "ze-bgp:peer-create";
                 ze:rpc "ze-bgp-api:peer-create";
-                description "The peer address and 'asn' are required. Every other keyword is
+                description "The peer address, 'asn' and 'local-address' are required. Every other keyword is
 optional. Ze builds the peer, starts it, and dials the address unless 'connect
 false' says otherwise. Ze writes nothing to the configuration file, and a
 commit or a reload whose configuration does not declare the peer keeps it

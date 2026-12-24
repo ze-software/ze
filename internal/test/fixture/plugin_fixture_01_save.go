@@ -70,7 +70,7 @@ func plugin01SaveCreatesAPeer(ctx context.Context, plugin *sdk.Plugin) error {
 	// a second leaf for the save to carry: the file must name it for the peer
 	// to come back up.
 	if _, err := plugin01RequireDone(ctx, plugin,
-		"create bgp peer 192.0.2.7 asn 65002 local-as 65001 accept false"); err != nil {
+		"create bgp peer 192.0.2.7 asn 65002 local-as 65001 local-address auto accept false"); err != nil {
 		return err
 	}
 

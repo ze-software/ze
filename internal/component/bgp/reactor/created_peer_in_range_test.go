@@ -18,9 +18,12 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// createdPeerTree is the settings `create bgp peer <address> asn 65002` sends.
+// createdPeerTree is the settings `create bgp peer <address> asn 65002 local-address auto` sends.
 func createdPeerTree() map[string]any {
-	return map[string]any{"session": map[string]any{"asn": map[string]any{"remote": "65002"}}}
+	return map[string]any{
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
+	}
 }
 
 // requireRefusal answers the operator refusal err holds.

@@ -49,7 +49,8 @@ func TestCandidateDeclaringACreatedPeersAddressUnderAnotherName(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 
 	edge := map[string]any{
@@ -216,7 +217,8 @@ func TestCompensatedTakeoverMarksTheCreatedPeerAgain(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	created := api.CreatedPeers()
 	require.Equal(t, map[netip.Addr]string{addr: "peer-192.0.2.7"}, created)
@@ -276,7 +278,8 @@ func TestCompensatedRenameTakeoverRebuildsTheCreatedPeer(t *testing.T) {
 
 	addr := netip.MustParseAddr("192.0.2.7")
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	created := api.CreatedPeers()
 	require.Equal(t, map[netip.Addr]string{addr: "peer-192.0.2.7"}, created)

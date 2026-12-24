@@ -5864,14 +5864,16 @@ Config keys are parsed from the YANG `peer-fields` schema via `ParseInlineArgs`.
 
 | Command | Access | Purpose |
 |---------|--------|---------|
-| `create bgp peer <address> asn <asn> [...]` | write | Add a peer to the running daemon <!-- source: internal/component/bgp/plugins/cmd/peer/create.go -- handleBgpPeerCreate --> |
+| `create bgp peer <address> asn <asn> local-address <ip\|auto> [...]` | write | Add a peer to the running daemon <!-- source: internal/component/bgp/plugins/cmd/peer/create.go -- handleBgpPeerCreate --> |
 
-The peer address comes first and `asn` is the only required keyword. The rest
-are optional: `local-as`, `local-address`, `router-id`, `receive-hold-time`,
-`send-hold-time`, `connect-retry`, `connect`, `accept`, `family`,
-`graceful-restart`, `group-updates` and `attach`. `family` and `attach` each
-take a comma-separated list. A keyword the command does not take is refused by
-name, and so is a value it cannot use.
+The peer address comes first, and `asn` and `local-address` are required.
+`local-address` accepts an IP address of this router or `auto` (letting the
+operating system choose); `0.0.0.0`, `::`, `::0` and `::ffff:0:0` are refused
+when `accept` is `false`. The rest are optional: `local-as`, `router-id`,
+`receive-hold-time`, `send-hold-time`, `connect-retry`, `connect`, `accept`,
+`family`, `graceful-restart`, `group-updates` and `endpoint`. `family` and
+`endpoint` each take a comma-separated list. A keyword the command does not take
+is refused by name, and so is a value it cannot use.
 
 An address inside the range of a running dynamic group is refused: it belongs to
 the peer or to the group, never to both. For the same reason, a commit or a

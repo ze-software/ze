@@ -1,0 +1,118 @@
+# Test: BGP group local ip auto inheritance and create bgp peer required local-address.
+#
+# VALIDATES:
+#   - AC-17: a BGP group states `local ip auto`, its peer states none, and the
+#            session establishes.
+#   - AC-18: `create bgp peer` without `local-address` is refused naming both
+#            accepted forms (ip and auto); with an explicit `local-address
+#            127.0.0.3`, the created session leaves from 127.0.0.3.
+# PREVENTS: inherited `local ip auto` being rejected, `create bgp peer`
+#           inventing `auto` when omitted, or ignoring explicit `local-address`.
+#
+# Linux-only: uses Linux loopback 127.0.0.1, 127.0.0.2, and 127.0.0.3 directly.
+option=needs-linux
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=established-file:path=peerA.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERA
+
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+option=established-file:path=peerB.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERB
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	session {
+		asn { local 65000; }
+	}
+	group auto-group {
+		connection {
+			local {
+				ip auto;
+				accept false;
+			}
+		}
+		peer peer-in-group {
+			connection {
+				remote { ip 127.0.0.1; }
+			}
+			session {
+				asn { remote 65001; }
+				family { ipv4/unicast { prefix { maximum 10000; } } }
+				capability { graceful-restart disable; }
+			}
+			timer { connect-retry 2; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=peerA:exec=le test peer --bind 127.0.0.1 --port $PORT:stdin=peerA
+cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=background:seq=4:name=daemon:exec=ze start running.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# AC-17: peer in auto-group inherits `local ip auto` and establishes.
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file peerA.up:exit=0
+
+# AC-18 part 1: `create bgp peer` without local-address is refused naming both forms.
+cmd=foreground:seq=6:exec=ze cli -c "create bgp peer 127.0.0.2 asn 65002":exit=1
+expect=output:contains=local-address
+expect=output:contains=auto
+
+# AC-18 part 2: with explicit local-address 127.0.0.3, session establishes from 127.0.0.3.
+cmd=foreground:seq=7:exec=ze cli -c "create bgp peer 127.0.0.2 asn 65002 local-as 65000 local-address 127.0.0.3 router-id 192.0.2.254 accept false":exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file peerB.up:exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show bgp peer | limit ip 127.0.0.2 | session-facts | json compact":exit=0
+expect=stdout:contains="local-address":"127.0.0.3"
+expect=stdout:contains="configured-local-address":"127.0.0.3"
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=peerB
+cmd=stop:seq=12:name=peerA

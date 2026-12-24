@@ -21,11 +21,6 @@ var (
 	errPathDoesNotEndAtA = errors.New("path does not end at a named list entry")
 )
 
-// suggestAutoDefault is written to a ze:suggest leaf the operator left blank
-// when the leaf's YANG type accepts it (e.g. bgp peer connection/local/ip,
-// a union of ip-address and the "auto" sentinel). See handleConfigAdd (F8).
-const suggestAutoDefault = "auto"
-
 // handleConfigAdd returns a POST handler for /config/add/<yang-path>/.
 // It creates a list entry and sets any form field values.
 // The entry key comes from the URL path (last segment) or the "name" form field.
@@ -218,38 +213,6 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 		for _, f := range fields {
 			if setErr := mgr.SetValue(username, addFieldSetPath(path, f.parentSuffix), f.leaf, f.value); setErr != nil {
 				serverLogger.Warn("add-entry set field failed", "field", f.fieldPath, "error", setErr)
-			}
-		}
-
-		// Default any ze:suggest leaf the user left blank to "auto" when the
-		// leaf's YANG type accepts it. connection/local/ip is suggested, but the
-		// BGP reactor requires a value (IP address or "auto"); without this a
-		// form-created peer commits to a config the reactor rejects with "local
-		// ip is required" (F8). Schema-driven: only leaves whose union type
-		// includes the "auto" sentinel are defaulted, so this generalises beyond
-		// peers without hard-coding any plugin's field names.
-		if ln, ok := listNode.(*config.ListNode); ok {
-			provided := make(map[string]bool, len(fields))
-			for _, f := range fields {
-				provided[f.fieldPath] = true
-			}
-			for _, sp := range ln.Suggest {
-				fieldPath := textbuf.Join(sp, "/")
-				if provided[fieldPath] {
-					continue
-				}
-				if config.ValidateValue(resolveLeafType(ln, fieldPath), suggestAutoDefault) != nil {
-					continue // leaf type does not accept "auto"
-				}
-				leaf, parentSuffix := splitFieldPath(fieldPath)
-				setPath := make([]string, len(path))
-				copy(setPath, path)
-				if parentSuffix != "" {
-					setPath = append(setPath, strings.Split(parentSuffix, "/")...)
-				}
-				if setErr := mgr.SetValue(username, setPath, leaf, suggestAutoDefault); setErr != nil {
-					serverLogger.Warn("add-entry default suggest field failed", "field", fieldPath, "error", setErr)
-				}
 			}
 		}
 

@@ -681,7 +681,8 @@ func TestOwnersResolvedOverOneNodeSet(t *testing.T) {
 	// inherits `rib to disable`, so peer-a's owner stays unset and zero sessions restart.
 	scriptPeerAddr := netip.MustParseAddr("192.0.2.20")
 	require.NoError(t, r.AddDynamicPeerWithGrant(scriptPeerAddr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65003"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65003"}},
 	}, scriptName, nil))
 	assert.False(t, peerA.settingsSnapshot().DisseminationOwner.IsSet(), "script-created peer with rib to disable must not flip running peers' owner")
 	require.NoError(t, r.RemovePeer(scriptPeerAddr))
@@ -692,7 +693,8 @@ func TestOwnersResolvedOverOneNodeSet(t *testing.T) {
 	// flips peer-a back to unset.
 	opPeerAddr := netip.MustParseAddr("192.0.2.21")
 	require.NoError(t, r.AddDynamicPeer(opPeerAddr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65004"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65004"}},
 	}))
 	assert.Equal(t, providerName, peerA.settingsSnapshot().DisseminationOwner.Name(), "operator-created source peer must promote running peer-a to ordinary owner")
 	assert.False(t, peerB.settingsSnapshot().DisseminationOwner.IsSet(), "peer-b with rib from disable stays unowned")
@@ -805,7 +807,8 @@ func TestCreatedPeerCarriesCreatorRIBLines(t *testing.T) {
 	createdAddr := netip.MustParseAddr("192.0.2.9")
 	api := &reactorAPIAdapter{r: r}
 	require.NoError(t, api.AddDynamicPeerWithGrant(createdAddr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65009"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65009"}},
 	}, creatorEP, []string{grantedEP}))
 
 	ribCfg, origin, ok := api.CreatedPeerInheritedRIB(createdAddr)
@@ -828,7 +831,8 @@ func TestCreatedPeerCarriesCreatorRIBLines(t *testing.T) {
 	// Operator-created peer carries no inherited RIB lines.
 	opAddr := netip.MustParseAddr("192.0.2.12")
 	require.NoError(t, api.AddDynamicPeer(opAddr, map[string]any{
-		"session": map[string]any{"asn": map[string]any{"remote": "65012"}},
+		"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+		"session":    map[string]any{"asn": map[string]any{"remote": "65012"}},
 	}))
 	_, _, hasOpRIB := api.CreatedPeerInheritedRIB(opAddr)
 	assert.False(t, hasOpRIB, "operator-created peer must not inherit RIB disable lines")

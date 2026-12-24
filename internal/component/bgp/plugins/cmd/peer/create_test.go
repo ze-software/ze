@@ -98,25 +98,26 @@ func TestCreateBgpPeerReachesTheReactorFromTheCommandLine(t *testing.T) {
 
 // TestCreateBgpPeerTakesTheAddressAndTheASAlone holds the smallest command.
 //
-// GOAL: every keyword but `asn` is optional, so the shortest line an operator
-// can type creates a peer.
-// METHOD: dispatch the two-value form and read the tree.
+// GOAL: every keyword but `asn` and `local-address` is optional (AC-18), so the
+// shortest line an operator can type creates a peer (`TestCreatePeerNeedsLocalAddress`
+// verifies omitting `local-address` is refused).
+// METHOD: dispatch the smallest required form and read the tree.
 //
-// VALIDATES: the tree carries the remote AS and nothing the command did not
-// state, so the reactor's own defaults decide the rest.
-// PREVENTS: a keyword becoming required by accident, which would break the line
-// the ExaBGP bridge writes for the smallest `create neighbor`.
+// VALIDATES: the tree carries the remote AS and local address and nothing the
+// command did not state, so the reactor's own defaults decide the rest.
+// PREVENTS: an optional keyword becoming required by accident.
 func TestCreateBgpPeerTakesTheAddressAndTheASAlone(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002 local-address auto")
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
 	require.Len(t, reactor.appliedConfigs, 1)
 	tree := reactor.appliedConfigs[0]
 	assert.Equal(t, "65002", treeValue(t, tree, "session", "asn", "remote"))
+	assert.Equal(t, "auto", treeValue(t, tree, "connection", "local", "ip"))
 	assert.NotContains(t, tree, "timer", "a timer the command did not state is the reactor's default")
 	assert.NotContains(t, tree, "behavior")
 	assert.NotContains(t, tree, "attach")
@@ -185,14 +186,14 @@ func TestCreateBgpPeerNamesTheKeywordItRefuses(t *testing.T) {
 		args     []string
 		says     string
 	}{
-		{"a keyword the command does not take", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "md5", "secret"}, "md5"},
-		{"a keyword with no value", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "router-id"}, "router-id"},
-		{"no asn at all", "192.0.2.7", []string{"192.0.2.7"}, "asn"},
-		{"a family that is not registered", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "family", "ipv4/nonesuch"}, "nonesuch"},
-		{"a restart time the capability cannot carry", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "graceful-restart", "9000"}, "graceful-restart"},
-		{"AS 0 names no speaker", "192.0.2.7", []string{"192.0.2.7", "asn", "0"}, "asn"},
-		{"a peer name is not an address", "edge1", []string{"edge1", "asn", "65002"}, "edge1"},
-		{"the wildcard creates nothing", "*", []string{"*", "asn", "65002"}, "*"},
+		{"a keyword the command does not take", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "local-address", "auto", "md5", "secret"}, "md5"},
+		{"a keyword with no value", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "local-address", "auto", "router-id"}, "router-id"},
+		{"no asn at all", "192.0.2.7", []string{"192.0.2.7", "local-address", "auto"}, "asn"},
+		{"a family that is not registered", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "local-address", "auto", "family", "ipv4/nonesuch"}, "nonesuch"},
+		{"a restart time the capability cannot carry", "192.0.2.7", []string{"192.0.2.7", "asn", "65002", "local-address", "auto", "graceful-restart", "9000"}, "graceful-restart"},
+		{"AS 0 names no speaker", "192.0.2.7", []string{"192.0.2.7", "asn", "0", "local-address", "auto"}, "asn"},
+		{"a peer name is not an address", "edge1", []string{"edge1", "asn", "65002", "local-address", "auto"}, "edge1"},
+		{"the wildcard creates nothing", "*", []string{"*", "asn", "65002", "local-address", "auto"}, "*"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,7 +226,7 @@ func TestCreateBgpPeerDispatchNamesTheFaultNotTheSelector(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002 router-id")
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002 local-address auto router-id")
 	require.Error(t, err)
 	const want = "router-id requires a value: it is the last word, so nothing follows it to read as its value;" +
 		" write the value right after the keyword, as in 'router-id <router-id>'"
@@ -266,4 +267,102 @@ func TestCreateBgpPeerKeywordsAreDeclaredInYANG(t *testing.T) {
 		declared = append(declared, node.ArgDefs[i].Name())
 	}
 	assert.ElementsMatch(t, append(peerCreateKeywordNames(), "selector"), declared)
+}
+
+// TestCreatePeerNeedsLocalAddress verifies AC-18 and AC-29 on `create bgp peer`:
+// local-address is required (accepting an IP address or "auto"), nothing is
+// invented when omitted, and unspecified addresses (0.0.0.0, ::, ::0,
+// ::ffff:0:0) are refused when accept is false and accepted when accept is true
+// or omitted (default true).
+//
+// VALIDATES: parsePeerCreateSpec, setLocalAddress, and handleBgpPeerCreate.
+// PREVENTS: creating a dynamic peer without stating its local source address,
+// inventing "auto" implicitly, or accepting unspecified addresses with accept false.
+func TestCreatePeerNeedsLocalAddress(t *testing.T) {
+	t.Run("missing_local_address_refused_via_handler", func(t *testing.T) {
+		reactor := &mockReactor{}
+		ctx := newTestContext(reactor)
+		ctx.Peer = "192.0.2.7"
+
+		resp, err := handleBgpPeerCreate(ctx, commandtest.Args("192.0.2.7", "asn", "65002"))
+		require.Error(t, err)
+		require.NotNil(t, resp)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "local-address")
+		assert.Contains(t, resp.Error, "ip | auto")
+		assert.Empty(t, reactor.appliedConfigs, "refused command creates no peer")
+	})
+
+	t.Run("missing_local_address_refused_via_dispatcher", func(t *testing.T) {
+		reactor := &mockReactor{}
+		ctx := newDispatchContext(reactor)
+
+		_, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "local-address")
+		assert.Empty(t, reactor.appliedConfigs, "refused command creates no peer")
+	})
+
+	t.Run("auto_accepted", func(t *testing.T) {
+		reactor := &mockReactor{}
+		ctx := newDispatchContext(reactor)
+
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002 local-address auto")
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusDone, resp.Status)
+		require.Len(t, reactor.appliedConfigs, 1)
+		assert.Equal(t, "auto", treeValue(t, reactor.appliedConfigs[0], "connection", "local", "ip"))
+	})
+
+	t.Run("explicit_ip_accepted", func(t *testing.T) {
+		reactor := &mockReactor{}
+		ctx := newDispatchContext(reactor)
+
+		resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "create bgp peer 192.0.2.7 asn 65002 local-address 192.0.2.1")
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusDone, resp.Status)
+		require.Len(t, reactor.appliedConfigs, 1)
+		assert.Equal(t, "192.0.2.1", treeValue(t, reactor.appliedConfigs[0], "connection", "local", "ip"))
+	})
+
+	t.Run("invalid_local_address_refused", func(t *testing.T) {
+		reactor := &mockReactor{}
+		ctx := newTestContext(reactor)
+		ctx.Peer = "192.0.2.7"
+
+		resp, err := handleBgpPeerCreate(ctx, commandtest.Args("192.0.2.7", "asn", "65002", "local-address", "not-an-ip"))
+		require.Error(t, err)
+		assert.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "auto")
+		assert.Empty(t, reactor.appliedConfigs)
+	})
+
+	for _, addr := range []string{"0.0.0.0", "::", "::0", "::ffff:0:0"} {
+		t.Run("unspecified_"+addr+"_accept_false_refused", func(t *testing.T) {
+			reactor := &mockReactor{}
+			ctx := newTestContext(reactor)
+			ctx.Peer = "192.0.2.7"
+
+			resp, err := handleBgpPeerCreate(ctx, commandtest.Args("192.0.2.7", "asn", "65002", "local-address", addr, "accept", "false"))
+			require.Error(t, err)
+			require.NotNil(t, resp)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Contains(t, resp.Error, addr)
+			assert.Contains(t, resp.Error, "it means any address, and the word for that is auto")
+			assert.Contains(t, resp.Error, "local-address auto")
+			assert.Empty(t, reactor.appliedConfigs)
+		})
+
+		t.Run("unspecified_"+addr+"_accept_true_accepted", func(t *testing.T) {
+			reactor := &mockReactor{}
+			ctx := newTestContext(reactor)
+			ctx.Peer = "192.0.2.7"
+
+			resp, err := handleBgpPeerCreate(ctx, commandtest.Args("192.0.2.7", "asn", "65002", "local-address", addr, "accept", "true"))
+			require.NoError(t, err)
+			assert.Equal(t, plugin.StatusDone, resp.Status)
+			require.Len(t, reactor.appliedConfigs, 1)
+			assert.Equal(t, addr, treeValue(t, reactor.appliedConfigs[0], "connection", "local", "ip"))
+		})
+	}
 }

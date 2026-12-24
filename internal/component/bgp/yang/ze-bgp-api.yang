@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-24 {
+        description "Require local-address in peer-session-settings and accept an IP address or 'auto'.";
+    }
+
     revision 2026-12-21 {
         description "Share the notification fields and limits with the peer commands.
                      Teardown requires cease-subcode and accepts a shutdown message.";
@@ -591,10 +595,13 @@ session uses the router's own AS. AS 0 is refused.";
             ze:help "Local AS for this session, overriding the router's, in any notation RFC 5396 names";
         }
         leaf local-address {
-            type zt:ip-address;
-            description "The value is an IPv4 or IPv6 address of this router. Ze binds the TCP
-session to it. Absent, the kernel picks the source address.";
-            ze:help "Local address to bind the session to";
+            type zt:source-address-value;
+            mandatory true;
+            ze:keyword-only;
+            description "The value is an IPv4 or IPv6 address of this router, or 'auto' to let the
+operating system choose. Ze binds the TCP session to it. An unspecified address
+(0.0.0.0, ::, ::0, ::ffff:0:0) is refused when 'accept' is false.";
+            ze:help "Local address to bind the session to (IP address or 'auto')";
         }
         leaf router-id {
             type zt:ipv4-address;
@@ -635,7 +642,7 @@ the graceful restart capability of its OPEN. Absent, the session advertises none
     }
 
     rpc peer-create {
-        description "The address and the ASN are required, and every other input is optional.
+        description "The address, 'asn' and 'local-address' are required, and every other input is optional.
 'local-as' overrides the local ASN and 'router-id' overrides the router ID.
 'receive-hold-time' is the hold time RFC 4271 defines. 'send-hold-time' is the
 send hold timer RFC 9687 defines, where 0 selects the automatic value. 'connect'

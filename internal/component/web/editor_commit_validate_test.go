@@ -61,23 +61,21 @@ func validatingEditorFactory() contract.EditorFactory {
 // summarizer every config the peer validator accepted. The policy seam stays
 // unset: ValidateBGPPeersWithPolicy then runs the peer validator alone.
 //
-// Every seam is restored to nil, which is its starting value in this test
-// binary: it does not link internal/component/bgp/config, so nothing else
-// fills them.
+// Every seam is restored to its prior registration via infra.SaveBGPHooks() so
+// tests in the same binary that register internal/component/bgp/config keep
+// those production hooks.
 func installPeerValidator(t *testing.T, validate infra.BGPPeerValidator) {
 	t.Helper()
+	restore := infra.SaveBGPHooks()
 	infra.SetBGPTreeResolver(func(*config.Tree) (map[string]any, error) {
 		return map[string]any{}, nil
 	})
 	infra.SetBGPPeerValidator(validate)
+	infra.SetBGPPolicyValidator(nil)
 	infra.SetBGPPeerSummarizer(func(*config.Tree) (infra.BGPPeerSummaries, error) {
 		return infra.BGPPeerSummaries{}, nil
 	})
-	t.Cleanup(func() {
-		infra.SetBGPTreeResolver(nil)
-		infra.SetBGPPeerValidator(nil)
-		infra.SetBGPPeerSummarizer(nil)
-	})
+	t.Cleanup(restore)
 }
 
 // refuseUnlessRouterID installs a peer validator that accepts exactly one

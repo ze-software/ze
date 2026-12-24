@@ -13,6 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // ValidatePeerGlobalNextHop refuses a peer config value that would occupy the
@@ -43,14 +45,16 @@ func ValidatePeerGlobalNextHop(peer, leaf string, addr netip.Addr) error {
 const configKeyLocal = "local"
 
 // applyLocalAddress parses `connection > local > ip`, which is required and takes
-// either an address or "auto".
+// either an address or "auto". Unspecified addresses (0.0.0.0, ::, ::0,
+// ::ffff:0:0) are refused when `accept` is false and accepted as wildcard
+// listeners when `accept` is true.
 //
 // This is a TCP endpoint, which can be IPv6 link-local (RFC 2545 Section 4).
 // Keep its zone for the socket. Next-hop self selects the connected endpoint,
 // and the route's final next-hop form and negotiated capabilities decide whether
 // that address can be advertised (resolveNextHop, peer.go; egressNextHopWithheld,
 // forward_next_hop.go).
-func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) error {
+func applyLocalAddress(ps *PeerSettings, name, groupName string, connMap map[string]any) error {
 	var localAddrStr string
 	if connMap != nil {
 		if connLocalMap, ok := mapMap(connMap, configKeyLocal); ok {
@@ -71,8 +75,41 @@ func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) er
 	if err != nil {
 		return peerRefusalf(name, "invalid local ip: %w", err)
 	}
-	ps.LocalAddress = la.Unmap()
+	unmapped := la.Unmap()
+	if unmapped.IsUnspecified() && !ps.Connection.Accept {
+		return unspecifiedLocalIPRefusal(name, groupName, localAddrStr, !ps.Address.IsValid())
+	}
+	ps.LocalAddress = unmapped
 	return nil
+}
+
+// unspecifiedLocalIPRefusal returns the AC-28/AC-29 refusal for an unspecified
+// local ip (0.0.0.0, ::, ::0, ::ffff:0:0) when the peer does not accept inbound
+// connections.
+func unspecifiedLocalIPRefusal(name, groupName, localAddrStr string, isDynamic bool) *infra.BGPPeerRefusal {
+	return &infra.BGPPeerRefusal{
+		Peer: name,
+		Reason: opererr.New(
+			"local ip "+localAddrStr+" is not an address Ze can send from",
+			"it means any address, and the word for that is auto",
+			unspecifiedLocalIPFix(name, groupName, isDynamic),
+		),
+		Setting: []string{"connection", configKeyLocal, "ip"},
+	}
+}
+
+func unspecifiedLocalIPFix(name, groupName string, isDynamic bool) string {
+	target := "set bgp peer " + configtext.QuoteCommandWord(name)
+	if groupName != "" {
+		target = "set bgp group " + configtext.QuoteCommandWord(groupName)
+		if !isDynamic {
+			target += " peer " + configtext.QuoteCommandWord(name)
+		}
+	}
+	if name == "" && groupName == "" {
+		target = "set bgp peer <peer>"
+	}
+	return target + " connection local ip auto, or give an address of this router"
 }
 
 // applyLinkLocal parses `session > link-local`, the address ze appends AFTER the

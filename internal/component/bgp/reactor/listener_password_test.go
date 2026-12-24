@@ -491,7 +491,8 @@ func TestCreatedPeerLeavesAReplacedAddressAlone(t *testing.T) {
 	key := netip.AddrPortFrom(address, DefaultBGPPort)
 	create := func() error {
 		return r.AddDynamicPeer(address, map[string]any{
-			"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
+			"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+			"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
 		})
 	}
 	require.True(t, r.beginPeerReplacement(key))

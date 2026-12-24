@@ -118,6 +118,23 @@ var (
 // gated BGP config package's init().
 func SetBGPTreeResolver(fn BGPTreeResolver) { bgpTreeResolver = fn }
 
+// SaveBGPHooks snapshots the registered BGP validation/resolution seams and
+// returns a function that restores them. Tests that temporarily override
+// those seams must defer or register the returned restore function so later
+// tests in the same binary keep the production registrations.
+func SaveBGPHooks() func() {
+	prevResolver := bgpTreeResolver
+	prevPeerValidator := bgpPeerValidator
+	prevPolicyValidator := bgpPolicyValidator
+	prevSummarizer := bgpPeerSummarizer
+	return func() {
+		bgpTreeResolver = prevResolver
+		bgpPeerValidator = prevPeerValidator
+		bgpPolicyValidator = prevPolicyValidator
+		bgpPeerSummarizer = prevSummarizer
+	}
+}
+
 // SetBGPPeerValidator registers the engine's peer validator. Called from the
 // gated BGP config package's init().
 func SetBGPPeerValidator(fn BGPPeerValidator) { bgpPeerValidator = fn }

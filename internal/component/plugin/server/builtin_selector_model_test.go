@@ -29,7 +29,7 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 	// its other mandatory arguments. The registry, not this table, drives the walk.
 	type example struct{ path, anchor, tail string }
 	examples := map[string]example{
-		"peer-create":          {"create bgp peer", "", "asn 65001"},
+		"peer-create":          {"create bgp peer", "", "asn 65001 local-address auto"},
 		"peer-delete":          {"delete bgp peer", "", ""},
 		"rib-clear-advertised": {"clear bgp rib advertised", "", ""},
 		"rib-clear-in":         {"clear bgp rib in", "", ""},

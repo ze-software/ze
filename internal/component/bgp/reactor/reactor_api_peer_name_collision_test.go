@@ -57,7 +57,8 @@ func TestRecordCreatedPeerRefusesOperatorNameCollision(t *testing.T) {
 		})
 
 		err := api.AddDynamicPeer(createdAddr, map[string]any{
-			"session": map[string]any{"asn": map[string]any{"remote": "65003"}},
+			"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+			"session":    map[string]any{"asn": map[string]any{"remote": "65003"}},
 		})
 		require.Error(t, err, "colliding derived name must be refused")
 
@@ -149,7 +150,8 @@ func TestRecordCreatedPeerRefusesOperatorNameCollision(t *testing.T) {
 
 		otherAddr := netip.MustParseAddr("192.0.2.8")
 		require.NoError(t, api.AddDynamicPeer(otherAddr, map[string]any{
-			"session": map[string]any{"asn": map[string]any{"remote": "65004"}},
+			"connection": map[string]any{"local": map[string]any{"ip": "auto"}},
+			"session":    map[string]any{"asn": map[string]any{"remote": "65004"}},
 		}))
 
 		peers := runningPeerList(t, api)

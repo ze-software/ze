@@ -87,6 +87,9 @@ func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.Val
 
 	spec, err := parsePeerCreateSpec(selector, args)
 	if err != nil {
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return plugin.OperatorErrorResponse(refusal), refusal
+		}
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
 
@@ -206,10 +209,36 @@ func parsePeerCreateSpec(selector string, args []string) (*peerCreateSpec, error
 		}
 	}
 
-	if remoteASOf(spec.tree) == "" {
+	remoteAS := remoteASOf(spec.tree)
+	if remoteAS == "" {
 		return nil, fmt.Errorf("%q: %w", "asn", errCreateValue)
 	}
+	localAddr := localAddressOf(spec.tree)
+	if localAddr == "" {
+		return nil, opererr.New(
+			"create bgp peer: local-address is required",
+			"Ze opens this connection, so the command states the local address it sends from",
+			"create bgp peer "+selector+" asn "+remoteAS+" local-address <ip | auto>",
+		)
+	}
+	if localAddr != "auto" {
+		if accept, _ := treeReach(spec.tree, "connection", "local")[fieldAccept].(string); accept == "false" {
+			if addr, parseErr := netip.ParseAddr(localAddr); parseErr == nil && addr.Unmap().IsUnspecified() {
+				return nil, opererr.New(
+					"local ip "+localAddr+" is not an address Ze can send from",
+					"it means any address, and the word for that is auto",
+					"create bgp peer "+selector+" asn "+remoteAS+" local-address auto, or give an address of this router",
+				)
+			}
+		}
+	}
 	return spec, nil
+}
+
+// localAddressOf returns the configured local-address leaf from tree, or "".
+func localAddressOf(tree map[string]any) string {
+	val, _ := treeReach(tree, "connection", "local")["ip"].(string)
+	return val
 }
 
 // remoteASOf reads back the remote AS the tree states, written in the notation
@@ -294,8 +323,12 @@ func setASN(tree map[string]any, leaf, value string) error {
 }
 
 func setLocalAddress(tree map[string]any, value string) error {
+	if value == "auto" {
+		treeReach(tree, "connection", "local")["ip"] = value
+		return nil
+	}
 	if _, err := netip.ParseAddr(value); err != nil {
-		return fmt.Errorf("not an address: %q", value)
+		return fmt.Errorf("expected an IP address or \"auto\", got %q", value)
 	}
 	treeReach(tree, "connection", "local")["ip"] = value
 	return nil

@@ -271,8 +271,11 @@ func recordGTSMJoin(t *testing.T, r *Reactor, addr netip.Addr) *[]gtsmJoin {
 // gtsmCreatedPeerTree is what a command that creates a GTSM peer states.
 func gtsmCreatedPeerTree() map[string]any {
 	return map[string]any{
-		"connection": map[string]any{"ttl": map[string]any{"max": "1"}},
-		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{
+			"local": map[string]any{"ip": "auto"},
+			"ttl":   map[string]any{"max": "1"},
+		},
+		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}
 }
 

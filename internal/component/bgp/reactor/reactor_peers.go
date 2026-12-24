@@ -154,6 +154,11 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 			settings.LocalAddress = local
 		}
 
+		// Refuse unspecified local addresses when the peer does not listen.
+		if settings.LocalAddress.IsUnspecified() && !settings.Connection.Accept {
+			return unspecifiedLocalIPRefusal(settings.Name, settings.GroupName, settings.LocalAddress.String(), settings.IsDynamic)
+		}
+
 		// Check self-referential (Address == LocalAddress)
 		// Allow for loopback (127.0.0.0/8 or ::1) to support testing with next-hop self
 		isLoopback := settings.Address.IsLoopback() && settings.LocalAddress.IsLoopback()
@@ -571,12 +576,9 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 // refused naming the leaf (createdPeerSettings): a bgp section with no session
 // requires neither globally.
 //
-// The two leaves parsePeerFromTree REQUIRES are filled in here when the caller
-// left them out: the remote address is the one the caller named, and the local
-// address defaults to "auto". Both sit under `connection`, which is where the
-// parser reads them. They were written at the TOP of the tree until 2026-09-06,
-// where nothing reads them, so every call failed with "missing required
-// connection > remote > ip" (ai/rules/principles.md).
+// The remote address leaf parsePeerFromTree requires is filled in here from
+// addr under `connection > remote > ip`. The caller MUST supply
+// `connection > local > ip` (an address or "auto"); nothing is invented here.
 func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 	return r.AddDynamicPeerWithGrant(addr, tree, "", nil)
 }
@@ -608,11 +610,6 @@ func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, 
 
 	conn := treeContainer(tree, "connection")
 	treeContainer(conn, "remote")["ip"] = addr.String()
-
-	local := treeContainer(conn, "local")
-	if _, hasIP := local["ip"]; !hasIP {
-		local["ip"] = valAuto
-	}
 
 	settings, err := r.createdPeerSettings(addr, tree)
 	if err != nil {

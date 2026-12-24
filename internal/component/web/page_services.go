@@ -451,7 +451,7 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 				Label:       "OAuth Source Address",
 				Type:        wbFormTextType,
 				Value:       getConfigValue(tree, "environment/mcp/oauth/source-address"),
-				Description: "Outbound source address for OAuth requests: <ip | auto | listener> (required when authorization-server is set unless source-listener is set)",
+				Description: "Outbound source address for OAuth requests: IP address, auto, or listener (required when authorization-server is set unless source-listener is set)",
 			},
 			{
 				Name:        "oauth-source-listener",

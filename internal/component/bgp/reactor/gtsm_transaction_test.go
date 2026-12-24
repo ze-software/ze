@@ -262,8 +262,11 @@ func TestGTSMFollowsCreatedPeers(t *testing.T) {
 	want := []gtsm.Peer{gtsmMember("192.0.2.7")}
 
 	require.NoError(t, api.AddDynamicPeer(addr, map[string]any{
-		"connection": map[string]any{"ttl": map[string]any{"max": "1"}},
-		"session":    map[string]any{"asn": map[string]any{"remote": "65002"}},
+		"connection": map[string]any{
+			"local": map[string]any{"ip": "auto"},
+			"ttl":   map[string]any{"max": "1"},
+		},
+		"session": map[string]any{"asn": map[string]any{"remote": "65002"}},
 	}))
 	require.Equal(t, want, *published, "the created peer has no kernel state")
 

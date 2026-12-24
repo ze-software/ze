@@ -42,7 +42,7 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 		ctx.Peer = "192.0.2.9"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
-			"192.0.2.9", "asn", "65002", "endpoint", "script-a,script-b,script-a",
+			"192.0.2.9", "asn", "65002", "local-address", "auto", "endpoint", "script-a,script-b,script-a",
 		))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
@@ -69,7 +69,7 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 		ctx.Peer = "192.0.2.10"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
-			"192.0.2.10", "asn", "65002", "endpoint", "ep-one", "endpoint", "ep-two",
+			"192.0.2.10", "asn", "65002", "local-address", "auto", "endpoint", "ep-one", "endpoint", "ep-two",
 		))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
@@ -90,7 +90,7 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 		ctx.Peer = "192.0.2.11"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
-			"192.0.2.11", "asn", "65002", "endpoint", "script-b",
+			"192.0.2.11", "asn", "65002", "local-address", "auto", "endpoint", "script-b",
 		))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
@@ -121,7 +121,7 @@ func TestPeerCreateEndpointGrantAndValidation(t *testing.T) {
 		ctx.Peer = "192.0.2.12"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
-			"192.0.2.12", "asn", "65002", "endpoint", "script-a,ghost-script",
+			"192.0.2.12", "asn", "65002", "local-address", "auto", "endpoint", "script-a,ghost-script",
 		))
 		require.Error(t, err)
 		var oe *opererr.Error
@@ -142,7 +142,7 @@ func TestPeerCreateEndpointGrantAndValidation(t *testing.T) {
 		ctx.Peer = "192.0.2.13"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
-			"192.0.2.13", "asn", "65002", "endpoint", "script-a,",
+			"192.0.2.13", "asn", "65002", "local-address", "auto", "endpoint", "script-a,",
 		))
 		require.Error(t, err)
 		require.NotNil(t, resp)
