@@ -207,7 +207,8 @@ while named-table static routes live inside top-level
 placed under top-level `static { table <name> }` is refused with an operator
 error pointing to `routing { table <name> { static { ... } } }`. The table name to
 table ID mapping lives in the `routingtable` plugin, not inside static, because
-policy routing, routing rules, and a later VRF feature share the same registry.
+policy routing and routing rules share the same registry. The tables of network
+instances are not in it: each has the number that `network instance` gives it.
 
 <!-- source: internal/plugins/routingtable/registry.go -- table name to ID registry -->
 <!-- source: internal/plugins/routingtable/reference.go -- ze:reference "routing-table" source -->

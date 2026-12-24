@@ -96,8 +96,11 @@ refuses any other name. The `ingress` and `egress` leaves are references
 (`ze:reference "configured-interface"`), so the whole-tree reference check
 (`Validator.ValidateReferences`) judges them at `ze config validate`, at boot
 and at every commit, whatever order the entries are written in. A declared name
-is an entry of any interface kind, the peer end of a veth, or a VLAN unit
-written `<interface>.<vlan-id>`. The check reads the config and compiled schema,
+is an entry of any interface kind, the peer end of a veth, a port of a
+cross-connect (whose entry is no interface), or a VLAN unit written
+`<interface>.<vlan-id>`. Each kind registers its further names in
+`internal/core/iface/ifacekind`, for the readers outside the interface component
+too (`Names`, `Register`, `Devices` in `names.go`). The check reads the config and compiled schema,
 never the kernel, so a mistyped target, and a target the same commit deletes, are refused
 with the set command that declares them, while a declared target whose
 selector has no device still defers as above. Supported interface kinds come
@@ -403,6 +406,10 @@ The cache is keyed by the logical name and the cached ifindex is a hint. Any
 `created`, `up` or `down` event for the device drops the entry. RTM_DELLINK
 arrives as `down`, so invalidate-on-down covers deletion. There is no deleted
 topic to subscribe to.
+
+A rename (`ip link set eth0 name lan0`) keeps the ifindex, and its event has the
+new name alone. So an event also drops each entry that has its ifindex under
+another name. A `mac/match` name then resolves to `lan0`.
 
 Invalidation happens inside `onLinkEvent` itself, not over a subscriber
 channel, so it is never subject to the discard below.

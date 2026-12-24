@@ -711,6 +711,12 @@ sends them after ready ("Plugin problems").
 <!-- test: internal/component/plugin/server/startup_route_view_test.go TestConfigureFailsWhenNestedReplyCannotEncode -->
 <!-- test: internal/component/plugin/ipc/configure_serving_test.go TestConfigureServingRetainsNextStage -->
 
+A reload starts a new plugin before its transaction. A plugin that declares config
+operations for a planned root gets the config from before the reload at Stage 2,
+and the new one through `config-verify` and its operations. Any other plugin gets
+the new config at Stage 2 (`docs/architecture/config/apply-ordering.md`).
+<!-- source: internal/component/plugin/server/reload_started.go -- startsOnRunning -->
+
 Stage 2 omits daemon-only config subtrees from every plugin's sections. For
 example, a plugin asking for `pki` or `*` receives named PKI entries without
 `pki/local-ca`. A request for `pki/local-ca` or one of its children yields no
@@ -762,7 +768,9 @@ the plugin's capabilities via whole-owner replacement
 (`CapabilityInjector.ReplacePluginCapabilities`), so a restarted generation
 replaces any kept declarations from its predecessor atomically without
 self-conflict and drops stale peer entries while still refusing conflicts with
-other plugins. A command answer has
+other plugins. Capability code 65 (four-octet AS number) is refused whatever its
+value, at Stage 3 and at a reload, because Ze writes it from the session's local
+AS. A command answer has
 one encoding on every connection, so a plugin READS the record answer form of
 `dispatch-command` and `dispatch-command-args`, and it WRITES that form for
 `execute-command`, without asking for either.
@@ -3122,6 +3130,13 @@ kind, and never compares `type`, which is the plugin's own label for the work.
 An operation payload that carries no `verb` is refused at planning and the
 transaction aborts, naming the plugin, the root and the operation id.
 
+`config-operation-decompose` carries both sides of the one root it asks about. A
+plugin cannot name further roots to plan from: `config-operations` has no key
+for them, and Stage 1 refuses an entry that carries one. A decomposer compiled
+into Ze can (`docs/architecture/config/apply-ordering.md`, "A decomposer that
+plans from further roots").
+<!-- source: pkg/plugin/rpc/types.go -- ConfigOperationDecl, ConfigOperationDecomposeInput -->
+
 None of the five has a default handler in the SDK, so a plugin that registered
 none answers "unknown method" to each. That is why a participant the planner
 produced no operation for is applied through `config-apply` rather than
@@ -3606,11 +3621,20 @@ the writer's `current-revision`.
 | `4` stale revision | The writer refused the requested revision. The RIB still owes reconciliation. |
 | `5` unchanged | A selected origin or received route retained identical eligible output at the requested revision. The writer sent no duplicate announcement, and no sent event follows. |
 | `6` held back | A standing direct route held the prefix slot, so the writer left the direct route in place until it is withdrawn (`rpc.SelectedHeldBack`). |
+| `7` refused | Ze cannot send this route to this peer. The writer withdrew the version the peer held, and `refusal` says why (`rpc.SelectedRefused`). |
 
-Outcomes `5` and `6` require a matching current revision. A refresh or an
+Outcomes `5`, `6` and `7` require a matching current revision. A refresh or an
 absence cannot complete as unchanged; an absence cannot complete as
-held back. Incomplete, unknown and mismatched receipts fail validation.
-<!-- source: pkg/plugin/rpc/selected.go -- SelectedRouteOutcome, SelectedHeldBack, SelectRoutesOutput.Validate -->
+held back or as refused. Incomplete, unknown and mismatched receipts fail
+validation.
+
+The numeric `refusal` of a result says why outcome `7` was given: `1` the route
+does not fit in a message to this peer, `2` it has no next hop this peer can use,
+`3` its UPDATE could not be built. Outcome `7` without a known cause, and a cause
+beside any other outcome, fail validation. The same route would be refused again,
+so the caller does not send it again until the route changes.
+<!-- source: pkg/plugin/rpc/selected.go -- SelectedRouteOutcome, SelectedHeldBack, SelectedRefused, SelectedRefusal, SelectRoutesOutput.Validate -->
+<!-- test: pkg/plugin/rpc/selected_refusal_test.go TestSelectedRefusalValidation -->
 
 The optional numeric `failure-cause` of `select-routes` and `select-refresh`
 says why an answer carries no receipt. `1` means no established session carries
@@ -4797,7 +4821,9 @@ installed.
 
 `route-metrics` returns one distance per requested address, in request order.
 Each distance distinguishes unresolved reachability from a resolved zero cost
-and reports whether a recursive BGP hop lacked AIGP. The revision is sampled
+and reports whether a recursive BGP hop lacked AIGP. `recursion-loop` is true
+when the next hop is unresolved because the routes that lead to it resolve each
+other or themselves (RFC 4271 Section 9.1.2.1). The revision is sampled
 before resolution, so a routing change during the batch invalidates the snapshot
 on the next poll. An empty address list requests the revision alone. Requests
 are limited to 4096 addresses; an invalid address rejects the whole batch. The
@@ -5046,11 +5072,22 @@ A plugin that needs the interface address inventory subscribes to
 `interface/address-replay-request` with no payload. An active interface
 monitor replays its current usable addresses through `addr-added`, using the
 same JSON fields as live changes: `name`, `unit`, `index`, `address`,
-`prefix-length`, `family`, and optional `origin`. Consumers MUST tolerate
+`prefix-length`, `family`, and optional `origin`.
+
+These two events speak for the default network instance only. An address of an
+interface in a named instance goes out as `interface/instance-addr-added` and
+`interface/instance-addr-removed`, live and in a replay alike, with the same
+fields and `table-id`, the kernel route table of the instance. A removal carries
+the table its addition carried. When an interface changes its instance, each
+address it keeps is removed under the old table and added under the new one. A
+consumer that needs the addresses of every instance subscribes to both pairs.
+Consumers MUST tolerate
 duplicate adds. A request does not load or start an interface backend, and
 there is no completion response when a provider is absent.
 <!-- source: internal/core/iface/events/register.go -- AddressReplayRequest -->
-<!-- source: internal/plugins/iface/netlink/monitor_linux.go -- addrEventPayload, run, handleAddrUpdate -->
+<!-- source: internal/core/iface/events/events.go -- AddrPayload, InstanceAddrPayload -->
+<!-- source: internal/plugins/iface/netlink/monitor_linux.go -- run, handleAddrUpdate -->
+<!-- source: internal/plugins/iface/netlink/monitor_instance_linux.go -- emitAddr, followLink -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- addrEventPayload, seedAddresses, replayAddresses -->
 
 ### Export filter definition change
@@ -5501,7 +5538,7 @@ transports and both directions, including final-judge and stale passes. A
 refusal uses the source route's withdraw outcome. It is not a filter transport
 failure subject to `on-error`. No request or response fields are added.
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runLibraryChain, runFinalJudges -->
-<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4 -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- runIngressPolicyChainMeta, runEgressPolicyChainASN4ForPeer -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- runStaleChain -->
 <!-- source: pkg/plugin/rpc/types.go -- FilterFieldRaw, FilterUpdateInput, FilterUpdateOutput -->
 
@@ -5986,10 +6023,11 @@ caller's complete set in the table registry under its authenticated name, and
 reconciles the merged set of every owner, the backend's verifier included. The
 answer names the kernel tables the caller contributes. An empty table map
 withdraws them all. When the backend refuses the set, the caller's previous set
-is registered and reconciled again and the request is refused with an operator
-error, so the kernel keeps what it held.
+stays registered and the request is refused with an operator error, so the
+kernel keeps what it held. Ze applies the previous set again only when the
+kernel can hold another one.
 <!-- source: internal/component/firewall/register_contribution.go -- tablesReplaceHandler -->
-<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, restoreContributedTables -->
+<!-- source: internal/component/firewall/contribution.go -- replaceContributedTables -->
 
 Contributed tables take the path configured tables take, so they coexist with
 them: a config commit registers only the operator's owners and leaves the

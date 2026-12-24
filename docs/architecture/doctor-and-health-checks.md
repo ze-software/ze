@@ -211,10 +211,14 @@ are released. An acknowledged error raise is sent once; the runtime finding
 continues to report the cause until the RIB restarts.
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_diagnostic.go -- advertiseDoctorDeclaration, advertiseDoctorCheck, reportAdvertiseIssue -->
 
-Alongside `bgp-rib-selected-output`, `bgp-rib` declares two warning-severity
-runtime checks in Stage 1 `sdk.Registration.DoctorChecks` and answers them from
-its `OnDoctorCheck` dispatcher (`doctorCheck`) in both internal and forked
-placements:
+Alongside `bgp-rib-selected-output`, `bgp-rib` declares six more runtime checks
+in Stage 1 `sdk.Registration.DoctorChecks` and answers them from its
+`OnDoctorCheck` dispatcher (`doctorCheck`) in both internal and forked
+placements: `bgp-rib-unresolved-next-hop`, `bgp-rib-unresolved-srv6-sid`,
+`bgp-rib-next-hop-metrics`, `bgp-rib-received-update-dropped`,
+`bgp-rib-runtime-health` and `bgp-rib-aggregate-suppressed`. Two of them work as
+follows:
+<!-- source: internal/component/bgp/plugins/rib/doctor_runtime.go -- ribDoctorDeclarations -->
 
 - `bgp-rib-unresolved-next-hop` (`doctor-bgp-next-hop-unresolvable`, warning):
   reads the bounded per-RIB `unresolvedNextHopTracker`
@@ -271,6 +275,7 @@ plugin's process:
 | `bgp-rib-next-hop-metrics` | `bgp-rib` | an active forked engine `route-metrics` lookup failure leaving affected next hops fail-closed until recovery (warning) | `doctor-bgp-next-hop-metrics` |
 | `bgp-rib-received-update-dropped` | `bgp-rib` | received UPDATEs dropped before storage, grouped by drop reason (warning) | `doctor-bgp-received-update-dropped` |
 | `bgp-rib-runtime-health` | `bgp-rib` | unstorable negotiated families, per-peer received NLRI split failures, unannounced FlowSpec or validation gates, best-change interner overflow, RFC 4271 Section 6.3 self-next-hop exclusions, and owed session-ready reports | `doctor-bgp-family-unstorable`, `doctor-bgp-nlri-unsplittable`, `doctor-bgp-rib-gate-unannounced`, `doctor-bgp-best-change-untracked`, `doctor-bgp-next-hop-self-excluded`, `doctor-bgp-session-ready-failed` |
+| `bgp-rib-aggregate-suppressed` | `bgp-rib` | each configured `bgp aggregate` whose contributing routes cannot form it, with the prefix and the reason (warning). A worker keeps the same warning active on the report bus until the aggregate is created or its rule is removed <!-- source: internal/component/bgp/plugins/rib/aggregate_report.go -- aggregateSuppressedDoctorCheck, runAggregateReports --> | `doctor-bgp-aggregate-suppressed` |
 | `bgp-adj-rib-in-runtime` | `bgp-adj-rib-in` | terminal validation-owner stop, per-peer RPKI validation timeouts within the last hour, unannounced FlowSpec or validation gates, failed peer-up replays, owed session-ready reports, and complex NLRI key-derivation failures | `doctor-bgp-adj-rib-in-stopped`, `doctor-bgp-validation-timeout`, `doctor-bgp-rib-gate-unannounced`, `doctor-bgp-peer-up-replay-incomplete`, `doctor-bgp-session-ready-failed`, `doctor-bgp-adj-rib-in-nlri-key-failed` |
 | `bgp-rr-replay` | `bgp-rr` | per-peer optional-replay warnings, replay and output debts, work errors, and validation queue failures | `doctor-bgp-rr-replay` |
 | `bgp-rr-runtime` | `bgp-rr` | unannounced gate queries, unclaimed peer-up replay role, and owed session-ready reports | `doctor-bgp-rib-gate-unannounced`, `doctor-bgp-replay-unclaimed`, `doctor-bgp-session-ready-failed` |
@@ -948,8 +953,9 @@ as it was. It also needs `CAP_SYS_ADMIN`, and a mount namespace in which
 `fib-kernel` also enrolls `srv6-encap` (`CONFIG_IPV6_SEG6_LWTUNNEL`),
 `srv6-forward-ttl` (`CONFIG_IPV6_SEG6_FORWARD_TTL`), and `srv6-forward-frag`
 (`CONFIG_IPV6_SEG6_FORWARD_FRAG`), all with `Degrades`.
-`SRv6InUse` activates them when `fib { kernel { } }` is configured with at least
-one BGP peer or peer group, because IBGP always accepts Prefix-SID attributes.
+`SRv6InUse` activates them when the config loads `fib-kernel` ("The predicate
+decides more than the refusal" below) and has at least one BGP peer or peer
+group, because IBGP always accepts Prefix-SID attributes.
 One shared behavioral probe (`kernelcap.SRv6Encap`, `kernelcap.SRv6ForwardTTL`,
 `kernelcap.SRv6ForwardFrag`) answers them inside `InThrowawayNetworkNamespace`.
 It remounts `/proc/sys` writable and sets `net.ipv4.ip_forward`,
@@ -1196,9 +1202,27 @@ listener check. An empty `vpn { ipsec { } }` block installs no Security
 Association, so it refuses no start, warns about no module and binds no IKE port.
 Over-reporting is the same defect in all three.
 
-`MPLSInUse` checks `fib { kernel { } }` BEFORE it looks at any labeled family. A
-VPP or P4 backend does its own MPLS, and the plugin that programs kernel labels
-is the one that carries the requirement.
+`MPLSInUse` and `SRv6InUse` ask whether the config loads `fib-kernel` BEFORE they
+look at anything else. A VPP or P4 backend does its own MPLS, and the plugin that
+programs kernel labels is the one that carries the requirement. The answer
+(`kernelFIBLoads`) is the one the engine gives:
+
+| Config | `fib-kernel` loads |
+|--------|--------------------|
+| `fib { kernel { } }`, or a bus endpoint that runs `fib-kernel` | yes |
+| No FIB writer chosen, a plugin that declares `NeedsDataPlane` (LDP, RSVP-TE and others), and `interface { backend }` is `kernel` or absent | yes |
+| The same with `backend vpp` | no, the engine loads `fib-vpp` |
+| Another FIB writer chosen, such as `fib { p4 { } }` | no |
+| A labeled BGP family, with no FIB writer and no such plugin | no, nothing writes routes |
+
+The second row comes from `registry.JudgeDataPlaneWriter`, the judgement boot and
+reload make (`docs/architecture/plugin/plugin-system.md`). So an `ldp { }` block
+with no `fib { }` block is refused on a kernel with no MPLS. The predicates read
+the config only: a plugin given with `--plugin` on the command line is not in
+their answer.
+<!-- source: internal/component/kernelcap/predicate.go -- kernelFIBLoads, pluginsThatWillRun -->
+<!-- source: internal/component/plugin/registry/dataplane_writer.go -- JudgeDataPlaneWriter -->
+<!-- test: internal/component/doctor/capability_test.go TestKernelPredicatesFollowTheLoadedFIBWriter -->
 
 ### A dead label space is repaired, not reported
 
@@ -2310,6 +2334,37 @@ raises once per run (an LDP or IS-IS Hello that cannot be sent) keeps a
 `RunRaises` record of the run, so a raise the daemon refused is raised again at
 a later failure, at most once per the plugin's warn window. BFD, OSPF, IS-IS
 and LDP report this way.
+
+The sysctl plugin raises an error event for a kernel tunable that it cannot put back
+(`doctor-sysctl-write-failed`), for two sources that want different values for one tunable
+(`doctor-sysctl-default-conflict`), and for an event payload that it cannot read
+(`doctor-internal-defect`, because only a plugin of Ze writes these payloads).
+<!-- source: internal/component/sysctl/problems.go -- warnWriteFailed, warnDefaultConflict, warnUndecodedEvent -->
+<!-- test: internal/component/sysctl/problems_test.go TestRefusedPutBackIsReported, TestDefaultConflictIsReported, TestUndecodedEventIsReported -->
+
+BFD raises `doctor-bfd-instance-loop` for the sessions of a named network instance: a warning
+while they cannot be opened on their VRF device, and an error event when BFD cannot follow that
+device. It raises an error event when a BFD port stays open to other programs
+(`doctor-bfd-port-shared`). LDP raises an error event when a session starts and the addresses of
+this router cannot be listed (`doctor-ldp-addresses-unread`).
+<!-- source: internal/component/bfd/problems.go -- raiseWaitingInstance, reportFailedLook, raiseInstanceEvent -->
+<!-- source: internal/component/bfd/transport/udp_port_share.go -- warnPortShared -->
+<!-- source: internal/plugins/ldp/problems.go -- reportAddressesUnread -->
+<!-- test: internal/component/bfd/problems_test.go TestInstanceProblemCodesAreDeclared -->
+<!-- test: internal/plugins/ldp/problems_test.go TestLDPUnreadAddressesAreReported -->
+
+The interface component and its backends raise error events for an IPv6 default route that
+they cannot write (`doctor-iface-default-route`), for a step of an undo that failed before the
+previous config was applied (`doctor-iface-undo-step`), for a read of the kernel's interface
+state that failed (`doctor-iface-netlink-read`), and for a VPP process that they cannot identify
+(`doctor-vpp-process-unidentified`). A `sysctl-profile` that does not exist is a warning until
+the config is corrected (`doctor-iface-sysctl-profile`).
+<!-- source: internal/component/iface/doctor_report.go -- reportDefaultRouteFailed, reportUndoStepFailed, reportUnknownProfiles -->
+<!-- source: internal/plugins/iface/netlink/monitor_report_linux.go -- raiseNetlinkRead -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- reportUnidentified -->
+<!-- test: internal/component/iface/doctor_report_test.go TestRefusedRouterRouteIsReported, TestUnknownSysctlProfileIsReportedUntilCorrected, TestFailedStepOfAnUndoIsReported -->
+<!-- test: internal/plugins/iface/netlink/netlink_read_linux_test.go TestEndedAddressWatchIsReported, TestUnreadInstanceOfAddressIsReported -->
+<!-- test: internal/plugins/iface/vpp/restored_test.go TestUnidentifiedProcessIsReported -->
 <!-- source: internal/component/plugin/issuequeue/queue.go -- Queue, Start, Stop, Outcome -->
 <!-- source: internal/component/plugin/issuequeue/raises.go -- RunRaises -->
 <!-- test: internal/component/plugin/issuequeue/queue_test.go TestQueueStopBoundsTheDrainAgainstAHungDaemon -->
