@@ -96,14 +96,48 @@ type StoreDetail interface {
 	InstanceStoreDetail(ctx context.Context, instance string) (StoreInstanceDetail, error)
 }
 
+// StorageSizeMiBMax is the largest cap in mebibytes the storage leaf of an
+// instance accepts, for the image store package.
+const StorageSizeMiBMax = storageSizeMiBMax
+
+// NoLargerCap is why the store proposes no larger cap for a writable layer.
+// Zero is NoLargerCapUnspecified: the store gave no reason.
+type NoLargerCap uint8
+
+const (
+	NoLargerCapUnspecified NoLargerCap = iota
+	// NoLargerCapMaximum: the largest cap the configuration accepts would
+	// still leave the layer at or above 90% of it.
+	NoLargerCapMaximum
+	// NoLargerCapNoSpace: the filesystem has too little free space above the
+	// store's reserve for a cap that takes the layer below 90%.
+	NoLargerCapNoSpace
+	// NoLargerCapNotConfigured: the configuration holds no such instance, so
+	// setting its storage would create a partial one.
+	NoLargerCapNotConfigured
+)
+
 // StorageUsageFinding reports one capped writable layer or persistent volume
 // whose kernel quota usage is at or above 90% of its hard limit. Volume is
 // empty for a container's writable layer.
+//
+// A writable layer's finding carries exactly one remedy, the field that is not
+// zero:
+//   - PendingCapMiB: the configured storage value, which already takes the
+//     layer below 90% and applies when the container restarts.
+//   - LargerCapMiB: the storage value to propose.
+//   - NoLargerCap: the reason there is no value to propose.
+//
+// A finding with none of them is a defect of the store, never "not possible".
+// A volume's finding carries none.
 type StorageUsageFinding struct {
-	Instance   string
-	Volume     string
-	UsedBytes  uint64
-	LimitBytes uint64
+	Instance      string
+	Volume        string
+	UsedBytes     uint64
+	LimitBytes    uint64
+	PendingCapMiB uint32
+	LargerCapMiB  uint32
+	NoLargerCap   NoLargerCap
 }
 
 // StoreUsageChecker is what the doctor check container-storage-usage asks of
@@ -112,7 +146,10 @@ type StorageUsageFinding struct {
 type StoreUsageChecker interface {
 	// CheckStorageUsage returns capped writable layers and volumes whose
 	// kernel quota usage is at or above 90% of their hard limit: a folder whose
-	// writes the kernel refuses can stay just below the limit. When project
+	// writes the kernel refuses can stay just below the limit. It answers at
+	// most one writable layer per container, with its remedy: the current
+	// generation's for a configured container, the fullest for any other. A
+	// generation record that cannot be read is an error. When project
 	// quota enforcement is inactive on the store's filesystem it returns nil,
 	// nil. It MUST change nothing, because doctor only reads. Safe for
 	// concurrent use.

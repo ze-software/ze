@@ -609,3 +609,245 @@ func TestCheckStorageUsageReportsFullFolders(t *testing.T) {
 		})
 	}
 }
+
+// usageFixture is a store whose instance app holds writable layers with the
+// quota usage a test names, one folder for each, over a fake engine state.
+type usageFixture struct {
+	store  *Store
+	engine *fakeEngine
+}
+
+// newUsageFixture builds the fixture: one layer of app for each of layers, in
+// the folder of usageDigest of its index, and instances as the configuration.
+func newUsageFixture(t *testing.T, instances []configuredInstance, layers ...projquota.Usage) usageFixture {
+	t.Helper()
+	store := openStore(t.TempDir(), nil)
+	store.config = &appliedConfigSnapshot{}
+	if err := store.config.apply(t.Context(), configSnapshot{instances: instances}); err != nil {
+		t.Fatal(err)
+	}
+	engine := newFakeEngine()
+	store.engine = engine.link()
+	fq := newFakeQuota(projquota.StateEnforced)
+	id := projectIDBase
+	for i, usage := range layers {
+		layer := filepath.Join(store.path, layersFolder, "app", digestFolder(mustParseTestDigest(t, usageDigest(i))))
+		if err := os.MkdirAll(layer, storeMode); err != nil {
+			t.Fatal(err)
+		}
+		fq.projects[layer] = id
+		fq.usage[id] = usage
+		id++
+	}
+	store.quota = fq.ops()
+	return usageFixture{store: store, engine: engine}
+}
+
+// usageDigest is the image digest of the layer at index i of a usageFixture.
+func usageDigest(i int) string {
+	return "sha256:" + strings.Repeat(string(rune('a'+i)), digestHexLength)
+}
+
+// record writes the generation record of app: the digest of its current layer,
+// and the previous one, empty for none.
+func (f usageFixture) record(t *testing.T, current, previous string) {
+	t.Helper()
+	if err := writeFullGeneration(t.Context(), f.engine, "app", generationRecord{
+		Reference: "docker.io/library/redis:latest",
+		Current:   current,
+		Previous:  previous,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCheckStorageUsageReportsOneLayerPerContainer proves which writable layer
+// CheckStorageUsage reports: the current generation's of a configured
+// container, and the fullest of one that is not configured. With no generation
+// record there is no current layer and no finding, and a record that cannot be
+// read is an error when a layer near its cap needs it.
+//
+// VALIDATES: each finding names a layer its fix acts on.
+// PREVENTS: a full previous layer that leads to the command that deletes the
+// healthy current one, and one finding for each layer of a removed container.
+//
+// Method: up to three layers of one container over fake quotas and a fake
+// engine state.
+func TestCheckStorageUsageReportsOneLayerPerContainer(t *testing.T) {
+	configured := []configuredInstance{{name: "app", storageMebibytes: 100}}
+	healthy := projquota.Usage{UsedBytes: 10 << 20, LimitBytes: 100 << 20}
+	near := projquota.Usage{UsedBytes: 92 << 20, LimitBytes: 100 << 20}
+	nearer := projquota.Usage{UsedBytes: 95 << 20, LimitBytes: 100 << 20}
+	full := projquota.Usage{UsedBytes: 100 << 20, LimitBytes: 100 << 20}
+	larger := func(usage projquota.Usage) []container.StorageUsageFinding {
+		return []container.StorageUsageFinding{{Instance: "app", UsedBytes: usage.UsedBytes, LimitBytes: usage.LimitBytes, LargerCapMiB: 200}}
+	}
+	orphan := func(usage projquota.Usage) []container.StorageUsageFinding {
+		return []container.StorageUsageFinding{{Instance: "app", UsedBytes: usage.UsedBytes, LimitBytes: usage.LimitBytes, NoLargerCap: container.NoLargerCapNotConfigured}}
+	}
+	for _, tc := range []struct {
+		name      string
+		instances []configuredInstance
+		layers    []projquota.Usage
+		current   string
+		previous  string
+		want      []container.StorageUsageFinding
+	}{
+		{name: "full previous beside a healthy current", instances: configured, layers: []projquota.Usage{full, healthy}, current: usageDigest(1), previous: usageDigest(0)},
+		{name: "the same after a rollback", instances: configured, layers: []projquota.Usage{full, healthy}, current: usageDigest(0), previous: usageDigest(1), want: larger(full)},
+		{name: "both near their caps", instances: configured, layers: []projquota.Usage{full, near}, current: usageDigest(1), previous: usageDigest(0), want: larger(near)},
+		{name: "no generation record", instances: configured, layers: []projquota.Usage{full}},
+		{name: "not configured, fullest first", layers: []projquota.Usage{full, near, healthy}, want: orphan(full)},
+		{name: "not configured, fullest last", layers: []projquota.Usage{near, nearer, full}, want: orphan(full)},
+		{name: "not configured, fullest by its share of the cap", layers: []projquota.Usage{{UsedBytes: 180 << 20, LimitBytes: 200 << 20}, near}, want: orphan(near)},
+		{name: "not configured, the same share of two caps", layers: []projquota.Usage{{UsedBytes: 90 << 20, LimitBytes: 100 << 20}, {UsedBytes: 180 << 20, LimitBytes: 200 << 20}}, want: orphan(projquota.Usage{UsedBytes: 180 << 20, LimitBytes: 200 << 20})},
+		{name: "not configured, limits whose products overflow", layers: []projquota.Usage{{UsedBytes: 1<<62 - 1, LimitBytes: 1 << 62}, {UsedBytes: 1 << 62, LimitBytes: 1 << 62}}, want: orphan(projquota.Usage{UsedBytes: 1 << 62, LimitBytes: 1 << 62})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newUsageFixture(t, tc.instances, tc.layers...)
+			f.store.space = func(string) (diskspace.Blocks, error) {
+				return diskspace.Blocks{Total: 1 << 30, Available: 1 << 30, Size: 1}, nil
+			}
+			if tc.current != "" {
+				f.record(t, tc.current, tc.previous)
+			}
+			got, err := f.store.CheckStorageUsage()
+			if err != nil {
+				t.Fatalf("CheckStorageUsage: %v", err)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("findings = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("unreadable record", func(t *testing.T) {
+		f := newUsageFixture(t, configured, near)
+		if err := f.engine.StatePut(t.Context(), generationKey("app"), []byte("not a record")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.store.CheckStorageUsage()
+		if err == nil {
+			t.Fatalf("findings = %+v with no error, want the unreadable record refused", got)
+		}
+		var refusal *opererr.Error
+		if !errors.As(err, &refusal) {
+			t.Fatalf("error %v is no operator error", err)
+		}
+		if !strings.Contains(refusal.Problem(), generationKey("app")) {
+			t.Errorf("problem %q does not name the key %s", refusal.Problem(), generationKey("app"))
+		}
+	})
+
+	t.Run("unreadable record of a healthy layer", func(t *testing.T) {
+		f := newUsageFixture(t, configured, healthy)
+		if err := f.engine.StatePut(t.Context(), generationKey("app"), []byte("not a record")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.store.CheckStorageUsage()
+		if err != nil {
+			t.Fatalf("CheckStorageUsage read a record no layer near its cap needs: %v", err)
+		}
+		if len(got) != 0 {
+			t.Errorf("findings = %+v, want none", got)
+		}
+	})
+}
+
+// TestCheckStorageUsageProposesALargerCap proves the remedy CheckStorageUsage
+// gives a writable layer near its cap: twice the configured cap, bounded by the
+// configuration's maximum and by the free space above the store's reserve, and
+// only when it takes the usage below 90%. Otherwise it names the reason. A
+// space that cannot be read never leads to a reason, because a reason leads to
+// the command that deletes the container's data. A configured cap the kernel
+// does not enforce yet, and that takes the usage below 90%, is the remedy
+// itself while the container is held, and there is no finding when it is not.
+//
+// VALIDATES: the larger cap comes first, and clearing only without one.
+// PREVENTS: a proposal that repeats the configured value, that the disk cannot
+// hold, or that leaves the warning in place.
+//
+// Method: one layer over fake quotas, a fake filesystem of 1 GiB, whose reserve
+// is 64 MiB, and a configuration of the test's own.
+func TestCheckStorageUsageProposesALargerCap(t *testing.T) {
+	const plenty = 1 << 30
+	const reserve = 64 << 20
+	unreadable := errors.New("input/output error")
+	for _, tc := range []struct {
+		name       string
+		used       uint64
+		limit      uint64
+		configured uint32
+		// unset is a configured container whose snapshot holds no storage.
+		unset    bool
+		held     bool
+		free     uint64
+		spaceErr error
+		// silent is no finding at all.
+		silent  bool
+		pending uint32
+		larger  uint32
+		reason  container.NoLargerCap
+	}{
+		{name: "twice the cap", used: 92 << 20, limit: 100 << 20, configured: 100, free: plenty, larger: 200},
+		{name: "twice a cap of 1 MiB", used: 1 << 20, limit: 1 << 20, configured: 1, free: plenty, larger: 2},
+		{name: "cap lowered under the data", used: 95 << 20, limit: 10 << 20, configured: 10, free: plenty, larger: 160},
+		{name: "cap lowered under the data, little free space", used: 95 << 20, limit: 10 << 20, configured: 10, free: reserve + 20<<20, larger: 115},
+		{name: "configured cap not applied yet, held", used: 92 << 20, limit: 100 << 20, configured: 200, held: true, free: plenty, pending: 200},
+		{name: "configured cap not applied yet, not held", used: 100 << 20, limit: 100 << 20, configured: 200, free: plenty, silent: true},
+		{name: "configured maximum not applied yet, held", used: 92 << 20, limit: 100 << 20, configured: 1048576, held: true, free: plenty, pending: 1048576},
+		{name: "configured maximum not applied yet, not held", used: 100 << 20, limit: 100 << 20, configured: 1048576, free: plenty, silent: true},
+		{name: "configured cap not applied yet, held, no free space", used: 92 << 20, limit: 100 << 20, configured: 200, held: true, free: reserve, pending: 200},
+		{name: "configured cap not applied yet, not held, no free space", used: 100 << 20, limit: 100 << 20, configured: 200, free: reserve, silent: true},
+		{name: "default cap not applied yet, held", used: 92 << 20, limit: 100 << 20, unset: true, held: true, free: plenty, pending: 256},
+		{name: "configured cap leaves exactly 90%, held", used: 90 << 20, limit: 95 << 20, configured: 100, held: true, free: plenty, larger: 200},
+		{name: "configured cap leaves exactly 90%, not held", used: 90 << 20, limit: 95 << 20, configured: 100, free: plenty, larger: 200},
+		{name: "configured cap leaves just below 90%, held", used: 90<<20 - 1, limit: 95 << 20, configured: 100, held: true, free: plenty, pending: 100},
+		{name: "configured cap leaves 90% and free space reaches only it", used: 92 << 20, limit: 95 << 20, configured: 100, held: true, free: reserve + 5<<20, reason: container.NoLargerCapNoSpace},
+		{name: "configured cap below the kernel limit", used: 92 << 20, limit: 100 << 20, configured: 50, held: true, free: plenty, larger: 200},
+		{name: "applied cap, held", used: 92 << 20, limit: 100 << 20, configured: 100, held: true, free: plenty, larger: 200},
+		{name: "twice the default cap", used: 240 << 20, limit: 256 << 20, unset: true, free: plenty, larger: 512},
+		{name: "maximum below twice the cap", used: 600000 << 20, limit: 600000 << 20, configured: 600000, spaceErr: unreadable, larger: 1048576},
+		{name: "cap at the maximum", used: 1048576 << 20, limit: 1048576 << 20, configured: 1048576, free: plenty, reason: container.NoLargerCapMaximum},
+		{name: "maximum still leaves 90%", used: 1000000 << 20, limit: 1000000 << 20, configured: 1000000, free: plenty, reason: container.NoLargerCapMaximum},
+		{name: "free space bounds the cap", used: 92 << 20, limit: 100 << 20, configured: 100, free: reserve + 50<<20, larger: 150},
+		{name: "free space rounds down to whole MiB", used: 92 << 20, limit: 100 << 20, configured: 100, free: reserve + 51<<20 - 1, larger: 150},
+		{name: "no free space above the reserve", used: 92 << 20, limit: 100 << 20, configured: 100, free: reserve, reason: container.NoLargerCapNoSpace},
+		{name: "free space below the reserve", used: 92 << 20, limit: 100 << 20, configured: 100, free: reserve - 1, reason: container.NoLargerCapNoSpace},
+		{name: "free space leaves exactly 90%", used: 99 << 20, limit: 100 << 20, configured: 100, free: reserve + 10<<20, reason: container.NoLargerCapNoSpace},
+		{name: "free space leaves just below 90%", used: 99 << 20, limit: 100 << 20, configured: 100, free: reserve + 11<<20, larger: 111},
+		{name: "container not configured", used: 92 << 20, limit: 100 << 20, free: plenty, reason: container.NoLargerCapNotConfigured},
+		{name: "free space unreadable", used: 92 << 20, limit: 100 << 20, configured: 100, spaceErr: unreadable, larger: 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var instances []configuredInstance
+			if tc.configured > 0 || tc.unset {
+				instances = []configuredInstance{{name: "app", storageMebibytes: tc.configured}}
+			}
+			f := newUsageFixture(t, instances, projquota.Usage{UsedBytes: tc.used, LimitBytes: tc.limit})
+			f.record(t, usageDigest(0), "")
+			f.store.space = func(string) (diskspace.Blocks, error) {
+				return diskspace.Blocks{Total: 1 << 30, Available: tc.free, Size: 1}, tc.spaceErr
+			}
+			if tc.held {
+				release := f.store.Hold("app", container.Ready{Digest: usageDigest(0)})
+				defer release()
+			}
+
+			got, err := f.store.CheckStorageUsage()
+			if err != nil {
+				t.Fatalf("CheckStorageUsage: %v", err)
+			}
+			want := []container.StorageUsageFinding{{
+				Instance: "app", UsedBytes: tc.used, LimitBytes: tc.limit,
+				PendingCapMiB: tc.pending, LargerCapMiB: tc.larger, NoLargerCap: tc.reason,
+			}}
+			if tc.silent {
+				want = nil
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("findings = %+v, want %+v", got, want)
+			}
+		})
+	}
+}

@@ -296,10 +296,14 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 		return sup.answerDoctorCheck(name)
 	}
 
+	// What a layer's message adds, after its usage, when no larger cap helps.
+	const noSpace = ": its cap cannot go high enough, because the data filesystem has too little free space" +
+		". Clearing the layer deletes everything the container has written there"
+
 	t.Run("layer and volume warnings", func(t *testing.T) {
 		store := usageCheckedStore{
 			findings: []StorageUsageFinding{
-				{Instance: "app", Volume: "", UsedBytes: 2097152, LimitBytes: 2097152},
+				{Instance: "app", Volume: "", UsedBytes: 2097152, LimitBytes: 2097152, NoLargerCap: NoLargerCapNoSpace},
 				{Instance: "app", Volume: "data", UsedBytes: 1048576, LimitBytes: 1048576},
 			},
 		}
@@ -310,7 +314,7 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("got %d findings, want 2: %+v", len(got), got)
 		}
-		wantLayerMsg := "container app writable layer reached its storage cap (2 of 2 MiB)"
+		wantLayerMsg := "container app writable layer reached its storage cap (2 of 2 MiB)" + noSpace
 		wantLayerFix := "ze clear container layer name app"
 		if got[0].Code != codeStorageFull || got[0].Severity != severityWarning || got[0].Message != wantLayerMsg || got[0].Fix != wantLayerFix {
 			t.Errorf("layer finding = %+v, want code=%s severity=%s message=%q fix=%q", got[0], codeStorageFull, severityWarning, wantLayerMsg, wantLayerFix)
@@ -331,8 +335,8 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 	}{
 		{
 			"layer nearly full in whole MiB",
-			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20},
-			"container app writable layer is nearly full (92 of 100 MiB)",
+			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20, NoLargerCap: NoLargerCapNoSpace},
+			"container app writable layer is nearly full (92 of 100 MiB)" + noSpace,
 		},
 		{
 			"volume 64 KiB below a 1 MiB cap",
@@ -341,13 +345,13 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 		},
 		{
 			"layer one byte below its cap",
-			StorageUsageFinding{Instance: "app", UsedBytes: 100<<20 - 1, LimitBytes: 100 << 20},
-			"container app writable layer is nearly full (99.9 of 100 MiB)",
+			StorageUsageFinding{Instance: "app", UsedBytes: 100<<20 - 1, LimitBytes: 100 << 20, NoLargerCap: NoLargerCapNoSpace},
+			"container app writable layer is nearly full (99.9 of 100 MiB)" + noSpace,
 		},
 		{
 			"layer at its cap",
-			StorageUsageFinding{Instance: "app", UsedBytes: 100 << 20, LimitBytes: 100 << 20},
-			"container app writable layer reached its storage cap (100 of 100 MiB)",
+			StorageUsageFinding{Instance: "app", UsedBytes: 100 << 20, LimitBytes: 100 << 20, NoLargerCap: NoLargerCapNoSpace},
+			"container app writable layer reached its storage cap (100 of 100 MiB)" + noSpace,
 		},
 		{
 			"volume above its cap",
@@ -370,6 +374,73 @@ func TestContainerStorageUsageDoctorCheck(t *testing.T) {
 			}
 		})
 	}
+
+	// A larger cap is proposed when the store has one, and a restart when the
+	// configuration already holds it. The command that deletes data comes only
+	// with the reason no larger cap helps.
+	for _, tc := range []struct {
+		name    string
+		finding StorageUsageFinding
+		message string
+		fix     string
+	}{
+		{
+			"nearly full layer gets a larger cap",
+			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20, LargerCapMiB: 200},
+			"container app writable layer is nearly full (92 of 100 MiB)",
+			"set container instance app storage 200",
+		},
+		{
+			"full layer gets a larger cap",
+			StorageUsageFinding{Instance: "app", UsedBytes: 2 << 20, LimitBytes: 2 << 20, LargerCapMiB: 4},
+			"container app writable layer reached its storage cap (2 of 2 MiB)",
+			"set container instance app storage 4",
+		},
+		{
+			"nearly full layer whose larger cap is configured",
+			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20, PendingCapMiB: 200},
+			"container app writable layer is nearly full (92 of 100 MiB)" +
+				": a cap of 200 MiB is configured and applies when the container restarts",
+			"ze request container restart name app",
+		},
+		{
+			"layer at the largest cap",
+			StorageUsageFinding{Instance: "app", UsedBytes: 1 << 40, LimitBytes: 1 << 40, NoLargerCap: NoLargerCapMaximum},
+			"container app writable layer reached its storage cap (1048576 of 1048576 MiB)" +
+				": its cap cannot go high enough, because the largest storage value is 1048576 MiB" +
+				". Clearing the layer deletes everything the container has written there",
+			"ze clear container layer name app",
+		},
+		{
+			"layer of a container that is not configured",
+			StorageUsageFinding{Instance: "app", UsedBytes: 92 << 20, LimitBytes: 100 << 20, NoLargerCap: NoLargerCapNotConfigured},
+			"container app writable layer is nearly full (92 of 100 MiB)" +
+				": its cap cannot be raised, because the configuration has no container app" +
+				". Clearing the layer deletes everything the container has written there",
+			"ze clear container layer name app",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := answer(usageCheckedStore{findings: []StorageUsageFinding{tc.finding}})
+			if err != nil {
+				t.Fatalf("answerDoctorCheck: %v", err)
+			}
+			want := []rpc.DoctorCheckDiagnostic{{Code: codeStorageFull, Severity: severityWarning, Message: tc.message, Fix: tc.fix}}
+			if !slices.Equal(got, want) {
+				t.Errorf("findings = %+v, want %+v", got, want)
+			}
+		})
+	}
+
+	t.Run("layer with neither a larger cap nor a reason", func(t *testing.T) {
+		got, err := answer(usageCheckedStore{findings: []StorageUsageFinding{{Instance: "app", UsedBytes: 2 << 20, LimitBytes: 2 << 20}}})
+		if err == nil {
+			t.Fatalf("got %+v with no error, want the Ze defect refused", got)
+		}
+		if !strings.Contains(err.Error(), "neither a larger cap nor the reason") {
+			t.Errorf("error %q does not name what the finding lacks", err)
+		}
+	})
 
 	t.Run("empty findings", func(t *testing.T) {
 		got, err := answer(usageCheckedStore{})

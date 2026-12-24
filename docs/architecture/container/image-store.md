@@ -702,7 +702,7 @@ storage-cap codes are registered on every platform alongside the store codes.
 | `doctor-container-kernel-quota-unknown` | Ze cannot determine whether the kernel was built with `CONFIG_QUOTA` | The same `container-quota` enrolment when `/proc/sys/fs` cannot be read (warning) |
 | `doctor-container-storage-quota-unavailable` | The data directory filesystem does not enforce ext4 project quotas | The post-config host check `container-storage-quota` (order `792`), from `checkStorageQuotaDir(storageQuotaDataDir(), storageQuotaProbe)` when `projquota.StateNotEnforced` or `StateNoFeature` is returned with an enabled container in config. Error naming `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 | `doctor-container-storage-quota-unknown` | Ze cannot determine whether the data directory enforces ext4 project quotas | The same `container-storage-quota` check when `dataDir` is empty (without probing `"."`), ancestor `os.Stat` fails, or `projquota.Probe` returns `StateUnknown` or `StateUnspecified` (warning naming `export ZE_DATA_DIR=<ext4-with-prjquota>`) |
-| `doctor-container-storage-full` | A container writable layer or persistent volume is at or above 90% of its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), the usage and the cap in MiB, and `ze clear container layer name <inst>` or `set container instance <inst> volume <vol> size <SIZE>` |
+| `doctor-container-storage-full` | A container writable layer or persistent volume is at or above 90% of its hard project-quota cap | The runtime check `container-storage-usage` (order `812`), from `StoreUsageChecker.CheckStorageUsage`, as a warning naming the instance (and volume), the usage and the cap in MiB, and the fix. For a layer: `set container instance <inst> storage <MiB>` with the value to set, `ze request container restart name <inst>` when a larger cap is configured but not applied, or `ze clear container layer name <inst>` when no larger cap helps. For a volume: `set container instance <inst> volume <vol> size <SIZE>` |
 | `doctor-container-registry-unreachable` | A fetch got no usable answer from the registry: it could not be reached, or its certificate was refused | Raised on the report bus at warning severity by `reportFetchOutcome` (`fetch.go`), cleared on code change, success, or image deletion (`delete.go`) |
 | `doctor-container-registry-auth-refused` | The registry refused the credentials or the access | Same report-bus lifecycle |
 | `doctor-container-image-not-found` | The registry holds no such image or tag | Same report-bus lifecycle |
@@ -726,18 +726,65 @@ cap the kernel enforces is still the whole configured size. The message is
 
 ```
 container app writable layer is nearly full (92 of 100 MiB)
-container app writable layer reached its storage cap (100 of 100 MiB)
+container app volume data reached its storage cap (64 of 64 MiB)
 ```
 
 The usage is rounded down to one decimal, so it never reads as the cap while it
 is below it. The check has a limit: one large write to a very small cap can be
 refused while the folder is below 90%, and that refusal gives no warning.
 
-<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, writeFlooredMiB, storeFinding -->
-<!-- source: internal/plugins/container/imagestore/quota.go -- storageNearCap, CheckStorageUsage -->
+For a writable layer the fix is a larger cap when one helps, because that keeps
+the container's data. `largerLayerCap` proposes twice the configured `storage`,
+and doubles again while the usage would still be at 90% or more. Two bounds
+apply: the largest `storage` value (`1048576` MiB), and the free space above the
+store's reserve (`readSpace`) added to the larger of the usage and the kernel's
+limit. The usage is the larger one when the cap was lowered under the data.
+Several layers near their
+caps are each judged against the same free space. When the free space cannot be
+read, that bound is left out: a cap larger than the disk does no harm, and a
+failed reading must not lead to the command that deletes data.
+
+A changed `storage` restarts a running container on the same writable folder, so
+what it has written stays. The kernel's limit changes only at a start. When it is
+near-full and the configured `storage` already takes the usage below 90%, the
+answer depends on whether the container is held (`Hold`: it is starting, running
+or stopping):
+
+| Container | Answer |
+|-----------|--------|
+| Held | The fix is `ze request container restart name <inst>`, and the message adds `a cap of 200 MiB is configured and applies when the container restarts` |
+| Not held | No finding. A stopped container writes nothing, and its next start applies the cap |
+
+`layerFindings` reports at most one writable layer for each container:
+
+| Container | Layer reported |
+|-----------|----------------|
+| Configured | Only the layer of the current image generation, read from the generation record. Nothing writes the retained previous layer, and neither fix reaches it |
+| Configured, with no generation record | None. No layer is current, `ClearLayer` clears nothing, and the next start writes the record |
+| Not configured | The layer that uses the largest part of its cap, because `clear container layer name` removes all of them |
+
+The record is read only for a layer near its cap. A record that cannot be read is
+an error of the check, never a missing finding.
+
+The fix is `ze clear container layer name <inst>` only when no larger cap helps.
+The message then gives the reason and what the command deletes:
+
+| Reason | What the message adds |
+|--------|-----------------------|
+| The largest `storage` value would still leave the layer at 90% or more, or is already set | `its cap cannot go high enough, because the largest storage value is 1048576 MiB` |
+| Too little free space above the reserve | `its cap cannot go high enough, because the data filesystem has too little free space` |
+| The configuration has no such container: setting its storage would create a partial one | `its cap cannot be raised, because the configuration has no container app` |
+
+Each ends with "Clearing the layer deletes everything the container has written
+there".
+
+<!-- source: internal/plugins/container/doctor_store.go -- storeDiagnosticCodes, registerStoreEventCodes, storeDoctorChecks, answerStoreUsable, answerStorageUsage, writeLayerRemedy, writeFlooredMiB, storeFinding -->
+<!-- source: internal/plugins/container/imagestore/quota.go -- storageNearCap, CheckStorageUsage, layerFindings, layerFuller, isCurrentLayer, largerLayerCap -->
+<!-- source: internal/plugins/container/config.go -- instanceConfigEqual -->
+<!-- test: internal/plugins/container/imagestore/quota_test.go TestCheckStorageUsageReportsFullFolders, TestCheckStorageUsageReportsOneLayerPerContainer, TestCheckStorageUsageProposesALargerCap -->
 <!-- source: internal/plugins/container/kernelcap_linux.go -- capabilityQuota, quotaProbe, sysctlPresence -->
 <!-- source: internal/plugins/container/doctor_host_linux.go -- registerHostDoctorChecks, checkContainerStorageQuota, checkStorageQuotaDir -->
-<!-- source: internal/plugins/container/storeseam_operations.go -- StorageUsageFinding, StoreUsageChecker -->
+<!-- source: internal/plugins/container/storeseam_operations.go -- StorageUsageFinding, NoLargerCap, StoreUsageChecker -->
 <!-- source: internal/plugins/container/imagestore/store.go -- CheckStore, CheckStoreSpace -->
 <!-- source: internal/plugins/container/imagestore/fetch_steps.go -- readSpace, storeReserve -->
 <!-- test: internal/plugins/container/doctor_store_check_test.go TestStoreDoctorCheckAnswersTheStoresRefusal, TestStoreDoctorCheckReportsTheReserve, TestContainerStorageUsageDoctorCheck -->
@@ -767,3 +814,4 @@ the data directory, never keys.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | `ze doctor` warns when a container's writable layer or volume reaches 90% of its storage cap, not only at the cap | A check that reports only a folder at or above its cap | plan/records/ruling-container-storage-warning-at-90-percent.md | 2026-12-24 |
+| For a container's writable layer near its cap, `ze doctor` proposes a larger cap first, and the command that clears the layer only when a larger cap is not possible | A fix line that deletes the container's data while a larger cap would clear the warning | plan/records/ruling-container-storage-larger-cap-first.md | 2026-12-24 |

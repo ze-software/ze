@@ -55,6 +55,9 @@ const (
 	CodeImageDigestMismatch = codeImageDigestMismatch
 	CodeImageRefused        = codeImageRefused
 	CodeFetchNoSpace        = codeFetchNoSpace
+	// CodeStoreFull is the code of a store whose free space is below its
+	// reserve or cannot be read, for the log line that says the latter.
+	CodeStoreFull = codeStoreFull
 	// FixDeleteAllImages frees the space a fetch refused for lack of it
 	// needed.
 	FixDeleteAllImages = exampleDeleteAllImages
@@ -159,9 +162,16 @@ func answerStoreUsable(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 // capped writable layer and persistent volume whose kernel quota usage is at
 // or above 90% of its hard limit under codeStorageFull. The message says
 // "nearly full" below the limit and "reached its storage cap" from the limit
-// up: a folder whose writes are refused can be in either state. A store that
-// does not implement StoreUsageChecker answers no finding (the same guard as
-// answerStoreUsable for fixture stores with no folder or quota tracking).
+// up: a folder whose writes are refused can be in either state.
+//
+// The fix of a writable layer is the larger cap the store proposes, or the
+// restart that applies one the configuration already holds. When the store
+// says no larger cap helps, the fix is the command that clears the layer, and
+// the message gives the reason and says that clearing deletes data.
+//
+// A store that does not implement StoreUsageChecker answers no finding (the
+// same guard as answerStoreUsable for fixture stores with no folder or quota
+// tracking).
 func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 	checker, ok := store.(StoreUsageChecker)
 	// refuse-by-default: guards StoreUsageChecker -- fixture stores without folder quota tracking do not implement StoreUsageChecker and answer no storage-usage findings.
@@ -182,7 +192,6 @@ func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 		msg.Str("container ").Str(f.Instance)
 		if f.Volume == "" {
 			msg.Str(" writable layer")
-			fix.Str("ze clear container layer name ").Str(f.Instance)
 		} else {
 			msg.Str(" volume ").Str(f.Volume)
 			fix.Str("set container instance ").Str(f.Instance).Str(" volume ").Str(f.Volume).Str(" size <SIZE>")
@@ -196,6 +205,11 @@ func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 		msg.Str(" of ")
 		writeFlooredMiB(&msg, f.LimitBytes)
 		msg.Str(" MiB)")
+		if f.Volume == "" {
+			if err := writeLayerRemedy(&msg, &fix, f); err != nil {
+				return nil, err
+			}
+		}
 		diagnostics = append(diagnostics, rpc.DoctorCheckDiagnostic{
 			Code:     codeStorageFull,
 			Severity: severityWarning,
@@ -204,6 +218,38 @@ func answerStorageUsage(store Store) ([]rpc.DoctorCheckDiagnostic, error) {
 		})
 	}
 	return diagnostics, nil
+}
+
+// writeLayerRemedy writes the fix of a writable layer's finding. Two fixes keep
+// the container's data: the restart that applies a larger cap the
+// configuration already holds, and the larger cap the store proposes. With
+// neither, the fix clears the layer, and the message says why and what that
+// deletes. A finding with no remedy is a Ze defect, answered as an error so
+// that the command that deletes data is never proposed without its reason.
+func writeLayerRemedy(msg, fix *textbuf.Buffer, finding StorageUsageFinding) error {
+	if finding.PendingCapMiB > 0 {
+		msg.Str(": a cap of ").Uint32(finding.PendingCapMiB).Str(" MiB is configured and applies when the container restarts")
+		fix.Str(restartCommand(finding.Instance))
+		return nil
+	}
+	if finding.LargerCapMiB > 0 {
+		fix.Str("set container instance ").Str(finding.Instance).Str(" storage ").Uint32(finding.LargerCapMiB)
+		return nil
+	}
+	switch finding.NoLargerCap {
+	case NoLargerCapMaximum:
+		msg.Str(": its cap cannot go high enough, because the largest storage value is ").Uint32(StorageSizeMiBMax).Str(" MiB")
+	case NoLargerCapNoSpace:
+		msg.Str(": its cap cannot go high enough, because the data filesystem has too little free space")
+	case NoLargerCapNotConfigured:
+		msg.Str(": its cap cannot be raised, because the configuration has no container ").Str(finding.Instance)
+	case NoLargerCapUnspecified:
+		return errors.New("container: the image store reported the writable layer of " + finding.Instance +
+			" with neither a larger cap nor the reason there is none, which is a Ze defect")
+	}
+	msg.Str(". Clearing the layer deletes everything the container has written there")
+	fix.Str("ze clear container layer name ").Str(finding.Instance)
+	return nil
 }
 
 // writeFlooredMiB writes size in MiB, with one decimal when it is not zero. It
@@ -307,8 +353,8 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeStorageFull,
 		Title:       "A container writable layer or volume is at or near its storage cap",
-		Description: "A container's writable layer or persistent volume uses 90% or more of its storage cap. The kernel refuses a write that does not fit under the cap with EDQUOT (disk quota exceeded), and the usage can then stay just below the cap, so Ze warns before the cap is reached. One large write to a very small cap can still be refused below 90%, with no warning. Clear a full writable layer with ze clear container layer name <instance>, or raise a full volume's cap with set container instance <instance> volume <vol> size <SIZE>.",
-		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze clear container layer name NAME", "set container instance NAME volume VOLUME size SIZE", "ze show diagnostic " + codeStorageFull},
+		Description: "A container's writable layer or persistent volume uses 90% or more of its storage cap. The kernel refuses a write that does not fit under the cap with EDQUOT (disk quota exceeded), and the usage can then stay just below the cap, so Ze warns before the cap is reached. One large write to a very small cap can still be refused below 90%, with no warning. For a writable layer, raise the cap with set container instance <instance> storage <MiB>: a running container restarts and keeps what it has written. When the finding says a larger cap is already configured, apply it with ze request container restart name <instance>, which also keeps what the container has written. When the finding says the cap cannot be raised or cannot go high enough, clear the layer with ze clear container layer name <instance>, which deletes everything the container has written there. For a volume, raise the cap with set container instance <instance> volume <vol> size <SIZE>.",
+		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "set container instance NAME storage MEBIBYTES", "ze request container restart name NAME", "ze clear container layer name NAME", "set container instance NAME volume VOLUME size SIZE", "ze show diagnostic " + codeStorageFull},
 	},
 	{
 		Code:        codeRegistryUnreachable,
