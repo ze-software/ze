@@ -326,15 +326,12 @@ to.
   runs all tests), and each session runs one CPU-intensive job at a time.
 - When Thomas sets a multi-phase goal and says he is away, run to completion
   without stopping at phase boundaries; return only for choices no RFC, agreed
-  design, or rule answers. While he is away, a judged fix spec's design needs
-  no approval from him (RFCs, then FRR/BIRD/freeRtr source where silent, settle
-  it); open owner choices wait in a table for his return.
-- Otherwise, the main session presents a spec's design whole—with concrete
-  configuration or API examples, a high-level diagram showing how the pieces
-  plug together, rejected alternatives, and checked owner rulings—for Thomas's
-  approval before it moves to `ready`, after reading the code and earlier
-  rulings on that surface. Writing in an answer Thomas already gave needs only
-  the independent design judge, not a second approval from him.
+  design, or rule answers.
+- During design, ask Thomas all open questions (with concrete configuration or
+  API examples, a high-level diagram showing how the pieces plug together,
+  rejected alternatives, and checked owner rulings). Once answered and approved
+  by the independent design judge (`ze-design-judge`), move the spec straight to
+  `ready` and implement it—no manual terminal-approval command is required.
 - Never depart from design documentation or earlier rulings without discussing
   it with Thomas (before/after user examples, alternatives, contradicted docs),
   unless the answer already follows from what he ruled, an RFC, or how the

@@ -44,13 +44,18 @@ nothing here is ordered: it waits until he returns to it.
 
 Take one root cause at a time and keep the git bans and gated hooks absolute.
 
+- Thomas removed the manual terminal design-approval gate (recorded in
+  `ai/META-DECISIONS.md` and `ai/rules/planning.md`, with the `./le` gate
+  updated to admit judged clean designs directly): ask all open questions
+  during design, and once answered and approved by `ze-design-judge`, move
+  straight to `ready` and implement.
+- `docs/contributing/spec-workflow.md` and `docs/contributing/committing.md`
+  carried concurrent edits from another session; update their "Design
+  approval" and "Decision-changed" prose once those edits land.
+
 ## Questions put to Thomas and not answered
 
-1. Whether specs that only touch internal implementation (changing no user
-   configuration, API format, or module boundary) should bypass the terminal
-   approval gate (`writeSpecReady` / `ai/rules/planning.md`) once an
-   independent design judge approves them.
-2. Whether he accepts the three substitute tests in
+1. Whether he accepts the three substitute tests in
    `spec-wire-edit-2-deferred-ci-substitution`.
 
 ## Not a task
