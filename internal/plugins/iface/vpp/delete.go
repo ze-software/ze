@@ -32,29 +32,80 @@ func (b *vppBackendImpl) DeleteInterface(name string) error {
 		if restore, err = b.releaseInputFeatures(idx); err != nil {
 			return fmt.Errorf("delete %s: %w", name, err)
 		}
+		// A delete that fails gives the routes to WireGuard peers back too.
+		restoreFeatures := restore
+		restore = func() error {
+			return errors.Join(restoreFeatures(), b.settleWireguardRoutes(name, idx))
+		}
+		if err := b.withdrawWireguardRoutes(name, idx, everyRoute); err != nil {
+			return errors.Join(fmt.Errorf("delete %s: %w", name, err), restore())
+		}
 	}
 	// The LCP pair goes after the release, because linux-cp turns MPLS input
 	// off on the pair's TAP only while the pair exists, and VPP keeps the
 	// TAP's count by index too. It goes before the interface, whose index it
-	// references. RemoveLCPPair is a no-op when no pair was recorded.
-	hostName, paired := b.lcpHost(name)
-	if err := b.RemoveLCPPair(name); err != nil {
+	// references. removePairs does nothing when VPP holds no pair Ze made.
+	pairs, err := b.removePairs(name, subs)
+	if err != nil {
 		return errors.Join(err, restore())
 	}
 	if err := b.deleteByKind(name, idx, resolveErr); err != nil {
 		// The interface stays, so it MUST keep its source check: VPP refuses
 		// the delete of a physical port, which an operator can ask for. The
-		// pair comes back first, so linux-cp copies the restored MPLS input
-		// to its new TAP.
-		if paired {
-			err = errors.Join(err, b.SetupLCPPair(name, hostName))
-		}
-		return errors.Join(err, restore())
+		// pairs come back first, so linux-cp copies the restored MPLS input
+		// to each new TAP.
+		return errors.Join(err, b.restorePairs(pairs), restore())
 	}
 	if resolveErr == nil {
+		b.untrackWireguard(idx)
 		b.forgetDeleted(idx, subs)
 	}
 	return nil
+}
+
+// removedPair is a pair DeleteInterface took from the interface called name.
+type removedPair struct {
+	name string
+	pair hostPair
+}
+
+// removePairs removes the pairs Ze made for the interface called name and for
+// its sub-interfaces at subs. It answers them in the order they went, for
+// restorePairs. A call that returns an error has already brought them back.
+//
+// The pair of a VLAN goes first. Linux deletes the device of a VLAN with the TAP
+// of its parent, and linux-nl then deletes the VLAN in VPP.
+func (b *vppBackendImpl) removePairs(name string, subs []interface_types.InterfaceIndex) ([]removedPair, error) {
+	names := make([]string, 0, len(subs)+1)
+	for _, sub := range subs {
+		// Ze made no pair for a sub-interface it has no name for.
+		if vlan, known := b.names.lookupName(uint32(sub)); known {
+			names = append(names, vlan)
+		}
+	}
+	names = append(names, name)
+
+	gone := make([]removedPair, 0, len(names))
+	for _, paired := range names {
+		pair, removed, err := b.removePair(paired)
+		if err != nil {
+			return nil, errors.Join(err, b.restorePairs(gone))
+		}
+		if removed {
+			gone = append(gone, removedPair{name: paired, pair: pair})
+		}
+	}
+	return gone, nil
+}
+
+// restorePairs makes the pairs removePairs answered again, the last one first:
+// the device of a VLAN is on the TAP of its parent.
+func (b *vppBackendImpl) restorePairs(gone []removedPair) error {
+	errs := make([]error, 0, len(gone))
+	for i := range slices.Backward(gone) {
+		errs = append(errs, b.restorePair(gone[i].name, &gone[i].pair))
+	}
+	return errors.Join(errs...)
 }
 
 // deleteByKind sends the delete message of name's kind. idx is its index, and

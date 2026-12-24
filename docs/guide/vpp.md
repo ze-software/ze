@@ -99,40 +99,42 @@ only on the packets that reach Linux, not on the packets VPP forwards.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- Subscribe to BestChangeBatch -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- parallel backend for the kernel -->
 
-BGP sessions themselves still use Linux sockets. VPP's Linux Control
-Plane (LCP) plugin mirrors every VPP interface as a TAP device, so ze's
-BGP reactor `bind()`s and `connect()`s exactly as it does on a kernel
-NIC. VPP is invisible to the BGP code path.
+BGP sessions themselves still use Linux sockets. With VPP's Linux Control
+Plane (LCP) plugin, Ze gives the ports, VLANs and tunnels of VPP a Linux device
+that holds their addresses ([Linux devices of VPP
+interfaces](#linux-devices-of-vpp-interfaces)). Ze's BGP reactor `bind()`s and
+`connect()`s there exactly as it does on a kernel NIC. VPP is invisible to the BGP
+code path.
 
-*Which* namespace those TAPs land in is a separate question, and it is
-the one live limitation here. LCP creates them in the namespace named by
-`vpp.lcp.netns`, which defaults to `dataplane`, following the IPng
-production convention that isolates the forwarding plane from the
-management plane. Ze's BGP reactor has **no network-namespace
-awareness**: it binds in whatever namespace the ze process itself runs
-in. So on the shipped default, ze's BGP cannot bind on an LCP-shadowed
-interface unless ze is itself running in the `dataplane` namespace.
+BGP binds in the network namespace the ze process runs in, so the TAPs
+must be in that namespace. `vpp.lcp.netns` is empty by default: ze names
+no namespace, and VPP creates the TAPs in its own. A VPP that ze starts
+runs in ze's namespace, so BGP can bind on the TAP addresses.
 
-Setting `vpp.lcp.netns` to `host` or `root` does **not** work around
-this. To VPP those are ordinary namespace *names*: it resolves the value
-to the path `/var/run/netns/<name>`, and ze passes the same leaf to VPP
-as its global `default netns`, which VPP falls back to for any pair that
-carries no namespace of its own. So `host` asks VPP for a namespace
-literally called `host`, which normally does not exist.
+When `vpp.lcp.netns` holds a name, VPP creates the TAPs in the namespace
+`/var/run/netns/<name>`, which must exist. BGP can then bind on them only
+when ze itself runs in that namespace. The names `host` and `root` have no
+special meaning: `host` asks VPP for a namespace literally called `host`,
+which normally does not exist.
 
-Two remedies work today. Leave `vpp.lcp.netns` empty: that clears VPP's
-global `default netns`, and LCP then creates the TAPs in VPP's own
-namespace, where ze runs. Or run ze's BGP in the namespace the leaf
-names. Nothing else does, until BGP learns to bind inside a named
-namespace (specced, not implemented).
+`ze doctor` reports `doctor-vpp-lcp-netns` when `vpp.lcp.netns` names a
+namespace ze does not run in, or one ze cannot compare with its own. `host`
+and `root` get one warning of their own, with or without a BGP stanza,
+because creating the pair is what fails. On Linux the check also reports a
+namespace that is absent, separately from a probe that could not answer.
+`ze doctor config <file>` compares the name with the namespace the command
+runs in, so run it where ze will run.
 
-`ze doctor` reports `doctor-vpp-lcp-netns` for any non-empty
-`vpp.lcp.netns`, and a BGP stanza is not required to see it: `host` and
-`root` get one warning of their own, because the value is wrong even
-where nothing binds. On Linux the check also opens the namespace
-directory, and reports a namespace that is absent (LCP pair creation
-would fail at apply) separately from a probe that could not answer. Run
+An empty leaf does not prove where the TAPs are, because a file that VPP
+reads at its start can give VPP a default namespace: `default netns` in a
+`startup.conf` ze does not write, or `lcp default netns` in the file that
+`vpp startup-cli-file` names. The running daemon therefore asks VPP. When
+VPP holds TAPs in a namespace ze does not run in, one warning names each TAP
+and its namespace, or says that ze cannot tell. Run
 `ze show diagnostic doctor-vpp-lcp-netns` for the detail.
+<!-- source: internal/plugins/iface/vpp/lcp_netns.go -- compareNetns -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_netns.go -- checkVPPLCPNetnsObserved -->
+<!-- test: internal/plugins/iface/vpp/doctor_lcp_netns_test.go TestDoctorLCPNetnsObserved -->
 
 The accepted character set for the leaf is what VPP can carry through: printable,
 no whitespace, no path separator, under 256 characters. VPP's own parser reads the
@@ -141,14 +143,15 @@ newline, or carriage return rather than refusing the input. So `netns my ns` wou
 reach VPP as `my`, VPP would build `/var/run/netns/my`, that namespace would not
 exist, and LCP pair creation would fail at apply on a config ze had accepted.
 Config verify refuses the value instead.
-<!-- source: internal/component/vpp/config.go -- validateNetns -->
+<!-- source: internal/component/vpp/config.go -- ValidateLCPNetns -->
 
 A second check covers the plugin rather than the namespace. Enabling `vpp.lcp`
 makes ze write a `startup.conf` that loads `tap_plugin.so`, `linux_cp_plugin.so`,
-and `linux_nl_plugin.so`. A VPP built
-without it accepts the config and then fails the WHOLE apply at the binary-API
-layer, with a raw VPP error that names the failing message rather than the missing
-plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe reads the
+and `linux_nl_plugin.so`. On a VPP built
+without it, no interface gets a Linux device. A port, a VLAN or a tunnel still
+forwards, but BGP cannot use its addresses. A dummy or a bond fails the WHOLE
+apply at the binary-API layer, with a raw VPP error that names the failing message
+rather than the missing plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe reads the
 RUNNING VPP with `vppctl show plugins`, not the filesystem: what matters is what
 the loaded VPP has, not whether a copy exists on disk. An absent `enabled` leaf
 reads as on, matching the YANG default.
@@ -164,10 +167,143 @@ about which plugins VPP loaded.
 <!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPPlugin, lcpEnabled, lcpPluginSO, vppctlPluginsHeader -->
 <!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- doctor-vpp-lcp-plugin -->
 
-<!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- lcp container netns default "dataplane" -->
+<!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- lcp container netns, empty default -->
 <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen binds via net.ListenConfig, no netns awareness -->
 <!-- source: internal/component/vpp/startupconf.go -- linux-cp section: b.kv("default netns", s.LCP.Netns) -->
-<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPNetns, lcpNetnsIsRootMarker ("", host, root) -->
+<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPNetns, lcpNetnsIsRootMarker (host, root) -->
+
+### Linux devices of VPP interfaces
+
+With `interface backend vpp` and `vpp lcp enabled`, which is the default, Ze asks
+VPP for a Linux device for each enabled interface of the configuration in this
+table. `ip address` then shows the device with the addresses of the interface.
+
+| Interface | Name of its Linux device |
+|-----------|--------------------------|
+| Ethernet port | the name of the interface in the configuration, also when `os-name` selects the port |
+| VLAN | the name of its parent, a dot and the VLAN id, such as `wan0.100` |
+| Tunnel, WireGuard | the name of the interface |
+| Dummy, bond | the name of the interface |
+
+BGP needs nothing else for a neighbor on the subnet of the port:
+
+```ze
+vpp { enabled true; }
+interface {
+  backend vpp;
+  ethernet wan0 {
+    unit default { ipv4 { address [ 192.0.2.1/30 ]; } }
+  }
+}
+bgp {
+  filter {
+    import { final accept; }
+    export { final accept; }
+  }
+  router-id 192.0.2.1;
+  session { asn { local 65000; } }
+  peer transit {
+    connection {
+      local { ip 192.0.2.1; }
+      remote { ip 192.0.2.2; }
+    }
+    session {
+      asn { remote 65001; }
+      family { ipv4/unicast { prefix { maximum 10000; } } }
+    }
+  }
+}
+```
+
+SSH, the web interface and every other service that listens on all addresses are
+reachable through these devices too, as through a Linux port. Restrict them with
+their logins and source lists.
+
+With `firewall backend vpp`, a chain on `forward` also filters the packets for the
+router itself, because VPP has [one chain for everything that
+arrives](firewall.md#chains-on-vpp). If the chain drops by default, it blocks BGP and
+SSH to the router until it accepts them. VPP keeps no connection state, so the chain
+also needs a term for the answers to the BGP sessions the router opens:
+
+```ze
+term bgp-in {
+  when { source-address 192.0.2.2/32; protocol tcp; destination-port 179; }
+  then { accept; }
+}
+term bgp-answers {
+  when { source-address 192.0.2.2/32; protocol tcp; source-port 179; }
+  then { accept; }
+}
+term ssh-in {
+  when { source-address 198.51.100.0/24; protocol tcp; destination-port 22; }
+  then { accept; }
+}
+```
+<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+
+**Some interfaces get no Linux device.** A port, a VLAN or a tunnel without one
+still forwards, but BGP and SSH cannot use its addresses. Ze tries again at each
+commit and each time it connects to VPP.
+
+| Reason | What to do |
+|--------|------------|
+| The interface is a member of a bond or the destination of a mirror | Nothing. It holds no address |
+| It is a VLAN and `vpp lcp auto-subint` is `false` | Set it to `true` |
+| The name has more than 15 characters, or one that is not a letter, a digit or one of `-_%@:.` | Give the interface a shorter name, and select an Ethernet port with `os-name` |
+| Linux already has a device with that name, such as a `dummy0` of its own | Rename the interface in the configuration, or remove a Linux device that nothing uses |
+| Its parent has none | Correct the parent |
+| The namespace of `vpp lcp netns` does not open | `ip netns add <name>`, or remove the leaf |
+| VPP runs in another network namespace than Ze and names none | Run both in one. Give a VPP container the network of the host |
+| VPP does not load `linux_cp_plugin.so` | Use a VPP that has the plugin |
+
+`ze show doctor` names the interface and the reason under `doctor-vpp-lcp-pair`,
+and a missing plugin or another namespace under `doctor-vpp-lcp-plugin` or
+`doctor-vpp-lcp-netns`. A dummy or a bond differs: when its name is too long, or
+VPP refuses its device, the commit fails.
+<!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide -->
+<!-- source: internal/plugins/iface/vpp/lcp.go -- checkHostName -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_pair.go -- checkVPPLCPPairs -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_config.go -- checkVPPLCPNames -->
+<!-- test: internal/plugins/iface/vpp/register_test.go TestLCPNameLimit, TestDoctorLCPPairNamesTheReason -->
+
+**Before an upgrade,** run two checks on the router:
+
+1. `ze doctor config <file>`, in the network namespace where Ze will run. It reports
+   each name that VPP refuses. That is an error when a BGP neighbor has its local
+   address on the interface, and a warning otherwise.
+2. `ip link show <name>`, for the name of each interface in the table. When Linux
+   shows a device, the name is in use.
+
+### Routes that Linux needs and routes that Linux adds
+
+Linux sends the packets of BGP. It reaches a neighbor on the subnet of a port
+through the address on the Linux device. A neighbor further away, such as the
+loopback address of an iBGP peer, needs a route in Linux, and by default Ze gives
+its routes to VPP only. Linux then uses its default route, such as the one of the
+management port, and the session does not come up. Write both blocks:
+
+```ze
+fib {
+  kernel { }
+  vpp { }
+}
+```
+
+`ze doctor` names each such neighbor under `doctor-vpp-host-routes`.
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_config.go -- checkVPPHostRoutes -->
+<!-- test: internal/plugins/iface/vpp/register_test.go TestDoctorVPPHostRoutes -->
+
+VPP also copies routes from Linux. A route of Ze wins over one that Linux learned,
+from DHCP or another routing daemon. A route typed by hand wins over Ze's when it
+leads through one of these devices. So does every `blackhole`, `unreachable` or
+`prohibit` route, even one written to protect the host only: VPP then drops the
+traffic it forwards for that prefix.
+
+| Code | What it reports | Fix |
+|------|-----------------|-----|
+| `doctor-fib-vpp-linux-route` | a route typed by hand in Linux that hides a route of Ze in VPP | `ip route del <prefix>`. Remove the route from netplan or systemd-networkd too when one of them writes it |
+| `doctor-fib-vpp-source-priority` | a VPP that kept running while Ze was upgraded, so routes that Linux learned still hide Ze's | restart VPP, which stops its forwarding until it is ready again |
+<!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings, linuxRouteDoctorFindings -->
 
 ## What ze does for you
 
@@ -202,7 +338,9 @@ systemd and ze is PID 1 for the data plane.
 A new VPP process starts empty. Ze puts back what it had configured, in this
 order:
 
-1. The interfaces: loopbacks, tunnels, LCP pairs, MTU, state and addresses.
+1. The interfaces: loopbacks, tunnels, the Linux devices, MTU, state and addresses.
+   The Linux devices go with the old VPP process, so BGP closes its listeners on
+   them and opens them again when the addresses are back.
 2. The firewall, the traffic control, and the static routes in named tables. Each
    waits for the interfaces, because it uses them.
 
@@ -215,7 +353,7 @@ Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels o
 
 | Code | What is missing |
 |------|-----------------|
-| `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
+| `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
 | `doctor-firewall-reapply` | the firewall |
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
@@ -513,8 +651,8 @@ defaults do not fit the workload.
 | `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. |
 | `vpp.lcp.enabled` | boolean | `true` | Whether ze asks VPP to load `tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`. Leave on when BGP uses VPP-owned NICs. `ze doctor` reports `doctor-vpp-lcp-plugin` when this is on and the running VPP does not load the plugin. |
 | `vpp.lcp.sync` | boolean | `true` | Mirror VPP state changes (link, MTU, IP) into the Linux TAPs. |
-| `vpp.lcp.auto-subint` | boolean | `true` | Auto-create Linux TAPs for dot1q and QinQ sub-interfaces. |
-| `vpp.lcp.netns` | string | `dataplane` | Network namespace where LCP TAPs appear, also emitted as VPP's global `default netns`. Must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP resolves the value as a name under `/var/run/netns/`, so it must be a namespace that exists: `host` and `root` are not special to VPP and do **not** mean "the host namespace". Ze's BGP has no netns awareness and cannot bind on a TAP in this namespace unless ze itself runs there. An EMPTY value is the exception: it clears VPP's global `default netns` and the TAPs stay in VPP's own namespace. `ze doctor` reports `doctor-vpp-lcp-netns` for every other value. See ["How the two halves fit together"](#how-the-two-halves-fit-together). |
+| `vpp.lcp.auto-subint` | boolean | `true` | Give each VLAN a Linux device of its own. When `false`, a VLAN has none and BGP cannot use its addresses. |
+| `vpp.lcp.netns` | string | empty | Network namespace where LCP TAPs appear. Empty means that ze names none, and VPP creates the TAPs in its own namespace unless a file it reads at its start gives it another default. Ze writes a name as VPP's `default netns`. A name must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP resolves it under `/var/run/netns/`, so it must be a namespace that exists: `host` and `root` are not special to VPP and do **not** mean "the host namespace". BGP cannot bind on a TAP in a namespace ze does not run in, and `ze doctor` reports `doctor-vpp-lcp-netns` for such a name. See ["How the two halves fit together"](#how-the-two-halves-fit-together). |
 | `vpp.plugins.dpdk` | boolean | `true` | Load DPDK. Explicit false is refused with configured DPDK interfaces. An absent installed plugin never changes this selection. <!-- source: internal/component/vpp/managed_startup.go -- startupPluginChoice, VPPSettings.managedStartupPlugins --> |
 | `vpp.plugins.af-packet` | boolean | `false` | Load AF_PACKET for an explicitly configured host-interface access path. It does not create interfaces or their LCP pairs. uRPF remains enabled independently. <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> |
 | `vpp.plugins.wireguard` | boolean | `false` | Load `wireguard_plugin.so` so the vpp interface backend can program WireGuard tunnels (`interface { backend vpp; wireguard ...; }`). `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. <!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- every leaf above --> <!-- source: internal/component/vpp/config.go -- defaults and validation --> <!-- source: internal/plugins/iface/vpp/doctor.go -- doctor-vpp-lcp-netns, doctor-vpp-lcp-plugin, doctor-vpp-wireguard --> |
@@ -737,6 +875,15 @@ forwarding evidence.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- run -->
 <!-- source: internal/component/vpp/runtime_stats.go -- activateRuntimeStatsGeneration -->
 
+### WireGuard peers
+
+VPP needs a route to reach the tunnel address of a WireGuard peer, where Linux
+needs none. Ze adds it, from the `allowed-ips` of the peer and the addresses of the
+interface, so you configure no route for it. A destination outside the prefixes of
+the interface, such as a network behind the peer, needs a route of yours or of a
+protocol, as on Linux. [Routes to the peers on
+VPP](../features/interfaces.md#routes-to-the-peers-on-vpp) lists the routes.
+<!-- source: internal/plugins/iface/vpp/wireguard_routes.go -- wireguardRoutesWanted -->
 
 ## System prerequisites
 
@@ -836,7 +983,7 @@ The implementation status differs by subsystem:
 | vpp-3 | MPLS label stacks on IP routes | `processMPLSChange` dispatches labeled route installs and replacements to `addMPLSRoute`, and removals to `delMPLSRoute`. The GoVPP backend sends `IPRouteAddDel` with a label stack for installs, every label in uniform mode, so the label TTL is copied from the IP TTL. Transit swap and pop entries from LDP and RSVP-TE arrive as `(mpls-fib, entry)` events: fib-vpp creates MPLS table 0 and installs each entry as two `MplsRouteAddDel` routes, one per value of the S bit, never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so an entry's path MTU is not installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enabled true; }` on a unit enables MPLS input on the VPP interface. <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processMPLSChange --> <!-- source: internal/plugins/fib/vpp/mpls.go -- addMPLSRoute, delMPLSRoute, addLabelRoutes, labelPath --> <!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry --> <!-- source: internal/plugins/iface/vpp/mplsinput.go -- ReplaceMPLSInput --> |
 | vpp-4 | VPP-native `iface.Backend`: managing interfaces directly via GoVPP instead of through the kernel | **In tree.** Backend registers as `"vpp"` and loads cleanly under `interface { backend vpp; }`. Interface lifecycle (CreateDummy/Bridge/VLAN, Delete, SetAdminUp/Down, SetMTU), addressing, bridge domains and their ports (in the backend only: the `interface bridge` list is accepted for the kernel backend alone), query (`ListInterfaces`, `GetInterface`, `GetMACAddress`, `SetMACAddress`), and monitor (`WantInterfaceEvents` -> EventBus) all wired against vendored GoVPP. Tunnels (GRE/GRETAP/IPIP + VXLAN as a new kind), mirror (SPAN), wireguard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`), and LCP TAP pairs are implemented. GRE tunnels and wireguard interfaces are proven against real VPP 25.10 by `internal/le/test/deployment.Answer`; 802.3ad bonds, LACP readback, member detachment, and LCP pairing on a bond (with member LCP refused) are proven against real VPP v26.06 by `TestVPPBondLACPDeployment`. Enable `vpp { plugins { lacp true; } }` for `802.3ad` bonds (static bond modes do not need `lacp_plugin.so`). `doctor-vpp-lacp` and `verifyLACPPluginTree` refuse missing `vpp.plugins.lacp`, and `OnDrain` detaches `802.3ad` members only on managed VPP stops (`vpp.external` false). Kernel-only bond leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. An interface apply that runs before the vpp handshake completes is deferred whole and performed when `EventConnected` fires (`docs/features/interfaces.md`, VPP backend). <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel gre/gretap/ipip --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror via SPAN --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- wireguard plugin binary API --> <!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos --> <!-- source: internal/plugins/iface/vpp/verify_lacp.go -- verifyLACPPluginTree --> <!-- source: internal/plugins/iface/vpp/lcp.go -- SetupLCPPair via lcp_itf_pair_add_del --> |
 | vpp-5 | Other forwarding features: policers, ACLs, SRv6, sampling | Each has its own state. [Features by data plane](dataplane-features.md) lists what works on VPP today. |
-| (netns) | Netns-aware BGP listening: BGP binds inside a named network namespace | **Not in tree.** `RealListenerFactory.Listen` binds via `net.ListenConfig` in whatever namespace the ze process runs in; nothing in the BGP reactor references a network namespace. So with the default `vpp.lcp.netns` of `dataplane`, BGP reaches an LCP TAP only if ze itself runs in that namespace (see "How the two halves fit together"). `ze doctor` reports `doctor-vpp-lcp-netns` meanwhile. <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen, no netns awareness --> |
+| (netns) | Netns-aware BGP listening: BGP binds inside a named network namespace | **Not in tree.** `RealListenerFactory.Listen` binds via `net.ListenConfig` in whatever namespace the ze process runs in; nothing in the BGP reactor references a network namespace. The default `vpp.lcp.netns` is empty, so the TAPs of a VPP that ze starts are in ze's own namespace, and BGP works over its ports. With a name there, BGP reaches a TAP only if ze itself runs in that namespace (see "How the two halves fit together"), and `ze doctor` reports `doctor-vpp-lcp-netns` when it does not. <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen, no netns awareness --> |
 
 The three-strategy framing in
 [`docs/research/ze-vpp-analysis.md`](../research/ze-vpp-analysis.md)

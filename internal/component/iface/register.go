@@ -163,6 +163,8 @@ func init() {
 	// importing this component. The watch needs no interface config, so it runs
 	// where this component's monitor does not.
 	network.RegisterNeighborTable(readIPv6Neighbors, watchIPv6Neighbors)
+	// BGP asks whether an address it cannot bind yet is on its way.
+	network.RegisterAddressOwed(addressesOwed.owes)
 
 	// A refusal is a programmer error in the declaration beside it and stops
 	// the process rather than leaving `ze doctor` quietly short of a check.

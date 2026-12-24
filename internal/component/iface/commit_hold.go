@@ -139,6 +139,7 @@ func (holds commitHolds) open(id string, origin tx.ReloadOrigin, next, running *
 		return nil
 	}
 	routesForLease.drop()
+	addressesOwed.begin(next)
 	hold := holdCommit(origin, next, running)
 	for _, older := range holds {
 		older.superseded = true
@@ -175,6 +176,9 @@ func (holds commitHolds) end(id string, accepted bool, b Backend) {
 			continue
 		}
 		delete(holds, key)
+		if !hold.superseded { // Otherwise the addresses are those of a later commit.
+			addressesOwed.end()
+		}
 		hold.end(accepted, b)
 	}
 }

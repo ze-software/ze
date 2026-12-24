@@ -14,11 +14,13 @@ import (
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipip"
+	"go.fd.io/govpp/binapi/lcp"
 	"go.fd.io/govpp/binapi/tunnel_types"
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
 func keptAddress(t *testing.T, text string) ip_types.Address {
@@ -247,6 +249,37 @@ func TestKeptWireguardTakesTheConfiguredPeersAndKey(t *testing.T) {
 	want := []string{"wireguard_interface_delete", "wireguard_interface_create", "sw_interface_tag_add_del", "wireguard_peer_add"}
 	if made := messageNames(ch.changes()); !slices.Equal(made, want) {
 		t.Errorf("VPP got %v, want %v", made, want)
+	}
+}
+
+// TestConnectRestoresPairRecord covers a Ze that starts beside a VPP whose
+// interfaces have their Linux devices.
+//
+// VALIDATES: AC-10 -- Ze knows the pairs of the interfaces it finds, so a bond
+// refuses a paired member and a delete removes the pair first.
+// PREVENTS: a TAP that stays when its dummy leaves the configuration.
+// MUTATION: red when populateNameMap does not call setUnread.
+func TestConnectRestoresPairRecord(t *testing.T) {
+	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true})
+	openLCPDump(t, &lcp.LcpItfPairDetails{PhySwIfIndex: 1, HostSwIfIndex: 9, VifIndex: 42, HostIfName: "dum0"},
+		&lcp.LcpItfPairGetReply{Cursor: ^uint32(0)})
+	ch := keptDataplane(t)
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+	if err := b.ensureChannel(); err != nil {
+		t.Fatalf("ensureChannel: %v", err)
+	}
+	if err := b.BondAddMember("bond0", "dum0", iface.BondSpec{}); err == nil || !strings.Contains(err.Error(), "holds an LCP host pair") {
+		t.Errorf("BondAddMember = %v, want the refusal of a paired interface", err)
+	}
+	ch.requests = nil
+	if err := b.DeleteInterface("dum0"); err != nil {
+		t.Fatalf("DeleteInterface: %v", err)
+	}
+	sent := messageNames(ch.changes())
+	// deleteByKind asks as for a VLAN first, and this VPP takes that request.
+	pair, dummy := slices.Index(sent, "lcp_itf_pair_add_del"), slices.Index(sent, "delete_subif")
+	if pair < 0 || pair > dummy {
+		t.Errorf("VPP got %v, want the delete of the pair before that of the dummy", sent)
 	}
 }
 

@@ -369,6 +369,26 @@ plugin's process:
 | `iface-network-instances` | `iface` | what the kernel holds of each named network instance of the applied config: its VRF device missing, down, with another table or without Ze's mark, a VRF device made by hand that has its table, its unreachable default routes, an interface that is not in its instance or is in one the config does not put it in, the l3mdev rule or the local rule missing or misplaced, and an `l3mdev_accept` setting that is not 0 (errors); an interface with no device yet, a rule of another program before 1001, a device an earlier config left, an interface that a policy names in a VRF device made by hand, and each read that failed (warnings); the rules that act after the table of a VRF device made by hand (information). With no named instance and no VRF device it reads the VRF devices only and reports nothing. With no daemon, only the kernel capability check answers for an instance | `doctor-instance-device`, `doctor-instance-member`, `doctor-instance-rules`, `doctor-instance-sockets` <!-- source: internal/component/iface/doctor_instance.go -- instanceDoctorCheck, checkInstances --> |
 | `kernel-route-import` | `kernel` | a main routing table the plugin cannot open or follow, for both address families, with the cause and that cause's fix (error); a system with no such table, with `delete kernel` as fix (error); a family whose last round of reads failed, with the cause and that cause's fix (warning). A finding goes once a round of reads of the family succeeded, or, for a failed read, once no route is left to read for. The plugin answers an error while its importer does not run | `doctor-kernel-routewatch-down`, `doctor-kernel-routes-unreadable` |
 
+The VPP interface backend, `internal/plugins/iface/vpp`, registers its checks of the
+Linux devices of VPP interfaces with `diagnostic.RegisterDoctorCheck()`:
+
+| Check | Phase | Reports | Code |
+|-------|-------|---------|------|
+| `vpp-lcp-netns` | `post-config` | a `vpp lcp netns` that Ze does not run in, cannot compare, or that is absent (warning) | `doctor-vpp-lcp-netns` |
+| `vpp-lcp-plugin` | `post-config` | a running VPP without `linux_cp_plugin.so` (error), or one that did not answer (warning) | `doctor-vpp-lcp-plugin` |
+| `vpp-lcp-name` | `post-config` | a port, VLAN or tunnel with a name VPP cannot give a Linux device (warning, or error when a BGP neighbor has its local address there) | `doctor-vpp-lcp-pair` |
+| `vpp-host-routes` | `post-config` | the BGP neighbors outside every configured prefix, with no `fib kernel` block (warning) | `doctor-vpp-host-routes` |
+| `vpp-lcp-netns-observed` | `runtime` | the namespace VPP uses, when Ze does not run there or cannot tell (warning) | `doctor-vpp-lcp-netns` |
+| `vpp-lcp-pair` | `runtime` | each interface the last apply left without its Linux device, with the reason and its VLANs (warning) | `doctor-vpp-lcp-pair` |
+
+Two checks share `doctor-vpp-lcp-pair`, and no fault is reported twice: the backend
+sends no request for a refused name and records nothing for it, because the
+configuration alone shows that fault.
+<!-- source: internal/plugins/iface/vpp/doctor.go -- vppDoctorChecks -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_config.go -- checkVPPLCPNames, checkVPPHostRoutes -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_pair.go -- checkVPPLCPPairs -->
+<!-- test: internal/plugins/iface/vpp/register_test.go TestLCPNameLimit, TestDoctorVPPHostRoutes -->
+
 The VPP component registers one more kind of check for the packages that use a
 VPP plugin. Each `vpp-startup-<name>` check runs when the config needs the
 plugin, asks the VPP on `vpp api-socket` for its message table, and answers an
@@ -729,6 +749,11 @@ mapping (`doctor.PluginDiagnostic`).
 ERROR [doctor-fixture-down] fixture is down
       fix: ze start
 ```
+
+Some causes have several remedies, and no one command clears them. The finding then
+names the command that prints the remedies, `ze show diagnostic <code>`, as
+`doctor-vpp-lcp-pair` does.
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_pair.go -- lcpPairDiagnostic -->
 
 `fix` is not `repair` or `fix-safety`. `repair` names a candidate automated
 repair an agent may apply (an id and a summary), and `fix-safety` grades how

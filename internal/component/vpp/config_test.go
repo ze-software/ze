@@ -37,8 +37,8 @@ func TestParseSettings(t *testing.T) {
 				if !s.LCP.Enabled {
 					t.Error("lcp.enabled default should be true")
 				}
-				if s.LCP.Netns != "dataplane" {
-					t.Errorf("lcp.netns default: got %q", s.LCP.Netns)
+				if s.LCP.Netns != "" {
+					t.Errorf("lcp.netns default: got %q, want empty", s.LCP.Netns)
 				}
 			},
 		},
@@ -516,12 +516,11 @@ func TestValidate(t *testing.T) {
 }
 
 // TestEmptyNetnsSurvivesParseAndValidate drives the operator's route end to end:
-// they read `ze doctor`, write `netns ""`, and commit. ParseConfig must keep the
-// empty string (not fall back to the "dataplane" seed, which applies only to an
-// OMITTED leaf) and Validate must accept it.
+// they read `ze doctor`, write `netns ""`, and commit. ParseSettings must keep the
+// empty string and Validate must accept it.
 //
-// A table row alone would not prove this. The seed lives in ParseConfig and the
-// refusal lived in validateNetns, so only the pair proves the config an operator
+// A table row alone would not prove this. The seed lives in ParseSettings and the
+// refusal lived in ValidateLCPNetns, so only the pair proves the config an operator
 // can actually type reaches the daemon.
 // VALIDATES: the remedy every doctor-vpp-lcp-netns surface names is expressible.
 // PREVENTS: two guards contradicting each other -- doctor telling the operator to
@@ -538,14 +537,23 @@ func TestEmptyNetnsSurvivesParseAndValidate(t *testing.T) {
 		t.Errorf("an empty netns is the remedy ze doctor prints, and Validate refused it: %v", err)
 	}
 
-	// The omitted leaf keeps meaning "dataplane" (the YANG default), so the
-	// change above does not silently move every existing config.
+	// The omitted leaf means the same as the empty one: Ze names no namespace
+	// to VPP, so the TAPs are in the namespace VPP runs in.
 	omitted, err := ParseSettings([]byte(`{"enabled":"true","lcp":{"enabled":"true"}}`))
 	if err != nil {
 		t.Fatalf("parse omitted: %v", err)
 	}
-	if omitted.LCP.Netns != "dataplane" {
-		t.Errorf("omitted netns = %q, want dataplane", omitted.LCP.Netns)
+	if omitted.LCP.Netns != "" {
+		t.Errorf("omitted netns = %q, want the empty default", omitted.LCP.Netns)
+	}
+
+	// A name the operator wrote is never replaced by the default.
+	named, err := ParseSettings([]byte(`{"enabled":"true","lcp":{"enabled":"true","netns":"dataplane"}}`))
+	if err != nil {
+		t.Fatalf("parse named: %v", err)
+	}
+	if named.LCP.Netns != "dataplane" {
+		t.Errorf("explicit netns = %q, want dataplane", named.LCP.Netns)
 	}
 }
 
@@ -562,14 +570,14 @@ func TestEmptyNetnsSurvivesParseAndValidate(t *testing.T) {
 // rejected at startup.
 func TestValidateNetnsRefusesWhatVPPCannotCarry(t *testing.T) {
 	accepted := []string{
-		"",                       // the remedy ze doctor prints, and the one silent value
-		"dataplane",              // the YANG default
+		"",                       // the YANG default, and the remedy ze doctor prints
+		"dataplane",              // the name IPng's deployment uses
 		"ns-1_a.b",               // punctuation a namespace name may legitimately carry
 		strings.Repeat("n", 255), // the last accepted length
 	}
 	for _, name := range accepted {
-		if err := validateNetns(name); err != nil {
-			t.Errorf("validateNetns(%q) = %v, want accepted", name, err)
+		if err := ValidateLCPNetns(name); err != nil {
+			t.Errorf("ValidateLCPNetns(%q) = %v, want accepted", name, err)
 		}
 	}
 
@@ -587,11 +595,13 @@ func TestValidateNetnsRefusesWhatVPPCannotCarry(t *testing.T) {
 		{"a\x01b", "a control character makes an unusable filename"},
 		{"a/b", "a path separator escapes /var/run/netns"},
 		{`a\b`, "a backslash separator does the same"},
+		{".", "it is the directory /var/run/netns itself, never a namespace"},
+		{"..", "it is the parent directory, never a namespace"},
 		{strings.Repeat("n", 256), "one past the accepted length"},
 	}
 	for _, tc := range refused {
-		if err := validateNetns(tc.name); err == nil {
-			t.Errorf("validateNetns(%q) accepted it, want refused: %s", tc.name, tc.why)
+		if err := ValidateLCPNetns(tc.name); err == nil {
+			t.Errorf("ValidateLCPNetns(%q) accepted it, want refused: %s", tc.name, tc.why)
 		}
 	}
 }

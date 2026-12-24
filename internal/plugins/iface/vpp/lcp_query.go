@@ -35,9 +35,10 @@ var newLCPQueryStream = func(ctx context.Context) (api.Stream, error) {
 }
 
 // GetLCPPair reads the actual pair for a resolved data-plane device. It never
-// creates a pair or reconstructs a Linux name. A pair outside the configured
-// global LCP namespace is refused: one selected backend has one discovery
-// namespace. The caller MUST first resolve the native device through this
+// creates a pair or reconstructs a Linux name. With a name in vpp.lcp.netns, a
+// pair in any other namespace is refused, because it contradicts the setting. An
+// empty setting names none, so the answer carries the namespace VPP reports.
+// The caller MUST first resolve the native device through this
 // backend's link read. Its native name map is then the identity source; this
 // query never starts context-free lazy channel or name-map population. Calls
 // require a nonnil context and are safe for concurrent use.
@@ -119,22 +120,34 @@ func explainLCPRead(ctx context.Context, err error) error {
 }
 
 func readLCPPair(ctx context.Context, index interface_types.InterfaceIndex, namespace string,
-	open lcpStreamOpener) (pair iface.LCPPair, err error) {
-	stream, err := open(ctx)
+	open lcpStreamOpener) (iface.LCPPair, error) {
+	details, err := readLCPPairDetails(ctx, index, open)
 	if err != nil {
 		return iface.LCPPair{}, err
 	}
+	return lcpPairFromDetails(details, index, namespace)
+}
+
+// readLCPPairDetails reads the one pair of the interface at index as VPP reports
+// it. VPP answers api.INVALID_SW_IF_INDEX for an interface with no pair. No field
+// is checked.
+func readLCPPairDetails(ctx context.Context, index interface_types.InterfaceIndex,
+	open lcpStreamOpener) (pair *lcp.LcpItfPairDetails, err error) {
+	stream, err := open(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if stream == nil {
-		return iface.LCPPair{}, errors.New("ifacevpp: LCP query returned no stream")
+		return nil, errors.New("ifacevpp: LCP query returned no stream")
 	}
 	defer func() {
 		err = errors.Join(err, stream.Close())
 		if err != nil {
-			pair = iface.LCPPair{}
+			pair = nil
 		}
 	}()
 	if err := stream.SendMsg(&lcp.LcpItfPairGetV2{SwIfIndex: index}); err != nil {
-		return iface.LCPPair{}, fmt.Errorf("ifacevpp: send LCP pair query: %w", err)
+		return nil, fmt.Errorf("ifacevpp: send LCP pair query: %w", err)
 	}
 	var details *lcp.LcpItfPairDetails
 	// The targeted C API branch sends exactly one details and one final reply.
@@ -143,41 +156,41 @@ func readLCPPair(ctx context.Context, index interface_types.InterfaceIndex, name
 	for range 2 {
 		message, err := stream.RecvMsg()
 		if err != nil {
-			return iface.LCPPair{}, fmt.Errorf("ifacevpp: receive LCP pair query: %w", err)
+			return nil, fmt.Errorf("ifacevpp: receive LCP pair query: %w", err)
 		}
 		switch reply := message.(type) {
 		case *lcp.LcpItfPairDetails:
 			if reply == nil {
-				return iface.LCPPair{}, errors.New("ifacevpp: LCP query returned nil pair details")
+				return nil, errors.New("ifacevpp: LCP query returned nil pair details")
 			}
 			if details != nil {
-				return iface.LCPPair{}, errors.New("ifacevpp: targeted LCP query returned several pairs")
+				return nil, errors.New("ifacevpp: targeted LCP query returned several pairs")
 			}
 			// Keep a snapshot: a stream implementation may reuse its message.
 			copied := *reply
 			details = &copied
 		case *lcp.LcpItfPairGetV2Reply:
 			if reply == nil {
-				return iface.LCPPair{}, errors.New("ifacevpp: LCP query returned nil completion")
+				return nil, errors.New("ifacevpp: LCP query returned nil completion")
 			}
 			if reply.Retval != 0 {
-				return iface.LCPPair{}, fmt.Errorf("ifacevpp: LCP pair query: %w", api.RetvalToVPPApiError(reply.Retval))
+				return nil, fmt.Errorf("ifacevpp: LCP pair query: %w", api.RetvalToVPPApiError(reply.Retval))
 			}
 			if reply.Cursor != ^uint32(0) {
-				return iface.LCPPair{}, errors.New("ifacevpp: targeted LCP query did not complete")
+				return nil, errors.New("ifacevpp: targeted LCP query did not complete")
 			}
 			if details == nil {
-				return iface.LCPPair{}, errors.New("ifacevpp: LCP query completed without a pair")
+				return nil, errors.New("ifacevpp: LCP query completed without a pair")
 			}
 			if err := ctx.Err(); err != nil {
-				return iface.LCPPair{}, err
+				return nil, err
 			}
-			return lcpPairFromDetails(details, index, namespace)
+			return details, nil
 		default: // The VPP message set is open; an unexpected reply cannot identify a pair.
-			return iface.LCPPair{}, fmt.Errorf("ifacevpp: unexpected LCP query reply %T", message)
+			return nil, fmt.Errorf("ifacevpp: unexpected LCP query reply %T", message)
 		}
 	}
-	return iface.LCPPair{}, errors.New("ifacevpp: LCP query returned no final reply")
+	return nil, errors.New("ifacevpp: LCP query returned no final reply")
 }
 
 func lcpPairFromDetails(details *lcp.LcpItfPairDetails, index interface_types.InterfaceIndex,
@@ -211,8 +224,16 @@ func lcpPairFromDetails(details *lcp.LcpItfPairDetails, index interface_types.In
 		return iface.LCPPair{}, errors.New("ifacevpp: LCP pair Linux device exceeds IFNAMSIZ")
 	}
 	actualNamespace := trimCString(details.Netns)
-	if actualNamespace != namespace {
-		return iface.LCPPair{}, fmt.Errorf("ifacevpp: LCP pair namespace %q differs from configured global namespace %q", actualNamespace, namespace)
+	// Callers build a path from this name, so it passes the check of a
+	// configured one first.
+	if err := vppcomp.ValidateLCPNetns(actualNamespace); err != nil {
+		return iface.LCPPair{}, fmt.Errorf("ifacevpp: VPP reports an LCP pair in a namespace Ze cannot use: %w", err)
+	}
+	// An empty setting asks for no namespace, so no reported one contradicts it.
+	if namespace != "" {
+		if actualNamespace != namespace {
+			return iface.LCPPair{}, fmt.Errorf("ifacevpp: LCP pair namespace %q differs from configured global namespace %q", actualNamespace, namespace)
+		}
 	}
 	return iface.LCPPair{DataplaneIndex: uint32(index), ControlPlaneIndex: uint32(details.HostSwIfIndex),
 		LinuxIndex: int(details.VifIndex), ControlDevice: device, Namespace: actualNamespace}, nil

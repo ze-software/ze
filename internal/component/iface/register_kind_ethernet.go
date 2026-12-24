@@ -12,6 +12,7 @@ func init() {
 		Supported:       true,
 		SupportedOrder:  10,
 		Manageable:      false,
+		HostSide:        HostSidePort,
 		KernelLinkTypes: []string{"device"},
 		Parse: func(cfg *ifaceConfig, raw map[string]any, _ parseIfaceOptions) error {
 			for name, v := range raw {

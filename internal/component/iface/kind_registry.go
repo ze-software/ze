@@ -37,6 +37,10 @@ type ifaceKind struct {
 	Manageable bool
 	// SupportsOperations marks kinds with dedicated add/remove operations.
 	SupportsOperations bool
+	// HostSide says what the kind is to a backend that gives its interfaces a
+	// Linux device (host_side.go). It is left out for a kind that gets none, and
+	// a kind that has it MUST have Entries.
+	HostSide HostSideKind
 	// KernelLinkTypes lists rtnetlink link types mapped to Name.
 	KernelLinkTypes []string
 	// Parse parses the JSON list map for this kind into cfg.

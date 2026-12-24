@@ -1,0 +1,32 @@
+# Test: `ze doctor` has no finding about the LCP namespace on a configuration that
+#       enables LCP and BGP and leaves vpp.lcp.netns out.
+# VALIDATES: spec-bgp-netns AC-1 -- the default names no namespace, through the
+#            shipped binary and a parsed configuration file.
+# PREVENTS: the warning an operator gets for a namespace nobody chose.
+#
+# The configuration is the one of doctor-vpp-lcp-netns.ci without the leaf, so the
+# leaf is the one difference between a finding and none.
+#
+# `diagnostics` is the key of the JSON answer: it proves that doctor answered, so
+# the reject is not green on an empty output.
+
+tmpfs=vpp-lcp-netns-default.conf:terminator=EOF_CONF
+bgp {
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+
+vpp {
+    lcp {
+        enabled true
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor config vpp-lcp-netns-default.conf | json
+expect=stdout:contains=diagnostics
+reject=stdout:contains=doctor-vpp-lcp-netns

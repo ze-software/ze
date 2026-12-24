@@ -1,0 +1,46 @@
+# Test: `ze doctor config <file>` names a VLAN of a VPP port whose Linux name is too
+#       long, and says nothing of one whose name just fits.
+# VALIDATES: spec-bgp-netns AC-14 -- 16 characters are reported from the file, before
+#            an upgrade, and 15 are not. The shipped binary runs the registered check
+#            checkVPPLCPNames (internal/plugins/iface/vpp/doctor_lcp_config.go).
+#            TestLCPNameLimit covers the severities and the refused characters.
+# PREVENTS: a port that forwards, has no Linux device, and that nothing reports.
+#
+# The Linux name of a VLAN is the name of its parent, a dot and the VLAN id:
+# uplink-par12.100 has 16 characters, uplink-par1.100 has 15.
+#
+# The check reads the file only, so it answers on every platform.
+
+tmpfs=vpp-lcp-name.conf:terminator=EOF_CONF
+interface {
+    backend vpp
+    ethernet uplink-par12 {
+        unit v100 {
+            vlan-id 100
+            ipv4 {
+                address [ 192.0.2.1/30 ]
+            }
+        }
+    }
+    ethernet uplink-par1 {
+        unit v100 {
+            vlan-id 100
+            ipv4 {
+                address [ 192.0.2.5/30 ]
+            }
+        }
+    }
+}
+
+vpp {
+    lcp {
+        enabled true
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor config vpp-lcp-name.conf | json
+expect=stdout:contains=doctor-vpp-lcp-pair
+expect=stdout:contains=uplink-par12.100
+expect=stdout:contains=exceeds 15 bytes
+reject=stdout:contains=uplink-par1.100

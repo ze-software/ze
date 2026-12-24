@@ -686,7 +686,7 @@ func runBondVPPRecreateReload(
 		if err := b.CreateBond(undoSpec); err != nil {
 			return err
 		}
-		return b.SetupLCPPair(bondName, bondName)
+		return remakeOwnedHostSide(b, bondName)
 	}); err != nil {
 		errs, deferred = record("bond "+bondName+" delete for recreate", err)
 		return errs, deferred, true
@@ -695,7 +695,7 @@ func runBondVPPRecreateReload(
 		if err := b.CreateBond(updateSpec); err != nil {
 			return err
 		}
-		return b.SetupLCPPair(bondName, bondName)
+		return remakeOwnedHostSide(b, bondName)
 	}, func() error {
 		return b.DeleteInterface(bondName)
 	}); err != nil {

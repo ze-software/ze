@@ -280,7 +280,7 @@ func withLCPSettings(t *testing.T, settings vppcomp.LCPSettings) {
 
 // TestSetupLCPPairCreate verifies AC-6: with LCP enabled, SetupLCPPair issues
 // lcp_itf_pair_add_del (add) with the resolved SwIfIndex, the host TAP name, and
-// TAP host type. A root-reachable netns (host) maps to the empty per-pair netns.
+// TAP host type. The request names the configured namespace, `host` included.
 // VALIDATES: AC-6 -- LCP pair created via LcpItfPairAddDel.
 // PREVENTS: regression to a missing / no-op LCP path.
 func TestSetupLCPPairCreate(t *testing.T) {
@@ -307,8 +307,22 @@ func TestSetupLCPPairCreate(t *testing.T) {
 	if req.HostIfType != lcp.LCP_API_ITF_HOST_TAP {
 		t.Errorf("HostIfType: got %v, want TAP", req.HostIfType)
 	}
-	if req.Netns != "" {
-		t.Errorf("Netns: got %q, want \"\" (host maps to host netns)", req.Netns)
+	if req.Netns != "host" {
+		t.Errorf("Netns: got %q, want host, the name in the setting", req.Netns)
+	}
+}
+
+// TestLCPPairNetnsIsTheConfiguredName proves the pair request names the namespace
+// of the setting and no other.
+// VALIDATES: `host` and `root` are names like any other, and an empty setting
+// names no namespace.
+// PREVENTS: a VPP that Ze does not start (vpp.external true) putting the pair in
+// its own default namespace, because the request of `netns host` named none.
+func TestLCPPairNetnsIsTheConfiguredName(t *testing.T) {
+	for _, configured := range []string{"", "host", "root", "dataplane"} {
+		if got := lcpPairNetns(configured); got != configured {
+			t.Errorf("lcpPairNetns(%q) = %q, want the name in the setting", configured, got)
+		}
 	}
 }
 

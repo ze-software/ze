@@ -244,6 +244,49 @@ func TestGetLCPPairRefusesUnavailableAccess(t *testing.T) {
 	}
 }
 
+// TestGetLCPPairEmptySettingReturnsReportedNamespace proves an empty setting
+// takes the namespace VPP reports, and only a name Ze would accept in its own
+// configuration.
+// VALIDATES: AC-3 -- vpp.lcp.netns empty asks for no namespace, so none that VPP
+// reports contradicts it.
+// PREVENTS: PPPoE losing its access over a VPP that was given a default namespace
+// outside Ze, and a reported name that leaves /var/run/netns when a path is
+// built from it.
+func TestGetLCPPairEmptySettingReturnsReportedNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		name, setting, reported string
+		accepted                bool
+	}{
+		{"empty setting, a reported name", "", "dataplane", true},
+		{"empty setting, a path", "", "../foreign", false},
+		{"empty setting, a space", "", "my ns", false},
+		{"explicit setting, the same name", "dataplane", "dataplane", true},
+		{"explicit setting, another name", "dataplane", "other", false},
+		{"explicit setting, no name", "dataplane", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: tc.setting})
+			details := validLCPDetails()
+			details.Netns = tc.reported
+			openLCPDump(t, details, validLCPReply())
+
+			pair, err := newLCPBackend(&progChannel{}).GetLCPPair(t.Context(), "loop0")
+			if !tc.accepted {
+				if err == nil {
+					t.Fatalf("accepted %+v", pair)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GetLCPPair: %v", err)
+			}
+			if pair.Namespace != tc.reported {
+				t.Fatalf("namespace = %q, want the reported %q", pair.Namespace, tc.reported)
+			}
+		})
+	}
+}
+
 // TestLCPPairReadPreservesEmptyNamespace proves empty means the actual pair's
 // namespace rather than silently choosing the configured default name.
 func TestLCPPairReadPreservesEmptyNamespace(t *testing.T) {

@@ -22,9 +22,9 @@ const (
 	// wireguard_plugin.so in startup.conf.
 	fixEnableVPPWireguardPlugin = "set vpp plugins wireguard true" //nolint:gosec // operator CLI fix command, not a credential
 
-	wireguardNodeName          = "wireguard"
-	wireguardSchemaDefaultWhy  = "ze reads the interface backend default from the YANG schema rather than assuming one"
-	wireguardSchemaValidateFix = "ze config validate"
+	wireguardNodeName         = "wireguard"
+	wireguardSchemaDefaultWhy = "ze reads the interface backend default from the YANG schema rather than assuming one"
+	configValidateFix         = "ze config validate"
 )
 
 // verifyWireguardPluginTree refuses a candidate configuration that defines one
@@ -119,7 +119,7 @@ func resolveInterfaceBackend(ifaceTree *config.Tree) (string, error) {
 		return "", opererr.Wrap(err,
 			"interface backend default could not be read: YANG schema unavailable",
 			wireguardSchemaDefaultWhy,
-			wireguardSchemaValidateFix,
+			configValidateFix,
 		)
 	}
 	node, err := schema.Lookup("interface/backend")
@@ -127,7 +127,7 @@ func resolveInterfaceBackend(ifaceTree *config.Tree) (string, error) {
 		return "", opererr.Wrap(err,
 			"interface backend default could not be read from the YANG schema",
 			wireguardSchemaDefaultWhy,
-			wireguardSchemaValidateFix,
+			configValidateFix,
 		)
 	}
 	leaf, ok := node.(*config.LeafNode)
@@ -135,14 +135,14 @@ func resolveInterfaceBackend(ifaceTree *config.Tree) (string, error) {
 		return "", opererr.New(
 			"interface/backend in the YANG schema is not a leaf",
 			wireguardSchemaDefaultWhy,
-			wireguardSchemaValidateFix,
+			configValidateFix,
 		)
 	}
 	if leaf.Default == "" {
 		return "", opererr.New(
 			"interface/backend has no default in the YANG schema",
 			wireguardSchemaDefaultWhy,
-			wireguardSchemaValidateFix,
+			configValidateFix,
 		)
 	}
 	return leaf.Default, nil

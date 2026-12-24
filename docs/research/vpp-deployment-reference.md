@@ -151,6 +151,14 @@ setting. Native failure kills and reaps the original child before runOnce
 returns. The independent retained pidfd observer alone proves physical death;
 notification may precede reap. External supervision owns its own bootstrap.
 <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI, VPPManager.activateManagedRuntime -->
+
+`SyncLCPPairs` sends one fixed command, `lcp lcp-sync on`, by the same request
+and with the same checks. VPP then copies the addresses that its interfaces
+have already to their Linux devices, which a new device does not get by itself.
+The caller must not send it when `vpp lcp sync` is false, because the command
+turns the copy on.
+<!-- source: internal/component/vpp/lcp_sync.go -- SyncLCPPairs -->
+<!-- source: internal/component/vpp/startup_cli.go -- executeCLI -->
 <!-- source: internal/component/vpp/vpp.go -- VPPManager.runOnce -->
 
 The manager checks selected runtime requirements after publishing statistics
@@ -373,11 +381,16 @@ this section is background for a future deployment path.
 
 ### Architecture
 
-LCP creates TAP mirrors in Linux for every VPP interface. Routing daemons (ze's BGP) run in
-Linux and see TAP devices. VPP's netlink route plugin syncs kernel route changes to VPP's FIB.
+LCP creates a device in Linux for each VPP interface it is asked to pair, and for no other.
+Ze asks for a pair for each enabled Ethernet port, VLAN, tunnel, WireGuard interface, dummy
+and bond of its configuration. A bond member and a mirror destination get none. The device is
+a TAP, a TUN for a GRE, IPIP or WireGuard interface, and a VLAN device on the TAP of the
+parent for a VLAN. Routing daemons (ze's BGP) run in Linux and see these devices. VPP's
+netlink route plugin syncs kernel route changes to VPP's FIB.
+<!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide -->
 
 ```
-VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP (in dataplane netns)
+VPP interface (TenGigabitEthernet3/0/0) <---> Linux TAP wan0 (in Ze's netns)
                                                   |
                                               ze BGP reactor (TCP bind on TAP)
 ```
@@ -399,16 +412,25 @@ LCP MPLS support.
 
 ### TAP Interface Naming
 
-LCP creates TAPs with VPP's interface name, truncated to Linux's 15-char limit.
-`TenGigabitEthernet3/0/0` becomes a truncated name. vppcfg uses short names. Ze's
-naming module (vpp-4 spec) handles bidirectional mapping.
+LCP takes the name of the Linux device from the request for the pair, and refuses one over
+15 characters. It never shortens a name. Ze sends the name of the interface in its
+configuration, so the port `TenGigabitEthernet3/0/0`, configured as `wan0`, has the TAP
+`wan0`. The device of a VLAN is the name of its parent, a dot and the VLAN id. A port, a
+VLAN or a tunnel with a name VPP refuses gets no Linux device, and `ze doctor` reports it
+under `doctor-vpp-lcp-pair`.
+<!-- source: internal/plugins/iface/vpp/lcp.go -- checkHostName -->
+<!-- source: internal/plugins/iface/vpp/doctor_lcp_config.go -- checkVPPLCPNames -->
 
 ### Network Namespace
 
-All LCP TAPs are created in the `dataplane` netns. This isolates the forwarding plane
-from the management plane. Ze does not enter a network namespace by itself: BGP, SSH
-and the web UI bind in the namespace the ze process runs in, so start Ze in
-`dataplane` when they must listen on LCP TAPs.
+IPng creates its LCP TAPs in a `dataplane` netns, which isolates the forwarding plane
+from the management plane. Ze's `vpp.lcp.netns` is empty by default: Ze names no
+netns, and VPP creates the TAPs in its own, which is Ze's when Ze starts VPP. Ze does
+not enter a network namespace by itself: BGP, SSH and the web UI bind in the namespace
+the ze process runs in. With a name in `vpp.lcp.netns`, start Ze in that namespace
+when they must listen on LCP TAPs.
+<!-- source: internal/component/vpp/config.go -- LCPNetnsDefault -->
+<!-- source: internal/component/vpp/startupconf.go -- default netns in the linux-cp section -->
 
 Ze's interface backend exposes actual pair readback through
 `iface.LCPPairReader.GetLCPPair`. The caller MUST first resolve the device through
@@ -418,7 +440,10 @@ Pair lookup reads this existing native identity directly, then uses an owned
 context-bound stream; it never starts the shared channel's lazy interface dump.
 An unresolved name is a failed lookup, not proof that a pair is absent. The
 targeted `lcp_itf_pair_get_v2` exchange must contain one details message and its
-explicit final reply, with matching identity and the configured global namespace.
+explicit final reply, with matching identity. When `vpp.lcp.netns` holds a name, the
+pair must be in that namespace. When it is empty, the answer carries the namespace VPP
+reports. In both cases the reported name must pass the check of a configured one,
+because a caller builds a path from it.
 
 <!-- source: internal/component/iface/lcp_pair.go -- LCPPairReader -->
 <!-- source: internal/plugins/iface/vpp/query.go -- detailsByName -->
@@ -593,6 +618,20 @@ are retained; no reconnect history accumulates. `ze doctor` probes the actual
 socketpair/pidfs capability, and `doctor-vpp-process` retains observation and
 descriptor-close failures. The server must create its own listeners: inheriting
 another process's listener does not change its original kernel peer owner.
+
+`Connector.PeerNetworkNamespace` asks through the same handle whether the VPP
+process runs in Ze's own network namespace. The answer is "same", "other", or
+"unknown" with the reason. It compares the device and the inode of the two
+namespaces. A kernel older than Linux 6.11 has no request for it on a pidfd.
+Ze then reads the PID that the handle has in `/proc/self/fdinfo`, and
+`/proc/<pid>/ns/net`. In both cases the handle must show after the read that
+the process still runs. Every other failure is "unknown", and never "same". For
+Ze's own namespace it reads that of the calling thread
+(`/proc/thread-self/ns/net`), because the main thread can stay in a namespace
+that a worker entered on it.
+<!-- source: internal/component/vpp/process_peer_netns.go -- PeerNetworkNamespace, Connector.PeerNetworkNamespace -->
+<!-- source: internal/component/vpp/process_peer_netns_linux.go -- peerNetworkNamespace, peerNetworkNamespaceFromProc, ownNetworkNamespacePath -->
+<!-- test: internal/component/vpp/process_peer_integration_linux_test.go -- TestPeerNetworkNamespace -->
 <!-- source: internal/component/vpp/process_peer.go -- ProcessLease, Connector.checkStatsProcessLocked -->
 <!-- source: internal/component/vpp/process_peer_linux.go -- captureProcessWitness -->
 <!-- source: internal/component/vpp/process_managed_linux.go -- startManagedProcess -->

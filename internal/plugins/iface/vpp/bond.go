@@ -108,7 +108,11 @@ func (b *vppBackendImpl) BondAddMember(bondName, portName string, spec iface.Bon
 	if err := iface.ValidateIfaceName(portName); err != nil {
 		return fmt.Errorf("ifacevpp: bond add member: port: %w", err)
 	}
-	if b.hasLCPHost(portName) {
+	paired, err := b.hasLCPHost(portName)
+	if err != nil {
+		return fmt.Errorf("bond member %q: %w", portName, err)
+	}
+	if paired {
 		return opererr.New(
 			"cannot add "+portName+" to bond "+bondName+" while "+portName+" holds an LCP host pair",
 			"VPP bond members cannot carry a Linux Control Plane shadow pair; mirror the bond instead",
@@ -286,11 +290,14 @@ func (b *vppBackendImpl) refuseIfBondMember(name, role string) error {
 	return nil
 }
 
-func (b *vppBackendImpl) hasLCPHost(name string) bool {
-	b.lcpMu.Lock()
-	defer b.lcpMu.Unlock()
-	_, ok := b.lcpHosts[name]
-	return ok
+// hasLCPHost reports whether VPP holds an LCP pair on the interface called name,
+// whoever made it. VPP takes no bond member that has one.
+func (b *vppBackendImpl) hasLCPHost(name string) (bool, error) {
+	if err := b.readPairsOnce(); err != nil {
+		return false, err
+	}
+	_, paired := b.lcpHost(name)
+	return paired, nil
 }
 
 func (b *vppBackendImpl) dumpBonds() ([]bond.SwBondInterfaceDetails, error) {

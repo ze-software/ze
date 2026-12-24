@@ -140,17 +140,18 @@ type backendState struct {
 	mirMu   sync.Mutex
 	mirrors map[string]map[string]bool
 
-	// lcpMu guards lcpHosts. Each SetupLCPPair records the host TAP name it
-	// created for a ze interface so RemoveLCPPair (and DeleteInterface) can
-	// replay the lcp_itf_pair_add_del delete, and so a duplicate host name is
-	// rejected before it collides in VPP. Lazily initialized.
-	lcpMu    sync.Mutex
-	lcpHosts map[string]string // ze interface name -> host TAP name
+	// hostSides records the LCP pairs VPP holds and the interfaces that got none.
+	// It has a lock of its own (host_side_state.go).
+	hostSides hostSideState
 
 	// bondMu guards bondMembers (member ze name -> bond ze name) so role
 	// guards refuse LCP, mirror, and bridge attachments on enslaved members.
 	bondMu      sync.Mutex
 	bondMembers map[string]string
+
+	// wgRoutes records the routes to the peers of the WireGuard interfaces. It
+	// has a lock of its own (wireguard_routes.go).
+	wgRoutes wireguardRouteState
 }
 
 // deleter deletes one interface through the handle it is given. It outlives the
@@ -559,17 +560,11 @@ func (b *vppBackendImpl) AddAddress(ifaceName, cidr string) error {
 	}
 	b.addressMu.Lock()
 	defer b.addressMu.Unlock()
-	req := &interfaces.SwInterfaceAddDelAddress{
-		SwIfIndex: idx,
-		IsAdd:     true,
-		Prefix:    toAddressWithPrefix(prefix),
+	if err := b.sendAddress("AddAddress", idx, prefix, true); err != nil {
+		return b.settleAfter(ifaceName, idx, err)
 	}
-	reply := &interfaces.SwInterfaceAddDelAddressReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: AddAddress: %w", err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: AddAddress retval=%d", reply.Retval)
+	if err := b.settleWireguardRoutes(ifaceName, idx); err != nil {
+		return b.undoAddress(ifaceName, idx, prefix, true, err)
 	}
 	b.emitAddress(ifaceevents.EventAddrAdded, ifaceName, idx, prefix)
 	return nil
@@ -586,19 +581,34 @@ func (b *vppBackendImpl) RemoveAddress(ifaceName, cidr string) error {
 	}
 	b.addressMu.Lock()
 	defer b.addressMu.Unlock()
+	if err := b.withdrawAddressRoutes(ifaceName, idx, prefix); err != nil {
+		return b.settleAfter(ifaceName, idx, err)
+	}
+	if err := b.sendAddress("RemoveAddress", idx, prefix, false); err != nil {
+		return b.settleAfter(ifaceName, idx, err)
+	}
+	if err := b.settleWireguardRoutes(ifaceName, idx); err != nil {
+		return b.undoAddress(ifaceName, idx, prefix, false, err)
+	}
+	b.emitAddress(ifaceevents.EventAddrRemoved, ifaceName, idx, prefix)
+	return nil
+}
+
+// sendAddress adds prefix to the interface at idx, or removes it. op names the
+// backend method in the error.
+func (b *vppBackendImpl) sendAddress(op string, idx interface_types.InterfaceIndex, prefix netip.Prefix, isAdd bool) error {
 	req := &interfaces.SwInterfaceAddDelAddress{
 		SwIfIndex: idx,
-		IsAdd:     false,
+		IsAdd:     isAdd,
 		Prefix:    toAddressWithPrefix(prefix),
 	}
 	reply := &interfaces.SwInterfaceAddDelAddressReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: RemoveAddress: %w", err)
+		return fmt.Errorf("ifacevpp: %s: %w", op, err)
 	}
 	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: RemoveAddress retval=%d", reply.Retval)
+		return fmt.Errorf("ifacevpp: %s retval=%d", op, reply.Retval)
 	}
-	b.emitAddress(ifaceevents.EventAddrRemoved, ifaceName, idx, prefix)
 	return nil
 }
 

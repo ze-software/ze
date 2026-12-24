@@ -16,6 +16,7 @@ func init() {
 		Supported:       true,
 		SupportedOrder:  50,
 		Manageable:      true,
+		HostSide:        HostSideTunnel,
 		KernelLinkTypes: slices.Sorted(maps.Keys(kernelTunnelKinds)),
 		Parse: func(cfg *ifaceConfig, raw map[string]any, _ parseIfaceOptions) error {
 			if len(raw) == 0 {

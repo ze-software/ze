@@ -20,6 +20,7 @@ func init() {
 		Supported:       true,
 		SupportedOrder:  15,
 		Manageable:      true,
+		HostSide:        HostSideOwned,
 		KernelLinkTypes: []string{TypeBond},
 		Parse: func(cfg *ifaceConfig, raw map[string]any, _ parseIfaceOptions) error {
 			for _, name := range slices.Sorted(maps.Keys(raw)) {

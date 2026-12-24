@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
 )
@@ -128,7 +129,7 @@ func vppLCPTree(bgp bool, netns string, lcpEnabled bool) *config.Tree {
 
 // vppLCPTreeNetnsLeaf builds a tree whose vpp/lcp/netns leaf is SET, including
 // to the empty string. vppLCPTree cannot express that: there "" means the leaf
-// is omitted, so the YANG default "dataplane" applies instead.
+// is omitted.
 func vppLCPTreeNetnsLeaf(bgp bool, netns string) *config.Tree {
 	tree := vppLCPTree(bgp, "", true)
 	tree.GetContainerPath("vpp/lcp").Set("netns", netns)
@@ -174,7 +175,7 @@ func lcpNetnsDiagWith(t *testing.T, diags []diagnostic.Diagnostic, want string) 
 }
 
 // TestDoctorLCPNetnsIsolated verifies A-4/AC-8: BGP enabled + LCP in an isolated
-// netns (the default "dataplane") emits doctor-vpp-lcp-netns.
+// netns (an explicit "dataplane") emits doctor-vpp-lcp-netns.
 func TestDoctorLCPNetnsIsolated(t *testing.T) {
 	setLCPNetnsDir(t, "")
 	diags := checkVPPLCPNetns(diagnostic.DoctorCheckContext{Tree: vppLCPTree(true, "dataplane", true)})
@@ -186,13 +187,48 @@ func TestDoctorLCPNetnsIsolated(t *testing.T) {
 	}
 }
 
-// TestDoctorLCPNetnsDefaultIsolated verifies the omitted-netns case uses the
-// YANG default "dataplane" and still warns.
-func TestDoctorLCPNetnsDefaultIsolated(t *testing.T) {
-	setLCPNetnsDir(t, "")
+// TestDoctorLCPNetnsDefaultSilent verifies that an omitted leaf is no finding,
+// because the default names no namespace and the TAPs are where VPP runs. The
+// probe is LIVE, so an omitted leaf must not be looked up as a name either.
+// VALIDATES: AC-1 -- `ze doctor` is silent on the default configuration.
+// PREVENTS: a warning on every configuration that enables LCP and BGP and leaves
+// the namespace alone, whose TAPs BGP can bind on.
+func TestDoctorLCPNetnsDefaultSilent(t *testing.T) {
+	setLCPNetnsDir(t, t.TempDir())
 	diags := checkVPPLCPNetns(diagnostic.DoctorCheckContext{Tree: vppLCPTree(true, "", true)})
-	if len(diags) != 1 {
-		t.Fatalf("expected 1 diagnostic for default netns, got %d", len(diags))
+	if len(diags) != 0 {
+		t.Fatalf("expected 0 diagnostics for an omitted netns leaf, got %d: %+v", len(diags), diags)
+	}
+}
+
+// TestLCPNetnsDefaultsAgree compares the two places that hold the default of
+// vpp.lcp.netns: the YANG leaf an operator reads, and the settings VPP is started
+// with.
+// VALIDATES: AC-1 -- both are the empty name.
+// PREVENTS: the reference pages showing one default while startup.conf carries
+// another.
+func TestLCPNetnsDefaultsAgree(t *testing.T) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("load YANG schema: %v", err)
+	}
+	node, err := schema.Lookup("vpp/lcp/netns")
+	if err != nil {
+		t.Fatalf("look up vpp/lcp/netns: %v", err)
+	}
+	leaf, ok := node.(*config.LeafNode)
+	if !ok {
+		t.Fatalf("vpp/lcp/netns is %T, not a leaf", node)
+	}
+	if leaf.Default != "" {
+		t.Errorf("YANG default = %q, want the empty name", leaf.Default)
+	}
+	settings, err := vppcomp.ParseSettings([]byte(`{"enabled":"true","lcp":{"enabled":"true"}}`))
+	if err != nil {
+		t.Fatalf("ParseSettings: %v", err)
+	}
+	if settings.LCP.Netns != leaf.Default {
+		t.Errorf("omitted leaf parses as %q, and the YANG default is %q", settings.LCP.Netns, leaf.Default)
 	}
 }
 
@@ -200,15 +236,10 @@ func TestDoctorLCPNetnsDefaultIsolated(t *testing.T) {
 // host and root, which it passed in SILENCE until 2026-08-07.
 //
 // This test replaces TestDoctorLCPNetnsRootReachable, which asserted 0
-// diagnostics for those two values. That assertion pinned the defect: ze's
-// marker set is ze's alone, and lcp_set_default_ns
-// (third_party/vpp-linux-cp/src/lcp.c) formats ANY non-empty leaf into
-// /var/run/netns/<name> and opens it. ze writes the leaf as VPP's global default
-// (internal/component/vpp/startupconf.go) and lcpPairNetns maps a marker to an
-// empty per-pair field, which lcp_itf_pair_create resolves back to that same
-// global default (third_party/vpp-linux-cp/src/lcp_interface.c). So netns=host
-// asks VPP for a namespace literally called host, tap_create_if fails when it is
-// absent, and the whole config apply fails at the binapi layer.
+// diagnostics for those two values. That assertion pinned the defect: to VPP
+// every non-empty leaf is a name under /var/run/netns/. So netns=host asks VPP for
+// a namespace literally called host, the pair creation fails when it is absent,
+// and the whole config apply fails at the binapi layer.
 // VALIDATES: plan/deferrals/fixit-vpp-lcp-netns-remediation.md R-5.
 // PREVENTS: an operator setting host or root, believing it means the namespace
 // ze runs in, and getting a broken dataplane with no diagnostic.
@@ -461,6 +492,297 @@ func TestDoctorLCPNetnsCodeDescription(t *testing.T) {
 		t.Fatal("doctor-vpp-lcp-netns is not registered in internal/core/diagnostic/codes.go")
 	}
 	assertLCPNetnsAdvice(t, "ze show diagnostic description", meta.Description)
+}
+
+// TestDoctorLCPNetnsVPPElsewhere covers a VPP that names no namespace and does not
+// run where Ze runs, or of which Ze cannot tell.
+// VALIDATES: AC-25 -- one warning for all interfaces, with its own text for each.
+// PREVENTS: ports without a Linux device and no finding that says why.
+// MUTATION: red when checkVPPLCPNetnsObserved does not read the place.
+func TestDoctorLCPNetnsVPPElsewhere(t *testing.T) {
+	for _, tc := range []struct {
+		title    string
+		relation vppcomp.PeerNetworkNamespace
+		err      error
+		says     string // empty: no finding
+	}{
+		{title: "another namespace", relation: vppcomp.PeerNetworkNamespaceOther, says: "VPP runs in another network namespace than ze"},
+		{title: "cannot tell", relation: vppcomp.PeerNetworkNamespaceUnknown, err: errors.New("no such process"), says: "cannot tell whether VPP runs in its network namespace (no such process)"},
+		{title: "the same", relation: vppcomp.PeerNetworkNamespaceSame},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			_, b := newPairVPP(t, vppcomp.LCPSettings{})
+			getActiveVPPExternal = func() (bool, bool) { return true, true }
+			vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) { return tc.relation, tc.err }
+			previous := activeVPPBackend
+			activeVPPBackend = func() (*vppBackendImpl, bool) { return b, true }
+			t.Cleanup(func() { activeVPPBackend = previous })
+			prepare(t, b)
+			ensure(t, b, "eth0")
+			ensure(t, b, "tun0")
+			if perPort := checkVPPLCPPairs(diagnostic.DoctorCheckContext{}); len(perPort) != 0 {
+				t.Errorf("findings for the ports = %+v, want the one about the namespace only", perPort)
+			}
+			diags := checkVPPLCPNetnsObserved(diagnostic.DoctorCheckContext{})
+			if tc.says == "" {
+				if len(diags) != 0 {
+					t.Fatalf("findings = %+v, want none", diags)
+				}
+				return
+			}
+			if len(diags) != 1 {
+				t.Fatalf("%d findings, want 1: %+v", len(diags), diags)
+			}
+			found := lcpNetnsDiagWith(t, diags, tc.says)
+			if found.Severity != diagnostic.SeverityWarning {
+				t.Errorf("severity = %v, want a warning", found.Severity)
+			}
+		})
+	}
+}
+
+// TestDoctorLCPPairNamesTheReason covers the finding of a port that has no Linux
+// device, with its VLAN.
+// VALIDATES: AC-24 -- one warning that names the interface, the reason and the VLAN,
+// with the command that clears a missing namespace when Ze starts VPP.
+// PREVENTS: an operator who sees no Linux device and no reason for it.
+// MUTATION: red when recordFault does not store the fault.
+func TestDoctorLCPPairNamesTheReason(t *testing.T) {
+	_, b := newPairVPP(t, vppcomp.LCPSettings{Netns: "core"})
+	netnsFixture(t, "")
+	openHostNetns = func(string) error { return errors.New("no such file or directory") }
+	previous := activeVPPBackend
+	activeVPPBackend = func() (*vppBackendImpl, bool) { return b, true }
+	t.Cleanup(func() { activeVPPBackend = previous })
+	prepare(t, b)
+	ensure(t, b, "eth0")
+	ensure(t, b, "eth0.100")
+
+	diags := checkVPPLCPPairs(diagnostic.DoctorCheckContext{})
+	if len(diags) != 1 {
+		t.Fatalf("%d findings, want 1: %+v", len(diags), diags)
+	}
+	found := diags[0]
+	if found.Code != codeDoctorVPPLCPPair {
+		t.Errorf("code = %q, want %q", found.Code, codeDoctorVPPLCPPair)
+	}
+	if found.Severity != diagnostic.SeverityWarning {
+		t.Errorf("severity = %v, want a warning", found.Severity)
+	}
+	if found.Fix != "ip netns add core" {
+		t.Errorf("fix = %q, want the command that makes the namespace", found.Fix)
+	}
+	for _, want := range []string{`interface "eth0"`, `"core" does not open`, `"eth0.100"`} {
+		if !strings.Contains(found.Message, want) {
+			t.Errorf("message lacks %s: %s", want, found.Message)
+		}
+	}
+}
+
+// lcpInterface is one interface entry of a configuration under test.
+type lcpInterface struct {
+	list, name string
+	vlan       string // VLAN id of the unit, "" for a unit without a tag
+	address    string // with its prefix length
+}
+
+// lcpInterfaceTree builds a configuration of VPP interfaces, each with one unit.
+func lcpInterfaceTree(entries ...lcpInterface) *config.Tree {
+	tree := config.NewTree()
+	ifaces := tree.GetOrCreateContainer("interface")
+	ifaces.Set("backend", "vpp")
+	for _, e := range entries {
+		unit := config.NewTree()
+		if e.vlan != "" {
+			unit.Set("vlan-id", e.vlan)
+		}
+		if e.address != "" {
+			family := familyIPv4
+			if strings.Contains(e.address, ":") {
+				family = familyIPv6
+			}
+			unit.GetOrCreateContainer(family).SetLeafListMembers("address", []string{e.address})
+		}
+		entry := config.NewTree()
+		entry.AddListEntry("unit", "0", unit)
+		ifaces.AddListEntry(e.list, e.name, entry)
+	}
+	return tree
+}
+
+// addBGPPeer adds a peer to owner, the `bgp` container or a group. An empty end
+// point is left out, so the peer takes the one of its group.
+func addBGPPeer(owner *config.Tree, name, local, remote string) {
+	peer := config.NewTree()
+	setBGPEnds(peer, local, remote)
+	owner.AddListEntry("peer", name, peer)
+}
+
+func setBGPEnds(owner *config.Tree, local, remote string) {
+	connection := owner.GetOrCreateContainer("connection")
+	if local != "" {
+		connection.GetOrCreateContainer("local").Set("ip", local)
+	}
+	if remote != "" {
+		connection.GetOrCreateContainer("remote").Set("ip", remote)
+	}
+}
+
+// TestLCPNameLimit covers the finding of a name VPP cannot give a Linux device.
+// VALIDATES: AC-14 -- one finding naming the interface, the Linux name and the rule
+// for 16 characters and for a refused character, a warning, and an error when a BGP
+// neighbor has its local address there. None for 15 characters, with LCP disabled or
+// on the kernel backend.
+// PREVENTS: a port that forwards, has no Linux device, and that nothing reports.
+// MUTATION: red when checkVPPLCPNames skips checkHostName, when the severity ignores
+// the neighbor, and when linuxSideTree ignores the backend or the enabled leaf.
+func TestLCPNameLimit(t *testing.T) {
+	const (
+		name15 = "uplink-to-paris"
+		name16 = "uplink-to-paris1"
+		local  = "192.0.2.1"
+	)
+	port := func(name string) lcpInterface {
+		return lcpInterface{list: "ethernet", name: name, address: local + "/24"}
+	}
+	neighborAt := func(address string) func(*config.Tree) {
+		return func(tree *config.Tree) {
+			addBGPPeer(tree.GetOrCreateContainer("bgp"), "transit", address, "192.0.2.2")
+		}
+	}
+	tests := []struct {
+		name     string
+		entry    lcpInterface
+		change   func(*config.Tree)
+		severity diagnostic.Severity // "" for no finding
+		want     []string
+	}{
+		{name: "15 characters", entry: port(name15), change: neighborAt(local)},
+		{name: "16 characters", entry: port(name16), severity: diagnostic.SeverityWarning,
+			want: []string{`interface "` + name16 + `"`, "15 bytes"}},
+		{name: "16 characters, neighbor there", entry: port(name16), change: neighborAt(local),
+			severity: diagnostic.SeverityError, want: []string{name16, `neighbor "transit"`, local}},
+		{name: "16 characters, neighbor elsewhere", entry: port(name16), change: neighborAt("198.51.100.1"),
+			severity: diagnostic.SeverityWarning, want: []string{name16}},
+		{name: "16 characters, local address of the group", entry: port(name16), severity: diagnostic.SeverityError,
+			change: func(tree *config.Tree) {
+				group := config.NewTree()
+				setBGPEnds(group, local, "")
+				addBGPPeer(group, "transit", "", "192.0.2.2")
+				tree.GetOrCreateContainer("bgp").AddListEntry("group", "upstream", group)
+			}, want: []string{`neighbor "transit"`}},
+		{name: "refused character", entry: port("up+1"), severity: diagnostic.SeverityWarning,
+			want: []string{`interface "up+1"`, "'+'"}},
+		{name: "VLAN of 15 characters", entry: lcpInterface{list: "ethernet", name: "uplink-par1", vlan: "100", address: local + "/24"}},
+		{name: "VLAN of 16 characters", entry: lcpInterface{list: "ethernet", name: "uplink-par12", vlan: "100", address: local + "/24"},
+			change: neighborAt(local), severity: diagnostic.SeverityError, want: []string{`interface "uplink-par12.100"`, `neighbor "transit"`}},
+		{name: "VLAN of a refused port", entry: lcpInterface{list: "ethernet", name: name16, vlan: "100", address: local + "/24"},
+			change: neighborAt(local), severity: diagnostic.SeverityError, want: []string{`interface "` + name16 + `"`, `"` + name16 + `.100"`}},
+		{name: "VLAN with auto-subint off", entry: lcpInterface{list: "ethernet", name: "uplink-par12", vlan: "100"},
+			change: func(tree *config.Tree) {
+				tree.GetOrCreateContainer("vpp").GetOrCreateContainer("lcp").Set("auto-subint", "false")
+			}},
+		{name: "tunnel", entry: lcpInterface{list: "tunnel", name: name16}, severity: diagnostic.SeverityWarning, want: []string{name16}},
+		{name: "dummy, whose commit fails", entry: lcpInterface{list: "dummy", name: name16}},
+		{name: "LCP disabled", entry: port(name16), change: func(tree *config.Tree) {
+			tree.GetOrCreateContainer("vpp").GetOrCreateContainer("lcp").Set("enabled", "false")
+		}},
+		{name: "kernel backend", entry: port(name16), change: func(tree *config.Tree) {
+			tree.GetContainer("interface").Set("backend", "kernel")
+		}},
+		{name: "disabled port", entry: port(name16), change: func(tree *config.Tree) {
+			tree.GetContainer("interface").GetList("ethernet")[name16].Set("disable", "true")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := lcpInterfaceTree(tt.entry)
+			if tt.change != nil {
+				tt.change(tree)
+			}
+			diags := checkVPPLCPNames(diagnostic.DoctorCheckContext{Tree: tree})
+			if tt.severity == "" {
+				assert.Empty(t, diags)
+				return
+			}
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorVPPLCPPair, diags[0].Code)
+			assert.Equal(t, tt.severity, diags[0].Severity)
+			assert.Equal(t, fixShowLCPPair, diags[0].Fix)
+			for _, want := range tt.want {
+				assert.Contains(t, diags[0].Message, want)
+			}
+		})
+	}
+}
+
+// TestDoctorVPPHostRoutes covers a BGP neighbor that Linux has no route to.
+// VALIDATES: AC-20 -- one warning naming each neighbor outside every interface
+// prefix, with both blocks as fix; none for a neighbor on a link, and none when a
+// `fib kernel` block gives Linux the routes.
+// PREVENTS: an iBGP session to a loopback that never comes up, with no reason given.
+// MUTATION: red when needsHostRoute ignores the prefixes, and when the
+// `fib kernel` guard is removed.
+func TestDoctorVPPHostRoutes(t *testing.T) {
+	const distant = "10.255.0.2"
+	neighbors := func(remotes ...string) func(*config.Tree) {
+		return func(tree *config.Tree) {
+			for i, remote := range remotes {
+				addBGPPeer(tree.GetOrCreateContainer("bgp"), "peer"+string(rune('a'+i)), "192.0.2.1", remote)
+			}
+		}
+	}
+	tests := []struct {
+		name   string
+		change []func(*config.Tree)
+		want   []string // nil for no finding
+	}{
+		{name: "neighbor on the link", change: []func(*config.Tree){neighbors("192.0.2.2", "2001:db8::2")}},
+		{name: "distant neighbor", change: []func(*config.Tree){neighbors("192.0.2.2", distant)}, want: []string{`"peerb" (` + distant + ")"}},
+		{name: "two distant neighbors", change: []func(*config.Tree){neighbors(distant, "2001:db8:ffff::2")},
+			want: []string{`"peera" (` + distant + ")", `"peerb" (2001:db8:ffff::2)`}},
+		{name: "link-local neighbor", change: []func(*config.Tree){neighbors("fe80::2")}},
+		{name: "fib vpp alone", change: []func(*config.Tree){neighbors(distant), func(tree *config.Tree) {
+			tree.GetOrCreateContainer("fib").GetOrCreateContainer("vpp")
+		}}, want: []string{distant}},
+		{name: "both blocks", change: []func(*config.Tree){neighbors(distant), func(tree *config.Tree) {
+			tree.GetOrCreateContainer("fib").GetOrCreateContainer("vpp")
+			tree.GetContainer("fib").GetOrCreateContainer("kernel")
+		}}},
+		{name: "dynamic group", change: []func(*config.Tree){func(tree *config.Tree) {
+			group := config.NewTree()
+			setBGPEnds(group, "192.0.2.1", "dynamic")
+			tree.GetOrCreateContainer("bgp").AddListEntry("group", "customers", group)
+		}}},
+		{name: "kernel backend", change: []func(*config.Tree){neighbors(distant), func(tree *config.Tree) {
+			tree.GetContainer("interface").Set("backend", "kernel")
+		}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree := lcpInterfaceTree(
+				lcpInterface{list: "ethernet", name: "eth0", address: "192.0.2.1/24"},
+				lcpInterface{list: "ethernet", name: "eth1", address: "2001:db8::1/64"},
+			)
+			for _, change := range tt.change {
+				change(tree)
+			}
+			diags := checkVPPHostRoutes(diagnostic.DoctorCheckContext{Tree: tree})
+			if tt.want == nil {
+				assert.Empty(t, diags)
+				return
+			}
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeDoctorVPPHostRoutes, diags[0].Code)
+			assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+			assert.Contains(t, diags[0].Fix, "set fib vpp")
+			assert.Contains(t, diags[0].Fix, "set fib kernel")
+			for _, want := range tt.want {
+				assert.Contains(t, diags[0].Message, want)
+			}
+			assert.NotContains(t, diags[0].Message, "192.0.2.2", "a neighbor on the link needs no route")
+		})
+	}
 }
 
 // TestVPPBackendImplementsInterface verifies compile-time interface compliance.

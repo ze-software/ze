@@ -16,6 +16,7 @@ func init() {
 		SupportedOrder:     40,
 		Manageable:         true,
 		SupportsOperations: true,
+		HostSide:           HostSideOwned,
 		KernelLinkTypes:    []string{TypeDummy},
 		Parse: func(cfg *ifaceConfig, raw map[string]any, _ parseIfaceOptions) error {
 			for name, v := range raw {
@@ -59,16 +60,11 @@ func init() {
 			}
 			return nil
 		},
-		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, b Backend, creator DeviceCreator) (bool, error) {
+		Recreate: func(cfg *ifaceConfig, _ map[string]string, name string, _ Backend, creator DeviceCreator) (bool, error) {
 			for _, e := range cfg.Dummy {
 				if !e.Disable && e.Name == name {
 					if err := creator.CreateDummy(e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
 						return true, err
-					}
-					if cfg.Backend == vppBackendName {
-						if err := b.SetupLCPPair(e.Name, e.Name); err != nil && !errors.Is(err, ErrInterfaceExists) {
-							return true, err
-						}
 					}
 					return true, nil
 				}

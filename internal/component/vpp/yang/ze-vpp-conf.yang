@@ -325,18 +325,18 @@ module ze-vpp-conf {
 
             leaf netns {
                 type string;
-                default "dataplane";
+                default "";
                 description
-                    "Ze writes this name into the linux-cp section of startup.conf as default netns. VPP then creates the
-                    TAP mirrors under /var/run/netns/NAME. An EMPTY value is valid, and Ze then omits the line. It is
-                    the one value that leaves the TAPs in the namespace Ze runs in. An absent leaf is not
-                    the same as an empty one, because Ze seeds the default \"dataplane\" when the leaf is absent. With
-                    any name, Ze binds BGP in its own namespace and cannot bind on an LCP TAP address, which the
-                    doctor check vpp-lcp-netns reports. A name with a path separator, a space or an unprintable
-                    character is refused at commit. VPP truncates a name at a space, so the namespace it then opens
-                    under /var/run/netns/ does not exist.";
+                    "The default is empty: Ze names no namespace, and VPP creates the TAP mirrors in its own network
+                    namespace. For a VPP that Ze starts, that is the namespace Ze runs in, so BGP can bind on the TAP
+                    addresses. When this leaf holds a name, Ze writes it into the linux-cp section of startup.conf as
+                    default netns, and VPP creates the TAP mirrors in the namespace /var/run/netns/NAME. Ze binds BGP
+                    in its own namespace only, so the doctor check vpp-lcp-netns reports a name unless Ze runs in that
+                    namespace. A name with a path separator, a space or an unprintable character is refused at commit.
+                    VPP truncates a name at a space, so the namespace it then opens under /var/run/netns/ does not
+                    exist.";
                 ze:help "Network namespace for LCP TAP interfaces.
-                         Routing daemons run in this namespace.";
+                         Empty: the one VPP runs in.";
             }
         }
 

@@ -830,6 +830,7 @@ func applyOrRepublish(cfg, previous, running *ifaceConfig, b Backend) []error {
 func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	applyMu.Lock()
 	defer applyMu.Unlock()
+	defer addressesOwed.applying(cfg)()
 
 	running := previous
 	isUndo := owedApply.refused != nil && owedApply.cfg == cfg
@@ -879,6 +880,7 @@ func applyConfig(cfg, previous *ifaceConfig, b Backend) []error {
 	if owed.cfg != nil {
 		clearRestoreFailure() // This commit replaced the apply that was owed.
 	}
+	clearHostSidesFailure()
 	if owed.restart {
 		// This commit put back what a VPP restart lost, so what binds to
 		// those interfaces can follow now.
@@ -901,7 +903,7 @@ var applyMu sync.Mutex
 
 // owedApply is the apply a backend that was not ready deferred, or the undo of a
 // refused commit that is not over. A zero value means no apply is owed. Guarded
-// by applyMu.
+// by applyMu. addressesOwed follows each change of it.
 var owedApply deferredApply
 
 // deferredApply names an apply that has not reached the dataplane: cfg is the
@@ -929,6 +931,7 @@ func oweFullApply(active *ifaceConfig) {
 	}
 	owedApply.previous, owedApply.refused = nil, nil
 	owedApply.restart = true
+	addressesOwed.followOwedApply()
 }
 
 // restoreIsOwed reports whether the owed apply is one a VPP restart caused.
@@ -947,7 +950,10 @@ func undoIsOwed() bool {
 
 const (
 	restoreSubject = "dataplane"
-	restoreFix     = "correct the interface the error names and commit it again; ze also retries when vpp reconnects"
+	// hostSidesSubject is the finding of a connection that could not make the Linux devices of
+	// the running config. The rest of that config is in the dataplane.
+	hostSidesSubject = "Linux devices of the VPP interfaces"
+	restoreFix       = "correct the interface the error names and commit it again; ze also retries when vpp reconnects"
 )
 
 // liveBackend answers the backend in use now, or b when none is loaded. An undo
@@ -964,6 +970,12 @@ func liveBackend(b Backend) Backend {
 // owed, or a commit in its place, reached the dataplane.
 func clearRestoreFailure() {
 	report.ClearWarning(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject)
+}
+
+// clearHostSidesFailure withdraws the same code for the Linux devices, once an apply or a connection
+// made each of them.
+func clearHostSidesFailure() {
+	report.ClearWarning(reportSourceIface, codeDoctorIfaceVPPRestore, hostSidesSubject)
 }
 
 // applyOwedConfig performs the apply a not-ready backend deferred, against b.
@@ -1017,7 +1029,9 @@ func payOwedApply(b Backend) (errs []error, deferred bool) {
 		}
 	}
 	owedApply = deferredApply{}
+	addressesOwed.followOwedApply()
 	clearRestoreFailure()
+	clearHostSidesFailure()
 	return nil, false
 }
 
@@ -1111,6 +1125,13 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	if creatorErr != nil {
 		return record("network instances", creatorErr)
 	}
+	// On the VPP backend each interface that can hold an address gets a Linux
+	// device (host_side_apply.go). The dummy and bond steps of Phase 1 ask for
+	// theirs, and every other one waits for its VLANs, after Phase 2.
+	hostSides, hostErr := openHostSides(cfg, b, journal)
+	if hostErr != nil {
+		return record("linux side of the interfaces", hostErr)
+	}
 
 	// Phase 1: Create missing interfaces.
 	//
@@ -1161,33 +1182,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		}); err != nil {
 			return record("dummy "+e.Name+" create", err)
 		}
-		// On the vpp backend, shadow the loopback into Linux with an LCP pair
-		// so kernel networking (the ze BGP listener) can bind on it.
-		// SetupLCPPair no-ops when LCP is disabled; the kernel backend never
-		// reaches here because this is gated on the vpp backend. The pair of
-		// a loopback that an earlier apply made is kept, and the undo of this
-		// apply leaves it alone.
-		if cfg.Backend == vppBackendName {
-			name := e.Name
-			paired := false
-			if err := applyBackendStep(b, journal, func() error {
-				err := b.SetupLCPPair(name, name)
-				if errors.Is(err, ErrInterfaceExists) {
-					return nil
-				}
-				// The pair of a loopback that was there can be one that was there too,
-				// so an unanswered request for it is not undone.
-				paired = err == nil || (created && isMissingAnswer(err))
-				return err
-			}, func() error {
-				if !paired {
-					return nil
-				}
-				return b.RemoveLCPPair(name)
-			}); err != nil {
-				var tb textbuf.Buffer
-				return record(tb.Str("dummy ").Str(name).Str(" lcp pair").String(), err)
-			}
+		if err := hostSides.own(e.Name); err != nil {
+			return record("dummy lcp pair", err)
 		}
 	}
 	for _, e := range cfg.Veth {
@@ -1282,7 +1278,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 				if err != nil {
 					return err
 				}
-				return creator.CreateTunnel(prevOnDevices)
+				if err := creator.CreateTunnel(prevOnDevices); err != nil {
+					return err
+				}
+				return remakeHostSide(previous, nil, e.Name, b)
 			}); err != nil {
 				return record("tunnel "+e.Name+" delete before recreate", err)
 			}
@@ -1512,6 +1511,9 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record(e.Name+" read", heldErr)
 		}
 		if existed && held != nil && held.Type == TypeBond {
+			if err := hostSides.own(e.Name); err != nil {
+				return record("bond lcp pair", err)
+			}
 			continue
 		}
 		createSpec := e.Spec
@@ -1537,14 +1539,8 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 			return record("bond "+e.Name+" create", err)
 		}
 		bondCreated[e.Name] = created
-		if created && cfg.Backend == vppBackendName {
-			if err := applyBackendStep(b, journal, func() error {
-				return b.SetupLCPPair(e.Name, e.Name)
-			}, func() error {
-				return b.RemoveLCPPair(e.Name)
-			}); err != nil {
-				return record("bond "+e.Name+" lcp", err)
-			}
+		if err := hostSides.own(e.Name); err != nil {
+			return record("bond lcp pair", err)
 		}
 	}
 	for i := range cfg.Bridge {
@@ -1688,6 +1684,10 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if err := ports.releaseLeft(cfg, infos, devices, b, journal); err != nil {
 			return record("network instances", err)
 		}
+	}
+	vlanCreator = hostSides.creator(vlanCreator)
+	if err := hostSides.release(previous, devices, previousDevices); err != nil {
+		return record("linux side of the interfaces", err)
 	}
 	releasedBondMembers, stepErrs, deferred, stopped := releaseRemovedAggregatorMembers(cfg, previous, targets, prevTargets, infos, ports.joining, b, journal, record)
 	if stopped {
@@ -2047,6 +2047,12 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		return record("ipv4 rpf-check", err)
 	}
 
+	// The members left their ports and the VLANs are there, and no address of
+	// this apply is: each interface gets its Linux side here.
+	if err := hostSides.give(); err != nil {
+		return record("linux side of the interfaces", err)
+	}
+
 	// Phase 2b''': Replace the set of interfaces that accept labeled frames.
 	// The net.mpls.conf.<dev>.input sysctl written above judges only what the
 	// Linux kernel receives, so the whole set also goes to the backend, with
@@ -2106,6 +2112,7 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		return rollbackPartial()
 	}
 
+	hostSides.settle()
 	if err := macTracker.commit(); err != nil {
 		log.Warn("iface config: could not persist original-mac snapshot", "err", err, "code", codeDoctorIfaceStateUnread)
 	}
@@ -2718,8 +2725,11 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 			continue
 		}
 		matched, err := kind.Recreate(cfg, devices, name, b, creator)
-		if matched {
+		if err != nil {
 			return err
+		}
+		if matched {
+			return remakeHostSide(cfg, devices, name, b)
 		}
 	}
 	for _, e := range allIfaceEntries(cfg) {
@@ -2731,8 +2741,11 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 			continue
 		}
 		matched, err := recreateManagedVLAN(device, e.Units, name, creator)
-		if matched {
+		if err != nil {
 			return err
+		}
+		if matched {
+			return remakeHostSide(cfg, devices, name, b)
 		}
 	}
 	return fmt.Errorf("interface %s is not made again: the config before the commit makes no such device", name)
@@ -2961,6 +2974,21 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 		return
 	}
 
+	// Before the addresses, as in an apply.
+	sidesErr := giveHostSidesOnConnect(cfg, b)
+	if errors.Is(sidesErr, ErrBackendNotReady) {
+		log.Debug("iface linux sides still deferred after vpp event")
+		return
+	}
+	if sidesErr == nil {
+		clearHostSidesFailure()
+	} else {
+		log.Warn("iface config: vpp connected, and a dummy or a bond did not get its linux device, so bgp and ssh cannot use its addresses",
+			"err", sidesErr, "code", codeDoctorIfaceVPPRestore, "fix", restoreFix)
+		report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, hostSidesSubject,
+			report.FitMessage("VPP connected, and a dummy or a bond did not get its Linux device, so BGP and SSH cannot use its addresses: "+sidesErr.Error()),
+			restoreFix)
+	}
 	errs, deferred := reconcileOnReady(cfg, b)
 	if deferred {
 		log.Debug("iface reconcile still deferred after vpp event")

@@ -19,6 +19,7 @@ func init() {
 		Supported:       true,
 		SupportedOrder:  60,
 		Manageable:      true,
+		HostSide:        HostSideTunnel,
 		KernelLinkTypes: []string{zeTypeWireguard},
 		Parse: func(cfg *ifaceConfig, raw map[string]any, opts parseIfaceOptions) error {
 			for _, name := range slices.Sorted(maps.Keys(raw)) {

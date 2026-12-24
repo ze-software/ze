@@ -11,26 +11,55 @@ const (
 	codeDoctorVPPLACP        = "doctor-vpp-lacp"
 	codeDoctorVPPMonitorEmit = "doctor-vpp-monitor-emit"
 	codeDoctorVPPIdentity    = "doctor-vpp-process-unidentified"
+	codeDoctorVPPLCPPair     = "doctor-vpp-lcp-pair"
+	codeDoctorVPPHostRoutes  = "doctor-vpp-host-routes"
 	exampleDoctorJSON        = "ze doctor '|' json"
 
 	// fixShowLCPNetns is the command that prints the long explanation of
 	// codeDoctorVPPLCPNetns: every lcp-netns finding names it as its fix.
 	fixShowLCPNetns = "ze show diagnostic " + codeDoctorVPPLCPNetns
+
+	// fixShowLCPPair is the same for codeDoctorVPPLCPPair, where no one command
+	// clears the finding.
+	fixShowLCPPair = "ze show diagnostic " + codeDoctorVPPLCPPair
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
-		Code:        codeDoctorVPPLCPNetns,
-		Title:       "LCP netns will not carry the TAPs ze needs",
-		Description: "vpp.lcp.netns carries a value, so VPP resolves it as a network namespace NAME and opens /var/run/netns/<name> for the Linux Control Plane TAPs. ze also passes the same leaf as VPP's global default netns. Three outcomes follow, and this code reports whichever applies. The TAPs land outside the namespace ze runs in, so BGP cannot bind on an LCP-shadowed interface: ze has no netns-aware listener, and netns-aware BGP binding is specced but not implemented. ze's own markers host and root are not exempt, because to VPP they are ordinary names: netns=host asks for a namespace literally called host. And when the namespace is absent from this host, LCP pair creation fails at apply with a raw VPP error; a probe that cannot answer is reported as a probe failure and never as absence. Remedy: leave vpp.lcp.netns empty, which clears VPP's global default and leaves the TAPs in VPP's own namespace where ze runs, or run ze in the namespace the leaf names so BGP binds where the TAPs are.",
-		Examples:    []string{exampleDoctorJSON, fixShowLCPNetns},
+		Code:  codeDoctorVPPLCPNetns,
+		Title: "LCP netns will not carry the TAPs ze needs",
+		Description: "The Linux Control Plane TAPs of VPP are not in the network namespace ze runs in, or ze cannot tell. ze binds BGP in its own namespace only, so BGP cannot bind on their addresses. " +
+			"When vpp.lcp.netns holds a name, VPP opens /var/run/netns/<name> for the TAPs. The names host and root are no exception: netns=host asks for a namespace literally called host. When that namespace is absent from this host, LCP pair creation fails at apply with a raw VPP error. A probe that cannot answer is reported as a probe failure and never as absence. A name of the namespace ze runs in is not reported. `ze doctor config <file>` compares the name with the namespace of its own process, so run it where ze will run. " +
+			"Remedy: leave vpp.lcp.netns empty, which is the default and keeps the TAPs in VPP's own namespace, or run ze in the namespace the leaf names so BGP binds where the TAPs are. " +
+			"When the leaf is empty, the running daemon reports a TAP that VPP holds in another namespace. Something else gave VPP that namespace: `default netns` in a startup.conf ze does not write, `lcp default netns` in the file `vpp startup-cli-file` names, or a pair made by hand. Remedy: remove that line and restart VPP, or run ze in the namespace the finding names.",
+		Examples: []string{exampleDoctorJSON, fixShowLCPNetns},
 	},
 	{
 		Code:        codeDoctorVPPLCPPlugin,
 		Title:       "VPP linux_cp plugin not loaded",
-		Description: "vpp.lcp is enabled, so ze writes a startup.conf that enables linux_cp_plugin.so, but the running VPP does not report that plugin as loaded. The linux_cp API is therefore unavailable and the config apply fails at the binapi layer with a raw VPP error that names the failing message rather than the missing plugin. Remedy: run a VPP build that ships linux_cp_plugin.so (and linux_nl_plugin.so), or disable vpp.lcp. When the probe gives no usable answer -- vppctl missing, VPP socket absent, VPP wedged, or a zero exit whose output carries no plugin listing -- this is reported as a WARNING instead, because none of those is evidence about which plugins VPP loaded.",
+		Description: "vpp.lcp is enabled, so ze writes a startup.conf that enables linux_cp_plugin.so, but the running VPP does not report that plugin as loaded. The linux_cp API is therefore unavailable, and no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but nothing on this host can bind its addresses, BGP and ssh included. A dummy or a bond fails the config apply at the binapi layer, with a raw VPP error that names the failing message rather than the missing plugin. Remedy: run a VPP build that ships linux_cp_plugin.so (and linux_nl_plugin.so), or disable vpp.lcp. When the probe gives no usable answer -- vppctl missing, VPP socket absent, VPP wedged, or a zero exit whose output carries no plugin listing -- this is reported as a WARNING instead, because none of those is evidence about which plugins VPP loaded.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-lcp-plugin"},
+	},
+	{
+		Code:  codeDoctorVPPLCPPair,
+		Title: "A VPP interface has no Linux device, or one ze cannot use as it should",
+		Description: "The interface forwards in VPP. Without a Linux device in the network namespace ze runs in, nothing on this host can bind its addresses: a BGP neighbor cannot connect to them, and ssh does not listen on them. ze tries again at each commit and each time it connects to VPP, and the finding goes when the device is there. " +
+			"The finding names the reason. A name VPP cannot give a Linux device: the device has the name of the interface in the configuration, and that of a VLAN is the name of its parent, a dot and the VLAN id. VPP takes 1 to 15 characters, each a letter, a digit or one of - _ % @ : and a dot. Give the interface a shorter name, for an Ethernet port with `os-name` for its device. ze reads this fault from the configuration, so `ze doctor config <file>` shows it before an upgrade, and it is an error when a BGP neighbor has its local address on the interface. " +
+			"A network namespace that ze cannot open: create it with `ip netns add <name>`, or leave vpp.lcp.netns empty. " +
+			"A Linux device already has the name: give the interface another name in the configuration, for an Ethernet port with `os-name` for its device, or remove the Linux device when nothing uses it. ze never touches that device. " +
+			"A device that is not where VPP reports it: ze and VPP each have a namespace of that name, so run both in one, for a VPP in a container by giving it the host's network. " +
+			"A kernel setting that could not be written: ze removes the device of a port, a VLAN or a tunnel, because it could learn an address or a route from a router advertisement. The device of a dummy or a bond stays, and can learn them. Make /proc/sys writable for ze. " +
+			"Any other reason is the answer of VPP.",
+		Examples: []string{exampleDoctorJSON, fixShowLCPPair},
+	},
+	{
+		Code:  codeDoctorVPPHostRoutes,
+		Title: "Linux has no route through VPP to a BGP neighbor",
+		Description: "Linux sends the packets of BGP. It knows the prefix of each address on the Linux devices of VPP's interfaces, so it reaches a neighbor on such a prefix. A neighbor further away, such as the loopback address of an iBGP peer, needs a route, and with no `fib` block ze gives its routes to VPP only. Linux then uses its default route, such as the one of the management port, and the session does not come up. " +
+			"Remedy: write both blocks, `set fib vpp` and `set fib kernel`, and commit. ze then gives Linux the routes it selects too. A `fib kernel` block alone is refused on VPP. " +
+			"The finding reads the configuration only: it does not see an address from DHCP or a route typed by hand in Linux.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic " + codeDoctorVPPHostRoutes},
 	},
 	{
 		Code:        codeVPPUnreachable,

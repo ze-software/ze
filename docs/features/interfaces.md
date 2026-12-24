@@ -1202,6 +1202,45 @@ delivered via `ConfigReads: ["policy"]`.
 <!-- source: test/parse/wireguard-allowed-ips-duplicate.ci -- WireGuard duplicate prefix across peers refused after group expansion -->
 <!-- source: test/reload/wireguard-group-replace.ci -- WireGuard allowed-ips reload updates and clears kernel peer prefixes via policy group -->
 
+### Routes to the peers on VPP
+
+On Linux, the prefix of a WireGuard interface is enough to reach the tunnel
+addresses of its peers. VPP needs a route with an address of the peer as its next
+hop, and drops the packet without one. Ze adds these routes on the `vpp` backend.
+They do not depend on `vpp lcp enabled`, and there is nothing to configure.
+
+With `10.0.0.1/24` on the interface:
+
+| `allowed-ips` of a peer | Routes that Ze adds |
+|-------------------------|---------------------|
+| `10.0.0.2/32` | `10.0.0.2/32` |
+| `10.0.0.64/26` | `10.0.0.64/26` |
+| `0.0.0.0/0`, or any other prefix that holds all of `10.0.0.0/24` | `10.0.0.0/25` and `10.0.0.128/25` |
+| `192.168.10.0/24` | none: it is outside the prefix of the interface. Add a static route, or let a protocol give one, as on Linux |
+
+A disabled peer gets no route. A `/32` or `/128` on the interface holds no address
+of a peer, so it gives none either. An IPv6 link-local prefix gives none.
+
+- **Another route wins.** The routes are under the VPP source `ze-wireguard` at
+  priority `0x90`, behind those of the operator, of a protocol and of Linux. When
+  such a route for the same prefix goes, the one of Ze is used again.
+- **A commit changes only what differs.** A route goes before its peer, its
+  address or its interface does. A peer that VPP holds as configured keeps its
+  session. One that connected from an endpoint the configuration does not name is
+  made again, as on Linux.
+- **After a restart of Ze,** the routes that are still needed stay, the missing
+  ones are added, and the others go.
+- **When VPP refuses a route,** the commit fails with the answer of VPP.
+- **When the `allowed-ips` of two peers overlap,** VPP sends by the first peer
+  that matches, where Linux takes the longest prefix. Give each peer its own
+  prefixes.
+
+`vppctl show ip fib 10.0.0.2/32` shows the route and its source.
+
+<!-- source: internal/plugins/iface/vpp/wireguard_routes.go -- wireguardRoutesWanted, settleWireguardRoutes, adoptWireguardRoutes, withdrawPeerRoutes, withdrawAddressRoutes -->
+<!-- source: internal/plugins/iface/vpp/wireguard.go -- ConfigureWireguardDevice, samePeer -->
+<!-- test: internal/plugins/iface/vpp/wireguard_routes_test.go TestWireguardPeerRoutesWanted, TestWireguardPeerRoutesFollowPeersAndAddresses, TestWireguardPeerRoutesAfterRestart -->
+
 ### Key material and `$9$` encoding
 
 `private-key` and peer `preshared-key` are marked `ze:sensitive` in YANG.
@@ -1232,7 +1271,8 @@ above). Otherwise a single `ConfigureWireguardDevice` call sends the whole
 spec with `wgtypes.Config{ReplacePeers: true}`, which makes the kernel
 remove every current peer before it adds the configured ones
 (`WGDEVICE_F_REPLACE_PEERS`): each peer starts again with no session and
-no learned endpoint until its next handshake. New wireguard entries get a
+no learned endpoint until its next handshake. The `vpp` backend replaces only
+the peers that differ from what VPP holds. New wireguard entries get a
 `CreateWireguardDevice` (via netlink) before the Configure call, and a device
 the apply has just created is written without a read. Wireguard list
 entries removed from config are deleted by Phase 4 reconciliation, same as
@@ -2248,7 +2288,8 @@ dead channel and its name map. A new VPP process holds none of the interfaces Ze
 made, so Ze then applies the whole interface config as at boot: loopbacks,
 tunnels, LCP pairs, MTU, admin state and addresses. When the same VPP process
 answers again after a lost API connection, everything is still there, and Ze
-performs a deferred apply or reconciles the addresses. When it cannot tell which
+performs a deferred apply, or makes the LCP pairs that are missing and reconciles
+the addresses. When it cannot tell which
 of the two happened, it applies everything. A commit in progress ends first.
 
 If VPP does not take the config back, the error is logged and

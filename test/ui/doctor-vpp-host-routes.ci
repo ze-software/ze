@@ -1,0 +1,75 @@
+# Test: `ze doctor config <file>` warns of a BGP neighbor behind VPP that Linux has no
+#       route to, and names the two blocks that give Linux the routes.
+# VALIDATES: spec-bgp-netns AC-20 -- a distant neighbor with no `fib kernel` block. The
+#            shipped binary runs the registered check checkVPPHostRoutes
+#            (internal/plugins/iface/vpp/doctor_lcp_config.go).
+#            TestDoctorVPPHostRoutes covers the cases with no finding.
+# PREVENTS: an iBGP session to a loopback that never comes up, with no reason given.
+#
+# 198.51.100.7 is in no prefix of the configuration: the one interface has
+# 192.0.2.0/30.
+#
+# The check reads the file only, so it answers on every platform.
+
+tmpfs=vpp-host-routes.conf:terminator=EOF_CONF
+bgp {
+    filter {
+        import {
+            final accept
+        }
+        export {
+            final accept
+        }
+    }
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer distant {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 198.51.100.7
+            }
+        }
+        session {
+            asn {
+                remote 65000
+            }
+            family {
+                ipv4/unicast {
+                    prefix {
+                        maximum 10000
+                    }
+                }
+            }
+        }
+    }
+}
+
+interface {
+    backend vpp
+    ethernet wan0 {
+        unit default {
+            ipv4 {
+                address [ 192.0.2.1/30 ]
+            }
+        }
+    }
+}
+
+vpp {
+    lcp {
+        enabled true
+    }
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze doctor config vpp-host-routes.conf | json
+expect=stdout:contains=doctor-vpp-host-routes
+expect=stdout:contains=is in no prefix of a configured interface
+expect=stdout:contains=set fib vpp, set fib kernel, then commit

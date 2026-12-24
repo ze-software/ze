@@ -8,10 +8,7 @@
 # this proves an operator actually sees it. Required by
 # ai/rules/repo-maintenance.md ("Doctor Checks" -> "Test Requirement": unit AND
 # functional), modelled on test/ui/doctor-vpp-lcp-plugin.ci.
-# PREVENTS: the warning going silent -- the netns leaf DEFAULTS to "dataplane"
-# (ze-vpp-conf.yang), so the broken-by-default case is the one omitting the
-# leaf entirely. A check that only fired on an explicitly-set netns would look
-# correct in review and never reach the operator it exists for.
+# PREVENTS: the warning going silent for an operator who names a namespace.
 #
 # No option=needs-linux: the config leg of the check (doctor.go
 # lcpNetnsConfigDiagnostic) reads the config tree only and speaks on every
@@ -22,8 +19,8 @@
 # both, and the unit tests in internal/plugins/iface/vpp/register_test.go drive
 # the host leg with a temporary directory instead.
 #
-# The netns leaf is deliberately OMITTED: "dataplane" is the YANG default and
-# doctor.go re-applies it, so this covers the default-configuration path.
+# The netns leaf is WRITTEN: the default is empty and is no finding, which
+# doctor-vpp-lcp-netns-default.ci proves on this configuration without the leaf.
 #
 # This file runs exactly ONE command on purpose. expect=stdout:contains= is
 # matched against the file's ACCUMULATED stdout, not per command, so a second
@@ -45,6 +42,7 @@ bgp {
 vpp {
     lcp {
         enabled true
+        netns dataplane
     }
 }
 EOF_CONF

@@ -156,7 +156,7 @@ func TestCheckVPPLCPPluginSkipsWhenNotApplicable(t *testing.T) {
 // apply, naming the linux_cp API as unavailable on the running VPP.
 //
 // PREVENTS: the diagnostic going silent for a VPP that answered. The probe
-// SUCCEEDED here, so the plugin set is known and the apply failure is certain.
+// SUCCEEDED here, so the plugin set is known, and it is certain that no interface gets its Linux device.
 // Severity is Error, not the Warning a failed probe earns, and `ze doctor` must
 // then report the host as not ready (doctor.go, Run).
 func TestCheckVPPLCPPluginMissingIsAnError(t *testing.T) {
@@ -171,7 +171,7 @@ func TestCheckVPPLCPPluginMissingIsAnError(t *testing.T) {
 		t.Fatalf("diagnostic code = %q, want doctor-vpp-lcp-plugin", got[0].Code)
 	}
 	if got[0].Severity != diagnostic.SeverityError {
-		t.Fatalf("severity = %q, want %q: the probe answered, so the apply failure is certain", got[0].Severity, diagnostic.SeverityError)
+		t.Fatalf("severity = %q, want %q: the probe answered, so it is certain that no interface gets its Linux device", got[0].Severity, diagnostic.SeverityError)
 	}
 	if !strings.Contains(got[0].Message, lcpPluginSO) {
 		t.Fatalf("message does not name %s, so it is not actionable: %q", lcpPluginSO, got[0].Message)

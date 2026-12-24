@@ -68,6 +68,7 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 	case vppDevTypeVxlan:
 		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteKeptVxlan(name, idx) })
 	case vppDevTypeWireguard:
+		b.trackWireguard(idx) // populateNameMap settles its routes, once it knows every interface.
 		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteWireguard(name, idx) })
 	case iface.TypeBond:
 		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteBond(name, idx) })
@@ -119,6 +120,7 @@ func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs 
 	b.delMu.Lock()
 	defer b.delMu.Unlock()
 	for _, gone := range append(subs, idx) {
+		b.hostSides.forget(gone) // VPP deletes the pair of an interface with it.
 		if name, known := b.names.lookupName(uint32(gone)); known {
 			delete(b.made, name)
 		}

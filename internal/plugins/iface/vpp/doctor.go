@@ -14,13 +14,18 @@
 //     namespace NAME under /var/run/netns/. doctor warns when the leaf names a
 //     namespace ze does not run in (BGP cannot bind there, see A-4) and when that
 //     namespace is absent from this host (LCP pair creation then fails at apply).
-//     One of ze's own host markers is a single warning instead: it is wrong for
-//     one reason, the remedy is the empty leaf, and the host probe is skipped
-//     because the namespace being there would not make the markers work.
+//     `host` or `root` is a single warning instead: it is wrong for one reason,
+//     the remedy is the empty leaf, and the namespace being there does not change
+//     that. A name of the namespace ze runs in is no finding, whatever the name.
+//     The omitted leaf is empty and is no finding either; doctor_lcp_netns.go
+//     then asks the running VPP where it put the TAPs.
 //   - lcp plugin: enabling vpp.lcp makes startup.conf load linux_cp_plugin.so
-//     (component/vpp/startupconf.go). A VPP built without it accepts the config
-//     and then fails the whole apply at the binapi layer with a raw VPP error,
-//     so doctor probes the RUNNING VPP and says so first.
+//     (component/vpp/startupconf.go). On a VPP built without it no interface gets
+//     a Linux device. A port, a VLAN or a tunnel still forwards. A dummy or a bond
+//     fails the whole apply at the binapi layer with a raw VPP error. Doctor
+//     probes the RUNNING VPP and says so first.
+//   - lcp names and host routes: doctor_lcp_config.go judges both from the
+//     configuration, so an operator sees them before an upgrade.
 
 package ifacevpp
 
@@ -36,6 +41,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -98,7 +104,7 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        742,
 		Component:    backendVPP,
-		Dependencies: []string{"vpp-lcp"},
+		Dependencies: []string{lcpDependency},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeDoctorVPPLCPPlugin},
 		Check:        checkVPPLCPPlugin,
@@ -108,12 +114,55 @@ var vppDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        741,
 		Component:    backendVPP,
-		Dependencies: []string{"vpp-lcp"},
+		Dependencies: []string{lcpDependency},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeDoctorVPPLCPNetns},
 		Check:        checkVPPLCPNetns,
 	},
+	{
+		Name:         "vpp-lcp-netns-observed",
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        741,
+		Component:    backendVPP,
+		Dependencies: []string{lcpDependency},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorVPPLCPNetns},
+		Check:        checkVPPLCPNetnsObserved,
+	},
+	{
+		Name:         "vpp-lcp-pair",
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        744,
+		Component:    backendVPP,
+		Dependencies: []string{lcpDependency},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorVPPLCPPair},
+		Check:        checkVPPLCPPairs,
+	},
+	{
+		Name:         "vpp-lcp-name",
+		Phase:        diagnostic.DoctorPhasePostConfig,
+		Order:        745,
+		Component:    backendVPP,
+		Dependencies: []string{lcpDependency},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorVPPLCPPair},
+		Check:        checkVPPLCPNames,
+	},
+	{
+		Name:         "vpp-host-routes",
+		Phase:        diagnostic.DoctorPhasePostConfig,
+		Order:        746,
+		Component:    backendVPP,
+		Dependencies: []string{lcpDependency},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{codeDoctorVPPHostRoutes},
+		Check:        checkVPPHostRoutes,
+	},
 }
+
+// lcpDependency is what the lcp checks depend on, as the registry names it.
+const lcpDependency = "vpp-lcp"
 
 // registerDoctorChecks installs the vpp iface backend's doctor checks. Called
 // from init() in register.go so the checks travel with the plugin.
@@ -145,7 +194,7 @@ func checkVPPWireguardPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorVPPWireguard,
-			Fix:      "ze config validate",
+			Fix:      configValidateFix,
 			Severity: diagnostic.SeverityError,
 			Message:  err.Error(),
 		}}
@@ -179,7 +228,7 @@ func checkVPPLACPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorVPPLACP,
-			Fix:      "ze config validate",
+			Fix:      configValidateFix,
 			Severity: diagnostic.SeverityError,
 			Message:  err.Error(),
 		}}
@@ -198,15 +247,18 @@ func checkVPPLACPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 }
 
 // checkVPPLCPNetns warns when the LCP TAPs will not land where ze can use them.
-// A non-empty vpp.lcp.netns takes one of two routes:
+// An empty or omitted vpp.lcp.netns names no namespace, and a name of the
+// namespace this process runs in puts the TAPs where ze binds, so neither is
+// reported. Any other name, one ze cannot compare with its own namespace
+// included, takes one of two routes:
 //
 //   - a MARKER ("host", "root") gets ONE diagnostic. The operator wrote a name
 //     believing it meant the host namespace; VPP has no such name, and the one
 //     remedy is the empty leaf. Whether /var/run/netns/<marker> happens to exist
-//     changes nothing about that answer, so the host probe is not consulted:
-//     present, the TAPs land there and ze still cannot bind; absent, LCP pair
-//     creation fails. A second diagnostic telling the operator to CREATE the
-//     namespace would entrench the belief the first one corrects.
+//     changes nothing about that answer: present, the TAPs land there and ze
+//     still cannot bind; absent, LCP pair creation fails. A second diagnostic
+//     telling the operator to CREATE the namespace would entrench the belief the
+//     first one corrects.
 //   - any other NAME gets up to two, because they are separate facts with
 //     separate consequences: what the CONFIG proves on every platform (the leaf
 //     names a namespace ze does not run in, so BGP cannot bind on an
@@ -216,26 +268,37 @@ func checkVPPLACPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 //     BGP-bind problem, which is why the second does not replace the first.
 func checkVPPLCPNetns(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
-	if !ok || tree == nil {
+	// refuse-by-default: guards vppDoctorChecks -- a context holding a non-*Tree is rejected by the doctor runner
+	if !ok {
+		return nil
+	}
+	// refuse-by-default: guards vppDoctorChecks -- no configuration to judge
+	if tree == nil {
 		return nil
 	}
 	lcp := tree.GetContainerPath("vpp/lcp")
-	if lcp == nil || !lcpEnabled(tree) {
+	// refuse-by-default: guards vppDoctorChecks -- no lcp block, so the leaf has its empty default
+	if lcp == nil {
 		return nil
 	}
-	// Default netns is "dataplane" when the leaf is omitted (YANG default).
-	netns := "dataplane"
+	if !lcpEnabled(tree) {
+		return nil
+	}
+	netns := vppcomp.LCPNetnsDefault
 	if v, ok := lcp.Get("netns"); ok {
 		netns = v
 	}
-	// An EMPTY leaf is the one value that leaves the TAPs where ze runs, and it
-	// is the only value this check passes in silence. lcp_set_default_ns clears
-	// the global default for it (third_party/vpp-linux-cp/src/lcp.c), so
-	// lcp_itf_pair_create falls back to no namespace at all and creates the TAP
-	// in VPP's own namespace (third_party/vpp-linux-cp/src/lcp_interface.c).
-	// Every other value, ze's own markers included, is a namespace NAME.
+	// With no name ze asks VPP for no namespace, so the configuration proves
+	// nothing against it. Every value, `host` and `root` included, is a NAME.
 	if netns == "" {
 		return nil
+	}
+	// A comparison ze cannot make takes the path of another namespace: the
+	// findings below then say what is known about the name.
+	if relation, err := compareNetns(netns); err == nil {
+		if relation == netnsOwn {
+			return nil
+		}
 	}
 	if lcpNetnsIsRootMarker(netns) {
 		return []diagnostic.Diagnostic{lcpNetnsMarkerDiagnostic(netns)}
@@ -387,28 +450,13 @@ func lcpNetnsResolves(name string) (bool, error) {
 	return true, nil
 }
 
-// lcpNetnsIsRootMarker reports whether an LCP netns name is one ze TREATS as the
-// host (root) network namespace, where its BGP listener runs by default.
-//
-// This is a statement about ze's own marker set ("", host, root), not about VPP,
-// and the name says marker for that reason: VPP has no special namespace names.
-// lcp_set_default_ns formats the leaf into the path /var/run/netns/<name> and
-// opens it (third_party/vpp-linux-cp/src/lcp.c), and lcp_itf_pair_create resolves
-// an EMPTY per-pair netns to that GLOBAL default
-// (third_party/vpp-linux-cp/src/lcp_interface.c), which ze always writes from
-// this same leaf when LCP is enabled (internal/component/vpp/startupconf.go).
-// So netns=host makes VPP open /var/run/netns/host rather than stay in its own
-// namespace, and these markers are not the escape hatch they look like. Verified
-// in VPP's C sources, not in the generated binapi stub, which documents only that
-// the field exists.
-//
-// Two callers, two questions. lcpPairNetns (lcp.go) asks this one, "is this one
-// of ze's markers", to decide whether to send an empty per-pair netns field.
-// checkVPPLCPNetns asks whether the TAPs will be usable, which a marker never
-// makes true, so it warns on a marker instead of passing it.
+// lcpNetnsIsRootMarker reports whether an LCP netns name is one an operator
+// writes believing it means the host (root) network namespace. VPP has no special
+// namespace names: it opens /var/run/netns/host for `host`. checkVPPLCPNetns
+// gives such a name a warning of its own, which corrects that belief.
 func lcpNetnsIsRootMarker(netns string) bool {
 	switch netns {
-	case "", "host", "root":
+	case "host", "root":
 		return true
 	default:
 		return false
@@ -484,17 +532,18 @@ func lcpEnabled(tree *config.Tree) bool {
 // checkVPPLCPPlugin reports when vpp.lcp is enabled but the running VPP does
 // not load linux_cp_plugin.so.
 //
-// Without this, the misconfiguration surfaces only at apply time, as a raw VPP
-// binapi error that fails the WHOLE config apply -- and names the failing
-// message, not the missing plugin. Probing here turns that into an actionable
-// pre-apply diagnostic.
+// Without the plugin no interface gets a Linux device. A port, a VLAN or a tunnel
+// forwards all the same, and nothing on this host can bind its addresses. A dummy
+// or a bond fails the WHOLE config apply, as a raw VPP binapi error that names the
+// failing message, not the missing plugin. Probing here turns both into an
+// actionable pre-apply diagnostic.
 //
 // Severity follows what the probe PROVED, so the two answers differ.
 //
 // A probe that ANSWERED and did not list the plugin is an ERROR. startup.conf
 // asked for linux_cp_plugin.so (component/vpp/startupconf.go) and the running
-// VPP does not have it. The first lcp_itf_pair_add_del then fails the whole
-// apply, so the failure is certain.
+// VPP does not have it. Every lcp_itf_pair_add_del then fails, so it is certain
+// that no interface gets the Linux device the configuration asks for.
 //
 // A probe that gave no answer degrades to a WARNING and never claims the plugin
 // is missing. `vppctl` exits non-zero for an absent binary, an absent socket and
@@ -557,6 +606,6 @@ func checkVPPLCPPlugin(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		Fix:      fixVPPShowPlugins,
 		Severity: diagnostic.SeverityError,
 		Message: tb.Reset().Str("vpp.lcp is enabled but the running VPP does not load ").Str(lcpPluginSO).
-			Str("; the linux_cp API is unavailable and the config apply will fail at the binapi layer").String(),
+			Str("; the linux_cp API is unavailable, so no interface gets a Linux device. A port, a VLAN or a tunnel forwards without it, but BGP cannot bind its addresses. The config apply fails for a dummy or a bond").String(),
 	}}
 }

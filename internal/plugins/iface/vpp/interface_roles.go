@@ -16,7 +16,9 @@ import (
 
 const (
 	interfaceRoleProviderName = "iface-vpp"
-	lcpEnabledSchemaPath      = "vpp/lcp/enabled"
+	lcpSchemaPath             = "vpp/lcp/"
+	lcpEnabledLeaf            = "enabled"
+	lcpAutoSubintLeaf         = "auto-subint"
 	schemaBoolTrue            = "true"
 	schemaBoolFalse           = "false"
 )
@@ -204,13 +206,19 @@ func activeLeafListMembers(entry *config.Tree, name string) []string {
 }
 
 func resolveLCPEnabled(tree *config.Tree) (bool, error) {
+	return resolveLCPBool(tree, lcpEnabledLeaf)
+}
+
+// resolveLCPBool answers the boolean leaf of vpp.lcp called leaf, or its schema
+// default when the tree does not hold it.
+func resolveLCPBool(tree *config.Tree, leaf string) (bool, error) {
 	if vppTree := tree.GetContainer(backendVPP); vppTree != nil {
 		if !vppTree.IsInactive() {
 			if lcpTree := vppTree.GetContainer("lcp"); lcpTree != nil {
 				if !lcpTree.IsInactive() {
-					if !lcpTree.IsLeafInactive("enabled") {
-						if val, present := lcpTree.Get("enabled"); present {
-							return parseSchemaBool(lcpEnabledSchemaPath, val)
+					if !lcpTree.IsLeafInactive(leaf) {
+						if val, present := lcpTree.Get(leaf); present {
+							return parseLCPBool(leaf, val)
 						}
 					}
 				}
@@ -219,34 +227,34 @@ func resolveLCPEnabled(tree *config.Tree) (bool, error) {
 	}
 	schema, err := config.YANGSchema()
 	if err != nil {
-		return false, lcpSchemaError(err)
+		return false, lcpSchemaError(leaf, err)
 	}
-	node, err := schema.Lookup(lcpEnabledSchemaPath)
+	node, err := schema.Lookup(lcpSchemaPath + leaf)
 	if err != nil {
-		return false, lcpSchemaError(err)
+		return false, lcpSchemaError(leaf, err)
 	}
-	leaf, ok := node.(*config.LeafNode)
+	declared, ok := node.(*config.LeafNode)
 	if !ok {
-		return false, lcpSchemaError(fmt.Errorf("%s is not a leaf", lcpEnabledSchemaPath))
+		return false, lcpSchemaError(leaf, fmt.Errorf("%s%s is not a leaf", lcpSchemaPath, leaf))
 	}
-	return parseSchemaBool(lcpEnabledSchemaPath, leaf.Default)
+	return parseLCPBool(leaf, declared.Default)
 }
 
-func parseSchemaBool(path, value string) (bool, error) {
+func parseLCPBool(leaf, value string) (bool, error) {
 	switch value {
 	case schemaBoolTrue:
 		return true, nil
 	case schemaBoolFalse:
 		return false, nil
 	default:
-		return false, lcpSchemaError(fmt.Errorf("%s has invalid boolean value %q", path, value))
+		return false, lcpSchemaError(leaf, fmt.Errorf("%s%s has invalid boolean value %q", lcpSchemaPath, leaf, value))
 	}
 }
 
-func lcpSchemaError(cause error) error {
+func lcpSchemaError(leaf string, cause error) error {
 	return opererr.Wrap(cause,
-		"VPP LCP enabled state could not be checked",
-		"The candidate tree and compiled VPP schema must declare whether vpp lcp enabled is true or false.",
+		"VPP LCP "+leaf+" state could not be checked",
+		"The candidate tree and compiled VPP schema must declare whether vpp lcp "+leaf+" is true or false.",
 		"ze doctor",
 	)
 }

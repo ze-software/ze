@@ -256,6 +256,7 @@ func oweUndoLocked(before, refused *ifaceConfig) {
 		next.refused = owedApply.refused
 	}
 	owedApply = next
+	addressesOwed.followOwedApply()
 }
 
 // endOwedUndo ends the undo that a refused commit left owed, if there is one, before

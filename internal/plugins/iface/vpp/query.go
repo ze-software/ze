@@ -388,6 +388,8 @@ func (b *vppBackendImpl) populateNameMap() error {
 	for name, found := range kept {
 		errs = append(errs, b.adoptKept(name, found))
 	}
+	errs = append(errs, b.adoptWireguardRoutes())
+	b.hostSides.setUnread() // readPairsOnce reads the LCP pairs before their first use.
 	return errors.Join(errs...)
 }
 

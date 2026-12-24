@@ -768,6 +768,65 @@ two definitely contradict each other. A recorded state of "unknown" is not a
 contradiction: a DHCP lease sets it on every renewal, and repairing it would
 re-install the route the client has just installed.
 
+## The Linux side of a data-plane interface
+
+VPP keeps its interfaces outside Linux, and BGP listens on a Linux address. So
+with the `vpp` backend each interface that can hold an address gets a Linux
+device, its Linux side. The backend offers this as the optional capability
+`HostSideBackend`. The kernel backend does not have it, and every step below then
+does nothing.
+
+An enabled Ethernet port, a VLAN, a tunnel (VXLAN included), a WireGuard
+interface, a dummy and a bond get one. A bond member and a mirror destination get
+none, because they carry the traffic of another interface, and VPP takes neither
+while it has a pair. A bridge gets none. The device has the configured name. A
+VLAN has the device name of its parent, a dot and the VLAN id.
+
+One apply does this in order:
+
+1. It reads the pairs VPP holds.
+2. A dummy or a bond gets its Linux side as soon as it is made, before it goes up.
+3. A port that must have no Linux side any more loses it: it is now a bond member
+   or a mirror destination, it is disabled, or it left the config. The VLANs lose
+   theirs first. Linux deletes a VLAN device with the device of its parent, and
+   VPP would then delete its own VLAN.
+4. Members are added and VLANs are made. Before a VLAN is made on a parent that has
+   a Linux side, the backend refuses a name that another Linux device has. VPP
+   would take that device.
+5. The ports, tunnels and VLANs get their Linux sides, each parent before its VLANs.
+6. The backend copies the addresses that VPP held before the pair. An operation of
+   the same commit can have added one, and so can an earlier Ze.
+7. The addresses are added. VPP copies each to its Linux side.
+
+A port, VLAN or tunnel that can have no Linux side goes on without one, and
+`ze doctor` says why. A pair that VPP refuses for a dummy or a bond fails the
+commit. When VPP does not answer, the commit fails too. BGP waits for an address
+while a commit brings it (`docs/architecture/bgp/interface-event-reactions.md`).
+It does not wait for one whose interface has no Linux side in Ze's own namespace.
+
+The undo removes only the pairs that this apply made, and makes again only those
+that it removed. An interface that the undo makes again gets its Linux side with it.
+
+Ze turns off two kernel settings on each Linux side it made, `accept_ra` and
+`autoconf` of `net.ipv6.conf.<device>`. The kernel could otherwise learn a default
+route from a router advertisement. In Ze's own namespace the sysctl component
+writes them as defaults, so a value of the operator wins. The backend writes them
+in another namespace, and where no sysctl component runs. When one cannot be
+written, a port, a VLAN or a tunnel loses its Linux side, with those of the VLANs
+over it, and keeps forwarding. A dummy and a bond keep theirs, and the next commit
+tries again. A second commit of one config makes no pair and writes no setting.
+A kernel with no IPv6 (`ipv6.disable=1`) has neither setting and ignores router
+advertisements, so there Ze writes nothing and keeps every Linux side.
+
+A connection to a VPP that kept its interfaces also asks for the Linux sides that
+are missing, because no commit may come after the cause is gone.
+
+<!-- source: internal/component/iface/host_side.go -- HostSideBackend, HostSideKind, HostSidePlace -->
+<!-- source: internal/component/iface/host_side_apply.go -- openHostSides, hostSidePass, hostSideCreator, giveHostSide, remakeHostSide, giveHostSidesOnConnect -->
+<!-- source: internal/component/iface/host_side_settings.go -- hostSideSettings, writeHostSideLeaf, kernelIPv6Off -->
+<!-- source: internal/component/iface/config_apply.go -- applyConfigPass, recreateManagedInterface, reconcileOnVPPEvent -->
+<!-- test: internal/component/iface/host_side_apply_test.go TestApplyPairsPortsBeforeAddresses, TestApplySkipsPairForMembersAndMirrors, TestApplyMovesPairWithBondMembership, TestApplyRemovesPairOfDroppedPort, TestApplyUndoKeepsEarlierPairs, TestPortPairRefusalKeepsForwarding, TestApplyRemovesPairWhenSettingFails, TestApplyStopsRouterAdvertisementsOnPair, TestReconnectMakesTheMissingPair -->
+
 ## Restoring configured IPv6 addresses
 
 Linux can remove IPv6 addresses when a device is taken administratively down.

@@ -66,6 +66,28 @@ func TestVPPPreparePublishesActualControlAndDataIdentities(t *testing.T) {
 	}
 }
 
+// TestVPPPrepareUsesReportedNamespace proves the prepared access carries the
+// namespace of the pair VPP reported, whatever name that is.
+// VALIDATES: AC-3 -- PPPoE discovery runs where the TAP is when vpp.lcp.netns is
+// empty and VPP put the pair in a namespace of its own choice.
+// PREVENTS: discovery opened in Ze's namespace, where the TAP does not exist.
+func TestVPPPrepareUsesReportedNamespace(t *testing.T) {
+	fixture := newAccessPreparationFixture()
+	fixture.pair.Namespace = "observed"
+	access, err := fixture.prepare(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := access.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if access.Namespace() != "observed" {
+		t.Fatalf("namespace=%q, want the one of the reported pair", access.Namespace())
+	}
+}
+
 // A malformed resolved pairing or mismatched Linux readback cannot install
 // a map. A constructor refusal after an add must release the confirmed owner.
 func TestVPPPrepareRefusalsLeaveNoOwnedMapping(t *testing.T) {

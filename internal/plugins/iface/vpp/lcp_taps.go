@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- Linux Control Plane pair readback
 // Related: lcp_query.go -- the targeted read of one pair, and the stream both reads open
 // Related: mplsinput.go -- ReplaceMPLSInput, which leaves these interfaces to VPP
+// Related: doctor_lcp_netns.go -- the runtime check that names a pair Ze cannot use
 
 package ifacevpp
 
@@ -12,30 +13,66 @@ import (
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/lcp"
+
+	"github.com/ze-software/ze/internal/component/iface"
 )
 
-// lcpHostTAPs reads the host TAP of every LCP pair VPP holds. It answers none
+// lcpHostTAPs answers the VPP index of the host TAP of every LCP pair VPP holds.
+func (b *vppBackendImpl) lcpHostTAPs() ([]interface_types.InterfaceIndex, error) {
+	pairs, err := b.lcpPairs()
+	if err != nil {
+		return nil, err
+	}
+	taps := make([]interface_types.InterfaceIndex, 0, len(pairs))
+	for i := range pairs {
+		taps = append(taps, interface_types.InterfaceIndex(pairs[i].ControlPlaneIndex))
+	}
+	return taps, nil
+}
+
+// lcpPairs reads every LCP pair VPP holds, as VPP reports it. It answers none
 // for a VPP without the linux-cp plugin, which holds no pair. It asks VPP and
 // not Ze's `vpp { lcp }`, because the two can differ on a VPP Ze did not start:
 // the leaf defaults to on where the plugin is not loaded, and pairs an operator
 // or an earlier Ze made stay when it is off.
-func (b *vppBackendImpl) lcpHostTAPs() ([]interface_types.InterfaceIndex, error) {
+//
+// No field is checked. The caller MUST pass a Namespace through
+// vppcomp.ValidateLCPNetns before it builds a path from it, as compareNetns does.
+func (b *vppBackendImpl) lcpPairs() ([]iface.LCPPair, error) {
+	reported, err := b.lcpPairDetails()
+	if err != nil {
+		return nil, err
+	}
+	pairs := make([]iface.LCPPair, 0, len(reported))
+	for i := range reported {
+		pairs = append(pairs, iface.LCPPair{
+			DataplaneIndex:    uint32(reported[i].PhySwIfIndex),
+			ControlPlaneIndex: uint32(reported[i].HostSwIfIndex),
+			LinuxIndex:        int(reported[i].VifIndex),
+			ControlDevice:     trimCString(reported[i].HostIfName),
+			Namespace:         trimCString(reported[i].Netns),
+		})
+	}
+	return pairs, nil
+}
+
+// lcpPairDetails is lcpPairs with every field VPP reports.
+func (b *vppBackendImpl) lcpPairDetails() ([]lcp.LcpItfPairDetails, error) {
 	if err := b.ch.CheckCompatiblity(&lcp.LcpItfPairGetV2{}, &lcp.LcpItfPairDetails{}); err != nil {
 		if _, unknown := errors.AsType[*api.CompatibilityError](err); unknown {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("ifacevpp: check VPP for LCP pairs: %w", err)
 	}
-	var taps []interface_types.InterfaceIndex
+	var pairs []lcp.LcpItfPairDetails
 	err := b.readLCP(context.Background(), func(ctx context.Context, open lcpStreamOpener) (err error) {
-		taps, err = readLCPHostTAPs(ctx, open)
+		pairs, err = readLCPPairs(ctx, open)
 		return err
 	})
-	return taps, err
+	return pairs, err
 }
 
-func readLCPHostTAPs(ctx context.Context, open lcpStreamOpener) (
-	taps []interface_types.InterfaceIndex, err error) {
+func readLCPPairs(ctx context.Context, open lcpStreamOpener) (pairs []lcp.LcpItfPairDetails, err error) {
 	stream, err := open(ctx)
 	if err != nil {
 		return nil, err
@@ -45,7 +82,7 @@ func readLCPHostTAPs(ctx context.Context, open lcpStreamOpener) (
 	}
 	defer func() {
 		if err = errors.Join(err, stream.Close()); err != nil {
-			taps = nil
+			pairs = nil
 		}
 	}()
 	request := &lcp.LcpItfPairGetV2{SwIfIndex: ^interface_types.InterfaceIndex(0)}
@@ -61,7 +98,7 @@ func readLCPHostTAPs(ctx context.Context, open lcpStreamOpener) (
 		var cursor uint32
 		switch reply := message.(type) {
 		case *lcp.LcpItfPairDetails:
-			taps = append(taps, reply.HostSwIfIndex)
+			pairs = append(pairs, *reply)
 			continue
 		case *lcp.LcpItfPairGetReply:
 			// VPP v26.06 ends a version 2 dump of every pair with the version 1
@@ -74,7 +111,7 @@ func readLCPHostTAPs(ctx context.Context, open lcpStreamOpener) (
 		}
 		err = api.RetvalToVPPApiError(retval)
 		if err == nil {
-			return taps, nil
+			return pairs, nil
 		}
 		// VPP pauses a long dump and says where to resume it.
 		if !errors.Is(err, api.EAGAIN) {
