@@ -1,6 +1,6 @@
 ---
 kind: directive
-level: MUST
+level: MUST NOT
 stage:
 ---
 - **On a failing test, show the observed failure, trace it to the producing code, fix the code, and rerun that test.** Golden files, fixtures, expected outputs, and `.ci` expectations are test data and MUST NOT be edited to turn red green without `ze-test-judge` approval.

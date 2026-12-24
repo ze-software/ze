@@ -3239,7 +3239,7 @@ A lab pass that is red, and a checker change meant to turn it green, are not
 judged by rerunning the lab until it passes. Record the run, then judge the
 checker over the recording. A change to a checker whose scenario has a
 committed recording carries a replay test over it
-(`ai/rules/points/testing/directives/replay-a-checker-change-over-its-recording.md`).
+(`ai/rules/points/testing/directives/draft-a-ci-before-it-goes-live.md`).
 Replay never replaces the lab pass for product behaviour: a scenario still owes
 one green lab run end to end.
 
