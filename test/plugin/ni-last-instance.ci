@@ -261,31 +261,39 @@ cmd=foreground:seq=1:exec=ip netns add zeli$PORT:exit=0
 cmd=foreground:seq=2:exec=ip link set dev host0 netns zeli$PORT:exit=0
 cmd=foreground:seq=3:exec=ip -n zeli$PORT address add 192.0.2.2/24 dev host0:exit=0
 cmd=foreground:seq=4:exec=ip -n zeli$PORT link set dev host0 up:exit=0
+# Ze adds the MPLS guard rule (1011) when its kernel routes start, which can be after the
+# policy is there, and keeps it for good (docs/architecture/mpls/mpls-kernel.md). The lists
+# are taken once it is there, in both families. The watches start before Ze does.
+cmd=background:seq=5:exec=ip -4 monitor rule:name=guard4
+cmd=background:seq=6:exec=ip -6 monitor rule:name=guard6
 # A value of the operator that is not the one of the kernel, so a restore is seen.
-cmd=foreground:seq=5:exec=sysctl -w net.ipv4.tcp_l3mdev_accept=1:exit=0
+cmd=foreground:seq=7:exec=sysctl -w net.ipv4.tcp_l3mdev_accept=1:exit=0
 
-cmd=foreground:seq=6:exec=ze init:stdin=init-answers:exit=0
-cmd=background:seq=7:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=8:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=9:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
 reject=stderr:pattern=panic
 
+cmd=stop:seq=10:name=guard4:signal=term:await=fwmark 0x5a000000
+cmd=stop:seq=11:name=guard6:signal=term:await=fwmark 0x5a000000
+
 # The policy route and the operator rule are there before anything is recorded.
-cmd=foreground:seq=8:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:exit=0
-cmd=foreground:seq=9:exec=ip rule show:exit=0
+cmd=foreground:seq=12:exec=le test fixture policy/policy-flush-persist BEFORE 198.51.100.1 1:exit=0
+cmd=foreground:seq=13:exec=ip rule show:exit=0
 expect=stdout:pattern=(?m)^0:\s+from all lookup local
 expect=stdout:pattern=(?m)^1500:\s+from all fwmark 0x99 lookup 100
 expect=stdout:pattern=(?m)^1[0-9]{4}:
 
-cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout before.rules4 run ip -4 rule show:exit=0
-cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout before.rules6 run ip -6 rule show:exit=0
-cmd=foreground:seq=12:exec=le test fixture runner/run-to-file stdout before.values run cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
+cmd=foreground:seq=14:exec=le test fixture runner/run-to-file stdout before.rules4 run ip -4 rule show:exit=0
+cmd=foreground:seq=15:exec=le test fixture runner/run-to-file stdout before.rules6 run ip -6 rule show:exit=0
+cmd=foreground:seq=16:exec=le test fixture runner/run-to-file stdout before.values run cat /proc/sys/net/ipv4/raw_l3mdev_accept /proc/sys/net/ipv4/tcp_l3mdev_accept /proc/sys/net/ipv4/udp_l3mdev_accept:exit=0
 
 # From here to the end, no address of the default instance leaves its interface. The
 # marker proves that the watch was listening before the first reload.
-cmd=background:seq=13:exec=ip monitor address:name=watch
+cmd=background:seq=17:exec=ip monitor address:name=watch
 expect=stdout:contains=192.0.2.77/32
 reject=stdout:pattern=Deleted .*\beth0\b
-cmd=foreground:seq=14:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
-cmd=foreground:seq=15:exec=ip address add 192.0.2.77/32 dev lo:exit=0
+cmd=foreground:seq=18:exec=ip netns exec zeli$PORT ze-containerprobe refused 192.0.2.1 9:exit=0
+cmd=foreground:seq=19:exec=ip address add 192.0.2.77/32 dev lo:exit=0
 
 # The first instance.
 cmd=foreground:seq=20:exec=le test fixture plugin/bus-sighup-reload red.conf ze-bgp.conf red.applied:exit=0

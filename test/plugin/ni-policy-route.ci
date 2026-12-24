@@ -1,7 +1,7 @@
 # Test: a policy next hop inside a network instance leaves by the member
 #
-# STATE: not run yet, and expected green: Ze accepts a named instance since piece
-# 6I of spec-vrf-3-linux-instances.
+# STATE: red in a guest at commit 91c1c8867f, because it set the VLAN down before Ze had
+# seen it once. Not run since the wait of seq 6 was added.
 #
 # QUESTION: a policy on a member of `red` names a next hop that the main table
 # also reaches, by another interface. Which interface does the kernel use, and
@@ -27,8 +27,28 @@ option=netns-link:name=eth0:peer=host0
 option=netns-link:name=eth1:address=192.0.2.2/24
 # No step has a timeout=: the runner takes one on a step as the limit of the whole test.
 option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
 
 tmpfs=policy.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
 firewall {
 	backend kernel;
 }
@@ -122,15 +142,21 @@ expect=stdout:contains=dev eth1
 cmd=foreground:seq=5:exec=le test fixture policy/policy-flush-persist BOOT 192.0.2.9 1:exit=0
 expect=stdout:pattern=BOOT: .*via 192\.0\.2\.9 dev eth0\.100\b
 
+# Ze sets up a member VLAN that is down when it sees it for the first time, and leaves one
+# that is set down later (docs/architecture/iface/management.md). It looks at the interface
+# list of each second. The rate of eth0.100 comes from that same list, so once there is an
+# answer Ze has seen the VLAN up, and the link stays down below until this test raises it.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer '"name":"eth0.100"' "show interface rate | json compact":exit=0
+
 # The kernel drops the route with the link, before `ip` returns. A reject here would read
 # the later steps too, and the route is back there, so a file holds what this step printed.
-cmd=foreground:seq=6:exec=ip link set dev eth0.100 down:exit=0
-cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout down.routes run ip route show table all:exit=0
+cmd=foreground:seq=7:exec=ip link set dev eth0.100 down:exit=0
+cmd=foreground:seq=8:exec=le test fixture runner/run-to-file stdout down.routes run ip route show table all:exit=0
 expect=file:path=down.routes:contains=192.0.2.0/24 dev eth1
 expect=file:path=down.routes:not-contains=via 192.0.2.9
 
-cmd=foreground:seq=8:exec=ip link set dev eth0.100 up:exit=0
-cmd=foreground:seq=9:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:exit=0
+cmd=foreground:seq=9:exec=ip link set dev eth0.100 up:exit=0
+cmd=foreground:seq=10:exec=le test fixture policy/policy-flush-persist RETURNED 192.0.2.9 1:exit=0
 expect=stdout:pattern=RETURNED: .*via 192\.0\.2\.9 dev eth0\.100\b
 
-cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=daemon:signal=term

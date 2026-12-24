@@ -23,7 +23,7 @@ const (
 	srv6TableInstance   = "2001:db8:79::/48"
 	srv6TableEncap      = " encap seg6 "
 	srv6TableWarning    = "doctor-srv6-instance-route"
-	srv6TableWarnings   = "show warnings | limit source fib"
+	srv6TableWarnings   = "show warnings"
 	srv6TableRefused    = "refused"
 	srv6TableProgrammed = "installed"
 )

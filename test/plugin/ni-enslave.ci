@@ -176,7 +176,9 @@ reject=stdout:pattern=(?m)^0:
 
 # The case under test: the same packet as in the control ends in the instance.
 cmd=foreground:seq=15:exec=ip route get 203.0.113.9 from 192.0.2.2 iif eth0.100:exit=2
-expect=stderr:contains=No route to host
+# EHOSTUNREACH in the words of glibc, or in those of musl. ENETUNREACH, the answer of a table
+# with no route at all, is "Network is unreachable" (glibc) or "Network unreachable" (musl).
+expect=stderr:pattern=RTNETLINK answers: (No route to host|Host is unreachable)
 
 # An address of the member is the router's own, in its instance.
 cmd=foreground:seq=16:exec=ip route get 192.0.2.1 from 192.0.2.2 iif eth0.100:exit=0
