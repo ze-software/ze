@@ -1018,6 +1018,8 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 | `sign image <name> <image-path> [version <v>]` | Re-sign an appliance disk image statement and SBOM |
 | `clone <src> <dst>` | Copy config, not secrets |
 | `list` | List appliances with hostname and arch |
+| `model list` | List the hardware models of the Ze source tree, with their architecture and description |
+| `model show <name>` | Show every fact of one hardware model |
 | `show <name>` | Show config, cert expiry, managed status |
 | `run <name>` | Boot in QEMU with port forwarding |
 | `unlock` | Start passphrase agent |

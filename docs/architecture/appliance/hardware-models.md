@@ -1,10 +1,10 @@
 # Hardware models
 
-**Planned, not built.** The appliance builder has no hardware-model input
+**Partly built.** The appliance builder has no hardware-model input
 yet. This page holds what is already settled about it: Thomas's decisions and
-what was observed of the hardware a first model describes. The design is in
-`plan/post-release/features/spec-onie-1-hardware-model.md`, and the page gains
-the description of the code when that spec is implemented.
+what was observed of the hardware a first model describes. The model file and
+its registry are built, and described in [kernel-profiles.md](kernel-profiles.md),
+"The hardware model registry". No build reads a model yet.
 
 A hardware model names a box to the builder. It carries the facts that depend
 on the hardware (architecture, installer kernel profile, serial console,

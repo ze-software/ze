@@ -9,10 +9,10 @@
 | Release reason | Naming a hardware model is added platform support for the builder; today's images build and boot without it. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/2 |
+| Phase | 2/2 |
 | Handoff | - |
 | Design tier | strongest tier |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -169,7 +169,7 @@ model, and every test writes its own models into a scratch model directory
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Model file ↔ builder | A declared JSON file, read with its size bound and decoded strictly at each command that needs a model | No |
+| Model file ↔ builder | A declared JSON file, read with its size bound and decoded strictly at each command that needs a model | Yes |
 
 ### Changed-Wire Census
 
@@ -200,7 +200,7 @@ model, and every test writes its own models into a scratch model directory
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-7 | Every serial console Ze writes today (`ttyS0,115200` in `deploy/appliance/ze/config.json`, `ttyS0,115200n8` in the amd64 ISO installer, `ttyAMA0,115200n8` in the arm64 one) passes the rule of AC-24 for its architecture | `deploy/appliance/ze/config.json` `SerialConsole`; `internal/appliance/cmd_iso.go` `isoKernelConsoleArgs` | A shipped or default console is refused by the rule | `TestModelConsolePattern` accepts the three values | unvalidated: read at the source on 2026-12-22, `SerialConsole` holds `ttyS0,115200` and `isoKernelConsoleArgs` returns `ttyS0,115200n8` for amd64 and `ttyAMA0,115200n8` for arm64, each a form AC-24 lists as accepted. The test is phase 2's and has not run |
+| A-7 | Every serial console Ze writes today (`ttyS0,115200` in `deploy/appliance/ze/config.json`, `ttyS0,115200n8` in the amd64 ISO installer, `ttyAMA0,115200n8` in the arm64 one) passes the rule of AC-24 for its architecture | `deploy/appliance/ze/config.json` `SerialConsole`; `internal/appliance/cmd_iso.go` `isoKernelConsoleArgs` | A shipped or default console is refused by the rule | `TestModelConsolePattern` accepts the three values | confirmed: `TestModelConsolePattern` accepts `ttyS0,115200`, `ttyS0,115200n8` and, on `arm64`, `ttyAMA0,115200n8` |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -352,6 +352,16 @@ format, the registry and the shipped models.
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | `ze appliance` is outside the daemon command registry |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived by `./le spec citation anchors`; the pages of row 12 carry them |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | No page shows a model today |
+
+### Public Pages
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | none: `features/installation.md` read | Its scope gains the hardware model when a model ships (`spec-onie-1-shipped-models`) | - |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/command-reference.md`, "ze appliance model" | The two commands were missing; the section landed in `738d338f96` | 2 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/appliance.md`, "Commands reference" | The table of subcommands has no row for `model list` or `model show <name>` (read 2026-12-24) | closure, commit A |
+| Website-only (use cases, FAQ, labs, guides) | none: the four directories searched for `hardware model`, `appliance model` and `ze appliance` on 2026-12-24 | The pages found show the build, install and update commands, and none lists the subcommands | - |
+| Comparison (`docs/comparison.md`, `website/compare/nos.md`) | none: searched for `hardware model` and `appliance model` on 2026-12-24 | The NOS page links `internal/appliance/doctor_checks.go` in two cells, and both are still right | - |
+| Wiki | The command reference page ("ze appliance") and the appliance page ("Appliance management CLI") | Their subcommand lists have no `model` | wiki sync |
 
 ## Design presentation
 
@@ -595,3 +605,161 @@ This spec cites no unverified Fact.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove` the spec's path only, in the same `./le commit create` script
+
+## Implementation Summary
+
+### What Was Implemented
+- `internal/appliance/modelreg.go`: `scanModels` finds `deploy/appliance/models/<name>.model` by directory scan; `readModelFile`, `decodeModelFile`, `buildModel` and `checkModelKeysAgree` read, decode and validate one file, and answer one `modelFault` for a malformed one.
+- `internal/appliance/modelconsole.go`: `parseSerialConsole`, the console rule, with the five quoted rows of `standards/linux/short/linux-serial-console.md`.
+- `internal/appliance/cmd_model.go`: `runModel`, `runModelList`, `runModelShow`; one row of `applianceCommands` (`main.go`).
+- `internal/appliance/doctor_checks.go` `checkHardwareModels` under `doctor-appliance-model`, with its `CodeMeta` in `register_doctor_codes.go`.
+- Commits: `cdf1af79d9` (the work) and `39a84fd1bd` (`TestConsoleSpeedsMatchTheModel`).
+
+### Bugs Found/Fixed
+- The review before `cdf1af79d9` made the parser refuse a right-to-left override, a zero width space, line and paragraph separators and a broken surrogate escape in `description`, `null` inside a list, and an empty or cut file. `TestModelFileRejectsUnknownKey` covers each; `job-unit-pkg-464a1224.log` is its red run on the source before the fix.
+- CI's enumeration check refused the console speed list, which restates a YANG enumeration. `TestConsoleSpeedsMatchTheModel` now holds the two equal.
+
+### Documentation Updates
+- `docs/architecture/appliance/kernel-profiles.md`, "The hardware model registry" (anchors: `modelreg.go` `scanModels`, `cmd_model.go`, `doctor_checks.go`), `docs/architecture/appliance/iso-installer.md`, "Traps" (anchors: `modelconsole.go`, `modelreg.go` `checkModelKeysAgree`), `deploy/README.md`, `deploy/appliance/models/README.md`, `ai/INDEX.md`: `cdf1af79d9`.
+- `docs/guide/command-reference.md`, "ze appliance model" (anchors: `cmd_model.go`, `modelreg.go`): `738d338f96`, another session's commit, which carried the section ahead of the code. Read against the code at closure: right.
+- `standards/linux/short/linux-serial-console.md`: rows x-1 to x-5 in `cdf1af79d9`. At closure the row x-6 gap names `spec-onie-1-model-console-and-iso`, which owns its test; it named this spec.
+- Public pages: `features/installation.md` is unchanged, because its scope gains the hardware model when a model ships (`spec-onie-1-shipped-models`). `docs/guide/ze-install.md` and `docs/guide/quickstart.md` were searched for `appliance` and `ze-host`: no line is made wrong. `website/compare/nos.md` links `internal/appliance/doctor_checks.go` in two cells (diagnostics, doctor registry). Both say that appliance checks are registered, claim no complete list, and are still right.
+- `docs/guide/appliance.md`, "Commands reference": the table of subcommands gains its `model list` and `model show <name>` rows in commit A.
+- Wiki pages left behind until the next sync: `../wiki/command-reference.md` ("ze appliance") and `../wiki/appliance.md` ("Appliance management CLI") list the subcommands without `model`.
+
+### Deviations from Plan
+- "The model file" gives `description` as 1 to 120 characters, none of them a control character. `checkDescription` also refuses Unicode format characters, line and paragraph separators, and a broken surrogate escape, because each hides or breaks the line `model list` prints. `deploy/appliance/models/README.md` states the wider rule.
+- The "Design documents" row for x-1 names `modelreg.go` as the file that quotes it. The check and the quote are in `modelconsole.go` `parseSerialConsole`, as "Files to Create" plans.
+- The row for x-2 names the negative values `tty0` and `ttyUSB0,115200`. The tags are on `ttyUSB0,115200` and `tty0,115200`, so that a missing speed cannot be the reason for the refusal. `tty0` alone is refused by the same test.
+- Files beyond the plan: `internal/appliance/register.go`, `ai/INDEX.md`, `internal/appliance/modelconsole_enum_test.go`, and `test/ui/doctor-appliance-model.ci`, which "Functional Tests" lists and "Files to Create" does not.
+- `cdf1af79d9` also carries `RuntimeKernelOptions` (`kernelreg.go`, `internal/le/rfc/check_evidence.go`), the work of `spec-onie-1-runtime-fragment-reader`, and rows on arm64 kernels in `kernel-profiles.md`.
+- `736ba2b0a4` (Ze's kernel moves to Linux 7.4) and `3ff45c339d` (the approved designs of the set) carry this spec's `Spec-work:` line because the session held this claim. The closure review covers their code files too.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | "Files to Modify" left the opening of `docs/architecture/appliance/hardware-models.md` to two sibling specs, expecting them to land beside this one | This spec landed first, so the page still said "Planned, not built" and "The design is in" this spec's file | Citer search at closure | The opening of `docs/architecture/appliance/hardware-models.md` no longer cites this spec; it names `kernel-profiles.md`, "The hardware model registry", in commit A. The Source cell of the page's design decision of 2026-11-29 on the n100 model still names this spec's file |
+| approach | The section of `docs/guide/command-reference.md` landed in another session's commit before the code it describes | Its two source anchors named files the repository did not hold until `cdf1af79d9` | Reading the page's history for the commit message | None left: the anchors resolve |
+| assumption | The Documentation Update Checklist named one user page for the new commands, `docs/guide/command-reference.md` | `docs/guide/appliance.md`, "Commands reference", lists the subcommands too | Search of the public pages at closure | Commit A adds the two rows |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| One declared file per model, decoded strictly | Done | `internal/appliance/modelreg.go` `readModel`, `decodeModelFile`, `buildModel` | |
+| `generic` is the name of no model and reads no directory | Done | `internal/appliance/cmd_model.go` `runModelShow`, `modelreg.go` `checkModelName` | |
+| The scan reports every malformed file and keeps the others | Done | `internal/appliance/modelreg.go` `scanModels` | |
+| `model list` and `model show <name>` | Done | `internal/appliance/cmd_model.go` `runModelList`, `runModelShow` | |
+| The doctor check | Done | `internal/appliance/doctor_checks.go` `checkHardwareModels` | |
+| The console rule | Done | `internal/appliance/modelconsole.go` `parseSerialConsole` | |
+| Code names no shipped model (D-13) | Done | `internal/appliance/modelreg.go`, the test files | Tests write models with invented names |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-5 | Done | `test/appliance/appliance-model-list.ci` | |
+| AC-9 | Done | `TestModelFileRejectsUnknownKey`, `TestMalformedModelDoesNotHideTheOthers`, `TestModelFieldLengths`, `test/ui/doctor-appliance-model.ci` | |
+| AC-10 | Done | `appliance-model-list.ci`, `appliance-model-show.ci`, `TestModelCommandAnswers` | |
+| AC-18 | Done | `TestDoctorModelCheckWithoutDirectory` | |
+| AC-24 | Done | `TestModelConsolePattern` | |
+| AC-25 | Done | `TestModelCommandAnswers`, `appliance-model-show.ci` | |
+| AC-26 | Done | `TestModelDirectoryUnreadable`, `TestDoctorModelCheckUnreadableDirectory` | |
+| AC-27 | Done | `TestModelKeysAgree` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestModelFileRejectsUnknownKey`, `TestModelFileAcceptsEachForm`, `TestModelNameRule`, `TestModelConsolePattern`, `TestMalformedModelDoesNotHideTheOthers`, `TestModelFieldLengths`, `TestModelKeysAgree`, `TestModelDirectoryUnreadable` | Done | `internal/appliance/modelreg_test.go` | |
+| `TestDoctorModelCheckReportsAMalformedFile`, `TestDoctorModelCheckWithoutDirectory`, `TestDoctorModelCheckUnreadableDirectory` | Done | `internal/appliance/doctor_checks_test.go` | |
+| `TestModelCommandAnswers` | Done | `internal/appliance/cmd_model_test.go` | |
+| `TestModelFileReportsTheEarliestStep`, `TestModelRefusalCutsALongValue`, `TestModelScanSortsByName`, `TestConsoleSpeedsMatchTheModel` | Done | `modelreg_test.go`, `modelconsole_enum_test.go` | Beyond the plan |
+| `appliance-model-list`, `appliance-model-show` | Done | `test/appliance/` | |
+| `doctor-appliance-model` | Done | `test/ui/doctor-appliance-model.ci` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The nine files of "Files to Modify" | Done | `docs/guide/command-reference.md` landed in `738d338f96` |
+| The files of "Files to Create" | Done | |
+
+### Audit Summary
+- **Total items:** 7 requirements, 8 acceptance criteria, 15 planned tests, all planned files
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** recorded in "Deviations from Plan"
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A box is added by writing one file, and the builder lists it | functional | `appliance-model-list.ci`. With `runModelList` printing only the first model it fails: "output does not match regex "(?m)^quartz-2 +arm64 +Desk board used by this test$"" (`job-close-model-red-41cc08cf.log`, 2026-12-24) |
+| `model show` prints every fact of one model | functional | `appliance-model-show.ci`. With the `default` console word broken it fails: "output does not match regex "(?m)^console: +default$"" (same log) |
+| A malformed file is reported by the doctor and hides no other model | functional | `doctor-appliance-model.ci`. Without the check's row it fails: "output does not contain "doctor-appliance-model"" (`job-onie-red-ui-cdd3e4db.log`) |
+| A console is accepted only as the kernel reads it (rows x-1 to x-5) | unit, one red run per tag | `TestModelConsolePattern` fails with each rule broken: x-1 `1ca46e76`, `63207d85`; x-2 `7551c05e`, `10876363`; x-3 `38ea2d59`, `5d6e0d64`; x-4 `69343d21`; x-5 `b105002a`, `a5793bad` (positive, then negative; each `job-unit-pkg-<id>.log`, 2026-12-23) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Nothing in scope is left undone. The set's other subjects have had their own specs since the split | - | `plan/post-release/features/spec-onie-1-model-in-appliance-config.md`, `plan/post-release/features/spec-onie-1-runtime-fragment-reader.md`, `plan/post-release/features/spec-onie-1-model-console-and-iso.md`, `plan/post-release/features/spec-onie-1-shipped-models.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/onie-1-hardware-model-a120eaee-e55e-446a-bf8c-a5b91c70d4d1.md` |
+| `./le spec review check` | clean for each file whose working-tree copy is the committed one. The files the sibling specs are editing read as stale there, because that command hashes the working tree; the artifact pins the committed blobs, which the closure commit is judged on |
+| Rounds | 1 |
+| Reviewer lenses used | logic, wiring, edge cases, security, style, design documents, spec completeness, over the code files of the four commits |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE | - | - |
+
+NOTEs, not fixed: the accepted form printed for `description` says "none of them a control character" and does not name the invisible characters that are also refused (`modelKeys`); an accepted ONIE platform string has no length bound but that of the file; `readModelFile` checks the entry and then opens it, two steps on a build host's own source tree.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/appliance/modelreg.go`, `modelconsole.go`, `cmd_model.go`, `modelreg_test.go`, `cmd_model_test.go`, `modelconsole_enum_test.go` | Yes | `ls -l` on 2026-12-24 lists the six (31K, 4.9K, 7.9K, 34K, 7.8K, 1.5K) |
+| `deploy/appliance/models/README.md` | Yes | `ls -l`: 8.0K |
+| `test/appliance/appliance-model-list.ci`, `test/appliance/appliance-model-show.ci`, `test/ui/doctor-appliance-model.ci` | Yes | `ls -l`: 1.6K, 2.9K, 1.2K |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-9, AC-18, AC-24, AC-25, AC-26, AC-27 | The package's tests pass | `ok github.com/ze-software/ze/internal/appliance 3.640s` (`job-unit-pkg-0401fe39.log`, 2026-12-23) |
+| AC-5, AC-10 | The two functional tests pass | `15/27 PASS 15 appliance-model-list` and `16/27 PASS 16 appliance-model-show` (`job-close-appliance-direct-bd21a3b0.log`, 2026-12-24). That suite run ended red: `fail 13/26 50.0% 368.9s failed 8 [1, 9, 10, 13, 18, 19, 20, 25] timeout 5 [4, 17, 21, 26, 27] skip 1 [3]`. The 8 failed because the default `le` does not link `le test fixture`: each printed `error: test is a namespace`, and the list that follows holds no `fixture`. Run with the `le` of `bin/builds-ze/`, those 8 and the two model tests give `pass 10/10 100.0% 19.7s` (`job-close-app-ze-c0a59a8e.log`). The 5 are the QEMU appliance tests. The main thread stopped them, and the log records `terminated signal received` for each. The next row has their later runs. Test 3 needs Linux |
+| The move to Linux 7.4 (`736ba2b0a4`) | The five QEMU appliance tests pass on arm64 images, over two runs | Run one at a time on 2026-12-24 (`job-close-app-qemu-0e8152b2.log`): `appliance-mpls-qemu` PASS 146.0s, `appliance-container-qemu` PASS 106.1s, `storage-grow-qemu` PASS 126.1s, `vpp-hugepages-qemu` PASS 99.0s, and `container-store-qemu` FAIL: "boot 1: `show doctor \| json` did not report doctor-container-storage-full". The doctor reported a capped folder only when its usage was at the cap or above, and a refused write can leave the usage just below the cap. The hardware model did not cause it, and whether an earlier kernel behaved differently is not established. With writes of 4 KiB the same test passed before the fix (`job-close-fill4k-1ed36a19.log`). The fix is in a commit of its own and is not part of this spec: the doctor warns from 90% of the cap (`plan/records/ruling-container-storage-warning-at-90-percent.md`). With it, the unchanged `container-store-qemu` gives PASS 169.1s (`job-fill90-vm-6ce43263.log`). The logs do not print the kernel version: 7.4 is what `internal/appliance/kernel.version` held in both runs. They prove the arm64 kernel in a virtual machine only. They booted no x86 image and no physical unit, and this spec records no such run |
+| All | The package's tests at closure, with the uncommitted edits of the sibling specs in the tree | `ok github.com/ze-software/ze/internal/appliance 289.784s` (`job-unit-pkg-0fbd9cdd.log`, 2026-12-24) |
+| AC-9 | The promoted doctor test | `1/1 PASS 157 doctor-appliance-model` (`job-close-ui-dc0a94e7.log`, 2026-12-24) |
+| x-1 to x-5 | The console rule's tags | `./le rfc check` names the five on its `not judged` line and reports no finding for them. It reports 399 violations, none of which names this standard (`close-rfc-check.txt`) |
+| Pages | `./le doc check all` | It fails, and no finding names a page or file of this spec. Its documentation drift step could not build the command catalogue, so it did not judge the documented commands, because `./cmd/ze` did not compile (`internal/component/bgp/plugins/ls_export`, not this spec's) (`close-doc-check.txt`) |
+| AC-9 | `ze doctor` names the malformed file | `pass 1/1 100.0% 4.7s` (`job-onie-draft-ui-cdd3e4db.log`, before promotion) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze-host appliance model list` | `test/appliance/appliance-model-list.ci` | Read: it writes two models, runs the command, and matches the rows. Seen red on 2026-12-24 |
+| `ze-host appliance model show <name>` | `test/appliance/appliance-model-show.ci` | Read: it matches one line per fact, the `default` console and the refusal of an unknown name. Seen red on 2026-12-24 |
+| `ze-host doctor` with a malformed model | `test/ui/doctor-appliance-model.ci` | Read: it matches the code, the file, the key and the fix, and rejects the well-formed model's name. Seen red |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-7 | confirmed | `TestModelConsolePattern` accepts `ttyS0,115200`, `ttyS0,115200n8` and, on `arm64`, `ttyAMA0,115200n8` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `command-reference.md`, "ze appliance model": rows, exit codes, the `default` console | `cmd_model.go` `runModelList`, `runModelShow`, `printModel` | Yes |
+| `kernel-profiles.md`, "The hardware model registry" | `modelreg.go` `scanModels`; `kernelreg.go` `registeredKernelProfiles` | Yes |
+| `iso-installer.md`, "Traps", the console table | `modelconsole.go` `consolePorts`, `consoleSpeeds`, `consoleFrames` | Yes |
+| `docs/guide/appliance.md`, "Commands reference" | `main.go` `applianceCommands` has a `model` row, and the table gains `model list` and `model show <name>` | Yes, in commit A |
+| Comparison pages: no | `git grep internal/appliance/doctor_checks.go -- website` finds two cells of `website/data/comparisons/nos.json`; neither is made wrong. `git grep -i "hardware model" -- website/compare docs/comparison.md` finds nothing | Yes |
