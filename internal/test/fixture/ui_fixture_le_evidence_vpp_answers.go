@@ -153,6 +153,9 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 			"ZE_VPP_DOCKER_IMAGE":    "ligato/vpp-base:26.06-release",
 			"ZE_VPP_DOCKER_PLATFORM": "linux/amd64",
 			"ZE_VPP_DOCKER_GOARCH":   archAMD64,
+			// The Docker stub answers for the scenarios that share one VPP, and
+			// cannot play the containers of a BGP scenario.
+			"ZE_VPP_IFACE_SCENARIO":  strings.Join(testdeployment.VPPInterfaceFeatures(), ","),
 			"ZE_PLUGINS_EXIT":        pluginsExit,
 			"ZE_VPP_HP_KEEP":         "1",
 			"ZE_VPP_HP_SSH_PORT":     "34122",
@@ -205,7 +208,8 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	ifaceRecord := filepath.Join(work, "iface-argv")
 	proof := runLE([]string{areaDeployment, actionVPPIfaceTest, "|", renderJSON}, leOptions{record: ifaceRecord})
 	if proof.code != 0 {
-		return fmt.Errorf("the VPP interface proof exited %d: %s", proof.code, uiLeEvidenceVppAnswersTail(proof.stderr, 800))
+		return fmt.Errorf("the VPP interface proof exited %d:\nstdout: %s\nstderr: %s", proof.code,
+			uiLeEvidenceVppAnswersTail(proof.stdout, 2400), uiLeEvidenceVppAnswersTail(proof.stderr, 800))
 	}
 	var iface map[string]any
 	if err := json.Unmarshal([]byte(proof.stdout), &iface); err != nil {
@@ -692,6 +696,34 @@ func deletePairs() string {
     return out
 }
 
+// restartNames are the interfaces of the ze-restart scenario. VPP keeps one,
+// under its index, until a reload drops it from the configuration.
+var restartNames = []string{"again-dum", "again-dum.300", "again-ipip", "again-vxlan", "again-gre", "again-ipip2", "again-vxlan2", "again-wg"}
+
+func restartHeld(name string) bool {
+    if !hasState("restart-live") { return false }
+    if !hasState("restart-reloaded") { return true }
+    if name == "again-dum.300" { return true }
+    body, _ := os.ReadFile(statePath("reloaded.restart.conf"))
+    return strings.Contains(string(body), " " + name + " {")
+}
+
+func restartInterfaces() string {
+    out := ""
+    for i, name := range restartNames {
+        if restartHeld(name) { out += fmt.Sprintf("restart%d %d up\n", i, 40 + i) }
+    }
+    return out
+}
+
+// restartTag answers "show interface tag <name>".
+func restartTag(vppName string) string {
+    for i, name := range restartNames {
+        if vppName == fmt.Sprintf("restart%d", i) && restartHeld(name) { return vppName + ": ze:" + name }
+    }
+    return vppName + ": (none)"
+}
+
 func dockerMain() {
     args := os.Args[1:]
     _ = os.MkdirAll(stateDir(), 0755)
@@ -857,10 +889,15 @@ func dockerExec(args []string, joined string) {
         if strings.HasSuffix(joined, " loop7") { fmt.Println("  mpls-not-enabled") }
         fmt.Print("\nip4-unicast:\n")
         if strings.HasSuffix(joined, " loop5") { fmt.Println("  ip4-rx-urpf-strict") }
+    case strings.Contains(joined, "show interface tag "):
+        record(args)
+        words := strings.Fields(joined)
+        fmt.Println(restartTag(words[len(words)-1]))
     case strings.Contains(joined, "show interface"):
         record(args)
         fmt.Print("loop0 7 up\npg1 8 up\nlocal0 0 down\n")
         fmt.Print(deleteInterfaces())
+        fmt.Print(restartInterfaces())
         if hasState("qos-vlan") {
             fmt.Print("loop2.100 9 up\n")
         }
@@ -1026,6 +1063,8 @@ func dockerExec(args []string, joined string) {
             if !strings.Contains(body, "10.29.1.0/24") { clearState("fib-stale-ctrl") }
         case "delete.conf":
             setState("delete-reloaded")
+        case "restart.conf":
+            setState("restart-reloaded")
         case "qos.conf":
             clearState("qos-pcp3")
             clearState("qos-pcp5")
@@ -1081,6 +1120,9 @@ func dockerExec(args []string, joined string) {
             fmt.Fprintln(os.Stderr, "ze: interface backend vpp ready")
         case "delete.conf":
             setState("delete-live")
+            fmt.Fprintln(os.Stderr, "ze: interface backend vpp ready")
+        case "restart.conf":
+            setState("restart-live")
             fmt.Fprintln(os.Stderr, "ze: interface backend vpp ready")
         case "qos.conf":
             setState("qos-vlan")
