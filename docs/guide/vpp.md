@@ -225,11 +225,19 @@ connection to Ze, the interfaces are still there and Ze does not make them again
 Ze recognizes them by the tag it writes on each interface it makes, for example
 `ze:tun0` for the tunnel `tun0`. `vppctl show interface tag gre0` prints it. Do
 not change these tags. An interface with no tag, or with another tag, is not
-Ze's: Ze keeps the name VPP gave it, and refuses a tunnel of that name.
+Ze's, and Ze keeps the name VPP gave it. If your configuration gives a tunnel
+that name, Ze uses the interface only when it is a tunnel of the same kind with
+the same endpoints. Otherwise Ze refuses the tunnel and says why.
 
 An interface that you remove from the configuration while Ze is stopped stays in
 VPP, as it does in Linux: Ze deletes only what a commit removes. Put it back in
 the configuration, commit, then remove it and commit again.
+
+Do not rename a tunnel while Ze is stopped. VPP still holds the tunnel under its
+old name and refuses a second one of the same kind with the same endpoints, so
+the new Ze cannot apply its interfaces (`Interface already exists`). Put the old
+name back and start Ze. Then remove the tunnel, commit, add it under the new
+name, and commit again.
 <!-- source: internal/plugins/iface/vpp/kept.go -- madeName, finishCreate, keepTunnel -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPReady -->

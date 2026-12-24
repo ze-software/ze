@@ -1091,6 +1091,14 @@ give the new encapsulation a new interface name.
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexTunnelSpecs -->
 <!-- source: internal/component/iface/tunnel.go -- kernelLinkTypes, the link type each kind reports -->
 
+The table above is for the Linux kernel. With `interface backend vpp`, which is
+not supported in the first release, Ze reads the endpoints of the tunnel that
+holds the name. A tunnel of the configured kind with the same endpoints is kept.
+Any other interface that Ze made is deleted, and the tunnel is made again. Ze
+refuses to replace an interface that it did not make. The
+[VPP guide](../guide/vpp.md) says how Ze recognizes its own interfaces.
+<!-- source: internal/plugins/iface/vpp/kept.go -- keepTunnel, isTunnelOf -->
+
 ## Tunnel Validation Scope
 
 `ze config validate`, API pre-save validation, and CLI commit validation run

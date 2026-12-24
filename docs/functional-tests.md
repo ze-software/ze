@@ -3903,8 +3903,11 @@ deletion of configured interfaces.
 
 Real-daemon evidence uses `./le test deployment vpp`. It starts VPP in Docker
 and checks FIB, traffic, MPLS, and IKE/IPsec dataplane behavior.
-`./le test deployment vpp-iface` covers GRE and WireGuard interface behavior.
+`./le test deployment vpp-iface` checks the interfaces Ze makes in a real VPP:
+what VPP holds after a commit, after a removal, and after Ze restarts beside a
+VPP that kept running.
 <!-- source: internal/le/test/deployment/actions.go -- Actions -->
+<!-- source: internal/le/test/deployment/vppifacerestart.go -- proveZeRestart -->
 
 ### 6. Backend Apply-Path Unit Tests (Go `_test.go`)
 

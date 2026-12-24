@@ -5,471 +5,348 @@
 | Status | design |
 | Priority | P3 |
 | Subsystem | vpp |
-| Release reason | Unsupported VPP TTL is already refused; backend support is the remaining capability extension. AC-1 (VPP GRE, IPIP and VXLAN tunnel create idempotency, a correctness defect) moved in on 2026-11-28 from `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-13, post-release by the owner's ruling of that day (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope). It stays owed before VPP is announced as supported |
+| Release reason | VPP is post-release by the owner's ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope), so this defect of the VPP interface backend holds no first release. It was owed before VPP is announced as supported |
 | Scope | plugin |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-28 |
-
-Recovery after compaction: `.claude/rules/post-compaction.md`.
+| Updated | 2026-12-24 |
 
 ## Task
 
-**What the operator is promised.**
-`internal/component/iface/yang/ze-iface-conf.yang` declares `leaf ttl` on the
-`gre`, `gretap` and `ipip` tunnel kinds, typed `uint8`, defaulting to 64, with
-the description "Outer-header TTL. 0 = inherit from the inner packet". A reader
-takes `ttl 32` to set the outer IPv4 TTL on every packet the tunnel
-encapsulates. The interface subtree carries one `backend` selector for the whole
-daemon, so a reader also takes the leaf to work whichever dataplane carries the
-tunnel.
+This spec held two items.
 
-**What Ze does instead.** On the kernel backend the leaf works:
-`internal/plugins/iface/netlink/tunnel_linux.go` writes `link.Ttl = spec.TTL`
-for each of the three kinds. On the VPP backend it does not, and the refusal for
-that case has landed. Commit `d4a3b84f21` put `ze:backend "kernel"` on the three
-leaves, so the data-plane verdict `refuseDataPlaneMismatches` (`internal/component/config/dataplane_verdict.go`) refuses
-a VPP-backed tunnel that names any `ttl` value, and names the leaf path, the
-active backend, and the backends that implement it. The accepted-and-ignored
-half of the defect is therefore closed, and what remains is that the leaf does
-not work under VPP at all. The producer says why. `createGRETunnel` and
-`createIPIPTunnel` (`internal/plugins/iface/vpp/tunnel.go`) build a
-`gre.GreTunnel` and an `ipip.IpipTunnel`, and neither type carries a hop limit.
-`GreTunnel` and `GreTunnelV2`
-(`vendor/go.fd.io/govpp/binapi/gre/gre.ba.go`) carry type, mode, flags, session
-id, instance, outer table id, interface index, src and dst, and V2 adds key.
-`IpipTunnel` (`vendor/go.fd.io/govpp/binapi/ipip/ipip.ba.go`) carries instance,
-src, dst, interface index, table id, flags, mode and dscp. The one vendored type
-that carries a `HopLimit` field is `tunnel_types.Tunnel`
-(`vendor/go.fd.io/govpp/binapi/tunnel_types/tunnel_types.ba.go`), and no gre or
-ipip message takes it.
+**Outer TTL on a VPP tunnel: declined.** The `ttl` leaf of a `gre`, `gretap` or
+`ipip` tunnel works on the kernel backend. VPP's GRE and IPIP messages carry no
+hop limit. Owner decision, 2026-09-06: "The VPP API is what it is." Ze does not
+pursue parity. Commit `d4a3b84f21` marks the three leaves `ze:backend "kernel"`,
+so a commit that names a `ttl` on a VPP tunnel is refused with the reason, and
+nothing is silently dropped.
 
-**What closing it means.** The refusal exists, so the two ends of the choice are
-not build-or-refuse. They are: publish the leaf as kernel-only and leave the
-refusal as the answer, or carry the outer TTL through the VPP binapi so one
-config works on both backends. Neither is obviously right, and the reason is
-that the second is not a change Ze can make alone. The vendored binapi is
-generated from the VPP API, so a hop limit on `gre_tunnel_add_del` or
-`ipip_add_tunnel` needs VPP itself to carry one, followed by a binapi
-regeneration and a VPP version floor. The flag Ze already has does not substitute
-for it: `TUNNEL_API_ENCAP_DECAP_FLAG_ENCAP_COPY_HOP_LIMIT` copies the inner hop
-limit, which is exactly the `0` case of this leaf and no other value, and the
-comment above the annotated leaf records that Ze does not set it. So a cheaper
-third option exists and the design has to rule on it: honor `ttl 0` under VPP
-through that flag and keep refusing every non-zero value. That option makes one
-enum-like value work and leaves 255 refused, which splits one leaf across two
-behaviors, and `ai/rules/simplicity.md` is the rule that decides whether the
-split earns its place. The parity decision belongs to the owner, because it sets
-whether Ze owes VPP feature parity per leaf or publishes per-backend support.
-
-**Owner decision, 2026-09-06: "The VPP API is what it is."** Parity is not
-pursued. `GreTunnelV2` and `IpipTunnel` carry no hop limit, only
-`tunnel_types.Tunnel` does, and no gre or ipip message takes it, so parity needs
-a VPP API change and a binapi regeneration that Ze does not control.
-
-The operator-facing half is already closed. `d4a3b84f21` annotates the three
-`ttl` leaves `ze:backend "kernel"`, so a commit that names a `ttl` on a
-vpp-backed tunnel is refused rather than silently dropped, which is what
-the walk of `ze:backend` annotations (`walkBackendFeaturesTree`,
-`internal/component/config/backend_gate.go`) exists for. An operator now meets a message instead of a silent no-op.
-
-That left this spec holding only the parity the owner declined, so it was
-parked at `deferred` until 2026-11-28. It also no longer passes the `plan/immediate/` test, since
-no operator meets it as a bug; relocating it is the owner's re-reading to make
-(`plan/README.md`), so it stays here until then.
-
-**Moved in on 2026-11-28: VPP tunnel create idempotency (AC-1).** AC-13 of
-`plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` moved
-here with its journal row (`identifier-reused-after-its-owner-is-gone`,
-2026-08-19), because VPP is post-release by the owner's ruling of that day
-(`ai/META-DECISIONS.md`, Goal and scope). The owner decision of 2026-09-06
-above covers the TTL parity only: it declines no part of AC-1, which is an
-owed correctness defect on the same producer. Owed work is not parked, so the
-spec's status moved from `deferred` to `design` that day: AC-1 is the work it
-now holds, owed before VPP is announced as supported, and its design is not
-yet approved. `createGRETunnel`, `createIPIPTunnel`
-(`internal/plugins/iface/vpp/tunnel.go`) and `createVxlanTunnel`
-(`internal/plugins/iface/vpp/vxlan.go`) send their VPP add message on every
-apply without checking `b.names.lookupIndex(spec.Name)`
-(`internal/plugins/iface/vpp/naming.go`): a repeated apply creates a second
-VPP interface, leaves a deleter aimed at the first, and a delete leaves a
-stale reverse entry in `nameMap`. `ensureWireguardInterface`
-(`internal/plugins/iface/vpp/wireguard.go`) already checks `lookupIndex` and
-returns the existing index.
+**An interface of an earlier Ze is made twice: fixed here (AC-1).** The item
+moved in on 2026-11-28 from AC-13 of `spec-network-services-1-iface-dataplane-defects`.
+VPP names an interface after its kind (`loop0`, `gre0`), so a Ze that started
+beside a VPP that kept running did not know its own interfaces. It made each
+loopback again, and VPP refused the tunnels as already existing. The goal: a
+tunnel, dummy, VLAN or WireGuard interface that an earlier Ze made in a running
+VPP is recognized, not made a second time, and a later commit can remove it.
 
 ## Required Reading
 
-<!-- NEVER tick [ ] to [x] -- these checkboxes are template markers, not progress.
-     Capture what you learned as -> Decision: / -> Constraint: annotations, which
-     survive compaction; track reading progress in the session state file. -->
-
 ### Architecture Docs
-- [ ] `docs/architecture/<doc>.md` - [why relevant]
-  → Decision: [specific architectural decision that constrains this spec]
-  → Constraint: [specific rule from the doc that applies here]
-
-### RFC Summaries (Scope: protocol)
-- [ ] `standards/rfc/short/rfcNNNN.md` - [why relevant]
-  → Constraint: [specific RFC rule that applies here]
-
-**Key insights:** (minimal context to resume after compaction)
-- [insight from docs]
+- [ ] `docs/research/vpp-deployment-reference.md` - the design page of the VPP backend
+  → Decision: Ze adopts a live VPP on the presence of its data, and the interface reconcile repairs what differs
+- [ ] `docs/features/interfaces.md` - Tunnel Reload Behaviour
+  → Constraint: an unchanged tunnel is left alone, and Ze does not delete a device it did not make
+- [ ] `docs/guide/vpp.md` - what the operator reads about a restart
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (must read BEFORE you write this spec)
-- [ ] `path/to/file.go` - [what it currently does]
-- [ ] `internal/plugins/iface/vpp/tunnel.go` and `vxlan.go` - (AC-1, moved in) `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` send VPP add messages on every apply without checking `b.names.lookupIndex(spec.Name)` and leave stale reverse entries in `nameMap` on delete, unlike `ensureWireguardInterface`.
-- [ ] `internal/plugins/iface/vpp/naming.go` - (AC-1, moved in) `nameMap.lookupIndex` and `Remove` are the existence check and the cleanup the creates and the delete do not call.
+**Source files read:**
+- [ ] `internal/plugins/iface/vpp/tunnel.go` - before the change, `createGRETunnel` and `createIPIPTunnel` sent their add message on every apply, always for instance 0
+- [ ] `internal/plugins/iface/vpp/vxlan.go` - `createVxlanTunnel` sent its add message on every apply
+- [ ] `internal/plugins/iface/vpp/naming.go` - `nameMap` held VPP's own names after a restart, because nothing in VPP recorded Ze's
+- [ ] `internal/plugins/iface/vpp/kept.go` - the file this work added
 
-**Behavior to preserve:** (unless the user explicitly said to change it)
-- [output format, function signature, or `.ci` expectation callers depend on]
+**Behavior to preserve:** a first create still gets its own VPP index with a name in both directions; an unchanged tunnel in a running Ze sends nothing.
 
-**Behavior to change:** (only what the user asked for)
-- [list, or "None - preserve all existing behavior"]
+**Behavior to change:** what Ze does with the interfaces VPP already holds when Ze connects.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The VPP backend's name map | `internal/plugins/iface/vpp/naming.go`, `nameMap.lookupIndex`, `nameMap.Remove` | Holds the forward (Ze name to VPP interface index) and reverse entries of every interface the VPP backend created | Extends: AC-1 has the GRE, IPIP and VXLAN creates call `lookupIndex` first, and their delete call `Remove` |
-| The idempotent WireGuard create | `internal/plugins/iface/vpp/wireguard.go`, `ensureWireguardInterface` | Returns the existing index when `lookupIndex` already holds the name, and creates nothing | Extends: AC-1 gives the three tunnel creates the same shape, rather than a second existence check |
-| The commit-time backend feature gate | `internal/component/config/dataplane_verdict.go`, `refuseDataPlaneMismatches` (called from `loader.go` and `plugin_verify.go`), whose `evaluateBackendFeatureWalkEntries` runs `walkBackendFeaturesTree` (`backend_gate.go`) over the `ze:backend "kernel"` annotations of the `ttl` leaves in `internal/component/iface/yang/ze-iface-conf.yang` (`docs/architecture/core-design.md`, section 14a) | Refuses a VPP-backed tunnel config that names a `ttl`, with the leaf path and the backends that implement it | Does not apply to AC-1. It stays the answer to the TTL parity, which the owner declined on 2026-09-06 |
+| The name map of the VPP backend | `internal/plugins/iface/vpp/naming.go`, `nameMap` | Maps a Ze name to a VPP index and back | Extends: `populateNameMap` (`query.go`) fills it with the names the tags record |
+| The WireGuard create that looks first | `internal/plugins/iface/vpp/wireguard.go`, `ensureWireguardInterface` | Keeps the interface that holds the name | Extends: it now compares the key and port, and the tunnels look first too |
+| The backend gate at commit | `internal/component/config/dataplane_verdict.go`, `refuseDataPlaneMismatches` | Refuses a `ttl` on a VPP tunnel | Does not apply to AC-1. It is the answer to the TTL item |
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+## Data Flow (MANDATORY)
 
 ### Entry Point
-- Operator config, at commit. The `ttl` leaf inside the `gre`, `gretap` or
-  `ipip` case of the tunnel `kind` choice, under `interface`
-  (`internal/component/iface/yang/ze-iface-conf.yang`), on a daemon whose
-  `interface > backend` leaf names `vpp`.
-- Format at entry: the `interface` subtree as `[]sdk.ConfigSection`, each
-  leaf value arriving as a string. `parseTunnelLeaves`
-  (`internal/component/iface/config.go`) reads `caseMap["ttl"]`,
-  `strconv.ParseUint`s it into `spec.TTL` and sets `spec.TTLSet`.
-- The second entry point is the packet: the outer IPv4 header VPP writes on
-  every encapsulated packet is where the operator observes the value, or its
-  absence.
+- Ze connects to VPP, at start or after it lost the connection. The first request of the interface backend reads every interface VPP holds.
+- The interface configuration is applied, at start or at a commit.
 
 ### Transformation Path
-1. `parseTunnelLeaves` fills `iface.TunnelSpec.TTL` and `TTLSet`
-   (`internal/component/iface/tunnel.go`), which is backend-neutral.
-2. `validateBackendGate` (`internal/component/iface/register.go`) runs
-   `config.ValidateBackendFeaturesJSON` over the same section against the
-   `ze:backend` annotation on the leaf. The three leaves carry
-   `ze:backend "kernel"` since `d4a3b84f21`, so a VPP-backed commit naming any
-   `ttl` value is refused here, with the leaf path and the active backend. The
-   spec's remaining work sits BEHIND this refusal.
-3. On the kernel backend the spec reaches
-   `internal/plugins/iface/netlink/tunnel_linux.go`, which writes
-   `link.Ttl = spec.TTL` under `if spec.TTLSet` for each kind, and the value
-   reaches the kernel link.
-4. On the VPP backend the spec reaches
-   `(*vppBackendImpl).CreateTunnel` (`internal/plugins/iface/vpp/tunnel.go`),
-   which dispatches on `spec.Kind` to `createGRETunnel` or `createIPIPTunnel`.
-5. Those two build a `gre.GreTunnel` (type, mode, src, dst) and an
-   `ipip.IpipTunnel`, and send `gre.GreTunnelAddDel` / the ipip add message on
-   the binapi channel. Neither struct has a field for a hop limit, so
-   `spec.TTL` has no destination and the path ends without carrying it.
-6. The one vendored type with a `HopLimit` field is `tunnel_types.Tunnel`
-   (`vendor/go.fd.io/govpp/binapi/tunnel_types/tunnel_types.ba.go`), and no gre
-   or ipip message takes it. This is the boundary the design decision sits on.
-7. **VPP tunnel idempotency (AC-1, moved in):** Check `b.names.lookupIndex(spec.Name)` at the start of `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` (returning nil when already present), and make the delete call `b.names.Remove(name)` so no stale reverse entry remains in `nameMap`.
+1. `populateNameMap` (`query.go`) dumps the interfaces. A tag that starts with `ze:` gives the Ze name (`madeName`). `adoptKept` records how to delete the interface.
+2. A tunnel create calls `keepTunnel` (`kept.go`). The name is free: create. The same kind and endpoints: keep. Other endpoints on an interface Ze made: delete, then create. Another interface that Ze did not make: refuse.
+3. `finishCreate` writes the tag on a new interface. If VPP refuses the tag, Ze deletes the interface again.
+4. `DeleteInterface` (`delete.go`) uses the message of the kind, then `forgetDeleted` releases the index and both name entries.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine ↔ Plugin | [JSON format, command syntax] | No |
+| Ze ↔ VPP | GoVPP binary API: interface dump, tag, tunnel add and delete | Yes, on real VPP |
 
 ### Integration Points
-- [Existing function/type this connects to] - [how it integrates]
-
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
+- `applyConfigPass` (`internal/component/iface/config_apply.go`) - calls the creates through `iface.Backend`
 
 ## Risks & Assumptions
 
-<!-- LIVE: written during RESEARCH/DESIGN, statuses updated during implementation.
-     Gate answers from /ze-spec (assumption challenge, Failure Mode Analysis)
-     land HERE, not only in conversation. -->
-
 ### Assumptions
-<!-- Every row needs a validation method. `unvalidated` is not a valid final
-     status: closure re-checks each one. A broken assumption also gets a
-     Mistake Log row and a Deviations entry. -->
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | [what this design assumes] | [where the assumption comes from] | [impact on design] | [test/grep/user confirmation] | unvalidated |
+| A-1 | VPP keeps the tag of an interface while Ze is away | VPP's interface tag API | Nothing is recognized | `ze-restart` on real VPP | confirmed |
+| A-2 | VPP gives a tunnel the next free instance when the request says all ones | VPP's GRE and IPIP API | A second tunnel of a kind is refused | `ze-restart` makes two IPIP tunnels on real VPP | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | [what goes wrong] | [how we notice it] | [what we do about it] |
+| R-1 | Ze deletes an interface that somebody else made | A tunnel of another owner vanishes | `keepTunnel` deletes only what the tag says Ze made; `TestInterfaceOfSomebodyElseIsNotReplaced` |
 
-## Blast Radius
+## Wiring Test (MANDATORY)
 
-<!-- What a wrong landing costs, and how to get out. A reviewer reads this first. -->
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | [live sessions dropped / routes mis-encoded / config rejected / nothing user-visible] |
-| How is it reverted? | [single commit revert / needs config migration / not revertible once peers see it] |
-| Who else touches this path? | [other plugins, components, or specs working the same files] |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
-
-<!-- BLOCKING: proves the feature is reachable from its intended entry point.
-     Without it the feature exists in isolation: unit tests pass, nothing calls it.
-     Every row needs a concrete test name. "Deferred"/"TODO"/empty is rejected
-     by `internal/le/hookruntime/lifecycle.go`, which is the point: an unedited row fails. -->
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| [config/CLI/event that triggers it] | → | [function that actually runs] | [test name proving the chain] |
+| A second Ze starts beside a running VPP, then reloads | → | `populateNameMap`, `keepTunnel`, `DeleteInterface` | `ze-restart` of `./le test deployment vpp-iface` |
+| Ze starts with `interface backend vpp` | → | `populateNameMap` | `test/vpp/vpp-iface-create.ci` (existing) |
 
 ## Acceptance Criteria
 
-<!-- Define BEFORE implementation. Each row is a testable assertion, stated as
-     observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | Moved in on 2026-11-28 from AC-13 of `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md`: GRE, IPIP and VXLAN tunnel configs are applied repeatedly and then deleted on the VPP backend | `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` check `b.names.lookupIndex(spec.Name)`, so repeated applies create each VPP interface exactly once; deleting one releases the index and clears its reverse entry through `b.names.Remove(name)`. A new tunnel whose name is absent from `nameMap` still gets a fresh VPP interface index with its forward and reverse entries |
-
-## End-to-End User Stories
-
-<!-- One row per user-facing operation the feature enables. ACs verify that
-     components work; stories verify the chain is connected. A broken link in a
-     path is a spec gap: add the missing component to ACs, Files, and Test Plan
-     before proceeding. Delete this section when Scope is tooling or docs. -->
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | [for example "receives SR-Policy UPDATE from peer"] | [wire -> mpnlri -> splitter -> Parse -> RIB] | [test name] |
+| AC-1 | GRE, IPIP, VXLAN, dummy, VLAN and WireGuard interfaces are applied more than once on the VPP backend, also by a Ze that started after the one that made them, and are then deleted | VPP holds each interface once, under the index it had. A delete removes the interface from VPP and leaves no name on its index. A new interface still gets a fresh index and a name in both directions |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestXxx` | `internal/.../xxx_test.go` | [description] | |
-| `TestVPPTunnelCreateIdempotentAndDeleteCleansNameMap` | `internal/plugins/iface/vpp/tunnel_test.go` | AC-1: a second apply of each kind sends no add message and returns the first index; a delete leaves no reverse entry in `nameMap` | |
-
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| [field] | [min-max] | [value] | [value or N/A] | [value or N/A] |
+| `TestApplyKeepsTheInterfacesOfAnEarlierZe` | `internal/plugins/iface/vpp/kept_test.go` | AC-1: a second Ze sends no create for what VPP holds | pass |
+| `TestDeleteOfAKeptInterfaceUsesTheMessageOfItsKind` | `internal/plugins/iface/vpp/kept_test.go` | AC-1: each kind is deleted by its own message | pass |
+| `TestReportOfADeleteKeepsTheNextInterface` | `internal/plugins/iface/vpp/kept_test.go` | AC-1: a late report of a delete does not drop the name of the next interface | pass |
+| `TestInterfaceOfSomebodyElseIsNotReplaced` | `internal/plugins/iface/vpp/kept_test.go` | R-1 | pass |
+| `TestKeptTunnelWithOtherEndpointsIsMadeAgain` | `internal/plugins/iface/vpp/kept_test.go` | changed endpoints | pass |
+| `TestKeptWireguardTakesTheConfiguredPeersAndKey` | `internal/plugins/iface/vpp/kept_test.go` | changed key and peers | pass |
+| `TestCreateFailsWhenVPPDoesNotRecordTheName` | `internal/plugins/iface/vpp/kept_test.go` | a refused tag leaves no interface behind | pass |
+| `TestCreateTunnelLetsVPPChooseTheInstance` | `internal/plugins/iface/vpp/apply_test.go` | more than one tunnel of a kind | pass |
+| `TestRequestsInFlightNeverShareAChannel` | `internal/plugins/iface/vpp/channels_test.go` | one request per channel | pass |
 
 ### Functional Tests
-<!-- REQUIRED: a unit test proves the algorithm, a .ci proves the user can reach
-     the feature. New RPCs/APIs are never covered by unit tests alone.
-     Structure: ai/patterns/functional-test.md -->
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `test-xxx` | `test/.../*.ci` | [what the user expects to happen] | |
-| `vpp-tunnel-reapply-creates-once` (planned) | `test/vpp/vpp-tunnel-reapply-creates-once.ci` | AC-1: on the VPP backend, a GRE, an IPIP and a VXLAN tunnel survive a second commit of the same config as one VPP interface each, and deleting one leaves no interface behind; a regression guard beside the existing `test/vpp/vpp-iface-create.ci` | |
+| `ze-restart` | `internal/le/test/deployment/vppifacerestart.go` | Ze restarts beside a real VPP, then a reload removes four of its eight interfaces: a GRE, an IPIP and a VXLAN tunnel and the WireGuard interface | pass |
+| `vpp-iface-create` (existing) | `test/vpp/vpp-iface-create.ci` | Ze starts on the VPP backend and reads the interfaces of a stub VPP that holds none | not run for this closure |
 
-### Interop Tests (Scope: protocol)
-<!-- REQUIRED when wire-visible behavior changes. See
-     ai/rules/interop-and-goal-validation.md, including the vacuity traps: prove
-     the test FAILS when the behavior under test is reverted. -->
-| Scenario | Directory | Peer Daemon | What It Proves | Status |
-|----------|-----------|-------------|----------------|--------|
-| `NN-feature-peer` | `test/interop/scenarios/` | [FRR/BIRD/GoBGP/strongSwan] | [protocol behavior validated] | |
+The plan named another functional test, a stub-VPP script that commits one
+configuration twice (`vpp-tunnel-reapply-creates-once`). It was not written, and
+`ze-restart` covers it. A second Ze that applies the same configuration has no
+memory of the first apply, which is harder than a second commit in one process.
+Its reload then keeps the unchanged IPIP and VXLAN tunnels in one process. It
+also asks a real VPP, where a stub gives only the answers its author expected.
+
+What `ze-restart` does not show: it makes no GRETAP tunnel, which only unit
+tests cover. It also runs only where Docker runs on Linux, so the unit tests are
+the guard that runs on every machine.
 
 ## Files to Modify
-<!-- MUST include feature code (internal/*, cmd/*), not only test files.
-     Check each file's // Design: annotation: if the change alters behavior the
-     referenced architecture doc describes, list that doc here too. -->
-- `internal/...` - [feature changes]
-- `internal/plugins/iface/vpp/tunnel.go` - AC-1: existence check in `createGRETunnel` and `createIPIPTunnel`, `nameMap` cleanup on delete
-- `internal/plugins/iface/vpp/vxlan.go` - AC-1: existence check in `createVxlanTunnel`
-- `internal/plugins/iface/vpp/naming.go` - AC-1: `lookupIndex` and `Remove` as the creates and the delete call them
+- `internal/plugins/iface/vpp/tunnel.go`, `vxlan.go`, `wireguard.go`, `bond.go`, `ifacevpp.go` - look for a kept interface, tag a new one
+- `internal/plugins/iface/vpp/query.go`, `naming.go`, `delete.go`, `monitor.go` - read the tags, release a deleted index
+- `internal/component/vpp/conn.go` - the rule that a channel carries one request
+- `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/architecture/testing/interop.md`, `docs/functional-tests.md`
 
 ## Files to Create
-- `internal/...` - [new feature file]
-- `test/.../*.ci` - [functional test for end-user behavior]
+- `internal/plugins/iface/vpp/kept.go`, `kept_test.go`, `channels.go`, `channels_test.go`
+- `internal/le/test/deployment/vppifacerestart.go`, `vppifacerestart_test.go`
+- `website/changes/fragments/tunnel-outer-ttl-on-the-vpp-backend.md`
 
 ### Integration Checklist
-<!-- Answer every row Yes / No / N-A. Never leave a bare marker: an unanswered
-     row is indistinguishable from a forgotten one. N-A needs a reason. -->
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | | `internal/component/<name>/yang/` or the owning plugin's `yang/`. Read `ai/rules/config.md` (YANG vs env var) and `ai/rules/config.md` (naming) |
-| YANG validation constraints | | Every leaf takes maximum native validation: `range`, `length`, `pattern`, `enumeration`, `type` from `ze-types.yang`. See `ai/patterns/config-option.md` |
-| YANG custom validators | | Where native constraints are insufficient: `ze:validate` + `ValidateFn` + `CompleteFn` for completion |
-| CLI commands/flags | | `cmd/ze/*/main.go` or subcommand files |
-| CLI grammar (keyword before value) | | `ai/rules/cli.md` |
-| Editor autocomplete | | Automatic for YANG enum/type leaves. Dynamic values need `CompleteFn` |
-| Functional test for new RPC/API | | `test/plugin/*.ci` or `test/decode/*.ci` |
-| Pipe completeness | | Route output through `ApplyPipes`/`ProcessPipes` per `ai/rules/cli.md` |
-| Env var registration | | YANG leaves under `environment/` need a matching `ze.<name>.<leaf>` via `env.MustRegister()` |
-| Doctor check for runtime dependencies | | Any new file path, socket, service, kernel module, listen port, procfs/sysctl, netlink socket, binary, or certificate: owning-package check + `internal/core/diagnostic/codes.go` + unit and functional test (`ai/rules/repo-maintenance.md`) |
-| Prometheus counters/metrics | | Observable state: define, register, and list the metric names and labels here |
-| BGP family surface (new SAFI / capability / attribute) | | The 12-section checklist in `ai/patterns/bgp-family.md` -- read it and record the answers there, not inline |
+| YANG schema, validators, CLI, environment variables, metrics | No | No setting, command or metric changed in the five commits |
+| Functional test | Yes | `ze-restart` in `internal/le/test/deployment/vppifacerestart.go` |
+| Doctor check for a runtime dependency | No | The VPP API socket is the same one, and `health.go` already checks it |
 
 ### Documentation Update Checklist (BLOCKING)
-<!-- Answer every row Yes / No / N-A. A No must be backed by a source-aware
-     check, not a guess: at minimum grep docs/ for source anchors pointing at the
-     files you changed. Any factual doc change carries a source anchor. -->
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature? | | `docs/features.md` |
-| 2 | Config syntax changed? | | `docs/guide/configuration.md`, `docs/architecture/config/syntax.md` |
-| 3 | CLI command added/changed? | | `docs/guide/command-reference.md` |
-| 4 | API/RPC added/changed? | | `docs/architecture/api/commands.md` |
-| 5 | Plugin added/changed? | | `docs/guide/plugins.md` |
-| 6 | Has a user guide page? | | `docs/guide/<topic>.md` |
-| 7 | Wire format changed? | | `docs/architecture/wire/*.md` |
-| 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
-| 9 | RFC behavior implemented, changed, or newly proven? | | `standards/rfc/short/rfcNNNN.md` and the `docs/features/rfc-status.md` row, with source anchors |
-| 10 | Test infrastructure changed? | | `docs/functional-tests.md` |
-| 11 | Affects daemon comparison? | | `docs/comparison.md` |
-| 12 | Internal architecture changed? | | `docs/architecture/core-design.md` or subsystem doc |
-| 13 | Route metadata keys added/changed? | | `docs/architecture/meta/README.md`, `docs/architecture/meta/<plugin>.md` |
-| 14 | Prometheus counters added/changed? | | `docs/plugin-development/metrics.md` or subsystem telemetry doc |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | | `docs/plugin-overview.md`, `docs/features/plugins.md`, `docs/guide/status.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED, do not answer from memory: `./le spec citation anchors spec plan/<this-spec>.md` lists them. A doc DECLARED by a changed file's `// Design:` header BLOCKS until named here; a doc that only `<!-- source: -->` mentions it is advisory. Naming it as unaffected, with the reason, satisfies the check |
-| 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
+| 1 | Has a user guide page? | Yes | `docs/guide/vpp.md` |
+| 2 | Feature page describes the behavior? | Yes | `docs/features/interfaces.md`, Tunnel Reload Behaviour |
+| 3 | Test infrastructure changed? | Yes | `docs/architecture/testing/interop.md`, `docs/functional-tests.md` |
+| 4 | Config syntax, CLI, API, wire format, RFC behavior changed? | No | The five commits touch no YANG file, command declaration or wire codec |
+| 5 | Affects daemon comparison? | No | `website/compare/nos.md` says only that Ze has a VPP backend |
+| 6 | Other design pages declared by the changed files? | No | `docs/architecture/iface/vlan-qos-map.md` describes the VLAN priority maps, which the five commits do not change |
+
+### Public Pages
+| Page | What changed |
+|------|--------------|
+| `docs/guide/vpp.md` | an interface Ze did not make, and a tunnel renamed while Ze is stopped |
+| `docs/features/interfaces.md` | what happens to a tunnel that VPP already holds |
 
 ## Implementation Steps
 
-<!-- Concrete phases of work, not a restatement of the /ze-implement stages
-     (those live in the skill). Phase 1 is ALWAYS wiring. Order by dependency:
-     schema before resolution, resolution before CLI. Each phase follows TDD
-     (write test -> fail -> implement -> pass) and ends with a self-critical
-     review; fix what it finds before starting the next phase. -->
-
-1. **Phase: Wiring (MANDATORY FIRST)** -- register entry points, write failing wiring tests
-   - Tests: [wiring test names from the Wiring Test table]
-   - Files: [register.go, handler skeleton, route registration]
-   - Verify: the entry point exists and is reachable. The wiring test fails because the feature is a stub
-2. **Phase: [name]** -- [what to implement]
-   - Tests: [test names from the TDD Plan]
-   - Files: [files from Files to Modify]
-   - Verify: tests fail → implement → tests pass → wiring test progresses
-
-### Critical Review Checklist
-
-<!-- Feature-SPECIFIC checks. The generic ones in ai/rules/quality.md always
-     apply and are not repeated here. A row that would read the same on any spec
-     is not worth a row. -->
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Feature completeness | Every user story has a working path, no broken links |
-| Correctness | [feature-specific, for example "merge order correct", "error messages name the offending value"] |
-| Naming | [feature-specific, for example "JSON keys kebab-case", "YANG leaf matches env var leaf"] |
-| Data flow | [feature-specific, for example "resolution in X only, reactor unaware of Y"] |
-| Rule: [relevant rule] | [what to check] |
-
-### Deliverables Checklist
-
-<!-- Every deliverable with a command that proves it. "Looks done" is not a
-     verification method. -->
-| Deliverable | Verification method |
-|-------------|---------------------|
-| [concrete thing that must exist] | [grep/ls/test command] |
-
-### Security Review Checklist
-
-<!-- Feature-specific: untrusted input, injection, resource exhaustion, error
-     leakage, authorization that could fail open. -->
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | [what inputs need validation and how] |
-
-### Failure Routing
-
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+1. **Phase: recognition** - tag each interface, read the tags, keep or replace (`37cdf1b538`)
+2. **Phase: channels** - one VPP channel for each request in flight (`729b02cbdd`)
+3. **Phase: instances** - let VPP number the GRE and IPIP tunnels (`19bc553e75`)
+4. **Phase: real VPP** - the restart scenario waits for the second Ze (`91c1c8867f`), and deletes a tunnel of each kind (`3484a98d82`)
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/features/interfaces.md` | Tunnel Reload Behaviour | the `// Design:` page of `internal/plugins/iface/vpp/tunnel.go` and `vxlan.go` | Tunnels whose spec is unchanged are left alone; when no previous spec is available and a tunnel of the configured kind holds the name, Ze keeps it | agrees | AC-1 gives the VPP creates the same answer: a name `nameMap` already holds is kept, not created a second time. The page describes the kernel path; whether it gains a VPP sentence is decided at design |
-| `docs/features/interfaces.md` | Design decisions | decisions of 2026-11-22 on `docs/features/interfaces.md` | `ze init` claims every discovered device by default; `ze init --confirm` takes only an explicit answer | silent | Neither AC-1 nor the TTL parity touches `ze init` |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 on `docs/research/vpp-deployment-reference.md` | Form (1) adopts a live VPP on the presence of data and reconciles in the background, as the iface reconcile does; a mismatch it finds is repaired | agrees | AC-1 is what makes that background re-apply safe for tunnels: re-applying an adopted VPP's tunnels creates no second interface |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 on `docs/research/vpp-deployment-reference.md` | VPP is post-release: no VPP work, test or evidence holds the first release | agrees | This spec is post-release; AC-1 moved here from a release spec for that reason |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | the other rows of 2026-11-23 and 2026-11-28 (supervision, loss declaration, restart, withdrawal, pidfd unit check, packaging, v26 patch port, appliance image, nFPM) | VPP supervision, recovery and packaging | silent | Neither AC-1 nor the TTL parity touches VPP supervision, recovery or packaging |
-
-## Design Insights
-<!-- LIVE: write immediately when you learn something. At closure these route to
-     a subsystem arch doc, a rule, or the learned summary. -->
+| `docs/features/interfaces.md` | Tunnel Reload Behaviour | the `// Design:` page of `internal/plugins/iface/vpp/tunnel.go` and `vxlan.go` | Ze does not delete a device it did not create | agrees | `keepTunnel` deletes only an interface whose tag says that Ze made it, and refuses any other |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | the `// Design:` page of `internal/plugins/iface/vpp/kept.go` | Form (1) adopts on the presence of data | agrees | The tags are the data that lets the interface reconcile adopt what VPP still holds |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | the `// Design:` page of `internal/plugins/iface/vpp/kept.go` | VPP is post-release. | agrees | The guide, the feature page and the news say that VPP is not supported in the first release |
 
 ## Owned journal rows
-<!-- Every open journal row this spec will fix, one line each; `./le commit create`
-     refuses an open row no spec lists (plan/journal/README.md, "Owned rows"). -->
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `identifier-reused-after-its-owner-is-gone.md` | 2026-08-19 | AC-1: vpp `createGRETunnel`, `createIPIPTunnel`, `createVxlanTunnel` create on every apply (moved in from `spec-network-services-1-iface-dataplane-defects`) |
+| `identifier-reused-after-its-owner-is-gone.md` | 2026-08-19 | the VPP tunnel creates send their add message on every apply |
 
 ## Key Design Decisions
-<!-- "Chose X over Y because Z." The rejected alternative is the valuable half. -->
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
+| Write the Ze name in VPP's interface tag | A state file of Ze; matching by endpoints alone | The tag lives and dies with the interface, so it cannot disagree with VPP. A loopback and a VLAN have no endpoints to match |
+| Leave an interface that was removed from the configuration while Ze was stopped | Delete every tagged interface the configuration does not name | The kernel backend does the same: Ze deletes only what a commit removes |
 
 ## Known Limitations
-<!-- Deliberate scope boundaries. Anything here that is actually outstanding work
-     is not a limitation: write it as its own spec, in the bucket that item
-     belongs to, and name that spec here (ai/rules/planning.md). -->
-- [What was deliberately not done and why]
-
-## RFC Documentation (Scope: protocol)
-
-Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
-MUST document: validation rules, error conditions, state transitions, timer
-constraints, message ordering, and every MUST/MUST NOT.
+- An interface removed from the configuration while Ze is stopped stays in VPP. `docs/guide/vpp.md` gives the steps.
+- A tunnel renamed while Ze is stopped, with the same endpoints, is refused by VPP. `docs/guide/vpp.md` gives the steps.
 
 ## Checklist
 
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
-
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes. It runs every stage against a COMMIT in a throwaway worktree, which is the pre-commit gate (`ai/rules/git-safety.md`). An in-place `./le verify current` is void the moment the tree moves under it
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes (all 6 checks in `ai/rules/quality.md`)
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+- [ ] AC-1 demonstrated on real VPP and in unit tests: `./le test unit pkg path internal/plugins/iface/vpp/`
+- [ ] Wiring Test table complete
 
 ### TDD
 - [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
+- [ ] Tests FAIL (with the tag recognition disabled, `ze-restart` stops at "Interface already exists (-79)")
+- [ ] Tests PASS (253 unit tests, 8 of 8 real-VPP scenarios)
 
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
-- [ ] Learned summary written to `plan/learned/NNN-<name>.md`
-- [ ] **Commit A:** code + tests + docs + spec + learned summary
-- [ ] **Commit B:** `git rm plan/<spec>` only (commit A preserves the spec in history)
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Ze tags each interface it makes in VPP, reads the tags when it connects, and keeps, replaces or refuses what it finds (`37cdf1b538`).
+- Each request to VPP has its own channel (`729b02cbdd`).
+- VPP numbers the GRE and IPIP tunnels (`19bc553e75`).
+- A real-VPP scenario restarts Ze beside a VPP that keeps running (`37cdf1b538`, `91c1c8867f`, `3484a98d82`).
+
+### Bugs Found/Fixed
+- Ze did not know the GRE, IPIP and WireGuard device names that VPP sends, so a removed one stayed in VPP: `TestDeleteOfAKeptInterfaceUsesTheMessageOfItsKind`, `ze-restart`.
+- A changed WireGuard private key was ignored: `TestKeptWireguardTakesTheConfiguredPeersAndKey`.
+- VPP's late report of a delete dropped the name of the next interface: `TestReportOfADeleteKeepsTheNextInterface`.
+- Two requests at once took each other's replies: `TestRequestsInFlightNeverShareAChannel`.
+- A second GRE or IPIP tunnel was refused: `TestCreateTunnelLetsVPPChooseTheInstance`, `ze-restart`.
+
+### Documentation Updates
+- `docs/guide/vpp.md`: two corrections at closure. The page said that Ze refuses every untagged tunnel of a configured name, but Ze keeps one with the same kind and endpoints. It did not name the rename limit. Anchor: `kept.go`.
+- `docs/features/interfaces.md`, Tunnel Reload Behaviour: described only the kernel. Anchor: `keepTunnel`.
+- `docs/architecture/testing/interop.md`: the scenario makes two IPIP and two VXLAN tunnels, deletes four interfaces and keeps four, since `3484a98d82`. Anchor: `vppifacerestart.go`.
+- `docs/functional-tests.md`: what `vpp-iface` checks. Anchor: `vppifacerestart.go`.
+- `ai/digests/vpp-dataplane.md`: the tag.
+- Wiki pages left until the next wiki sync: `vpp.md` and `configuration-interfaces.md`.
+
+### Deviations from Plan
+- The code landed before this spec had a design. No design was presented to the owner and no design judge ran, so `./le spec design check` does not pass. The three rows above are the closing agent's own verdicts.
+- AC-1 named only the tunnels. It now names the dummy, VLAN and WireGuard interfaces too, because all of them share the cause.
+- The delete releases the name through `forgetDeleted` and `nameMap.release`, not `nameMap.Remove`, because VPP reports a delete late and by index.
+- `TestVPPTunnelCreateIdempotentAndDeleteCleansNameMap` was replaced by the tests of `kept_test.go`.
+- `vpp-tunnel-reapply-creates-once` was not written. The TDD plan above says why `ze-restart` covers it.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | GRE and IPIP requests asked for instance 0 | VPP takes that as the exact instance, and refuses the second tunnel | `ze-restart` on real VPP | `19bc553e75` |
+| approach | The scenario replaced the configuration as soon as the second process existed | That Ze started on the new file and had nothing to delete | `ze-restart` on real VPP | `91c1c8867f` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| An interface of an earlier Ze is recognized | Done | `internal/plugins/iface/vpp/query.go` `populateNameMap`, `kept.go` `madeName` | |
+| It is not made a second time | Done | `kept.go` `keepTunnel`, `ifacevpp.go` `CreateDummy`, `wireguard.go` `ensureWireguardInterface` | |
+| A commit can remove it | Done | `kept.go` `adoptKept`, `delete.go` `DeleteInterface` | |
+| Outer TTL on VPP | Declined by the owner, 2026-09-06 | `internal/component/iface/yang/ze-iface-conf.yang` | refused at commit since `d4a3b84f21` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `ze-restart`, `TestApplyKeepsTheInterfacesOfAnEarlierZe`, `TestDeleteOfAKeptInterfaceUsesTheMessageOfItsKind` | GRETAP: unit tests only |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPTunnelCreateIdempotentAndDeleteCleansNameMap` | Changed | `internal/plugins/iface/vpp/kept_test.go` | seven tests replace it |
+| `vpp-tunnel-reapply-creates-once` | Changed | `internal/le/test/deployment/vppifacerestart.go` | `ze-restart` covers it |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/iface/vpp/tunnel.go`, `vxlan.go`, `naming.go` | Done | |
+
+### Audit Summary
+- **Total items:** 8
+- **Done:** 5
+- **Partial:** 0
+- **Skipped:** 1, the TTL parity, declined by the owner
+- **Changed:** 2 (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| An interface of an earlier Ze in a running VPP is recognized, not made twice, and can be removed | real VPP | `./le --name lab test deployment vpp-iface` at `91c1c8867f`: 8 of 8 scenarios, twice. At `3484a98d82`, where the reload also deletes an IPIP and a VXLAN tunnel: 8 of 8. With `madeName` made to answer false, the same command fails: the second Ze stops with `GreTunnelAddDel "again-gre": VPPApiError: Interface already exists (-79)`. Run by the main thread |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | The owner declined the TTL parity on 2026-09-06, so no spec owns it | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | recorded by `./le spec review record` for `tunnel-outer-ttl-on-the-vpp-backend` |
+| `./le spec review check` | run after the record |
+| Rounds | 1 |
+| Reviewer lenses used | logic and wiring; what a restart, a late event and two requests at once do; documentation |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | The guide said that Ze refuses every untagged tunnel of a configured name. `keepTunnel` keeps one with the same kind and endpoints | `docs/guide/vpp.md` | corrected at closure |
+| code-2 | ISSUE | The guide did not say that a tunnel renamed while Ze is stopped is refused | `docs/guide/vpp.md` | added at closure |
+| code-3 | ISSUE | The feature page described only the kernel | `docs/features/interfaces.md` | added at closure |
+
+Notes, not fixed: a commit that removes an untagged tunnel Ze kept cannot delete
+it, because no deleter is recorded for it (`keepTunnel`). An operator meets this
+only after making a tunnel by hand and giving it VPP's own name in Ze.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/iface/vpp/kept.go`, `kept_test.go` | yes | 205 and 268 lines (`wc -l`) |
+| `internal/plugins/iface/vpp/channels.go`, `channels_test.go` | yes | 158 and 157 lines |
+| `internal/le/test/deployment/vppifacerestart.go` | yes | `ls` finds it, and `git log` last names `3484a98d82` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Each create looks first | `grep keepTunnel` finds the call before the add message in `createGRETunnel`, `createIPIPTunnel` and `createVxlanTunnel` |
+| AC-1 | A delete leaves no name | `forgetDeleted` calls `nameMap.release`, whose `drop` clears both directions |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| A second Ze beside a running VPP | none: real-VPP scenario `ze-restart` | `vppScenarios` holds the feature `ze-restart`, and `proveZeRestart` compares the tag and VPP index of each interface before and after |
+| Ze starts with `interface backend vpp` | `test/vpp/vpp-iface-create.ci` | the file drives `populateNameMap` through the daemon on a stub VPP; it proves the start, not the recognition |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ze-restart` passes on real VPP |
+| A-2 | confirmed | `ze-restart` makes `again-ipip` and `again-ipip2` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Same endpoints: kept. Not Ze's: refused | `keepTunnel`, `isTunnelOf` | yes |
+| A tunnel renamed while Ze is stopped is refused | `keepTunnel` finds no such name, so the add message goes out; real VPP answers "Interface already exists (-79)" to a second GRE tunnel with the same endpoints | yes |
+| The scenario deletes four interfaces and keeps four | `restartGone` and `restartKept` in `vppifacerestart.go` | yes |

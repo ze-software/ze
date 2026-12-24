@@ -1731,12 +1731,13 @@ nothing.
 <!-- source: internal/le/test/deployment/vppifacedelete.go -- proveInterfaceDelete, keptUnchanged, indexReused -->
 
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
-dummy, a VLAN on it, a GRE, two IPIP and a VXLAN tunnel, and a WireGuard
+dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard
 interface. A second Ze starts on the same configuration, then a reload removes
-the GRE tunnel and the WireGuard interface. VPP must then hold each of the five
-others once, under the index it had before the restart, and neither of the two
-removed ones. The scenario reads the tag of each interface
-(`show interface tag`), where Ze writes the name its configuration gives.
+the GRE tunnel, one IPIP tunnel, one VXLAN tunnel and the WireGuard interface.
+VPP must then hold each of the four others once, under the index it had before
+the restart, and none of the four removed ones. The scenario reads the tag of
+each interface (`show interface tag`), where Ze writes the name its
+configuration gives.
 <!-- source: internal/le/test/deployment/vppifacerestart.go -- proveZeRestart, scenarioInterfaces -->
 
 The `l2tp`, `vpp` and `vpp-iface` deployment proofs run no suite,
