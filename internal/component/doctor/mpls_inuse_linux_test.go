@@ -13,9 +13,10 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 )
 
-// kernelFIB adds the `fib { kernel { } }` block every in-use tree needs. The
-// backend gate comes FIRST in the predicate (AC-7), so a tree without it is
-// never in use whatever else it configures.
+// kernelFIB adds a `fib { kernel { } }` block, so the tree loads fib-kernel
+// whatever else it configures. The writer gate comes FIRST in the predicate
+// (AC-7). The trees that load fib-kernel with no such block are in
+// TestKernelPredicatesFollowTheLoadedFIBWriter.
 func kernelFIB(tree *config.Tree) *config.Tree {
 	tree.GetOrCreateContainer("fib").GetOrCreateContainer("kernel")
 	return tree

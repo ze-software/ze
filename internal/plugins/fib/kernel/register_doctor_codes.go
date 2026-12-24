@@ -5,6 +5,8 @@ package fibkernel
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	codeDoctorMPLSEgressPopFiltered        = "doctor-mpls-egress-pop-filtered"
+	codeDoctorMPLSEgressPopFilterUnknown   = "doctor-mpls-egress-pop-filter-unknown"
 	codeDoctorMPLSTransitMTUUnenforced     = "doctor-mpls-transit-mtu-unenforced"
 	codeDoctorMPLSTransitMTUUnknown        = "doctor-mpls-transit-mtu-unknown"
 	codeDoctorMPLSTTLPropagateOff          = "doctor-mpls-ttl-propagate-off"
@@ -32,6 +34,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Kernel nexthop objects unavailable",
 		Description: "The kernel does not support nexthop objects (requires Linux 5.3+). ECMP will fall back to multipath routes.",
 		Examples:    []string{exampleDoctorJSON},
+	},
+	{
+		Code:         codeDoctorMPLSEgressPopFiltered,
+		Title:        "Strict reverse path filtering drops packets at the end of a label path",
+		Description:  "The configuration makes the kernel FIB forward MPLS, and strict reverse path filtering (rp_filter 1) is in force on lo. When this router is the last router of a label path (LDP, RSVP-TE, or its own OSPF Prefix-SID), it removes the label and Linux receives the IPv4 packet again through lo. The route to the source of that packet is never through lo, so strict filtering drops it. Linux uses the higher of net.ipv4.conf.all.rp_filter and net.ipv4.conf.lo.rp_filter, so a 1 on `all` reaches lo. The firewall option `source-validation strict` writes that 1, and so can another program. A router that only adds labels, swaps them, or removes them for the next router loses nothing. This is a WARNING. Remedy: run `sysctl -w net.ipv4.conf.lo.rp_filter=2`. It makes lo alone loose, and every other interface keeps its filtering. ze does not write the key by itself.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-mpls-egress-pop-filtered"},
+		RelatedCodes: []string{codeDoctorMPLSEgressPopFilterUnknown},
+	},
+	{
+		Code:         codeDoctorMPLSEgressPopFilterUnknown,
+		Title:        "Reverse path filtering of packets at the end of a label path unknown",
+		Description:  "The configuration makes the kernel FIB forward MPLS, and ze could not read net.ipv4.conf.all.rp_filter or net.ipv4.conf.lo.rp_filter, or one of them holds a value other than 0, 1 or 2. So ze cannot tell whether Linux drops the IPv4 packets whose label this router removes as the last router of a label path. A read that fails is reported, never taken as a pass. This is a WARNING. Remedy: run `sudo mount -t proc proc /proc` when the key is absent, run `ze doctor` as root when the read was refused, or set the key to 2 with `sysctl -w` when its value is not 0, 1 or 2.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-mpls-egress-pop-filter-unknown"},
+		RelatedCodes: []string{codeDoctorMPLSEgressPopFiltered},
 	},
 	{
 		Code:         codeDoctorMPLSTransitMTUUnenforced,

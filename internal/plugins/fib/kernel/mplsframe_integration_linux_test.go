@@ -89,6 +89,7 @@ func newMPLSTestbed(t *testing.T, h *netlink.Handle) *mplsTestbed {
 	// neighbor solicitations of their own, and the control observation counts
 	// every frame that reaches the peer end.
 	disableIPv6(t)
+	disableReversePathFilter(t)
 
 	lo, err := h.LinkByName("lo")
 	require.NoError(t, err)
@@ -134,6 +135,20 @@ func disableIPv6(t *testing.T) {
 			continue
 		}
 		require.NoError(t, err, "write %s", knob)
+	}
+}
+
+// disableReversePathFilter turns IPv4 reverse path filtering off for loopback and
+// for every future device in the namespace. A new namespace takes these values
+// from the host, and some hosts set strict filtering (1). An egress pop returns
+// the packet through loopback, which is never the route back to its source, so a
+// strict filter drops it. The kernel uses the higher of the "all" value and the
+// value of the device, so both are written.
+func disableReversePathFilter(t *testing.T) {
+	t.Helper()
+	for _, scope := range []string{"all", "default", "lo"} {
+		knob := "/proc/sys/net/ipv4/conf/" + scope + "/rp_filter"
+		require.NoError(t, os.WriteFile(knob, []byte("0"), 0o644), "write %s", knob)
 	}
 }
 

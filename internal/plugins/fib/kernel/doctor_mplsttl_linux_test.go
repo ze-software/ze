@@ -135,7 +135,7 @@ func TestCheckMPLSTTLPropagateReportsUnreadable(t *testing.T) {
 // under which fib-kernel pushes no label.
 //
 // VALIDATES: no diagnostic and no read when no label work is configured, when
-// the label work runs on another data plane (no `fib { kernel { } }`), and
+// the label work runs on another data plane (`fib { vpp { } }`), and
 // when no config was parsed.
 // PREVENTS: a warning about an absent key on every box with no MPLS module,
 // and a kernel question asked of a VPP router that never uses the kernel's
@@ -144,6 +144,7 @@ func TestCheckMPLSTTLPropagateQuietWithoutKernelLabelWork(t *testing.T) {
 	kernelOnly := config.NewTree()
 	kernelOnly.GetOrCreateContainer("fib").GetOrCreateContainer("kernel")
 	otherPlane := config.NewTree()
+	otherPlane.GetOrCreateContainer("fib").GetOrCreateContainer("vpp")
 	otherPlane.GetOrCreateContainer("ldp")
 
 	cases := []struct {

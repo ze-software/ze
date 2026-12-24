@@ -86,11 +86,11 @@ func TestIPsecInUseForRemoteAccess(t *testing.T) {
 }
 
 // VALIDATES: AC-7. An MPLS config on a VPP FIB backend is never judged on the
-// kernel's AF_MPLS table. The `fib { kernel { } }` condition gates the predicate
+// kernel's AF_MPLS table. Whether the config loads fib-kernel gates the predicate
 // BEFORE any labeled family is looked at.
 // PREVENTS: turning every VPP deployment that carries MPLS into a refusal. VPP
-// does its own MPLS, and `fib/kernel` is what activates the plugin that programs
-// labels into the kernel.
+// does its own MPLS, and fib-kernel is the plugin that programs labels into the
+// kernel.
 func TestMPLSCapabilityNotGatedOnVPPBackend(t *testing.T) {
 	build := func(backend string) *config.Tree {
 		tree := config.NewTree()
@@ -105,7 +105,78 @@ func TestMPLSCapabilityNotGatedOnVPPBackend(t *testing.T) {
 
 	noFIB := config.NewTree()
 	noFIB.GetOrCreateContainer("ldp")
-	assert.False(t, kernelcap.MPLSInUse(noFIB), "no fib block names no backend to gate")
+	assert.True(t, kernelcap.MPLSInUse(noFIB), "LDP with no fib block loads fib-kernel under the default kernel backend")
+}
+
+// VALIDATES: the kernel predicates follow the FIB writer the engine loads, not
+// the presence of a `fib { kernel { } }` block. LDP and RSVP-TE declare
+// NeedsDataPlane, so with no FIB writer chosen the engine adds the writer of the
+// data plane `interface { backend }` selects (registry.JudgeDataPlaneWriter).
+// PREVENTS: Ze starting LDP or RSVP-TE on a kernel with no AF_MPLS table and
+// advertising labels it cannot forward, because the config has no fib block; and
+// the opposite, a VPP router or a labeled BGP speaker with no FIB writer refused
+// for a kernel table it does not use.
+//
+// The configs are parsed, and the plugins are the real registrations
+// (all_import_test.go), so a producer that stops declaring NeedsDataPlane is red
+// here too.
+//
+// MUTATION: make kernelFIBLoads return false after the `fib { kernel { } }`
+// check, and every case with no fib block that wants true fails.
+func TestKernelPredicatesFollowTheLoadedFIBWriter(t *testing.T) {
+	const (
+		ldp        = "ldp { lsr-id 192.0.2.1; }\n"
+		rsvp       = "rsvp-te { router-id 192.0.2.1; }\n"
+		labeledBGP = "bgp { peer p1 { session { family { ipv4/mpls-label { prefix { maximum 10; } } } } } }\n"
+		plainBGP   = "bgp { peer p1 { session { family { ipv4/unicast { prefix { maximum 10; } } } } } }\n"
+		onKernel   = "interface { backend kernel; }\n"
+		onVPP      = "interface { backend vpp; }\n"
+	)
+	for _, tc := range []struct {
+		name       string
+		text       string
+		mpls       bool
+		transitMTU bool
+		srv6       bool
+	}{
+		{name: "ldp, kernel backend", text: onKernel + ldp, mpls: true},
+		{name: "ldp, default backend", text: ldp, mpls: true},
+		{name: "ldp, vpp backend", text: onVPP + ldp},
+		{name: "ldp, fib vpp", text: "fib { vpp { } }\n" + ldp},
+		{name: "ldp, fib p4", text: "fib { p4 { } }\n" + ldp},
+		{name: "ldp, fib dummy", text: "fib { dummy { } }\n" + ldp},
+		{name: "ldp, fib kernel", text: "fib { kernel { } }\n" + ldp, mpls: true},
+		{name: "rsvp-te, kernel backend", text: onKernel + rsvp, mpls: true, transitMTU: true},
+		{name: "rsvp-te, default backend", text: rsvp, mpls: true, transitMTU: true},
+		{name: "rsvp-te, vpp backend", text: onVPP + rsvp},
+		{name: "rsvp-te, fib p4", text: "fib { p4 { } }\n" + rsvp},
+		{name: "labeled bgp alone", text: labeledBGP},
+		{name: "labeled bgp alone, kernel backend", text: onKernel + labeledBGP},
+		{name: "plain bgp alone", text: plainBGP},
+		{name: "plain bgp with ldp", text: plainBGP + ldp, mpls: true, srv6: true},
+		{name: "plain bgp with ldp, vpp backend", text: onVPP + plainBGP + ldp},
+		{
+			name: "labeled bgp, a bus endpoint runs the kernel writer",
+			text: "bus { endpoint fib-kernel { internal fib-kernel; } }\n" + labeledBGP,
+			mpls: true, srv6: true,
+		},
+		{
+			name: "labeled bgp, a bus endpoint runs a producer",
+			text: "bus { endpoint ldp { internal ldp; } }\n" + labeledBGP,
+			mpls: true, srv6: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema, err := config.YANGSchema()
+			require.NoError(t, err)
+			tree, err := config.NewParser(schema).Parse(tc.text)
+			require.NoError(t, err, "fixture config must parse")
+
+			assert.Equal(t, tc.mpls, kernelcap.MPLSInUse(tree), "MPLSInUse")
+			assert.Equal(t, tc.transitMTU, kernelcap.MPLSTransitMTUInUse(tree), "MPLSTransitMTUInUse")
+			assert.Equal(t, tc.srv6, kernelcap.SRv6InUse(tree), "SRv6InUse")
+		})
+	}
 }
 
 // VALIDATES: AC-9. No enrolled probe executes an external binary. The probes all

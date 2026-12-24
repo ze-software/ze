@@ -4,8 +4,9 @@
 // Related: register.go -- the plugin registration this init() runs beside
 // Related: doctor_linux.go -- checkKernelNexthop, a check registered here
 // Related: doctor_mplsttl_linux.go -- checkMPLSTTLPropagate, a check registered here
+// Related: doctor_egresspop_linux.go -- checkEgressPopFilter, a check registered here
 //
-// Both checks read procfs, so they exist on Linux only and register
+// These checks read procfs, so they exist on Linux only and register
 // from here rather than from register.go; off Linux nothing registers, which
 // is what the doctor runner's stub for those platforms reported.
 
@@ -22,6 +23,9 @@ func init() {
 		panic("BUG: fib-kernel doctor check registration refused: " + err.Error())
 	}
 	if err := diagnostic.RegisterDoctorCheck(mplsTTLPropagateDoctorCheck); err != nil {
+		panic("BUG: fib-kernel doctor check registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(egressPopFilterDoctorCheck); err != nil {
 		panic("BUG: fib-kernel doctor check registration refused: " + err.Error())
 	}
 }

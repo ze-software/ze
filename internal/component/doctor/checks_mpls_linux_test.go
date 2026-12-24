@@ -230,10 +230,10 @@ func TestMPLSInUseNamesRealFamilies(t *testing.T) {
 			"a family that does not exist must not satisfy the MPLS predicate")
 	})
 
-	// AC-7. `fib { kernel { } }` gates the predicate BEFORE any labeled family,
-	// so an MPLS config on a VPP or P4 backend is never judged on the kernel's
-	// AF_MPLS table. Losing this gate turns every VPP deployment with MPLS into a
-	// refusal.
+	// AC-7. Whether the config loads fib-kernel gates the predicate BEFORE any
+	// labeled family, so an MPLS config on a VPP or P4 backend is never judged on
+	// the kernel's AF_MPLS table. Losing this gate turns every VPP deployment with
+	// MPLS into a refusal. A labeled family alone loads no FIB writer.
 	t.Run("another-fib-backend-is-never-gated", func(t *testing.T) {
 		tree := mplsTree(t, "ipv4/mpls-label")
 		tree.RemoveContainer("fib")

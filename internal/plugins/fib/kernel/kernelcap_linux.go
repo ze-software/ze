@@ -9,7 +9,7 @@
 // into the kernel, so it is the one that owns their kernel requirements. A VPP
 // or P4 backend does its own MPLS and SRv6 and never reaches these
 // registrations, and a config on another backend is not gated by them either:
-// MPLSInUse and SRv6InUse check `fib { kernel { } }` first.
+// MPLSInUse and SRv6InUse ask first whether the config loads this plugin.
 //
 // The enrolments are Linux-only because AF_MPLS and seg6 LWTUNNEL are.
 
