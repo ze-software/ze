@@ -8,7 +8,7 @@
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-11-22 |
+| Updated | 2026-12-22 |
 
 ## Post-Compaction Recovery
 
@@ -55,27 +55,38 @@ needs a separate fix owner; the optional extensions below do not discharge it.
      unwrap it, log the original, and **always** flush (never retain), regardless of
      N-bit.
 
-- **Selection Deferral Timer (RFC 4724 Section 4.1)** - the Restarting-Speaker side.
-  When ze itself restarts, defer running best-path selection and re-advertising routes
-  to peers until either EOR has been received from every GR-negotiated peer or a
-  configurable Selection Deferral Timer expires. ze has no restarting-speaker deferral
-  today; GR is helper-only.
+- **Selection Deferral Timer (RFC 4724 Section 4.1): not owned here since 2026-12-22.**
+  The deferral exists at HEAD (`selectionDeferral` in `bgp-rib`, `updateDelayHold` in
+  the reactor, both bounded by `bgp update-delay max-delay`). What it still lacks, a
+  default bound after a restart, is owned by
+  `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`
+  (D13, its AC-11 and AC-12). AC-5 and AC-6 below point there. Every other line of
+  this spec about the Restarting Speaker's deferral (key insights, data flow, A-2, R-2,
+  R-5, its wiring, tests, files, config leaf and phase) is history and starts no work.
+  This spec keeps RFC 8538 (AC-1 to AC-4) and the one case of the helper-side bound
+  that D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` leaves
+  (AC-7, Q-1). The limit on the stale time a peer sends is D17 of that same spec.
 
-- **Helper-side synchronization bound (RFC 9494 Section 4.2)** - added 2026-11-22.
+- **Helper-side synchronization bound (RFC 9494 Section 4.2)** - added 2026-11-22,
+  reduced to one case on 2026-12-22.
   RFC 9494 Section 4.2: "The session is termed "synchronized" for a given
   AFI/SAFI once the EoR for that AFI/SAFI has been received from the peer or
-  once the Selection_Deferral_Timer discussed in [RFC4724] expires." Ze's gr
-  plugin treats a family as synchronized on End-of-RIB only. A helper whose
-  peer re-establishes and never sends End-of-RIB for a family therefore keeps
-  that family's helper state with no bound: a family still in the Restart Time
-  period keeps its stale routes, and a family whose Long-Lived Stale Time
-  expired after the reconnect stays recorded as expired during synchronization,
-  which keeps the peer's GR state alive. RFC 4724 defines the
-  Selection_Deferral_Timer for the Restarting Speaker only, so on the helper it
-  can only be a local bound. The work: a family counts as synchronized on
-  End-of-RIB or when that local bound expires, and the expiry does what
-  End-of-RIB does. Which bound, and from which instant it runs, is Q-1 under
-  `## Open Questions`: FRR and BIRD differ, and it is Thomas's to decide.
+  once the Selection_Deferral_Timer discussed in [RFC4724] expires." RFC 4724
+  defines that timer for the Restarting Speaker only, so on the helper it can
+  only be a local bound.
+  D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` supplies
+  that bound for a family that is still in its Restart Time period when the peer
+  returns: its timer, `end-of-rib-wait`, runs from the return, and its end does
+  what End-of-RIB does. Nothing about that family is owned here.
+  What stays here is a family that is already in its long-lived period at the
+  return. Its Long-Lived Stale Time timer keeps running, as Section 4.2 requires.
+  When that timer ends before End-of-RIB, Ze removes the family's stale routes
+  and records it in `llstExpiredDuringSync`. Only End-of-RIB or the next session
+  loss clears that record today. A peer that never sends End-of-RIB therefore
+  keeps its GR state in Ze for as long as the session lasts, and a loss much
+  later removes the family's routes at once where a fresh cycle would keep them.
+  The work: that record gets a second end, taken from the timer of D18. It lands
+  after D18. From which instant the record ends is Q-1 under `## Open Questions`.
 
 ### Scope notes (2026-11-22)
 
@@ -84,8 +95,8 @@ needs a separate fix owner; the optional extensions below do not discharge it.
   uncommitted (`internal/component/bgp/plugins/rib/selection_deferral.go`,
   `config_tx.go`). This spec's text still places it in the reactor. When that
   work lands, the Selection Deferral Timer item, its data flow, its files and
-  its tests here are re-read against it, and the helper-side bound above reuses
-  its bound if Q-1 allows.
+  its tests here are re-read against it. The helper-side bound does not reuse
+  `max-delay`: since 2026-12-22 it reuses the timer of D18.
 - The same uncommitted work edits `standards/rfc/short/rfc4724.md` to claim "all 26
   MUST-level requirements are implemented and proven" with no spec claimed.
   That claim must be reviewed against this spec when it lands.
@@ -138,7 +149,7 @@ needs a separate fix owner; the optional extensions below do not discharge it.
 - `onSessionDown` retention decision: gate NOTIFICATION-triggered retention on negotiated N-bit instead of always flushing (RFC 8538).
 - Add Hard Reset (Cease subcode 9) build/unwrap and wire it into the send/receive paths.
 - Add a Restarting-Speaker Selection Deferral Timer (RFC 4724 Section 4.1) that holds best-path selection/advertisement.
-- Helper side: a re-established family counts as synchronized on End-of-RIB or when a local bound expires (RFC 9494 Section 4.2), per Q-1.
+- Helper side: a family whose Long-Lived Stale Time ended after the return leaves the expired-during-synchronization record on End-of-RIB or when the timer of D18 ends (RFC 9494 Section 4.2), per Q-1.
 
 ## Existing Mechanisms
 
@@ -148,10 +159,11 @@ the Hard Reset and Restarting-Speaker items are owed when the spec leaves
 
 | Mechanism | Where it lives | What it does today | This spec |
 |-----------|----------------|--------------------|-----------|
-| Per-family synchronization tracking | `grStateManager` in `internal/component/bgp/plugins/gr/gr_state.go`: `staleFamilies`, `llgrFamilies`, `llstExpiredDuringSync`, `reestablishedConnectionID` | Holds, per peer, the families still awaiting End-of-RIB after a reconnect; `onEORReceived` is the one exit while the session is up | Extends: a second exit, the expiry of a local bound, runs the same completion as `onEORReceived` |
-| Per-peer and per-family timers with owner guards | `startRestartTimer`, `enterLLGRLocked`, `handleTimerExpired`, `handleLLSTExpired` in the same file | Arm the Restart Time and Long-Lived Stale Time timers and ignore a callback from a superseded cycle | Extends: the bound is one more timer of the same kind, armed at the instant Q-1 fixes, with the same owner guard |
-| Restarting-Speaker selection deferral | `selectionDeferral` in `internal/component/bgp/plugins/rib/selection_deferral.go`, armed from `bgp update-delay max-delay` (another session's work, uncommitted) | Defers best-path selection per family until End-of-RIB from the expected peers or the bound expires | Reuses its configured bound as the helper bound if Q-1 chooses it; the gr plugin reads the value through config, never through a call into the RIB plugin |
-| Startup convergence hold | `bgp update-delay` in the reactor (`internal/component/bgp/reactor/update_delay_test.go` names its contract) | Withholds the initial routing update until peers converge or `max-delay` expires | Does not apply: it gates Ze's own advertisement, never a peer's stale routes; only its `max-delay` value is a candidate bound |
+| Per-family synchronization tracking | `grStateManager` in `internal/component/bgp/plugins/gr/gr_state.go`: `staleFamilies`, `llgrFamilies`, `llstExpiredDuringSync`, `reestablishedConnectionID` | Holds, per peer, the families still awaiting End-of-RIB after a reconnect; `onEORReceived` is the one exit while the session is up | Extends: `llstExpiredDuringSync` gets a second exit. D18 gives `staleFamilies` its own |
+| The timer that runs from the return, `end-of-rib-wait` | D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md`, in `bgp-gr`. Not built yet | Will cover the families in their Restart Time period at the return | Extends: it also runs when a family is in its long-lived period at the return, and its end clears that family's record. No second timer and no second leaf |
+| Per-peer and per-family timers with owner guards | `startRestartTimer`, `enterLLGRLocked`, `handleTimerExpired`, `handleLLSTExpired` in `internal/component/bgp/plugins/gr/gr_state.go` | Arm the Restart Time and Long-Lived Stale Time timers and ignore a callback from a superseded cycle | Reuses the same owner guard |
+| Restarting-Speaker selection deferral | `selectionDeferral` in `internal/component/bgp/plugins/rib/selection_deferral.go`, armed from `bgp update-delay max-delay` | Defers best-path selection per family until End-of-RIB from the expected peers or the bound expires | Does not apply: `max-delay` says how long Ze waits after its own restart, which is why D18 has its own leaf |
+| Startup convergence hold | `bgp update-delay` in the reactor (`internal/component/bgp/reactor/update_delay_test.go` names its contract) | Withholds the initial routing update until peers converge or `max-delay` expires | Does not apply: it gates Ze's own advertisement, never a peer's stale routes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -203,7 +215,7 @@ the Hard Reset and Restarting-Speaker items are owed when the spec leaves
 | R-1 | N-bit retention change regresses existing flush-on-NOTIFICATION expectations | existing GR/LLGR functional tests fail | gate strictly on negotiated N-bit; keep default behaviour when N-bit absent |
 | R-2 | Selection Deferral Timer interacts badly with LLGR/EOR purge timing | stale routes linger or are advertised early | reuse existing EOR tracking; add explicit timer-expiry test |
 | R-3 | Hard Reset unwrap on malformed/short data panics or mis-reports | fuzz/boundary tests on the NOTIFICATION parser | length-check before unwrap; boundary tests |
-| R-4 | The helper bound removes routes of a slow but healthy peer that had not finished sending its table | routes of a large peer flap once after each of its restarts | Q-1 fixes the bound and its start instant; the bound is configurable and the expiry is logged with the peer and family |
+| R-4 | The record ends while a slow but healthy peer is still sending its table, and the peer is then lost again | Ze keeps a partial table for that family through the new cycle | The bound removes no route: the Long-Lived Stale Time already did. The operator raises `end-of-rib-wait` for that peer, and the end is logged with the peer and family |
 | R-5 | Another session's uncommitted `standards/rfc/short/rfc4724.md` claims "all 26 MUST-level requirements are implemented and proven" with no spec claimed, while this spec still lists RFC 4724 work as absent | the summary and this spec disagree once that work lands | review that claim against this spec when it lands, and correct whichever side the producing code shows wrong |
 
 ## Open Questions
@@ -211,39 +223,38 @@ the Hard Reset and Restarting-Speaker items are owed when the spec leaves
 Questions only Thomas decides. The RFC names the condition and does not say
 which helper timer serves it, and FRR and BIRD differ.
 
-### Q-1: which local bound synchronizes a family whose peer sends no End-of-RIB
+### Q-1: when does Ze stop waiting for a family whose long-lived timer ended first
+
+The case: Ze is the helper. A family was already in its long-lived period when
+the peer returned. Its Long-Lived Stale Time then ended, so Ze removed its stale
+routes, and the peer has not sent End-of-RIB. A family in its Restart Time
+period is not part of this question: D18 of
+`plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` answers it.
 
 RFC 9494 Section 4.2: "The session is termed "synchronized" for a given
 AFI/SAFI once the EoR for that AFI/SAFI has been received from the peer or once
-the Selection_Deferral_Timer discussed in [RFC4724] expires."
+the Selection_Deferral_Timer discussed in [RFC4724] expires." For a session that
+is lost before that, the same section says: "If the session subsequently resets
+prior to becoming synchronized, any remaining routes (for the AFI/SAFI whose LLST
+timer expired) MUST be removed immediately."
 
-What each implementation does on the helper, read in source on 2026-11-22 (FRR
+What FRR and BIRD do in this case, read in source on 2026-11-22 (FRR
 `f1ebf4328a`, BIRD `v3.2.1`):
 
-| Implementation | Ends a family's helper state other than on End-of-RIB | Deciding function |
-|----------------|--------------------------------------------------------|-------------------|
-| FRR | A stalepath timer (`bgp graceful-restart stalepath-time`, default 360 s) armed at session DOWN, one per peer. It survives re-establishment while any family is still retained, and on expiry removes the stale routes of every retained family, skipping a family whose Long-Lived Stale Time timer is still scheduled. It is one-shot and counted from the down, so a session that returns later than stalepath-time after going down has no bound left. | `bgp_graceful_stale_timer_expire` in `bgpd/bgp_fsm.c`, armed in `bgp_stop`, kept by `bgp_peer_process_gr_cap_clear_stale`, cancelled once every family sent End-of-RIB in `bgp_update_receive_eor` (`bgpd/bgp_packet.c`) |
-| FRR | Stops each family's Long-Lived Stale Time timer when the session re-establishes, so that timer never expires during synchronization. | `bgp_establish` in `bgpd/bgp_fsm.c` (cancels `t_llgr_stale`); `bgp_llgr_stale_timer_expire` runs only while the session is down |
-| BIRD | No local bound. The restart timer is stopped at re-establishment, and a family in the Restart Time period then ends only on End-of-RIB or when the new capabilities fail it. | `bgp_conn_enter_established_state` in `proto/bgp/bgp.c` (stops `gr_timer`); `bgp_rx_end_mark` in `proto/bgp/packets.c` calls `bgp_graceful_restart_done` |
-| BIRD | The Long-Lived Stale Time timer keeps running across re-establishment, and its expiry ends the family's helper state completely: unrefreshed routes are removed and the family is no longer in graceful restart. | `bgp_long_lived_stale_timeout` calls `bgp_graceful_restart_done` in `proto/bgp/bgp.c` |
+| Implementation | What it does | Deciding function |
+|----------------|--------------|-------------------|
+| FRR | The case does not arise. FRR stops each family's Long-Lived Stale Time timer when the session re-establishes, so that timer never ends during synchronization. | `bgp_establish` in `bgpd/bgp_fsm.c` (cancels `t_llgr_stale`); `bgp_llgr_stale_timer_expire` runs only while the session is down |
+| BIRD | The timer keeps running across re-establishment, as in Ze. Its end finishes the family's helper state completely: the routes not sent again are removed, and the family is no longer in graceful restart. | `bgp_long_lived_stale_timeout` calls `bgp_graceful_restart_done` in `proto/bgp/bgp.c` |
 
-They do not agree. FRR has a local bound, counted from the session down and not
-from the re-establishment. BIRD has none, and treats the Long-Lived Stale Time
-expiry itself as the end. Neither runs a timer of the
-Selection_Deferral_Timer's kind on the helper.
-
-Ze today matches BIRD on the routes (the Long-Lived Stale Time timer keeps
-running and removes unrefreshed routes) and differs from both on the state: the
-family stays recorded as expired during synchronization until End-of-RIB.
+Ze today does what BIRD does with the routes. It differs on the state: the family
+stays recorded until End-of-RIB.
 
 | Answer | What Ze does | What it changes |
 |--------|--------------|-----------------|
-| A: a bound counted from re-establishment, taking the value of `bgp update-delay max-delay` | A per-peer timer armed when the session re-establishes; on expiry every family still unsynchronized is treated as if its End-of-RIB arrived | The literal reading of the RFC sentence. Stricter than BIRD, and unlike FRR it also bounds a session that returns late in the long-lived period. With `max-delay` unset there is no value: Thomas also says whether a default applies (FRR's selection deferral default is 120 s) or the family then stays unbounded |
-| B: a bound counted from session down, as FRR's stalepath-time, under its own config leaf | A per-peer timer armed at session down that survives re-establishment | Matches FRR. Leaves no bound when the session returns after it expired, which is the usual long-lived case, so the gap stays open for that case |
-| C: no new timer; the Long-Lived Stale Time expiry after re-establishment ends the family's helper state, as BIRD | The family is dropped from the expired-during-synchronization record at expiry | Matches BIRD. A family in the Restart Time period stays unbounded, and Ze stops honouring RFC 9494 Section 4.2 "If the session subsequently resets prior to becoming synchronized, any remaining routes (for the AFI/SAFI whose LLST timer expired) MUST be removed immediately.", which it implements today |
+| A (recommended): the timer of D18 ends the wait | `end-of-rib-wait`, counted from the return, covers this family too. Its end clears the record. When it has already ended before the Long-Lived Stale Time does, the record is never made | Ze follows both sentences of the RFC, with one timer and one leaf for every family of the peer. A loss inside the wait still removes the family's routes at once |
+| B: as BIRD, the end of the Long-Lived Stale Time ends the wait | The family is dropped from the record when its long-lived timer ends | Needs no timer. Ze would stop doing what the second sentence above requires, and it does that today |
 
-AC-7 is written for the condition the RFC names and holds under A and B; the
-answer fixes the bound's value, its start instant and its config surface.
+AC-7 is written for A.
 
 ## Wiring Test (MANDATORY)
 
@@ -254,7 +265,7 @@ answer fixes the bound's value, its start instant and its config surface.
 | Engine triggers a hard reset toward an N-bit peer | → | NOTIFICATION send path emits Cease/subcode-9 wrapping the original notification | `message.TestBuildHardResetWrapsNotification` |
 | ze restarts; peers reconnect and EOR is still pending | → | reactor Selection Deferral Timer holds best-path selection until EOR-from-all or timer expiry | `reactor.TestSelectionDeferralHoldsUntilEOR`, `reactor.TestSelectionDeferralTimerExpiryProceeds` |
 | Operator scrapes GR behaviour end to end | → | hard-reset + selection-deferral behave per RFC | `test/plugin/gr-hard-reset.ci`, `test/plugin/gr-selection-deferral.ci` |
-| A GR peer re-establishes and never sends End-of-RIB for a retained family | → | the gr plugin's local bound expires and completes the family as `onEORReceived` does | `gr.TestRFC9494FamilySynchronizedWhenLocalBoundExpires`, `test/plugin/gr-helper-sync-bound.ci` |
+| A peer returns with a family in its long-lived period, that period ends, and no End-of-RIB comes | → | the end of the D18 timer in the gr plugin clears the family's record as `onEORReceived` does | `gr.TestRFC9494FamilySynchronizedWhenLocalBoundExpires`, `test/plugin/gr-helper-sync-bound.ci` |
 
 ## Acceptance Criteria
 
@@ -264,9 +275,9 @@ answer fixes the bound's value, its start instant and its config surface.
 | AC-2 | ze receives a Cease with subcode 9 (Hard Reset) | ze unwraps and logs the original [code][subcode][data] and flushes the peer's routes immediately, regardless of N-bit negotiation |
 | AC-3 | Engine/operator triggers a hard reset toward a peer that advertised the N-bit | ze sends a Cease/subcode-9 NOTIFICATION whose data wraps the triggering NOTIFICATION's [code][subcode][data]; a non-N-bit peer receives the ordinary NOTIFICATION |
 | AC-4 | GR capability negotiation completes | ze advertises its own N-bit; the retention-on-NOTIFICATION behaviour (AC-1) applies only when both local and peer N-bits are set |
-| AC-5 | ze restarts and re-establishes sessions with GR-negotiated peers | ze defers best-path selection and route advertisement until EOR is received from every GR-negotiated peer OR the Selection Deferral Timer expires, then selects once |
-| AC-6 | Selection Deferral Timer configured (or default) and it expires before all EORs arrive | ze proceeds with best-path selection using whatever it has received; behaviour and default value are configurable via YANG |
-| AC-7 | Ze is the helper; the peer re-establishes with its Forwarding State bits set and sends no End-of-RIB for a retained family; the local bound of Q-1 expires | The family counts as synchronized: its routes still marked stale are removed, its Long-Lived Stale Time timer is stopped, it leaves the expired-during-synchronization record, and when it was the last such family the peer's GR state is released, so a later session down starts a fresh GR cycle for it. End-of-RIB arriving before the bound keeps today's behaviour and cancels the bound |
+| AC-5 | Moved on 2026-12-22 | Owned by `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`, AC-11. Not proven here |
+| AC-6 | Moved on 2026-12-22 | Owned by the same spec, AC-11 case (b) and AC-12. Not proven here |
+| AC-7 | Ze is the helper. A family is in its long-lived period when the peer returns with F set for it in both capabilities. Its Long-Lived Stale Time ends and no End-of-RIB came. The timer of D18 (a) ends after that, or (b) had ended before it | Ze removes the family's stale routes when the Long-Lived Stale Time ends, as today. The family leaves the expired-during-synchronization record (a) when the timer of D18 ends, (b) at once. When no other family is waiting, the peer's GR state is released, so a later session loss starts a fresh GR cycle and keeps the family's routes. End-of-RIB before that keeps today's behaviour. A session loss before that removes the family's routes at once (RFC 9494 Section 4.2) |
 
 ## 🧪 TDD Test Plan
 
@@ -279,8 +290,8 @@ answer fixes the bound's value, its start instant and its config surface.
 | `TestHardResetDownAlwaysFlushes` | `internal/component/bgp/plugins/gr/gr_test.go` | Hard Reset forces flush even with N-bit negotiated | |
 | `TestSelectionDeferralHoldsUntilEOR` | `internal/component/bgp/reactor/selection_deferral_test.go` | selection deferred until all-EOR | |
 | `TestSelectionDeferralTimerExpiryProceeds` | `internal/component/bgp/reactor/selection_deferral_test.go` | selection proceeds on timer expiry | |
-| `TestRFC9494FamilySynchronizedWhenLocalBoundExpires` | `internal/component/bgp/plugins/gr/gr_state_test.go` | AC-7 on a fake clock: no End-of-RIB, the bound expires, the stale purge is dispatched for the family, the family leaves both records and the peer is no longer active; red before the bound exists because the peer stays active | |
-| `TestRFC9494EndOfRIBBeforeLocalBoundCancelsIt` | `internal/component/bgp/plugins/gr/gr_state_test.go` | AC-7 second sentence: End-of-RIB first, then the bound's instant passes with no second purge | |
+| `TestRFC9494FamilySynchronizedWhenLocalBoundExpires` | `internal/component/bgp/plugins/gr/gr_state_test.go` | AC-7 (a) and (b) on a fake clock: no End-of-RIB, the Long-Lived Stale Time ends, the family leaves the record at the instant AC-7 names, and the peer is no longer active; red before the change because the peer stays active | |
+| `TestRFC9494EndOfRIBBeforeLocalBoundCancelsIt` | `internal/component/bgp/plugins/gr/gr_state_test.go` | AC-7, the last two sentences: End-of-RIB first, then the timer's instant passes and nothing is done twice; a session loss first removes the family's routes at once | |
 
 ### Boundary Tests (MANDATORY for numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -294,7 +305,7 @@ answer fixes the bound's value, its start instant and its config surface.
 |------|----------|-------------------|--------|
 | `gr-hard-reset` (`.ci`) | `test/plugin/` | operator observes a Hard Reset flushes routes while a plain NOTIFICATION under N-bit retains them | |
 | `gr-selection-deferral` (`.ci`) | `test/plugin/` | after ze restart, advertisement is held until EOR/timer | |
-| `gr-helper-sync-bound` (`.ci`) | `test/plugin/` | AC-7: a peer restarts, reconnects and sends no End-of-RIB; the operator sees its stale routes gone and its graceful-restart state released once the bound expires | |
+| `gr-helper-sync-bound` (`.ci`) | `test/plugin/` | AC-7: a peer returns in its long-lived period, sends its routes again and no End-of-RIB; both timers end; the peer is lost again, and the operator sees its routes kept as stale and not removed at once | |
 
 ### Interop Tests (MANDATORY for protocol features)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -361,7 +372,7 @@ short summary with the `ze-rfc` skill before quoting it.
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
-| `state-released-only-by-a-message-the-peer-may-never-send.md` | 2026-11-22 | gr plugin: a re-established family is synchronized on End-of-RIB only (RFC 9494 Section 4.2), AC-7 |
+| `state-released-only-by-a-message-the-peer-may-never-send.md` | 2026-11-22 | gr plugin: a re-established family is synchronized on End-of-RIB only (RFC 9494 Section 4.2), AC-7. D18 of `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` takes the families in their Restart Time period |
 
 ## Known Limitations / Deferred
 
@@ -384,7 +395,7 @@ short summary with the `ze-rfc` skill before quoting it.
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-6 all demonstrated
+- [ ] AC-1..AC-4 and AC-7 all demonstrated
 - [ ] Wiring Test table complete — every row has a concrete test name, none deferred
 - [ ] `./le verify worktree` passes (lint + all ze tests)
 - [ ] Feature code integrated (`internal/*`), not just tests
