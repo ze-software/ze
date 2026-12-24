@@ -2087,6 +2087,24 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if err := ensureDeviceAdminUp(journal, b, device); err != nil {
 			return record(device+" admin up", err)
 		}
+		// CreateVLAN sets up the VLAN it makes. One that an earlier Ze left can be down. A later
+		// apply leaves a VLAN as it is, as portMoves.raise does for one of an instance.
+		if previous != nil {
+			continue
+		}
+		for i := range e.Units {
+			u := &e.Units[i]
+			if u.Disable {
+				continue
+			}
+			if u.VLANID <= 0 {
+				continue
+			}
+			vlanName := unitOSName(device, u)
+			if err := ensureDeviceAdminUp(journal, b, vlanName); err != nil {
+				return record(vlanName+" admin up", err)
+			}
+		}
 	}
 
 	// Phase 3+4: Reconcile addresses (add missing, remove extra) and prune
@@ -2759,7 +2777,10 @@ func recreateManagedInterface(cfg *ifaceConfig, devices map[string]string, name 
 func recreateManagedVLAN(parent string, units []unitEntry, name string, creator DeviceCreator) (matched bool, err error) {
 	for i := range units {
 		u := &units[i]
-		if u.Disable || u.VLANID <= 0 {
+		if u.Disable {
+			continue
+		}
+		if u.VLANID <= 0 {
 			continue
 		}
 		if unitOSName(parent, u) != name {

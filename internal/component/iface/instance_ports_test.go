@@ -74,6 +74,30 @@ func TestStartRaisesAMemberVLAN(t *testing.T) {
 	}
 }
 
+// VALIDATES: the first apply after a start sets up a VLAN of the default instance that is down. A
+// later apply leaves it as it is.
+// PREVENTS: a VLAN that an earlier Ze made in VPP, down, and that drops every packet for good.
+//
+// MUTATION: drop the loop over the units after ensureDeviceAdminUp in applyConfigPass, or its test
+// of previous.
+func TestStartRaisesAVLANThatWasThere(t *testing.T) {
+	for _, start := range []bool{true, false} {
+		b := &fakeBackend{ifaces: map[string]fakeIface{
+			"eth0":     {name: "eth0", linkType: "device", index: 2, state: LinkStateUp},
+			"eth0.100": {name: "eth0.100", linkType: "vlan", index: 3, parentIndex: 2, state: LinkStateDown},
+		}}
+		b.ensureMaps()
+		cfg := vppPorts(portWith("eth0", portAddress, vlanAddress))
+		previous, want := cfg, LinkStateDown
+		if start {
+			previous, want = nil, LinkStateUp
+		}
+		errs, _ := applyConfigPass(cfg, previous, b)
+		require.Empty(t, errs)
+		assert.Equal(t, want, b.ifaces["eth0.100"].state, "start %v", start)
+	}
+}
+
 // VALIDATES: a device that moves loses each address that the config does not give it before
 // its master changes, and the undo adds them again. The kernel looks after its link-local
 // address, and the session of a PPPoE client after its own. A lease stays in its instance

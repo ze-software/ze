@@ -533,6 +533,12 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 			return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.DeleteInterface(subName))
 		}
 	}
+	// VPP makes a sub-interface admin down, and drops what arrives for it. The caller has a VLAN
+	// that is up, as from the Linux backend. It is up before it gets a Linux device, because VPP
+	// gives that device the state of the interface when it makes it.
+	if err := b.SetAdminUp(subName); err != nil {
+		return errors.Join(fmt.Errorf("vlan %s: %w", subName, err), b.DeleteInterface(subName))
+	}
 	return b.finishCreate(subName, "vlan", subIdx)
 }
 

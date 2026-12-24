@@ -240,6 +240,40 @@ func TestVPPCreateVLANRemovesTheVLANWhenItsMTUFails(t *testing.T) {
 	}
 }
 
+// TestVPPCreateVLANSetsItUp makes a VLAN in a VPP that takes the admin state, and in one that
+// refuses it.
+//
+// VALIDATES: a new VLAN is set up, and one that cannot be is deleted and fails the create.
+// PREVENTS: a VLAN that VPP leaves down, so it drops every packet ("subinterface down").
+// MUTATION: drop SetAdminUp from CreateVLAN.
+func TestVPPCreateVLANSetsItUp(t *testing.T) {
+	for _, refused := range []error{nil, api.INVALID_VALUE} {
+		ch := &parentChannel{
+			details: map[interface_types.InterfaceIndex]interfaces.SwInterfaceDetails{3: parentDetails(1500, 1500)},
+			subIdx:  7,
+			upErr:   refused,
+		}
+		err := newParentBackend(ch).CreateVLAN(iface.VLANSpec{Parent: "xe0", VLANID: 100})
+		requests := &mtuChannel{requests: ch.requests}
+		up := sent[*interfaces.SwInterfaceSetFlags](requests)
+		if len(up) != 1 || up[0].SwIfIndex != 7 || up[0].Flags != interface_types.IF_STATUS_API_FLAG_ADMIN_UP {
+			t.Fatalf("SwInterfaceSetFlags requests = %+v, want index 7 up", up)
+		}
+		if refused == nil {
+			if err != nil {
+				t.Fatalf("CreateVLAN: %v", err)
+			}
+			continue
+		}
+		if !errors.Is(err, refused) {
+			t.Fatalf("CreateVLAN = %v, want %v", err, refused)
+		}
+		if del := sent[*interfaces.DeleteSubif](requests); len(del) != 1 || del[0].SwIfIndex != 7 {
+			t.Fatalf("DeleteSubif requests = %+v, want one for index 7", del)
+		}
+	}
+}
+
 // TestVPPSetMTURaisesABusyLinkWithThePortStopped proves a link raise the
 // driver refuses as busy (i40e answers -EBUSY for a started port, and VPP
 // relays it as BUSY) is retried with the port stopped: down, raise, up, then

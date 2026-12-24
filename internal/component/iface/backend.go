@@ -202,7 +202,7 @@ type Backend interface {
 	CreateDummy(name string) error
 	CreateVeth(name, peerName string) error
 	CreateBridge(name string) error
-	// CreateVLAN creates an 802.1Q sub-interface named "<Parent>.<VLANID>".
+	// CreateVLAN creates an 802.1Q sub-interface named "<Parent>.<VLANID>" and sets it up.
 	// The optional QoS maps translate between 802.1p PCP bits and internal
 	// priority; nil maps mean no mapping is configured.
 	CreateVLAN(spec VLANSpec) error

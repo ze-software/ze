@@ -793,6 +793,9 @@ One apply does this in order:
 4. Members are added and VLANs are made. Before a VLAN is made on a parent that has
    a Linux side, the backend refuses a name that another Linux device has. VPP
    would take that device.
+   A new VLAN is set up at once: VPP makes it down, and gives its Linux side the
+   state it has then. The first apply after a start also sets up a VLAN that was
+   there and is down. A later apply leaves it as it is.
 5. The ports, tunnels and VLANs get their Linux sides, each parent before its VLANs.
 6. The backend copies the addresses that VPP held before the pair. An operation of
    the same commit can have added one, and so can an earlier Ze.
