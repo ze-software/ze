@@ -5334,7 +5334,7 @@ callers rest on
 (`plan/post-release/engineering/spec-snapshot-builds-and-built-commits.md`,
 AC-11). The first Linux row is how the kernel checks the gateway of a route that
 `fib-kernel` writes outside the main table
-(`plan/post-release/features/spec-vrf-2-route-tables.md`, A-6). The second is why
+(A-6 of `spec-vrf-2-route-tables`, closed). The second is why
 the `kernel` plugin reads the table again after a link change
 ([Kernel Route Redistribution](#kernel-route-redistribution); AC-35 of the same
 spec). The third is why that plugin and the router advertisement sender also read

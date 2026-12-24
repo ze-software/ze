@@ -141,7 +141,7 @@ Direct dispatch. All six route-installing plugins (`bgp-rib`, `ospf`, `isis`,
 run context when `locrib.Default()` is nil.
 
 Static validates and retains its initial route set during configuration, then
-applies it from `OnAllPluginsReady`, after its BFD setup and all startup
+applies it from `OnRoutingActivate`, after its BFD setup and all startup
 subscriptions. It never flushes route-install during configure: those runtime
 operations retain their readiness guard. Later configure deliveries and config
 transactions apply immediately through the same route manager.

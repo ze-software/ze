@@ -550,12 +550,12 @@ plugin still runs static.
 <!-- source: test/static/routing-table-local-and-rule.ci -- auto-loading static from routing table nested static without a top-level static block -->
 
 Startup configuration validates and retains the initial route set without
-installing it. `OnStarted` binds the available BFD service; `OnAllPluginsReady`
+installing it. `OnStarted` binds the available BFD service; `OnRoutingActivate`
 then applies that set, including named-table routes. Main-table route-install
 RPCs are runtime operations, and redistribution subscribers in later startup
 phases must exist before static emits its initial routes. This ordering applies
 to both internal and external static, independently of system RIB placement.
-After all-ready, configure redelivery applies immediately. Transaction verify,
+After that, configure redelivery applies immediately. Transaction verify,
 apply and rollback retain their separate pending and undo sets, and shutdown
 withdraws the routes actually applied.
 <!-- source: internal/plugins/static/register.go -- registerStaticCallbacks -->

@@ -758,7 +758,11 @@ module ze-plugin-callback {
                 }
                 leaf table {
                     type uint32;
-                    description "Present together with network-instance.";
+                    description
+                        "Present together with network-instance. It is the table in the new
+                         configuration, or in the previous one when the instance is gone. A
+                         commit can change the table and remove the block together, so a plugin
+                         withdraws its routes from the table it installed them in.";
                     ze:help "Kernel routing table of the network instance.";
                 }
                 leaf-list interface {

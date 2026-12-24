@@ -1165,7 +1165,11 @@ type ConfigSection struct {
 	// declared it. Empty means a section of the default instance. A receiver
 	// finds a section by Root and NetworkInstance together (SectionKey).
 	NetworkInstance string `json:"network-instance,omitempty"`
-	// Table is the kernel routing table of NetworkInstance.
+	// Table is the kernel routing table of NetworkInstance in the new
+	// configuration, or in the previous one when the instance is gone. A
+	// commit can change the table and remove the block together, so a plugin
+	// withdraws its routes from the table it installed them in, not from this
+	// one.
 	Table uint32 `json:"table,omitempty"`
 	// Interfaces names the interfaces of NetworkInstance, sorted.
 	Interfaces []string `json:"interface,omitempty"`
@@ -1686,7 +1690,8 @@ type RouteRemoveOutput struct {
 // RouteMetricsAddressMax bounds one next-hop resolution batch.
 const RouteMetricsAddressMax = 4096
 
-// RouteMetricsInput reads resolved next-hop distances from the engine's RIB.
+// RouteMetricsInput reads resolved next-hop distances from the engine's main
+// table (254), and from no other table. A prospective route names that table.
 // An empty address list requests only the current routing revision.
 type RouteMetricsInput struct {
 	Addresses []string `json:"addresses,omitempty"`
@@ -1952,7 +1957,11 @@ type ConfigDiffSection struct {
 	// declared it. Empty means a section of the default instance. A receiver
 	// finds a section by Root and NetworkInstance together (SectionKey).
 	NetworkInstance string `json:"network-instance,omitempty"`
-	// Table is the kernel routing table of NetworkInstance.
+	// Table is the kernel routing table of NetworkInstance in the new
+	// configuration, or in the previous one when the instance is gone. A
+	// commit can change the table and remove the block together, so a plugin
+	// withdraws its routes from the table it installed them in, not from this
+	// one.
 	Table uint32 `json:"table,omitempty"`
 	// Interfaces names the interfaces of NetworkInstance, sorted.
 	Interfaces []string `json:"interface,omitempty"`

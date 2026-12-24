@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Subsystem | forwarding |
 | Release reason | Full VRF isolation is not yet offered; the August correction refuses the formerly silent schema-only leaf, so that old defect is not deferred again. |
-| Depends | spec-vrf-2-route-tables.md, spec-bgp-netns.md |
+| Depends | spec-vrf-2-route-tables (closed), spec-bgp-netns.md |
 | Phase | 3 |
 | Updated | 2026-12-22 |
 
@@ -24,11 +24,11 @@
 
 ## Task
 
-Phase 3 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lands **after** Phase 1 (schema, validation, phased refusals, `DataPlaneFeature` walk, CLI grammar) and Phase 2 (`spec-vrf-2-route-tables.md`: `locrib` + forked-plugin RPCs + `sysrib` + unambiguous wire `TableID` + `fib-kernel`/`fib-vpp` per-table keys), and **before** Phase 4 (nested config delivery, protocols, and services), so no routing protocol runs inside an instance before its devices, tables, rules, sysctls, and `vrfnet` socket helper exist. **Lifts Phase 1's verify refusal on named `network { instance }` blocks** (nested `bgp`/`ospf`/`isis`/`static` remain refused until Phase 4, `import` until Phase 6, and `route-distinguisher`/`route-target` until Phase 8b).
+Phase 3 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lands **after** Phase 1 (schema, validation, phased refusals, `DataPlaneFeature` walk, CLI grammar) and Phase 2 (`spec-vrf-2-route-tables`: `locrib` + forked-plugin RPCs + `sysrib` + unambiguous wire `TableID` + `fib-kernel`/`fib-vpp` per-table keys), and **before** Phase 4 (nested config delivery, protocols, and services), so no routing protocol runs inside an instance before its devices, tables, rules, sysctls, and `vrfnet` socket helper exist. **Lifts Phase 1's verify refusal on named `network { instance }` blocks** (nested `bgp`/`ospf`/`isis`/`static` remain refused until Phase 4, `import` until Phase 6, and `route-distinguisher`/`route-target` until Phase 8b).
 
 **Linux comes first, in a spec of its own.** `plan/post-release/features/spec-vrf-3-linux-instances.md` owns AC-1 to AC-6, the Linux half of AC-7, AC-12, and AC-15 to AC-20. Thomas agreed to that split on 2026-12-22, its choice C-1. Where the Linux text below differs from that spec, that spec is right. What stays here is VPP: the other half of AC-7, and AC-8, AC-9, AC-10, AC-13 and AC-14, which need `spec-bgp-netns.md`. AC-11 needs no instance, so it can be a spec of its own. Until the VPP work lands, a VPP router refuses a named instance.
 
-**The default instance is table `254` everywhere in Ze**, on both data planes, and `0` names no table (`internal/core/networkinstance/registry.go`, `DefaultTableID`). On VPP, the main table is the VPP table that `fib vpp table-id` names, 0 by default, and a value in `1000..1999` is refused, because those numbers belong to instances. Thomas agreed to this on 2026-12-22: choice C-3 of `spec-vrf-2-route-tables.md`. `fib-vpp` maps `254` to that table where it calls VPP. Where this spec writes VPP's built-in table `0`, it is VPP's own number for the table that VPP always holds.
+**The default instance is table `254` everywhere in Ze**, on both data planes, and `0` names no table (`internal/core/networkinstance/registry.go`, `DefaultTableID`). On VPP, the main table is the VPP table that `fib vpp table-id` names, 0 by default, and a value in `1000..1999` is refused, because those numbers belong to instances. Thomas agreed to this on 2026-12-22: choice C-3 of `spec-vrf-2-route-tables`. `fib-vpp` maps `254` to that table where it calls VPP. Where this spec writes VPP's built-in table `0`, it is VPP's own number for the table that VPP always holds.
 
 Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026-12-21). Membership lives in `network { instance <name> { table <1000..1999>; interface [ <unit> ... ]; } }`, so this spec **deletes** the schema-only stub `leaf vrf` in `ze-iface-conf.yang`, `unimplementedVRFValidator`, its registration, and `validators_vrf_test.go`.
 
@@ -71,7 +71,7 @@ Interfaces stay VRF-free under top-level `interface { ... }` (owner choice, 2026
   - Separate WireGuard and tunnel inner overlay instance (`sw_interface_set_table`) from outer underlay table (`WireguardPeer.TableID`, `GreTunnel.OuterTableID`, `IpipTunnel.TableID`, `VxlanAddDelTunnelV3.EncapVrfID`), and refuse Linux `wireguard fwmark` under `vpp`.
   - **Option A `interface cross-connect` boundaries (owner choice, 2026-12-21):** implement VPP `pipe` pairs (`pipe_create` / `pipe_delete`, vendoring GoVPP's `pipe` binapi in a separate dependency commit) behind `interface cross-connect <name>` (`port <name>` x 2, `ze:backend "kernel vpp"`) for **untagged 2-instance point-to-point L3 links**, registering both `port` names as `configured-interface` targets. Pinned VPP `v26.06` `pipe` source confirms `"we do not support the tagged traffic"`; refuse `vlan-id` units on `cross-connect`, 3+-instance bridging over `cross-connect`, and BGP/LCP across `cross-connect` at verify under `vpp` (tracked in Phase 9, `spec-vrf-vpp-advanced.md`).
 
-Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `route_view_output.go`, unambiguous wire `TableID` and `NextHopTableID` (`254` = `default`, `0` = missing/unset), and table-scoped VPP stale sweeping belong to Phase 2 (`spec-vrf-2-route-tables.md`). Services and outbound clients belong to Phase 4 (`spec-vrf-4-protocols-and-services.md`, `spec-vrf-management-listeners.md`).
+Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `route_view_output.go`, unambiguous wire `TableID` and `NextHopTableID` (`254` = `default`, `0` = missing/unset), and table-scoped VPP stale sweeping belong to Phase 2 (`spec-vrf-2-route-tables`). Services and outbound clients belong to Phase 4 (`spec-vrf-4-protocols-and-services.md`, `spec-vrf-management-listeners.md`).
 
 ## Required Reading
 
@@ -135,7 +135,7 @@ Route table isolation (`locrib` + forked-plugin RPCs + `sysrib`), relaxing `rout
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Config <-> single shared `iface` | `network { instance }` registry -> Linux l3mdev or VPP IP tables | [ ] |
-| `iface` <-> `sysrib` / `fib` | explicit `TableID` owned by `spec-vrf-2-route-tables.md` | [ ] |
+| `iface` <-> `sysrib` / `fib` | explicit `TableID` owned by `spec-vrf-2-route-tables` | [ ] |
 | `iface/vpp` <-> VPP startup | multicast-safe `linux-nl` / `fib-vpp` config wired to active FIB backend | [ ] |
 | `iface/vpp` <-> Linux l3mdev (LCP) | TAP shadow enslaved to mirrored Linux VRF device (`vpp.lcp.netns == ""`) | [ ] |
 | Phase 4 protocols/services <-> kernel | `internal/core/vrfnet/` `SO_BINDTODEVICE` | [ ] |

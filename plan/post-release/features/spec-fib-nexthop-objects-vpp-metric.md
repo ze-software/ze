@@ -18,7 +18,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split out of `spec-fib-depth` by the owner on 2026-10-08.
 
--> Decision (owner, 2026-10-08; decoupled 2026-12-21): The table-addressed FIB contract (`AC-9`, `AC-13`, `locrib` outer map, forked-plugin route RPCs, `sysrib` publication gate, and per-table FIB ownership) moved into `plan/post-release/features/spec-vrf-2-route-tables.md` (Phase 2) so `spec-vrf.md` does not wait on unrelated Linux nexthop objects or VPP LFA/TI-LFA backup (C-2). This spec keeps only the **VRF-independent** FIB items:
+-> Decision (owner, 2026-10-08; decoupled 2026-12-21): The table-addressed FIB contract (`AC-9`, `AC-13`, `locrib` outer map, forked-plugin route RPCs, `sysrib` publication gate, and per-table FIB ownership) moved into `spec-vrf-2-route-tables` (Phase 2) so `spec-vrf.md` does not wait on unrelated Linux nexthop objects or VPP LFA/TI-LFA backup (C-2). This spec keeps only the **VRF-independent** FIB items:
 
 - AC-4 (Linux nexthop objects)
 - AC-8 (kernel `RTA_PRIORITY` preserves `routePriority(r.Distance, r.Metric)` in `nexthop_linux.go`, not raw `metric`; VPP `FibPath.Weight` is ECMP load-sharing ratio, not route metric, so the bogus path-weight mapping is dropped)
@@ -55,7 +55,7 @@ Moved verbatim from `spec-fib-depth`:
 
 -> Decision (main thread, 2026-11-28): AC-10 and AC-11 move here from the Extra criteria of `features/route-installation.md` and `features/rfc-7999-blackhole.md`, which gated Supported on these two VPP tests. Neither test exists. The owner ruling of 2026-11-28 (`ai/META-DECISIONS.md`, Goal and scope: no VPP work holds the first release) makes the VPP proof post-release work, so each declaration now lists it as a Scope gap naming this spec. Both tests drive the rich-route path this spec extends.
 
--> Decision (2026-12-21): Former AC-9 and AC-13 (table-addressed FIB contract, `locrib`, forked-plugin route RPCs, `sysrib`, and `next-table`) moved to `plan/post-release/features/spec-vrf-2-route-tables.md`.
+-> Decision (2026-12-21): Former AC-9 and AC-13 (table-addressed FIB contract, `locrib`, forked-plugin route RPCs, `sysrib`, and `next-table`) moved to `spec-vrf-2-route-tables`.
 
 Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, because VPP is post-release (owner ruling, `ai/META-DECISIONS.md` Goal and scope). It extends the same `fib-vpp` rich-route path and does not wait for the VRF umbrella:
 
@@ -68,7 +68,7 @@ Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, b
 | Spec | Relation |
 |------|----------|
 | `spec-fib-depth` | Parent; it keeps every other AC, including AC-14 |
-| `plan/post-release/features/spec-vrf-2-route-tables.md` | Owns the table-addressed FIB contract (former AC-9 / AC-13) moved out on 2026-12-21 |
+| `spec-vrf-2-route-tables` | Owns the table-addressed FIB contract (former AC-9 / AC-13) moved out on 2026-12-21 |
 
 <!-- Skeleton: every section below is written at design time (plan/templates/TEMPLATE.md). -->
 
@@ -78,7 +78,7 @@ Moved from `plan/release/fixes/spec-fib-lfa-backup-takeover.md` on 2026-11-28, b
 - [ ] `docs/architecture/<doc>.md` - [chosen at design time]
 
 ### RFC Summaries
-- [ ] N/A - VRF table installation moved to `spec-vrf-2-route-tables.md`
+- [ ] N/A - VRF table installation moved to `spec-vrf-2-route-tables`
 
 ## Current Behavior (MANDATORY)
 

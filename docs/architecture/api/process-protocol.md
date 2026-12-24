@@ -738,7 +738,7 @@ callback.
 | `data` | `string` | JSON-encoded config data for this root |
 | `resolved` | `string` | Optional (`omitempty`). Complete JSON array of projected reference values for a projected root (`[]` clears all previous values); omitted for roots without a projection contract |
 | `network-instance` | `string` | Optional (`omitempty`). The network instance whose block `data` holds. Absent for a section of the default instance |
-| `table` | `uint32` | Optional (`omitempty`). Kernel routing table of that instance |
+| `table` | `uint32` | Optional (`omitempty`). Kernel routing table of that instance in the new configuration, or in the previous one when the instance is gone. A commit can change the table and remove the block together, so a plugin withdraws its routes from the table it installed them in |
 | `interface` | `[]string` | Optional (`omitempty`). Interfaces of that instance, sorted. Absent when it has none |
 
 **A root inside a network instance.** A plugin that owns a block in each network
@@ -4841,6 +4841,8 @@ installed.
 <!-- source: internal/component/plugin/server/dispatch_route.go -- parseFilterFields -->
 
 `route-metrics` returns one distance per requested address, in request order.
+It reads the main table (254) only, and a prospective route that names another
+table is refused.
 Each distance distinguishes unresolved reachability from a resolved zero cost
 and reports whether a recursive BGP hop lacked AIGP. `recursion-loop` is true
 when the next hop is unresolved because the routes that lead to it resolve each

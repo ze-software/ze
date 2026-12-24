@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | 2 |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -31,7 +31,7 @@ What this phase delivers:
 - **The kernel route importer stops misattributing.** A kernel route in a table other than main is no longer announced as a main-table route. It is not imported at all in this phase, where the umbrella says it is imported with its table: choice C-4.
 - **The refusal of a missing table lands last.** No commit leaves an in-tree producer whose routes are refused.
 
-The phase also delivers four things that the design Thomas approved on 2026-12-22 did not hold. Their code has landed, and he has not approved them yet. AC-31 to AC-39 are their criteria, and items 12 to 20 of "Before and after" show each with an example:
+The phase also delivers four things that the first form of the design did not hold, for faults found while it was built and tested. AC-31 to AC-39 are their criteria, and items 12 to 20 of "Before and after" show each with an example. Thomas approved the design that holds them on 2026-12-22, recorded in `9582dba34e`:
 
 - **The kernel route importer announces what the main table holds.** The importer is the part of Ze that hands routes of other programs to redistribution, for `redistribute { destination bgp { import kernel; } }`. It withdraws its routes when it stops, repeats them for a BGP peer that comes up later, leaves out an IPv6 route that serves one source prefix only, announces the best of several routes to one prefix, and notices a route that Linux drops without saying so (AC-31 to AC-35).
 - **The importer says when its routes can be out of date.** `ze show doctor` reports a main table that Ze cannot follow or read, and `ze show errors` lists the events that Linux dropped (AC-36, AC-37).
@@ -215,7 +215,7 @@ This section describes the code before phase 2, which is what the design started
 | Runtime doctor checks of a plugin | `pkg/plugin/sdk/sdk_callbacks.go` (`OnDoctorCheck`), `docs/architecture/doctor-and-health-checks.md` "The runtime phase: checks only the daemon runs" | A plugin declares a check, and the daemon asks the running plugin for its findings. `fib-vpp-srv6` reports refused SRv6 state this way | Extends: `kernel-route-import` is a new check of the importer (AC-36), and `fib-vpp-srv6` gains the finding `doctor-fib-vpp-srv6-former-table` (AC-38). The mechanism does not change |
 | Report queue of a plugin | `internal/component/plugin/issuequeue/queue.go` (`Queue`), over `internal/core/report` | Carries a plugin's errors and warnings to the daemon's report bus, from inside the daemon or forked, without making the caller wait. `show errors` lists the errors | Extends: the importer raises `doctor-kernel-route-events-lost` through it, at most once in ten minutes (AC-37). The queue and the bus do not change |
 | Replay window of `fib-vpp` | `internal/plugins/fib/vpp/fibvpp.go` (`run`), `mplsstale.go` (`labelSweepDelay`) | A new writer asks for its routes again, waits 30 seconds, then removes the routes and labels that no source claimed | Extends: the end of the same wait lets `fib-vpp-srv6` report steering that is still in a former main table (AC-38). It sweeps no steering |
-| Default routes behind the Router Lifetime | `internal/plugins/iface/ra/sender_linux.go` (`watchDefaultRoutes`, `wanResolver`), `advertiser.go` (`routerLifetime`, `urgent`), `docs/features/interfaces.md` "Send loop" | Before this phase: the sender listed the default routes once and then applied the events of the shared route watcher, so a route removed between the two stayed held | Replaces: `defaultsFollower` in `wan_defaults.go` follows the main table through `MainTable`, as the importer does, and takes the routes from reads alone (AC-39). `advertiser` still decides the Router Lifetime and when an advertisement is urgent |
+| Default routes behind the Router Lifetime | `internal/plugins/iface/ra/sender_linux.go` (`wanResolver`, and `watchDefaultRoutes`, which phase 9 removed), `advertiser.go` (`routerLifetime`, `urgent`), `docs/features/interfaces.md` "Send loop" | Before this phase: the sender listed the default routes once and then applied the events of the shared route watcher, so a route removed between the two stayed held | Replaces: `defaultsFollower` in `wan_defaults.go` follows the main table through `MainTable`, as the importer does, and takes the routes from reads alone (AC-39). `advertiser` still decides the Router Lifetime and when an advertisement is urgent |
 
 ## Design documents
 
@@ -273,7 +273,8 @@ This section describes the code before phase 2, which is what the design started
 | `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "its fallback is installed, restored and removed in the VPP table its record names, and a fallback of another table stops no other route" | agrees | AC-9 keys a labeled route by table and prefix, so its fallback works in its own table (AC-24) |
 | `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "Retained table zero is an actual table identity, even if the configured default later changes." | agrees | The records hold VPP table numbers, where 0 is a real table. The mapping happens once, when a change enters the writer, so no later code reads a zero as absent |
 | `docs/architecture/fib/fib-depth-4-srv6.md` | Ownership and restart | `internal/plugins/fib/vpp` | "absence from a partial replay is not permission to sweep them" | agrees | Nothing sweeps steering. AC-25 removes a former main table's steering only when a main-table change for the same prefix arrives |
-| `docs/architecture/fib/fib-depth-4-srv6.md` | Kernel backend | `internal/plugins/fib/kernel` | "`buildSEG6Encap` builds the encapsulation and `buildRichRoute` reaches it." | agrees | The same two build it, unchanged. The route goes in the kernel table the entry names, as any route |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | Kernel backend | `internal/plugins/fib/kernel` | "`buildSEG6Encap` builds the encapsulation and `buildRichRoute` reaches it." | agrees | The same two build it, unchanged. The route goes in the kernel table the entry names. In a table of `1000..1999` that needs the condition of the next row |
+| `docs/architecture/fib/fib-depth-4-srv6.md` | A route in the table of a network instance | `internal/plugins/fib/kernel` | "A route with a SID in a table of `iprule.VRFTables` (1000 to 1999) is installed only when the `srv6-forward-ttl` probe answers that the kernel has patch `0014-seg6-forward-ttl`." | agrees | AC-23 of `spec-vrf-3-linux-instances.md` added this condition after this phase landed (`6164d8af51`). Without that answer the route stays pending, and `doctor-srv6-instance-route` counts it. A route in table `254` does not ask |
 | `docs/architecture/fib/fib-depth-4-srv6.md` | Kernel backend | `internal/plugins/fib/kernel` | "the first-SID lookup uses `ip6_route_output` (output routing with no ingress interface) instead of `ip6_route_input`" | agrees | Unchanged, and relied on: with no ingress device, a route's own table has no part in the lookup of the SID, so on Ze's kernel a route of table `1001` reaches the SID as a main-table route does |
 | `docs/architecture/core-design.md` | FIB Kernel | `internal/plugins/fib/kernel` | "therefore leaves withdrawn routes and superseded priorities retired." | agrees | A changed distance retires the old priority in the route's own table and in no other (AC-26). The monitor finds the owned route by table and prefix, so a deletion in one table is never answered with the route of another |
 | `docs/architecture/core-design.md` | FIB Kernel | `internal/plugins/fib/kernel` | "the route is already gone, typically flushed by the kernel with the device it" | agrees | An ESRCH still reads as absent. The key of a withdrawal names the table of its route. The delete of a superseded priority uses the listed route, which names everything Ze wrote, so the kernel does not miss it |
@@ -294,7 +295,7 @@ This section describes the code before phase 2, which is what the design started
 | `docs/features/srv6.md` | Limitations | `internal/component/sysrib` | "the system RIB looks up every Service SID in the main table, for a route of any table" | agrees | The table is chosen here: a Service SID is resolved in the main table (AC-23). The page then states the limit of the Linux lookup, as "Known Limitations" does |
 | `docs/guide/vpp.md` | SRv6 service routes | `internal/plugins/fib/vpp` | "`fib.vpp.table-id` selects the policy and outer IPv6 lookup table, for a route of any table." | agrees | The same rule as in `fib-depth-4-srv6.md` (AC-22) |
 | `docs/architecture/core-design.md` | FIB VPP | `internal/plugins/fib/vpp` | "`processEvent` maps the route table of each change to a VPP table once, with `vppChangeOf`." | agrees | `254` goes to the configured VPP table, an instance table to the VPP table of the same number (AC-9) |
-| `docs/architecture/testing/interop.md` | Real VPP SRv6 service-route proof | `internal/plugins/fib/vpp` | "for the same prefix in tenant tables 1001 and 1002" | agrees | `fib-vpp` refuses a table outside `254` and `1000..1999`, so the probe uses these two |
+| `docs/architecture/testing/interop.md` | Real VPP SRv6 service-route proof | `internal/plugins/fib/vpp` | "for the same prefix in the main table (254) and in tenant tables 1001 and 1002." | agrees | `fib-vpp` refuses a table outside `254` and `1000..1999`, so the probe uses these three. It runs with `fib vpp table-id 7`, and every policy must look its outer packet up in table 7 (AC-22) |
 | `docs/architecture/mpls/mpls-kernel.md` | Label entries on VPP | `internal/plugins/fib/vpp` | "Every label path is sent with `sw_if_index` ~0 (no interface)" | agrees | Such a path makes VPP look its gateway up in the table it names, so a swap or a pop toward a gateway now names the VPP table of main. The page gains that sentence |
 | `docs/architecture/mpls/mpls-kernel.md` | Operator surface | `internal/component/mpls` | "The rows otherwise have the same shape on both data planes." | agrees | A `push` row has `table-id` on both, and the kernel reader lists every route table, as the VPP one does (AC-30) |
 | `docs/architecture/rib/unified-locrib.md` | The decisions | `internal/core/rib/locrib` | "publishes a snapshot and then calls `TableSet.Reselect` on the process-wide set, which re-judges the store of every route table." | agrees | A new import policy, like a new distance, reaches every table (AC-20) |
@@ -329,6 +330,9 @@ This section describes the code before phase 2, which is what the design started
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No firewall schema changes |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "Ze provides the built-in" | agrees | No authorization changes |
 | `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "A BGP prefix-list entry may name an address group" | agrees | No policy changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | No BGP session handling changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "left out because its configuration was refused, and refusing to start is not the answer either" | agrees | No start behaviour changes |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/plugin/server` | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | No start behaviour changes |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `pkg/plugin/rpc` | "Every engine operation names the message it carries or" | agrees | No operation is added; the existing declarations stand |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/sysrib` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Forwarding events are delivered as before; nothing is dropped or coalesced |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `internal/component/plugin/server` | "a plugin that only an optional dependency edge loads" | agrees | No load or boot handling changes |
@@ -423,6 +427,7 @@ This section describes the code before phase 2, which is what the design started
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/sysrib` | "A deactivated list entry never shares its key with another entry of the same list" | agrees | No config list changes |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/sysrib` | "refuses a config name the folder's store holds as a stored config" | agrees | No editor changes |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/sysrib` | "The password of a configured peer is always bound to the peer's own address" | agrees | No BGP configuration changes |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/sysrib` | "A BGP configuration where the address of a single peer is inside the" | agrees | No BGP configuration changes |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/plugins/fib/vpp` | "we should use/store the hash of the yang we pre-compiled" | agrees | The changed YANG is regenerated through the existing cache |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/plugins/fib/vpp` | "A fresh download generates the built-in YANG cache on its first build" | agrees | No generated file is tracked |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor changes |
@@ -461,6 +466,13 @@ This section describes the code before phase 2, which is what the design started
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "The two 2026-12-18 rows above are superseded where they add" | agrees | No policy group changes |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/plugins/fib/vpp` | "When the same YANG structure or type is needed in two places" | agrees | The table leaves of the two RPC schemas share one imported typedef for a route table number. It carries no range: the Go check holds the one source of the valid tables |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "for the fixed MSS in firewall and policy routing rules" | agrees | No such leaf is touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "Every service that contacts a configured server states the source address of its packets" | agrees | No service that contacts a server is added or changed |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "The source address of the row above is set on each server, not once for the service" | agrees | No source address setting changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "Ze has no built-in server. It contacts no outside service" | agrees | No outside service is contacted |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | No IPsec changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "Completion lists the well-known public DNS servers (Google, Cloudflare and others)" | agrees | No DNS completion changes. The one completion this phase adds lists route table numbers |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "On a service that binds its own listeners" | agrees | No listener changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/plugin/server` | "root protection row above stands with the earlier-configuration start path" | agrees | No start pruning changes |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin/server` | "answers a route refresh the way ExaBGP does" | agrees | No ExaBGP behaviour changes |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin/server` | "Use the 5.0 format for API 4 neighbor inspection" | agrees | No ExaBGP behaviour changes |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | `internal/component/plugin/server` | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No ExaBGP behaviour changes |
@@ -483,6 +495,8 @@ This section describes the code before phase 2, which is what the design started
 | `docs/architecture/fleet-alarms.md` | Design decisions | `internal/component/plugin/server` | "For a declared device that has never connected" | agrees | No fleet changes |
 | `docs/architecture/meta/role.md` | Design decisions | `internal/component/plugin/server` | "Follow the RFC, BIRD and FRR for a private-ASN OTC at the Internet edge" | agrees | No BGP role changes |
 | `docs/architecture/resolve.md` | Design decisions | `internal/component/plugin/server` | "Ze itself never reads or uses" | agrees | No resolver changes |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/plugin/server` | "Ze CLI commands obtain their DNS servers from the local Ze configuration" | agrees | No resolver changes |
+| `docs/architecture/resolve.md` | Design decisions | `internal/component/plugin/server` | "Local CLI DNS configuration lives in the standard" | agrees | No DNS configuration changes |
 | `docs/features/interfaces.md` | Design decisions | `internal/component/plugin/server` | "claims every discovered device by default, including the ones another program owns" | agrees | No interface changes |
 | `docs/features/interfaces.md` | Design decisions | `internal/component/plugin/server` | "takes only an explicit answer:" | agrees | No interface changes |
 | `docs/features/interfaces.md` | Design decisions | `internal/component/plugin/server` | "interface/IP migration are declarative through configuration editing" | agrees | No interface command is added |
@@ -519,7 +533,7 @@ This section describes the code before phase 2, which is what the design started
 3. **Forwarding evaluation.** The system RIB keys its state by table, family and prefix and holds one resolver per table, each over that table's reader. It resolves the winner's gateway with the resolver of the table the path's next-hop table names, or of the route's own table when it names none; a recursive chain stays inside the table it started in. Dependencies are tracked per table, so a cover that changes in one table re-evaluates only the routes that resolved through it. An SRv6 Service SID, the route's own or an equal-cost member's, is always resolved in the main table, for a route of any table, and a next-hop table does not change that: it names the table of the gateway. RFC 9252 Section 5 leaves the choice to local policy, and main is the table BGP's own check of the SID asks. VPP looks the encapsulated packet up there too, in the table `fib vpp table-id` names. On Linux the routing rules look it up: they end in table `254`, unless a rule matches the encapsulated packet ("Known Limitations"). An LDP label binding decorates main-table routes only: LDP runs in the default instance (the umbrella refuses it in any other), and the same prefix and next hop in another table are another route.
 4. **Publication.** The system RIB orders a publication so that a cover precedes its dependents, judging a cover only against entries of the table the dependent resolves in. Each entry carries `table-id`, always, and `next-hop-table-id` when the next hop was resolved in another table. Withdrawals carry the table of the route they withdraw.
 5. **Forked placement.** The daemon sends selected entries with their table over route-view, the forked system RIB keeps its projection per table and resolves in it, and its published output carries the table. The daemon validates the table of each published entry and keeps its ledger per table and prefix.
-6. **Programming.** Each FIB writer looks its state up by table and prefix. `fib-kernel` writes the route into the kernel table of that number with the resolved gateway and device. A changed distance installs the new priority in that table and retires the old one there, as today, and a withdrawal deletes by prefix and table. An SRv6 route goes the same way, with the encapsulation Ze writes today. `fib-vpp` writes the route into the VPP table the number maps to. VPP reads a path's table only when the path names no interface, so a path that names a device carries the device and no table, and a path that names a gateway and no device always carries the VPP table that gateway is looked up in: the mapped next-hop table when the entry names one, the route's own mapped table otherwise. The same rule holds for each equal-cost member and for a labeled route. A label swap or pop toward a gateway carries the main table's VPP table, because label entries belong to the default instance; an egress pop already does. A discard route has no gateway and its path carries no table. VPP refuses such a route when it does not hold the table, and the writer reports that as any refused install. The number is mapped once, when the change enters `fib-vpp`: `254` to the VPP table `fib vpp table-id` names, `1000..1999` to the same number, and any other number is refused. Everything the writer keeps afterwards holds VPP table numbers, where 0 is a real table. An SRv6 route takes the same mapped table for its steering. Its policy keeps the VPP table of main for the binding SID and for the outer lookup, so two tables that use one SID share one policy. VPP does not check that the table of a steering request exists, so the writer asks VPP for its tables first and reports a missing one as a refused install. An ordinary route kept beside steering, labeled or not, is installed, restored and removed in its own table. Each steering and fallback record also keeps the number of the route table it belongs to, so a record of main in a VPP table other than the current one is a former main table's, whatever its number. A record with no such number was written before this phase, when only main-table routes were steered (A-1), so it belongs to main. A policy is bound to the VPP table that was main when it was made. After a change of `fib vpp table-id`, a restored steering of an instance table therefore keeps its old policy, and its packets are looked up in the former main table, until its route is announced again. The announcement steers the prefix into a policy of the new main table without removing the steering first, and the old policy goes with its last reference. When an instance route takes the same prefix and VPP table, the record becomes that route's. `fib-dummy` records the route, and reads a SID only as a sign that the route has a target; `fib-p4` programs no SRv6. Neither has an SRv6 table to choose. `fib-p4` refuses a table other than main.
+6. **Programming.** Each FIB writer looks its state up by table and prefix. `fib-kernel` writes the route into the kernel table of that number with the resolved gateway and device. A changed distance installs the new priority in that table and retires the old one there, as today, and a withdrawal deletes by prefix and table. An SRv6 route goes the same way, with the encapsulation Ze writes today. In a table of `1000..1999` this holds on a kernel that answers that it has patch 0014: on any other, the route stays pending (AC-23 of `spec-vrf-3-linux-instances.md`). `fib-vpp` writes the route into the VPP table the number maps to. VPP reads a path's table only when the path names no interface, so a path that names a device carries the device and no table, and a path that names a gateway and no device always carries the VPP table that gateway is looked up in: the mapped next-hop table when the entry names one, the route's own mapped table otherwise. The same rule holds for each equal-cost member and for a labeled route. A label swap or pop toward a gateway carries the main table's VPP table, because label entries belong to the default instance; an egress pop already does. A discard route has no gateway and its path carries no table. VPP refuses such a route when it does not hold the table, and the writer reports that as any refused install. The number is mapped once, when the change enters `fib-vpp`: `254` to the VPP table `fib vpp table-id` names, `1000..1999` to the same number, and any other number is refused. Everything the writer keeps afterwards holds VPP table numbers, where 0 is a real table. An SRv6 route takes the same mapped table for its steering. Its policy keeps the VPP table of main for the binding SID and for the outer lookup, so two tables that use one SID share one policy. VPP does not check that the table of a steering request exists, so the writer asks VPP for its tables first and reports a missing one as a refused install. An ordinary route kept beside steering, labeled or not, is installed, restored and removed in its own table. Each steering and fallback record also keeps the number of the route table it belongs to, so a record of main in a VPP table other than the current one is a former main table's, whatever its number. A record with no such number was written before this phase, when only main-table routes were steered (A-1), so it belongs to main. A policy is bound to the VPP table that was main when it was made. After a change of `fib vpp table-id`, a restored steering of an instance table therefore keeps its old policy, and its packets are looked up in the former main table, until its route is announced again. The announcement steers the prefix into a policy of the new main table without removing the steering first, and the old policy goes with its last reference. When an instance route takes the same prefix and VPP table, the record becomes that route's. `fib-dummy` records the route, and reads a SID only as a sign that the route has a target; `fib-p4` programs no SRv6. Neither has an SRv6 table to choose. `fib-p4` refuses a table other than main.
 7. **Display.** `show rib` reads the table asked, main when the line names none. The system RIB asks the daemon for that table's candidates, in both placements, and the daemon answers with them how many tables other than that one hold a route. No other key changes that number. A protocol's own answer (`show rib static`, `show rib bgp`) carries no such counter: static already lists every table it writes, and the others hold main-table routes only.
 
 ### Boundaries Crossed
@@ -566,7 +580,7 @@ The census was taken before phase 3. Its "Source evidence" column, and the word 
 | kernel route events of `internal/core/routewatch` | writer | `routewatch_linux.go`; `internal/plugins/kernel/kernel_test.go` | The first names the kernel's table. The `RouteEvent{` literals of the second name none | Change, in phase 7: the test's literals name `254`, or the importer ignores them and a test that expects no event proves nothing |
 | kernel route events of `internal/core/routewatch` | reader | `internal/plugins/kernel/kernel.go` (`handleRouteEvent`) | Never reads the table | Change, in phase 7: ignores an event outside `254`. The importer then leaves the shared watcher for `MainTable` of the same package, which delivers main-table routes alone (AC-31 to AC-37) |
 | kernel route events of `internal/core/routewatch` | reader | `internal/plugins/fib/kernel/monitor.go` (`handleExternalChange`) | Compares the event's table with the owned route's, and reads that route's `0` as `254` | Change, in phase 3: finds the owned route by table and prefix (AC-27). Nothing breaks: the kernel's table is on every event, and the events of its tests name one |
-| kernel route events of `internal/core/routewatch` | reader | `internal/plugins/iface/ra/wan_defaults.go` (`isMainDefault`, `defaultsFollower`). At the census the reader was in `advertiser.go` and `sender_linux.go` | Kept an IPv6 default route of table `254` alone, from one listing and then the events of the shared watcher | Change, in phase 9, after the approval: the reader is replaced. The sender follows the main table through `MainTable` and takes the routes from reads alone (AC-39). It still ignores every other table |
+| kernel route events of `internal/core/routewatch` | reader | `internal/plugins/iface/ra/wan_defaults.go` (`isDefaultIn`, `defaultsFollower`). At the census the reader was in `advertiser.go` and `sender_linux.go` | Kept an IPv6 default route of table `254` alone, from one listing and then the events of the shared watcher | Change, in phase 9: the reader is replaced. The sender follows the main table through `MainTable` and takes the routes from reads alone (AC-39). It still ignores every other table |
 | `show rib nexthop` answer | writer | `internal/component/sysrib/show_rib_children.go` (`showRIBNexthop`) | The one producer, in both placements | Change, in phase 5: `table-id` on a row, and a dependent as a record |
 | `show rib nexthop` answer | reader | `internal/le/interoplab/bgp/check_fib_depth.go` (`requireZeNextHopResolved`) and its test; `show_rib_children_test.go` | Decode `dependents` as a list of prefixes | Change, in phase 5: read the record's prefix |
 | `show rib nexthop` answer | reader | `plugin_fixture_06_fib.go` (`fixture06NextHopEntry`), `show-rib-children.ci`, `show-rib-sysrib-forked.ci` | Read other keys, or find a prefix in the text | Preserve |
@@ -638,13 +652,13 @@ The state was found by reading each package, and with `gopls references` on the 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No shipped code path emits a best-change entry whose table differs from main today | `routeViewValidateOutputEntry` refuses it; `fibChange` sets none | A live behaviour of the kernel move path would be removed | grep of `TableID:` writers at implementation | unvalidated |
-| A-2 | The `(bgp-rib, best-change)` readers (BMP, flow export, redistribution) do not read the system RIB event | They import `internal/core/bgp/ribevents` | More readers owe the table | reading each subscriber's event handle | unvalidated |
-| A-3 | The dispatcher judges a `limit` value in the daemon in both placements, so the `table-id` kind can read the Loc-RIB table set. (The earlier form of this row, that the `table` key can take a number, is false: `checkRoutingTable` takes a configured name) | The comment of `checkRoutingTable`: a configured name is known "in the daemon, where the dispatcher judges the value" | The route-view protocol has to answer the table list too | `TestTableIDKindForked` | unvalidated |
-| A-4 | The `.ci` files that mention `route-install` send no raw JSON of their own | They name Go fixtures | Those files are senders and join the codemod | reading each matched file | unvalidated |
-| A-5 | A Loc-RIB per table costs nothing measurable while only the main table exists | The per-table store is today's store | The benchmark shows it | `./le perf` on the insert benchmark before and after | unvalidated |
-| A-6 | Linux accepts a route in table `1001` whose gateway is covered only by a device route of table `1001` | `docs/architecture/core-design.md`, "Facts": read in the Linux v7.0 source for IPv4 and IPv6, not run | The resolver's terminal hop sets on-link for such a route | the kernel functional test `fib-vrf-nexthop-table` | unvalidated |
-| A-7 | An SRv6 route that `fib-kernel` lists and sends back in a delete matches the route it wrote, on Linux 7.3 | `docs/architecture/fib/fib-depth-4-srv6.md`, "Facts": read from source, not run | A changed distance leaves the old priority forwarding, with no error. The delete would then name the prefix, the table, Ze's protocol and the priority, and no next hop and no encapsulation | `TestKernelSRv6DistanceChangeRetiresOldPriority` | unvalidated |
+| A-1 | No shipped code path emits a best-change entry whose table differs from main today | `routeViewValidateOutputEntry` refuses it; `fibChange` sets none | A live behaviour of the kernel move path would be removed | grep of `TableID:` writers at implementation | confirmed |
+| A-2 | The `(bgp-rib, best-change)` readers (BMP, flow export, redistribution) do not read the system RIB event | They import `internal/core/bgp/ribevents` | More readers owe the table | reading each subscriber's event handle | confirmed |
+| A-3 | The dispatcher judges a `limit` value in the daemon in both placements, so the `table-id` kind can read the Loc-RIB table set. (The earlier form of this row, that the `table` key can take a number, is false: `checkRoutingTable` takes a configured name) | The comment of `checkRoutingTable`: a configured name is known "in the daemon, where the dispatcher judges the value" | The route-view protocol has to answer the table list too | `test/plugin/show-rib-table-id-forked.ci` | confirmed |
+| A-4 | The `.ci` files that mention `route-install` send no raw JSON of their own | They name Go fixtures | Those files are senders and join the codemod | reading each matched file | confirmed |
+| A-5 | A Loc-RIB per table costs nothing measurable while only the main table exists | The per-table store is today's store | The benchmark shows it | `./le perf` on the insert benchmark before and after | confirmed |
+| A-6 | Linux accepts a route in table `1001` whose gateway is covered only by a device route of table `1001` | `docs/architecture/core-design.md`, "Facts": read in the Linux v7.0 source for IPv4 and IPv6, not run | The resolver's terminal hop sets on-link for such a route | the kernel functional test `fib-vrf-nexthop-table`, for IPv4. IPv6 was not run | confirmed |
+| A-7 | An SRv6 route that `fib-kernel` lists and sends back in a delete matches the route it wrote, on Linux 7.3 | `docs/architecture/fib/fib-depth-4-srv6.md`, "Facts": read from source, not run | A changed distance leaves the old priority forwarding, with no error. The delete would then name the prefix, the table, Ze's protocol and the priority, and no next hop and no encapsulation | `TestKernelSRv6DistanceChangeRetiresOldPriority` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -681,7 +695,7 @@ The state was found by reading each package, and with `gopls references` on the 
 | Kernel route added in table 1001 by another program | → | the importer's table filter | `TestKernelImporterAnnouncesMainTableOnly` |
 | `show rib \| limit table-id 1001` | → | the value kind, the table's candidates, the row and its counter | `test/plugin/fib-vrf-table.ci` |
 | `route-install` entry with `table-id` 1001 on VPP | → | `fib-vpp` table mapping | `test/vpp/vpp-fib-vrf-table.ci` |
-| A published SRv6 entry for one prefix in tables 1001 and 1002 on a real VPP | → | `fib-vpp` steering per table over one shared policy | `./le test deployment vpp`, the managed SRv6 probe |
+| A published SRv6 entry for one prefix in tables 254, 1001 and 1002 on a real VPP | → | `fib-vpp` steering per table over one shared policy | The managed probe of `./le job run label vpp-srv6 command go test -tags integration -count=1 -timeout 30m ./internal/le/test/deployment -run '^TestVPPSRv6ServiceRoute$' -v` |
 
 ## Acceptance Criteria
 
@@ -712,7 +726,7 @@ The state was found by reading each package, and with `gopls references` on the 
 | AC-23 | A route in table `1001` carries a Service SID that only table `1001` covers. A cover of the SID is then added to table `254`, and removed again. The same is done for the SID of an equal-cost member, and with `next-hop-table-id` `1001` on the route | The route is withheld, then published, then withdrawn, with no new message from its producer. The member joins and leaves its group the same way. The answers are the same with the system RIB forked | The route stays selected in `show rib \| limit table-id 1001` throughout, because the SID decides forwarding and not selection, as today |
 | AC-24 | With `fib vpp table-id 7`, a labeled route for `10.4.0.0/16` in table `1001` becomes an SRv6 route, then a labeled route again. Ze restarts, and the route is withdrawn. The same is done after a restart with `fib vpp table-id 8` | Each step works in VPP table 1001, and the last leaves neither a labeled route nor steering there. A kept fallback of another table no longer stops other routes after the restart | The labeled route kept beside the steering, which stays until its own withdrawal or, after a restart, until the stale sweep removes it, as today |
 | AC-25 | Ze steers the main route `10.4.0.0/16` in VPP table 0 and `10.3.0.0/16` in table 1001, then restarts with `fib vpp table-id 7`. The main route is announced again; in a second run it is withdrawn instead | The announcement steers the prefix in table 7 and then removes the steering, and any kept fallback, from table 0. The withdrawal removes them from table 0. In both runs the steering of `10.3.0.0/16` in table 1001 stays through its old policy, which looks up in VPP table 0. When its route is announced again, the same steering moves to a policy that looks up in VPP table 7, with no removal in between, and the old policy goes once nothing uses it. The answers are the same when the main route was left in VPP table 1500 by a Ze older than this phase, whose record names no route table. When a route of table `1500` for the prefix arrives first, it takes that steering over, also when its SID and policy are the same, and the main change then leaves it. When table 0 holds no steering for a prefix and table 7 does, the clean-up of table 0 leaves table 7 as it is | Steering of a prefix that no message names after the restart, in the former main table or through an old policy, which stays until one does, because a partial replay proves nothing |
-| AC-26 | `10.4.0.0/16` and `2001:db8:4::/48`, each with the Service SID `2001:db8:5::1`, are in kernel tables `254` and `1001` at distance 20. In table `1001` the distance of each becomes 200. The same is done for a route with an equal-cost member, and with another program's route for the prefix in table `1001` at a third priority | Table `1001` then holds one Ze route per prefix, at the priority of distance 200, encapsulated toward the SID, with every member. The route at the priority of distance 20 is gone from it, and table `254` still holds its own at that priority | The other program's route, which carries another owner's mark, and the main route, which kept its distance |
+| AC-26 | On a kernel with patch 0014, `10.4.0.0/16` and `2001:db8:4::/48`, each with the Service SID `2001:db8:5::1`, are in kernel tables `254` and `1001` at distance 20. In table `1001` the distance of each becomes 200. The same is done for a route with an equal-cost member, and with another program's route for the prefix in table `1001` at a third priority | Table `1001` then holds one Ze route per prefix, at the priority of distance 200, encapsulated toward the SID, with every member. The route at the priority of distance 20 is gone from it, and table `254` still holds its own at that priority | The other program's route, which carries another owner's mark, and the main route, which kept its distance |
 | AC-27 | `10.0.0.0/8` is in tables `254` and `1001` with `fib kernel`. The kernel refuses the table `1001` route, then a main-table update of the prefix succeeds, then the table `1001` route installs. Another program then deletes it from table `1001` | The `fib-sync-failure` warning names table `1001`, stays after the main-table update, and clears when the table `1001` route installs. `show fib kernel` lists two rows for the prefix, each with its `table-id`. After the deletion Ze puts the route back in table `1001`, and the `(fib, external-change)` event names that table. In a second run the main route is withdrawn while the table `1001` route waits for its retry, and the retry still installs it | The main route, which nothing in table `1001` touches. A warning for a main-table route keeps today's subject, the prefix alone |
 | AC-28 | `10.0.0.0/8` is in tables `254` and `1001` with `fib kernel`, and the kernel refuses to delete, or to restore, the table `1001` route alone: in the sweep after a restart that announces neither route, in the flush at stop, and in the recovery after a device returns | Each report counts one route, and its `first-failure` or `first-prefix` reads `10.0.0.0/8 table 1001`. The flush counts the route still listed in table `1001` as left behind, with `first-residue-table` `1001`. When the main route is the one refused, `first-failure` and `first-prefix` hold the prefix alone, as today, and `first-residue-table` reads `254` | A route of another protocol in table `1001`, which is neither deleted nor counted |
 | AC-29 | The routes of AC-1 are installed with `fib kernel`. The kernel then lists the table `1001` route, in turn, not at all, with another next hop, and beside a route for `10.7.0.0/16` that carries Ze's protocol and that `fib-kernel` does not hold. (Ze puts back a route it sees deleted, AC-27, so the test sets the listing) | Before that, `show system drift \| limit subsystem fib-kernel` is `clean`, and its `checked` counts the routes of both tables. Then it reports `missing` and `mismatch` for `10.0.0.0/8 table 1001`, and `extra` for `10.7.0.0/16 table 1001`, and nothing about the main route. The doctor check raises `doctor-dataplane-drift` in these three cases and not in the first | Routes of other protocols in any table, and Ze's private label contexts, which the listing leaves out as today |
@@ -723,11 +737,11 @@ The state was found by reading each package, and with `gopls references` on the 
 | AC-34 | `10.7.0.0/16` is in the main table at metrics 100 and 200, with two gateways, before Ze starts. The route at metric 100 is removed, then the one at 200 | At start the importer announces the route at metric 100. The first removal announces the gateway and metric of the other, with no withdrawal. The second removal withdraws the prefix | The route at metric 200 until its own removal, because the kernel forwards by it |
 | AC-35 | A link that carries the only route of an announced IPv4 prefix goes down, and Linux drops the route with no route event | The importer reads the table again and withdraws the prefix once two reads in a row missed the route | Routes through other links, which the reads still find |
 | AC-36 | The importer cannot open its watch of the main table, and later can. In a second run a read of the IPv6 routes fails, and a later read succeeds. In a third run the importer does not run | `ze show doctor` reports `doctor-kernel-routewatch-down` as an error in the first run and `doctor-kernel-routes-unreadable` as a warning in the second, each with the cause and a fix. Each finding goes once the importer has read what it was in doubt about. In the third run the check answers an error, never a healthy result | The announced routes, which stay while the importer cannot tell whether they are gone |
-| AC-37 | Linux drops route events for the importer twice within ten minutes | One error event `doctor-kernel-route-events-lost` is raised, `ze show errors` lists it, and the importer reads both families again after each loss. `ze show doctor` has no finding for it | The announced routes, until the reads show that one is gone |
+| AC-37 | Linux drops route events for the importer twice within ten minutes | One error event `doctor-kernel-route-events-lost` is raised, `ze show errors` lists it, and the importer reads both families again after each loss. The check `kernel-route-import` has no finding for it, and `ze show doctor` lists the event once, as history, under the check `recent-events` | The announced routes, until the reads show that one is gone |
 | AC-38 | Ze steers the main route `10.4.0.0/16` in VPP table 0, then restarts with `fib vpp table-id 7` while VPP keeps running, and no message names the prefix after the restart. The prefix is then announced | Once the replay window is over, and not before, `ze show doctor` warns under `doctor-fib-vpp-srv6-former-table`. The finding names the prefix and table 0. Its fix is the `vppctl` command that removes the steering, then a restart of Ze, because Ze forgets its record of the steering only at a restart, and the finding stays until then. The announcement moves the steering to table 7 and the finding goes | The steering in table 0 until the announcement, as AC-25 permits |
 | AC-39 | A LAN unit with `ipv6 delegated-prefix` has a prefix, and advertises itself as a default router because the main table holds an IPv6 default route through its WAN. The last such route is then removed, in turn: with a route event; with the event lost by the kernel; with its link, where the kernel is set to send a link change and no route event; and while Ze reads the table. In a second run the only default route through the WAN is limited to a source prefix. In a third run Ze cannot open the main table, and later can | In each case of the first run Ze reads the main table again, and no longer counts the route once a read does not find it. An advertisement with Router Lifetime 0 then leaves ahead of the periodic one, at least 3 seconds after the last one. In the second run the Router Lifetime is 0 from the first advertisement. In the third run `ze show doctor` warns under `doctor-iface-ra-default-routes`, with the cause, and Ze tries again by itself. Until a read succeeds, the Router Lifetime follows the routes last read, or is 0 when none was ever read. The warning goes once a read succeeds | The prefix and the Route Information option of the unit, while the delegation holds. The configured Router Lifetime, on a unit with no `delegated-prefix`, and while another default route through the WAN remains, with one exception. While other IPv6 routes keep being removed, a read can miss a route that is still there. Until a read is complete, a WAN that lost one of its two default routes can then count as having none, with Router Lifetime 0, and a default route lost with no event stays counted ("Known Limitations") |
 
-AC-1 to AC-30 are the criteria Thomas approved on 2026-12-22. AC-31 to AC-39 were written after that approval, from behavior that has landed. He has not approved them yet.
+AC-1 to AC-30 are the criteria of the first form of the design. AC-31 to AC-39 were written later, from behavior that had landed. Thomas approved the design that holds all of them on 2026-12-22, recorded in `9582dba34e`.
 
 ## End-to-End User Stories
 
@@ -739,97 +753,105 @@ AC-1 to AC-30 are the criteria Thomas approved on 2026-12-22. AC-31 to AC-39 wer
 | 4 | An operator keeps a private kernel table beside Ze | kernel, routewatch, importer | `test/plugin/kernel-import-main-only.ci` |
 | 5 | An operator on VPP with `fib vpp table-id 7` | system RIB, `fib-vpp`, VPP table 7 | `test/vpp/vpp-fib-vrf-table.ci` |
 | 6 | An operator sees in `show rib` that another table holds routes, asks Tab which, and lists it | dispatcher, value kind, system RIB, the table's Loc-RIB | `test/plugin/fib-vrf-table.ci` |
-| 7 | A home router loses its provider, and the hosts of its LAN stop using it as their default router | kernel main table, `MainTable`, the router advertisement sender, the LAN | The interop scenario `pppoe-dhcpv6-pd-ze-client`, which has not run with this code (AC-39) |
+| 7 | A home router loses its provider, and the hosts of its LAN stop using it as their default router | kernel main table, `MainTable`, the router advertisement sender, the LAN | The interop scenario `pppoe-dhcpv6-pd-ze-client` (AC-39) |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
+
+"Passed" says that the package holding the test passed in the closing round of 2026-12-24, on the Mac, and natively on Linux 7.4 for the kernel packages. The tests that need root on Linux also passed there on 2026-12-22, on Linux 7.3 ("Progress").
+
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestTableSetIsolatesOnePrefix` | Two tables hold one prefix; removing one leaves the other's best unchanged (AC-1) | |
-| `TestTableSetStampsChangeTable` | Every change names the table of the store that produced it | |
-| `TestTableSetSubscriberSeesLaterTable` | A set-level subscriber receives the first change of a table created after it subscribed (R-3) | |
-| `TestTableSetRefusesInvalidTable` | The set hands out no store for `0` or a table outside the valid set | |
-| `TestLocRIBInsertNoChainZeroAlloc` (extended) | Zero allocations per insert in the main table and in table `1001` (AC-12) | |
-| `TestSinkStampsItsTable` | Every entry a sink ships names the sink's table; the default sink names `254` | |
-| `TestRouteInstallAppliesToNamedTable` | An entry lands in the Loc-RIB of its table and in no other | |
-| `TestRouteInstallRefusesMissingTable` | A batch with one table-less entry is refused whole and applies nothing (AC-6) | |
-| `TestRouteInstallRefusesInvalidTable` | Each boundary value of AC-7 | |
-| `TestRouteRemoveOnlyInNamedTable` | A remove in table `1001` leaves the main path stored | |
-| `TestDisconnectWithdrawsPerTable` | AC-5 at the dispatch level | |
-| `TestRouteMetricsRefusesOtherTable` | AC-16 | |
-| `TestEveryInTreeRouteSenderNamesATable` | No Go literal of a route entry in the tree omits the table (R-1), from phase 6. From phase 8 the same holds for an entry of the forwarding event, so that no test passes because its route was skipped. It also reads the string literals of the packages that decode these records: an entry written there as JSON text holds `table-id`. It cannot see text put together at run time, and the census found none. The tests of the refusal itself, and an entry malformed on purpose, are named exceptions | |
-| `TestSysRIBResolvesInRouteTable` | AC-3 at the system RIB: the entry's device is the route table's cover | |
-| `TestSysRIBResolvesInNextHopTable` | AC-4 at the system RIB | |
-| `TestSysRIBCascadePerTable` | A cover change in table `254` re-evaluates the table `1001` route that resolved through it, and no route that did not (R-4) | |
-| `TestSysRIBPublicationOrderPerTable` | A cover in another table adds no ordering constraint and a cover in the same table does | |
-| `TestSysRIBEveryEntryNamesItsTable` | Adds, updates, withdrawals, replay and the cleanup withdraw all carry the table (AC-13) | |
-| `TestRouteViewCarriesTable` | Entry, candidate selector and publish codecs round-trip the table, JSON and native | |
-| `TestRouteViewProjectionPerTable` | The forked projection answers a longest match in the table asked | |
-| `TestRouteViewOutputRefusesInvalidTable` | The daemon refuses a published table outside the valid set, zero included once the last phase lands | |
-| `TestShowRIBAnswersOneTable` | Bare `show rib` lists main rows only; `\| limit table-id 1001` lists that table's, with the row keys of AC-18 | |
-| `TestTableIDKind` | The kind accepts `254`, a table the Loc-RIB set holds and a configured operator table, refuses any other number, and enumerates exactly what it accepts (AC-18) | |
-| `TestTableIDKindForked` | The same with the system RIB forked (A-3). No Go test has this name: `test/plugin/show-rib-table-id-forked.ci` asks the question of a daemon | |
-| `TestShowRIBCountsOtherTables` | `other-tables-total` counts the tables other than the one listed that hold a route, under every other key, in both placements (AC-19) | |
-| `TestStaticRowsAnswerTableID` | `show rib static \| limit table-id` keeps the rows of that table, `254` the main rows | |
-| `TestProtocolRowsAnswerTableID` | `\| limit table-id 254` keeps every row of `show rib` for BGP, received routes, BMP, OSPF, IS-IS and connected that `\| limit table default` keeps, and another table's number keeps none | |
-| `TestReselectReachesEveryTable` | A new distance, and a new import policy, re-judge the stored paths of tables `254` and `1001` (AC-20) | |
-| `TestLDPBindingDecoratesMainTableOnly` | AC-21, on the live path and when a binding changes | |
-| `TestInstanceTableRangeMatchesVRFTables` | The range in the Phase 1 `network-instance` YANG equals `iprule.VRFTables` | |
-| `TestKernelPerTableRouteIdentity` | Two tables, one prefix, one withdrawn: the other stays owned and installed (AC-2) | |
-| `TestKernelSecondTableIsNotAMove` | An add for a prefix in a second table deletes nothing in the first | |
-| `TestKernelSweepPerTableAndPrefix` | AC-10 on the kernel writer | |
-| `TestVPPPerTableRouteIdentity` | AC-9 for IP and labeled routes, and their rows in `show fib vpp` | |
-| `TestVPPMainMapsToConfiguredTable` | `254` reaches the configured VPP table, `0` by default and `7` when set | |
-| `TestVPPPathTableFromNextHopTable` | A path with a gateway and no device carries the mapped next-hop table when the entry names one and the route's own mapped table otherwise; a path with a device, and a discard path, carry no table. IP, equal-cost and labeled paths (AC-9) | |
-| `TestVPPLabelSwapPathNamesMainTable` | A swap and a pop toward a gateway carry the configured main table (AC-9); red before the fix, which leaves VPP table 0 | |
-| `TestVPPSweepPerTableAndPrefix` | AC-10 on the VPP writer | |
-| `TestVPPSRv6SteeringPerTable` | AC-22: one prefix steered in three tables through one policy, one withdrawn; `254` steers in the configured table, red before phase 4 because it steered in 254 | |
-| `TestVPPSRv6RefusesMissingTable` | AC-22: no steering request for a table VPP does not hold, and the doctor finding | |
-| `TestVPPSRv6WithdrawalWithoutTableIsSkipped` | AC-17 for a prefix with steering: nothing is removed, even when one table alone owns the prefix | |
-| `TestVPPSRv6LabeledFallbackPerTable` | AC-24, both transitions, the restore, and the restore after a changed `table-id` | |
-| `TestVPPSRv6FormerMainTableIsCleaned` | AC-25, by an announcement and by a withdrawal, with the former table 0 and 1500, with a record that names no route table, with an instance route that takes the steering over under the same SID and policy (R-13), and with no steering in table 0 while table 7 holds one (R-12). The instance steering keeps its old policy until its route is announced again, then moves to one of the new main table | |
-| `TestSysRIBServiceSIDResolvesInMainTable` | AC-23, for the route's own SID and a member's, in both placements | |
-| `TestKernelSRv6RoutePerTable` | An SRv6 route in tables `254` and `1001` is two kernel routes with the same encapsulation (AC-2) | |
-| `TestKernelSRv6DistanceChangeRetiresOldPriority` | AC-26 on a real kernel in a namespace of its own, beside the other tests of `srv6_integration_linux_test.go`, through the writer's event handler: IPv4 and IPv6, one next hop and two. It reads the kernel's routes of both tables. Red before the change: the table `1001` route is taken for a move and the main route goes | |
-| `TestKernelReportsNameTheTable` | AC-27: the warning's subject, its clearing, the rows and the declared columns of `show fib kernel`, and the event; red before the change | |
-| `TestKernelRetryPerTable` | AC-27: a change that waits for its retry in table `1001` survives a success and a withdrawal in main; red before the change | |
-| `TestKernelFirstFailureNamesTheTable` | AC-28: the sweep, the flush with its count of leftovers, and the recovery | |
-| `TestKernelDriftPerTable` | AC-29: clean, missing, mismatch and extra in table `1001`, and the doctor check; red before the change, which skips that table | |
-| `TestMPLSForwardingRowsNameTheTable` | AC-30, one test for the kernel reader and one for the VPP reader | |
-| `TestShowRIBNexthopNamesEveryTable` | AC-30, in both placements: one next hop looked up in two tables is two rows, a dependent of another table is listed with its number, and the declared columns and address fields follow the row | |
-| `TestRunEmitRefusesAMissingTable` | `fakefib` refuses an `add` and a `withdraw` with no `tableid`, and each emits the table its line names | |
-| `TestRouteViewOutputEntrySizeCountsTables` | The size computed for an entry with both table keys is not below its encoded size | |
-| `TestKernelLeftoverCountPerTable` | A second priority the kernel refused to delete, and two stale priorities, are each deleted in their own table by a withdrawal, the sweep and the stop flush | |
-| `TestTableNullTellsNoNameFromNoTable` | The row half of AC-18: a table with no name has `table-id`, a BMP row has none | |
-| `TestVPPRefusesInstanceRangeAsMainTable` | `fib vpp table-id` inside `1000..1999` is refused at verify with its fix | |
-| `TestDummyHoldsOneRoutePerTable` | AC-15 | |
-| `TestP4RefusesOtherTable` | `fib-p4` refuses a route outside main and says so | |
-| `TestKernelImporterAnnouncesMainTableOnly` | AC-11; red before the fix | |
-| `TestFIBWritersRefuseTablelessEntry` | AC-17 for each writer | |
-| `TestKernelPluginStopWithdrawsBeforeItReturns` | AC-31, the withdrawal, for an IPv4 route, through the plugin's entry point on both transports | |
-| `TestKernelStopDuringAnnouncementEndsWithdrawn`, `TestKernelStoppedImporterAnnouncesNothing` | AC-31: an announcement under way at the stop is withdrawn, and a later event announces nothing | |
-| `TestKernelImporterAnnouncesWhatTheTableHolds` | A new importer announces the routes the table already holds, by the preferred one of each prefix (AC-31 after the second start, AC-34 at start) | |
-| `TestKernelImporterReplaysCurrentRoutes`, `TestKernelReplayOmitsRemovedRoute`, `TestKernelReplayCarriesChangedNextHop`, `TestKernelReplayIgnoresZeroToken` | AC-32, one part each | |
-| `TestDeliverSkipsARouteLimitedToASource` in `internal/core/routewatch` | AC-33 at the message level: an IPv6 route with a source prefix is not delivered to the importer when it is added, replaced, removed or listed, and the same messages with no source are | |
-| `TestKernelImporterFollowsThePreferredRoute` | AC-34, both removals | |
-| `TestKernelImporterWithdrawsWhenTheOnlyLinkGoesDown` | AC-35, with a fake kernel that drops the route in silence | |
-| `TestIntegration_KernelImporterFollowsALinkGoingDown` | On a real kernel: two routes present at start, the link of the first goes down, the second takes over, and its removal withdraws the prefix (AC-34, AC-35) | |
-| `TestKernelDoctorReportsATableItCannotFollow`, `TestKernelDoctorReportsTheFamilyItCannotRead`, `TestKernelDoctorRefusesWhenTheImporterDoesNotRun` | AC-36, one run each | |
-| `TestKernelPluginAnswersItsDoctorCheck` | AC-36: the plugin's entry point answers the daemon's check, on both transports | |
-| `TestKernelReportsLostEventsOncePerInterval`, `TestKernelPluginReportsLostEventsToTheDaemon` | AC-37: one report for the losses of ten minutes, no finding, and the report reaches the daemon | |
-| `TestKernelImporterDoesNotCountTheReadAfterALoss` | AC-37: both families are read in full after a loss | |
-| `TestVPPSRv6FormerTableWarningWaitsForTheReplay` | AC-38: no warning before the replay window is over, then the warning | |
-| `TestVPPSRv6SteeringLeftInFormerTableIsReported` | AC-38: the text and the fix of the warning, and its end after an announcement, or after both steps of the fix: the steering removed from VPP, then a new start of the writer | |
-| `TestWANDefaultsReadAgain` in `internal/plugins/iface/ra` | AC-39: a default route removed with an event, with lost events, and with its link and no route event is no longer counted, and one that has a second route through the WAN still is | |
-| `TestWANDefaultRemovedDuringARead` | AC-39: a route removed while Ze reads the table is never counted | |
-| `TestRFC7084G5ImmediateZeroLifetime`, `TestRFC7084RouterLifetimeMatrix` | AC-39: the loss makes the next advertisement urgent, with Router Lifetime 0 and the prefix kept; a unit with no WAN keeps its configured value | |
-| `TestIntegration_WatchDefaultRoutesFollowsTheKernel` | AC-39 on a real kernel: a default route present at the start is counted, and is not after its removal. It looks at what Ze counts and at no advertisement | |
-| `TestDeliverSkipsARouteLimitedToASource` in `internal/core/routewatch` | AC-39, the second run, at the message level: the sender is never given the route. It looks at no advertisement | |
-| `TestWANDefaultsSurviveATableThatCannotBeOpened` | AC-39, the third run: the warning with its cause, the new attempts, and the end of the warning after a read | |
-| `TestWANDefaultsWhenReadsMayMiss` | The limit of AC-39: while reads can miss a route, a default route lost with no event stays counted, and one that an event named does not | |
+| `TestTableSetIsolatesOnePrefix` | Two tables hold one prefix; removing one leaves the other's best unchanged (AC-1) | Passed |
+| `TestTableSetStampsChangeTable` | Every change names the table of the store that produced it | Passed |
+| `TestTableSetSubscriberSeesLaterTable` | A set-level subscriber receives the first change of a table created after it subscribed (R-3) | Passed |
+| `TestTableSetRefusesInvalidTable` | The set hands out no store for `0` or a table outside the valid set | Passed |
+| `TestLocRIBInsertNoChainZeroAlloc` (extended) | Zero allocations per insert in the main table and in table `1001` (AC-12) | Passed |
+| `TestSinkStampsItsTable` | Every entry a sink ships names the sink's table; the default sink names `254` | Passed |
+| `TestRouteInstallAppliesToNamedTable` | An entry lands in the Loc-RIB of its table and in no other | Passed |
+| `TestRouteInstallRefusesMissingTable` | A batch with one table-less entry is refused whole and applies nothing (AC-6) | Passed |
+| `TestRouteInstallRefusesInvalidTable` | Each boundary value of AC-7 | Passed |
+| `TestRouteRemoveOnlyInNamedTable` | A remove in table `1001` leaves the main path stored | Passed |
+| `TestDisconnectWithdrawsPerTable` | AC-5 at the dispatch level | Passed |
+| `TestRouteMetricsRefusesOtherTable` | AC-16 | Passed |
+| `TestEveryInTreeRouteSenderNamesATable` | No Go literal of a route entry in the tree omits the table (R-1), from phase 6. `TestEveryInTreeForwardingEntryNamesATable` holds the same for forwarding entries outside `_test.go` files. Neither sees an entry written as raw JSON. | Passed |
+| `TestSysRIBResolvesInRouteTable` | AC-3 at the system RIB: the entry's device is the route table's cover | Passed |
+| `TestSysRIBResolvesInNextHopTable` | AC-4 at the system RIB | Passed |
+| `TestSysRIBCascadePerTable` | A cover change in table `254` publishes the table `1001` route that resolved through it over the new device. The table `1002` route resolves the same address in its own table (R-4). The test asks the resolvers which routes a change of each cover reaches: the cover in `254` reaches the table `1001` route alone, and the cover in `1002` the table `1002` route alone. It also checks that the `1002` route was not published again by the time the `1001` route was | Passed |
+| `TestSysRIBPublicationOrderPerTable` | A cover in another table adds no ordering constraint and a cover in the same table does | Passed |
+| `TestSysRIBEveryEntryNamesItsTable` | Adds, updates, withdrawals, replay and the cleanup withdraw all carry the table (AC-13) | Passed |
+| `TestRouteViewCarriesTable` | Entry, candidate selector and publish codecs round-trip the table, JSON and native | Passed |
+| `TestRouteViewProjectionPerTable` | The forked projection answers a longest match in the table asked | Passed |
+| `TestRouteViewOutputRefusesInvalidTable` | The daemon refuses a published table outside the valid set, zero included once the last phase lands | Passed |
+| `TestShowRIBAnswersOneTable` | Bare `show rib` lists main rows only; `\| limit table-id 1001` lists that table's, with the row keys of AC-18 | Passed |
+| `TestTableIDKind` | The kind accepts `254`, a table the Loc-RIB set holds and a configured operator table, refuses any other number, and enumerates exactly what it accepts (AC-18) | Passed |
+| `TestTableIDKindForked` | The same with the system RIB forked (A-3). No Go test has this name: `test/plugin/show-rib-table-id-forked.ci` asks the question of a daemon | Not written; the `.ci` file passed |
+| `TestShowRIBCountsOtherTables` | `other-tables-total` counts the tables other than the one listed that hold a route, under every other key, in both placements (AC-19) | Passed |
+| `TestStaticRowsAnswerTableID` | `show rib static \| limit table-id` keeps the rows of that table, `254` the main rows | Passed |
+| `TestProtocolRowsAnswerTableID` | `\| limit table-id 254` keeps every row of `show rib` for BGP, received routes, BMP, OSPF, IS-IS and connected that `\| limit table default` keeps, and another table's number keeps none | Passed |
+| `TestReselectReachesEveryTable` | A new distance, and a new import policy, re-judge the stored paths of tables `254` and `1001` (AC-20) | Passed |
+| `TestLDPBindingDecoratesMainTableOnly` | AC-21, on the live path and when a binding changes | Passed |
+| `TestInstanceTableRangeMatchesVRFTables` | The range in the Phase 1 `network-instance` YANG equals `iprule.VRFTables` | Passed |
+| `TestKernelPerTableRouteIdentity` | Two tables, one prefix, one withdrawn: the other stays owned and installed (AC-2) | Passed |
+| `TestKernelSecondTableIsNotAMove` | An add for a prefix in a second table deletes nothing in the first | Passed |
+| `TestKernelSweepPerTableAndPrefix` | AC-10 on the kernel writer | Passed |
+| `TestVPPPerTableRouteIdentity` | AC-9 for IP and labeled routes, and their rows in `show fib vpp` | Passed |
+| `TestVPPMainMapsToConfiguredTable` | `254` reaches the configured VPP table, `0` by default and `7` when set | Passed |
+| `TestVPPPathTableFromNextHopTable` | A path with a gateway and no device carries the mapped next-hop table when the entry names one and the route's own mapped table otherwise; a path with a device, and a discard path, carry no table. IP, equal-cost and labeled paths (AC-9) | Passed |
+| `TestVPPLabelSwapPathNamesMainTable` | A swap and a pop toward a gateway carry the configured main table (AC-9); red before the fix, which leaves VPP table 0 | Passed |
+| `TestVPPSweepPerTableAndPrefix` | AC-10 on the VPP writer | Passed |
+| `TestVPPSRv6SteeringPerTable` | AC-22: one prefix steered in three tables through one policy, one withdrawn; `254` steers in the configured table, red before phase 4 because it steered in 254 | Passed |
+| `TestVPPSRv6RefusesMissingTable` | AC-22: no steering request for a table VPP does not hold, and the doctor finding | Passed |
+| `TestVPPSRv6WithdrawalWithoutTableIsSkipped` | AC-17 for a prefix with steering: nothing is removed, even when one table alone owns the prefix | Passed |
+| `TestVPPSRv6LabeledFallbackPerTable` | AC-24, both transitions, the restore, and the restore after a changed `table-id` | Passed |
+| `TestVPPSRv6FormerMainTableIsCleaned` | AC-25, by an announcement and by a withdrawal, with the former table 0 and 1500, with a record that names no route table, with an instance route that takes the steering over under the same SID and policy (R-13), and with no steering in table 0 while table 7 holds one (R-12). The instance steering keeps its old policy until its route is announced again, then moves to one of the new main table | Passed |
+| `TestSysRIBServiceSIDResolvesInMainTable` | AC-23, for the route's own SID and a member's, in both placements | Passed |
+| `TestKernelSRv6RoutePerTable` | An SRv6 route in tables `254` and `1001` is two kernel routes with the same encapsulation (AC-2) | Passed |
+| `TestKernelSRv6DistanceChangeRetiresOldPriority` | AC-26 on a real kernel in a namespace of its own, beside the other tests of `srv6_integration_linux_test.go`, through the writer's event handler: IPv4 and IPv6, one next hop and two. It reads the kernel's routes of both tables, and replaces the probe for patch 0014 with the answer "present". Red before the change: the table `1001` route is taken for a move and the main route goes | Passed |
+| `TestKernelReportsNameTheTable` | AC-27: the warning's subject, its clearing, the rows and the declared columns of `show fib kernel`, and the event; red before the change | Passed |
+| `TestKernelRetryPerTable` | AC-27: a change that waits for its retry in table `1001` survives a success and a withdrawal in main; red before the change | Passed |
+| `TestKernelFirstFailureNamesTheTable` | AC-28: the sweep, the flush with its count of leftovers, and the recovery | Passed |
+| `TestKernelDriftPerTable` | AC-29: clean, missing, mismatch and extra in table `1001`, and the doctor check; red before the change, which skips that table | Passed |
+| `TestMPLSForwardingRowsNameTheTable` | AC-30, one test for the kernel reader and one for the VPP reader | Passed |
+| `TestShowRIBNexthopNamesEveryTable` | AC-30, in both placements: one next hop looked up in two tables is two rows, a dependent of another table is listed with its number, and the declared columns and address fields follow the row | Passed |
+| `TestRunEmitRefusesAMissingTable` | `fakefib` refuses an `add` and a `withdraw` with no `tableid`, and each emits the table its line names | Passed |
+| `TestRouteViewOutputEntrySizeCountsTables` | The size computed for an entry with both table keys is not below its encoded size | Passed |
+| `TestKernelLeftoverCountPerTable` | A second priority the kernel refused to delete, and two stale priorities, are each deleted in their own table by a withdrawal, the sweep and the stop flush | Passed |
+| `TestTableNullTellsNoNameFromNoTable` | The row half of AC-18: a table with no name has `table-id`, a BMP row has none | Passed |
+| `TestVPPRefusesInstanceRangeAsMainTable` | `fib vpp table-id` inside `1000..1999` is refused at verify with its fix | Passed |
+| `TestDummyHoldsOneRoutePerTable` | AC-15 | Passed |
+| `TestP4RefusesOtherTable` | `fib-p4` refuses a route outside main and says so | Passed |
+| `TestKernelImporterAnnouncesMainTableOnly` | AC-11; red before the fix | Passed |
+| `TestFIBWritersRefuseTablelessEntry` | AC-17 for each writer | Passed |
+| `TestKernelPluginStopWithdrawsBeforeItReturns` | AC-31, the withdrawal, for an IPv4 route, through the plugin's entry point on both transports | Passed |
+| `TestKernelStopDuringAnnouncementEndsWithdrawn`, `TestKernelStoppedImporterAnnouncesNothing` | AC-31: an announcement under way at the stop is withdrawn, and a later event announces nothing | Passed |
+| `TestKernelImporterAnnouncesWhatTheTableHolds` | A new importer announces the routes the table already holds, by the preferred one of each prefix (AC-31 after the second start, AC-34 at start) | Passed |
+| `TestKernelImporterReplaysCurrentRoutes`, `TestKernelReplayOmitsRemovedRoute`, `TestKernelReplayCarriesChangedNextHop`, `TestKernelReplayIgnoresZeroToken` | AC-32, one part each | Passed |
+| `TestDeliverSkipsARouteLimitedToASource` in `internal/core/routewatch` | AC-33 at the message level: an IPv6 route with a source prefix is not delivered to the importer when it is added, replaced, removed or listed, and the same messages with no source are | Passed |
+| `TestKernelImporterFollowsThePreferredRoute` | AC-34, both removals | Passed |
+| `TestKernelImporterWithdrawsWhenTheOnlyLinkGoesDown` | AC-35, with a fake kernel that drops the route in silence | Passed |
+| `TestIntegration_KernelImporterFollowsALinkGoingDown` | On a real kernel: two routes present at start, the link of the first goes down, the second takes over, and its removal withdraws the prefix (AC-34, AC-35) | Passed |
+| `TestKernelDoctorReportsATableItCannotFollow`, `TestKernelDoctorReportsTheFamilyItCannotRead`, `TestKernelDoctorRefusesWhenTheImporterDoesNotRun` | AC-36, one run each | Passed |
+| `TestKernelPluginAnswersItsDoctorCheck` | AC-36: the plugin's entry point answers the daemon's check, on both transports | Passed |
+| `TestKernelReportsLostEventsOncePerInterval`, `TestKernelPluginReportsLostEventsToTheDaemon` | AC-37: one report for the losses of ten minutes, no finding, and the report reaches the daemon | Passed |
+| `TestKernelImporterDoesNotCountTheReadAfterALoss` | AC-37: both families are read in full after a loss | Passed |
+| `TestVPPSRv6FormerTableWarningWaitsForTheReplay` | AC-38: no warning before the replay window is over, then the warning | Passed |
+| `TestVPPSRv6SteeringLeftInFormerTableIsReported` | AC-38: the text and the fix of the warning, and its end after an announcement, or after both steps of the fix: the steering removed from VPP, then a new start of the writer | Passed |
+| `TestWANDefaultsReadAgain` in `internal/plugins/iface/ra` | AC-39: a default route removed with an event, with lost events, and with its link and no route event is no longer counted, and one that has a second route through the WAN still is | Passed |
+| `TestWANDefaultRemovedDuringARead` | AC-39: a route removed while Ze reads the table is never counted | Passed |
+| `TestRFC7084G5ImmediateZeroLifetime`, `TestRFC7084RouterLifetimeMatrix` | AC-39: the loss makes the next advertisement urgent, with Router Lifetime 0 and the prefix kept; a unit with no WAN keeps its configured value | Passed |
+| `TestIntegration_WatchDefaultRoutesFollowsTheKernel` | AC-39 on a real kernel: a default route present at the start is counted, and is not after its removal. It looks at what Ze counts and at no advertisement | Passed |
+| `TestDeliverSkipsARouteLimitedToASource` in `internal/core/routewatch` | AC-39, the second run, at the message level: the sender is never given the route. It looks at no advertisement | Passed |
+| `TestWANDefaultsSurviveATableThatCannotBeOpened` | AC-39, the third run: the warning with its cause, the new attempts, and the end of the warning after a read | Passed |
+| `TestWANDefaultsWhenReadsMayMiss` | The limit of AC-39: while reads can miss a route, a default route lost with no event stays counted, and one that an event named does not | Passed |
 
-No Go test goes from a lost default route, or from one limited to a source prefix, to the advertisement on the wire. The tests above prove each half of AC-39 alone: what Ze counts, and what it advertises for a given count. For a lost route the interop scenario below joins the two, and it has not run with this code. For a route limited to a source prefix nothing joins them.
+The tests above prove each half of AC-39 alone: what Ze counts, and what it advertises for a given count. Three tests of `internal/plugins/iface/ra` go from the kernel's route to the advertisement on the wire:
+
+- `TestIntegration_LostWANDefaultRouteReachesTheHosts` (a route lost with an event) and `TestIntegration_WANDefaultRouteLostWithItsLinkReachesTheHosts` (a route lost with its link, with no event) were added after the Linux run of `27f18b197c`. Both passed on Linux 7.4 at `ab22bb3971`, 2026-12-24.
+- `TestIntegration_WANDefaultRouteLimitedToASourceDoesNotCount` has no run. It skips on Ze's kernel, which is built without `CONFIG_IPV6_SUBTREES`.
+
+`TestIntegration_KernelImporterLeavesOutARouteLimitedToASource` in `internal/plugins/kernel` asks AC-33 of a real kernel. It skips for the same reason and has no run. For a route lost with its PPPoE session the interop scenario below also reaches the advertisement, and it passed on 2026-12-24.
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -843,31 +865,34 @@ No Go test goes from a lost default route, or from one limited to a source prefi
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `fib-vrf-table` | `test/plugin/fib-vrf-table.ci` | AC-1, AC-2, AC-18 without its completion, and AC-19 against a real kernel, modelled on `forked-route-install-kernel.ci` | |
-| `fib-vrf-table-forked` | `test/plugin/fib-vrf-table-forked.ci` | The same with the system RIB forked (AC-8) | |
-| `forked-route-disconnect-tables` | `test/plugin/forked-route-disconnect-tables.ci` | AC-5: a plugin with routes in tables `254` and `1001` disconnects, and a second plugin's route in table `1001` stays | |
-| `forked-route-disconnect-tables-forked-rib` | `test/plugin/forked-route-disconnect-tables-forked-rib.ci` | The same with the system RIB forked (AC-8) | |
-| `show-rib-table-id-completion` | `test/plugin/show-rib-table-id-completion.ci` | The completion of AC-18: Tab after `show rib \| limit table-id` offers the daemon's tables | |
-| `show-rib-table-id-forked` | `test/plugin/show-rib-table-id-forked.ci` | AC-18 in part, and A-3: with the system RIB forked, the daemon judges the number against its own tables | |
-| `fib-vrf-nexthop-table` | `test/plugin/fib-vrf-nexthop-table.ci` | AC-3 and AC-4: the device of the kernel route proves the table the next hop was resolved in | |
-| `fib-vrf-nexthop-table-forked` | `test/plugin/fib-vrf-nexthop-table-forked.ci` | The same, forked (AC-8) | |
-| `forked-route-install-no-table` | `test/plugin/forked-route-install-no-table.ci` | AC-6 and AC-7: the refusal text and that nothing was installed | |
-| `fib-vrf-table-sweep` | `test/plugin/fib-vrf-table-sweep.ci` | AC-10 on the kernel across a restart | |
-| `kernel-import-main-only` | `test/plugin/kernel-import-main-only.ci` | AC-11 with a real kernel table | |
-| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9 against the VPP stub, modelled on `vpp-fib-route.ci` | |
-| `fib-dummy-vrf-table` | `test/plugin/fib-dummy-vrf-table.ci` | AC-15 | |
-| `fib-srv6-kernel` (stronger) | `test/plugin/fib-srv6-kernel.ci` | Changed in `78f9aa0ff6`, with no recorded run since. Before that it asked only that the log names `fib-kernel`, so it passed when every route was skipped. It now reads the kernel after each step, as `fib-mpls-kernel.ci` does: one Ze route encapsulated toward the SID, no route after the withdrawal, then the plain route with no encapsulation. Its setup puts the networks of both gateways on a dummy link, because the kernel refuses a gateway it cannot reach | |
-| `fib-blackhole`, `fib-mpls-kernel` | `test/plugin/` | The same kernel assertions, with `254` on each emitted line. A skipped route turns them red | |
-| `fib-table` | `test/plugin/fib-table.ci` | The same assertion, with table `1001` in place of `100`. It asks that `fib-kernel` counts an install or a refused one, and a skipped route is neither. Table `100` would still pass, because `fakefib` publishes past the daemon's check of the number, but no route of this design can be there | |
-| real VPP | `./le test deployment vpp` scenario `fib-vrf-table` | AC-9 and the next-hop table on a real VPP, which runs what the Facts row of `fib-vpp-route-ownership.md` only read | |
-| real VPP, SRv6 | `./le test deployment vpp`, the managed SRv6 probe `docs/architecture/testing/interop.md` describes | AC-22 on a real VPP: steering in tables 1001 and 1002, one policy, captured packets, independent withdrawal | |
+| `fib-vrf-table` | `test/plugin/fib-vrf-table.ci` | AC-1, AC-2, AC-18 without its completion, and AC-19 against a real kernel, modelled on `forked-route-install-kernel.ci` | Passed |
+| `fib-vrf-table-forked` | `test/plugin/fib-vrf-table-forked.ci` | The same with the system RIB forked (AC-8) | Passed |
+| `forked-route-disconnect-tables` | `test/plugin/forked-route-disconnect-tables.ci` | AC-5: a plugin with routes in tables `254` and `1001` disconnects, and a second plugin's route in table `1001` stays | Passed |
+| `forked-route-disconnect-tables-forked-rib` | `test/plugin/forked-route-disconnect-tables-forked-rib.ci` | The same with the system RIB forked (AC-8) | Passed |
+| `show-rib-table-id-completion` | `test/plugin/show-rib-table-id-completion.ci` | The completion of AC-18: Tab after `show rib \| limit table-id` offers the daemon's tables | Passed |
+| `show-rib-table-id-forked` | `test/plugin/show-rib-table-id-forked.ci` | AC-18 in part, and A-3: with the system RIB forked, the daemon judges the number against its own tables | Passed |
+| `fib-vrf-nexthop-table` | `test/plugin/fib-vrf-nexthop-table.ci` | AC-3 and AC-4: the device of the kernel route proves the table the next hop was resolved in | Passed |
+| `fib-vrf-nexthop-table-forked` | `test/plugin/fib-vrf-nexthop-table-forked.ci` | The same, forked (AC-8) | Passed |
+| `forked-route-install-no-table` | `test/plugin/forked-route-install-no-table.ci` | AC-6 and AC-7: the refusal text and that nothing was installed | Passed |
+| `fib-vrf-table-sweep` | `test/plugin/fib-vrf-table-sweep.ci` | AC-10 on the kernel across a restart | Passed |
+| `kernel-import-main-only` | `test/plugin/kernel-import-main-only.ci` | AC-11 with a real kernel table | Passed |
+| `vpp-fib-vrf-table` | `test/vpp/vpp-fib-vrf-table.ci` | AC-9 against the VPP stub, modelled on `vpp-fib-route.ci` | Passed |
+| `fib-dummy-vrf-table` | `test/plugin/fib-dummy-vrf-table.ci` | AC-15 | Passed |
+| `fib-srv6-kernel` (stronger) | `test/plugin/fib-srv6-kernel.ci` | Changed in `78f9aa0ff6`. Before that it asked only that the log names `fib-kernel`, so it passed when every route was skipped. It now reads the kernel after each step, as `fib-mpls-kernel.ci` does: one Ze route encapsulated toward the SID, no route after the withdrawal, then the plain route with no encapsulation. Its setup puts the networks of both gateways on a dummy link, because the kernel refuses a gateway it cannot reach | Passed on Linux 7.4 at `45ad47105b`, 2026-12-24 |
+| `fib-blackhole`, `fib-mpls-kernel` | `test/plugin/` | The same kernel assertions, with `254` on each emitted line. A skipped route turns them red | Passed |
+| `fib-table` | `test/plugin/fib-table.ci` | The same assertion, with table `1001` in place of `100`. It asks that `fib-kernel` counts an install or a refused one, and a skipped route is neither. Table `100` would still pass, because `fakefib` publishes past the daemon's check of the number, but no route of this design can be there | Passed |
+| `kernel-import-reload` | `test/plugin/kernel-import-reload.ci` | AC-31: a reload removes the `kernel` block, and a later reload adds it again | Passed |
+| `kernel-import-events-lost` | `test/plugin/kernel-import-events-lost.ci` | AC-37: Linux drops route events twice | Passed on Linux 7.4 at `45ad47105b`, 2026-12-24. At `9883644f2b` it recovered both losses, then failed because it wanted no row in `ze show doctor`; `d06180d19b` corrects that |
+| real VPP | `./le test deployment vpp scenario fib-vrf-table` | AC-9 and the next-hop table on a real VPP, which runs what the Facts row of `fib-vpp-route-ownership.md` only read | Passed on VPP v26.06 at `45ad47105b`, and again at `48f7ee30b9`, 2026-12-24. No break-and-restore run was made for it |
+| real VPP, SRv6 | `./le job run label vpp-srv6 command go test -tags integration -count=1 -timeout 30m ./internal/le/test/deployment -run '^TestVPPSRv6ServiceRoute$' -v`, whose managed probe `docs/architecture/testing/interop.md` describes | AC-22 on a real VPP, with `fib vpp table-id 7`: steering in VPP tables 7, 1001 and 1002, the outer lookup in table 7, captured packets, a restart of VPP, independent withdrawal, and a route of table 1003 that steers nothing. It does not read the finding of `ze show doctor` | Passed on the Linux server at `fb3570a7ff`, 2026-12-24, in 194.9 seconds. Red with `FibTable: 0` in `acquirePolicy`: "policy underlay table = 0, want 7" |
 
 ### Interop Tests
 No wire format changes. One criterion changes when an advertisement leaves, and one existing scenario covers it.
 
 | Scenario | Criteria | What it checks | State |
 |----------|----------|----------------|-------|
-| `pppoe-dhcpv6-pd-ze-client`, described in `docs/architecture/testing/interop.md` | AC-39, a default route lost with its PPPoE session | A Ze home router dials accel-ppp, takes its default route and an IPv6 prefix from it, and advertises itself to a dhcpcd host. The checker ends the session. The first advertisement with Router Lifetime 0 must leave within five seconds, no later one may carry more, and dhcpcd must drop its default route through Ze | Not run with this code |
+| `pppoe-dhcpv6-pd-ze-client`, described in `docs/architecture/testing/interop.md` | AC-39, a default route lost with its PPPoE session | A Ze home router dials accel-ppp, takes its default route and an IPv6 prefix from it, and advertises itself to a dhcpcd host. The checker ends the session. The first advertisement with Router Lifetime 0 must leave within five seconds, no later one may carry more, and dhcpcd must drop its default route through Ze | Passed on the Linux server at `45ad47105b`, 2026-12-24, in 55 seconds |
+| `bgp-recursive-nh-frr`, `bgp-ecmp-frr`, `bgp-igp-cost-bird` | AC-13, routes of the main table | The next hop, equal-cost and IGP-cost choices of the system RIB, with FRR and BIRD as neighbours | Passed on 2026-12-24, on the Mac with Docker |
 
 No scenario has a default route limited to a source prefix.
 
@@ -927,7 +952,7 @@ No scenario has a default route limited to a source prefix.
 | 7 | Wire format changed? | No | No protocol wire format; the plugin wire is row 8 |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/architecture/forked-route-install.md` |
 | 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc9252.md`: the Section 5 sentence on a SID reachable through several tables, which is no numbered requirement, gets Ze's local policy, the main table. AC-39 rests on G-4 and G-5 of RFC 7084 and on Section 6.2.6 of RFC 4861; their summaries keep their text |
-| 10 | Test infrastructure changed? | Yes | The harness does not change. The grammar of `fakefib` does, and its YANG and usage text are its only description. `docs/architecture/testing/interop.md`: the managed SRv6 probe uses tables 1001 and 1002 |
+| 10 | Test infrastructure changed? | Yes | The harness does not change. The grammar of `fakefib` does, and its YANG and usage text are its only description. `docs/architecture/testing/interop.md`: the managed SRv6 probe uses tables 254, 1001 and 1002, and runs with `fib vpp table-id 7` |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | VRF is listed when Phase 3 makes it reachable from configuration |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/rib/unified-locrib.md`: the table set; "Authoritative selected views" (the `table` and `table-id` keys, and the two meanings of a null `table`, which the comments of `Core.Table` in `ribrows/row.go` and of `rowTableDefault` in the BGP rows repeat; and the six keys of a `show rib nexthop` row); the passage on `Reselect` in the distance table and the one that begins "`locrib.PublishPolicy` publishes a snapshot", which both re-judge every table (AC-20); "LDP label-binding decoration in sysrib", whose conditions gain the main table (AC-21); "Member Service SIDs participate in next-hop dependency tracking", which names the main table (AC-23). `docs/architecture/fib/fib-depth-4-srv6.md`: "VPP backend" (the mapping, the steering table, the missing-table refusal, no recovery of a table), "Ownership and restart" (the labeled fallback in any table, the former main table) and "Kernel backend" (one sentence: the encapsulation names no table, so the routing rules look the SID up, and what that means beside a rule). `docs/architecture/linux-limitations.md`, "Considered and left out": the lookup of an SRv6 packet by the routing rules, which is no entry because the kernel Ze ships can look it up in a named table and Ze does not ask it to. `docs/architecture/mpls/mpls-kernel.md`, "Label entries on VPP" (a path toward a gateway names the VPP table of main), and "Operator surface" (the tables each reader of `show mpls forwarding` lists, and the table in a `push` row). `docs/architecture/diagnostics/production-diagnostics.md`, "Dataplane drift" (`fib-kernel` compares every route table). `docs/architecture/plugin/plugin-relationships.md` (the table of the external-change event). `ai/digests/fib-programming.md` (the Loc-RIB per table, and the same event), `ai/digests/mpls-signaling.md` (the tables `show mpls forwarding` reads, and the table of a `push` row), `ai/digests/vpp-dataplane.md` (the mapping of a table, and ownership per table and prefix in `fib-vpp`). `docs/architecture/core-design.md` ("Which protocols insert, and what winning means": the Loc-RIB holds a store per table; "FIB Kernel": main is `254` only; "FIB VPP": the table of a change is mapped; "Kernel Route Redistribution" and "Shared Route Watcher": how the importer and the router advertisement sender follow the main table; "Facts": the routes Linux drops with no event), `docs/architecture/static-routes.md` (the reason a named table keeps the direct write, and the pointer to the spec that owns the table dimension), `docs/architecture/fib/fib-vpp-route-ownership.md` (the mapping, the sweep per table and prefix, and "A committed table-id waits for the next writer": the reasons that remain, and the finding without its special case for a kept MPLS record), `docs/architecture/doctor-and-health-checks.md` (the `fib-vpp-table-id` row loses the same case; the `kernel-route-import` row and the lost-events code are new), `internal/core/rib/README.md`, `internal/component/sysrib/README.md`, `internal/plugins/kernel/README.md` |
 | 13 | Route metadata keys added/changed? | No | None |
@@ -937,13 +962,23 @@ No scenario has a default route limited to a source prefix.
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Every `route-install` example in `docs/plugin-development/` and `docs/guide/` gains `table-id` |
 | 18 | Does a page written only for the website cover this area? | No | Searched for at implementation; VPP pages state that VPP is not supported in the first release |
 
+### Public Pages
+
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/route-installation.md`, `features/fib-dummy.md`, `features/kernel-routes.md` | One winner for each prefix of each route table; a main route is held in table `254`; the importer takes main-table routes, follows the table, and withdraws when it stops | 4, 7, 8 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/command-reference.md`, `docs/guide/cli.md`, `docs/guide/vpp.md`, `docs/guide/mpls.md`, `docs/guide/health-checks.md`, `docs/guide/redistribution.md`, `docs/guide/production-diagnostics.md`, `docs/guide/plugins.md`, `docs/features/srv6.md`, `docs/features/interfaces.md`, `docs/features/plugins.md` | The keys `table-id` and `other-tables-total`; the refused range of `fib vpp table-id`; which kernel routes are imported; the table in a report, a drift finding and the external-change event; the table a Service SID is resolved in; how the Router Lifetime follows the default routes | 3, 4, 5, 7, 8, 9 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `grep` for `import kernel`, `kernel route`, `route table`, `show fib`, `show rib nexthop`, `route-install`, `fib vpp`, `Router Lifetime` and `external-change` over `website/**/*.md` finds no page of these four directories | - | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: `grep` for `vrf` and `routing table`. `nos.md` compares VRFs an operator can configure, and this phase makes none reachable | - | - |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `bgp-redistribute`, `command-reference`, `external-plugins`, `fib`, `fib-dummy`, `fib-kernel`, `mpls`, `plugins`, `show-commands`, `sysrib` and `vpp` are the likely ones among 22 that name one of these commands. They were found by search and not read | The same facts as the pages above | wiki sync |
+
 ## Design presentation
 
 ### What changes
 
 A route gains one more part of its address: the number of the route table it belongs to. The main table is `254` everywhere, and a route that names no table is refused. With that, the same prefix can be installed in several tables at once and each copy is selected, resolved, programmed and withdrawn on its own, on Linux and on VPP, whether the system RIB runs inside the daemon or as its own process. A router that uses only the main table keeps the same routes in the Linux kernel and in VPP, but for the VPP gateway lookup that item 5 corrects. Nothing an operator configures creates a second table yet: until Phase 3 the only way to reach one is a plugin that names it.
 
-Such a router does behave differently in three other ways, whether or not a second table exists. The routes of other programs that Ze announces to its neighbours follow the kernel more closely. A home router stops calling itself a default router in cases it missed before. `ze show doctor` and `ze show errors` report faults that Ze kept to its log or did not notice. These changes are new since Thomas approved the design on 2026-12-22. Items 12 to 20 show them, and he has not approved them yet.
+Such a router does behave differently in three other ways, whether or not a second table exists. The routes of other programs that Ze announces to its neighbours follow the kernel more closely. A home router stops calling itself a default router in cases it missed before. `ze show doctor` and `ze show errors` report faults that Ze kept to its log or did not notice. These changes joined the design while it was built and tested. Items 12 to 20 show them.
 
 ### Before and after
 
@@ -996,7 +1031,7 @@ Such a router does behave differently in three other ways, whether or not a seco
    - Before: one row for `198.51.100.1`, with the three prefixes under `dependents`.
    - After: two rows for `198.51.100.1`. The one with `table-id: 254` has the dependents `10.5.0.0/16` with `table-id: 254` and `10.8.0.0/16` with `table-id: 1001`. The one with `table-id: 1001` has `10.9.0.0/16` with `table-id: 1001`. Nothing is left out, and a script that reads `dependents` now reads the `prefix` of each record.
 
-**Items 12 to 20 are new since Thomas approved this design on 2026-12-22.** Their code has landed, and he has not approved them yet. Each names the acceptance criterion he is asked to approve.
+**Items 12 to 20 joined the design while it was built and tested.** Each names its acceptance criterion. Thomas approved the design that holds them on 2026-12-22, recorded in `9582dba34e`.
 
 Items 12 to 18 are about the kernel route importer, the part of Ze that takes routes another program put in the Linux main table and hands them to redistribution. In each of them the configuration holds `redistribute { destination bgp { import kernel; } }`, so BGP announces those routes to its neighbours.
 
@@ -1026,7 +1061,7 @@ Items 12 to 18 are about the kernel route importer, the part of Ze that takes ro
 
 18. **Linux drops messages about route changes (AC-37).** Many routes change at once, and Linux discards some of the messages meant for Ze.
    - Before: Ze listed the routes again and so learned the new ones, but it never compared the list with what it had announced. A route that went while messages were lost stayed announced. Only the log mentioned the loss.
-   - After: Ze reads the whole main table again by itself. `ze show errors` lists `doctor-kernel-route-events-lost`, at most once in ten minutes. `ze show doctor` does not list it, because the operator has nothing to repair.
+   - After: Ze reads the whole main table again by itself. `ze show errors` lists `doctor-kernel-route-events-lost`, at most once in ten minutes. `ze show doctor` lists that event once too, as history, under the check `recent-events`. The importer's own check, `kernel-route-import`, has no finding for it, because the operator has nothing to repair.
    - One limit stays: while IPv6 routes are removed during every read, no read is complete, so an IPv6 route that went without a message stays announced ("Known Limitations").
 
 19. **SRv6 steering left in the old VPP table (AC-38).** SRv6 steering is the VPP entry that sends the packets of a prefix through an SRv6 path. Ze steers `10.4.0.0/16` in VPP table 0. The operator sets `fib vpp table-id 7` and restarts Ze while VPP keeps running, which needs `vpp external true`, and no routing protocol announces the prefix again.
@@ -1039,7 +1074,7 @@ Items 12 to 18 are about the kernel route importer, the part of Ze that takes ro
    - A default route that serves one source only, as in item 14, no longer counts. With only such a route, Ze advertises 0 from the start.
    - While Ze cannot read the routes, `ze show doctor` warns under `doctor-iface-ra-default-routes`, with the cause, and Ze tries again by itself.
    - Two limits stay, both while many other IPv6 routes are being removed, because a read can then miss a route that is still there ("Known Limitations"). Each lasts until a read is complete. First, Ze can keep counting a default route that went without a message. Second, when a provider link had two default routes and lost one, Ze can count it as having none. It then advertises 0, and the hosts stop using a router that still works, until Ze counts the second route again.
-   - No test that has run follows a lost default route, or one that serves one source only, as far as the message on the LAN. The tests prove the two halves apart: what Ze counts, and what it then advertises. One scenario with a real provider and a real host joins them for a lost route, and it has not run with this code. None joins them for a route that serves one source only.
+   - The Go tests prove two halves apart: what Ze counts, and what it then advertises. One scenario with a real PPPoE server and a real host, `pppoe-dhcpv6-pd-ze-client`, joins them for a default route lost with its PPPoE session, as far as the message on the LAN. None joins them for a route that serves one source only.
 
 ### Alternatives set aside
 
@@ -1079,7 +1114,7 @@ Each page below stated the old design when Thomas approved this one on 2026-12-2
 - `docs/features/srv6.md`, "Limitations", "awaits VRF forwarding-table plumbing". Before: the page says Ze does not yet choose among several tables that reach a Service SID. After: the page says the main table is chosen, for a route of any table, and that on Linux a routing rule which matches the encapsulated packet can still send it elsewhere. What the entry said on `ignore true` is an entry of its own. The page's sentence on "a nonzero per-route table override" changes as in `fib-depth-4-srv6.md`.
 - `docs/guide/vpp.md`, "SRv6 service routes", "A nonzero per-route table override selects destination steering, not the underlay table." Before and after: as for `fib-depth-4-srv6.md`, "VPP backend".
 - `docs/architecture/core-design.md`, "FIB VPP", "uses per-change table ID". Before: the number of the change is the VPP table, and a change with none goes to the configured table. After: the page says the number is mapped, `254` to the configured VPP table and an instance table to the VPP table of its number.
-- `docs/architecture/testing/interop.md`, "Real VPP SRv6 service-route proof", "for the same prefix in tenant tables 10 and 20". Before: the managed SRv6 probe publishes entries for tables 10 and 20, and names no table for main. After: the page says tables 1001 and 1002, and `254` for main. What the probe proves does not change.
+- `docs/architecture/testing/interop.md`, "Real VPP SRv6 service-route proof", "for the same prefix in tenant tables 10 and 20". Before: the managed SRv6 probe publishes entries for tables 10 and 20, and names no table for main. After: the page says tables 1001 and 1002, and `254` for main. The probe runs with `fib vpp table-id 7`, where it ran with table 0, so it now also proves that VPP looks the outer packet up in the table Ze names.
 - `docs/architecture/rib/unified-locrib.md`, "The decisions", "publishes a snapshot and calls `Reselect` on the process-wide RIB". Before: a new import policy, like a new distance, re-judges the paths of the one Loc-RIB. After: the page says it re-judges the paths of every table's Loc-RIB.
 - `docs/architecture/rib/unified-locrib.md`, "The decisions", "the path has no existing `Labels` or `SRv6SID`, and the advertising peer's next hops contain the path's resolved `NextHop`". Before: those conditions decide whether a route takes an LDP label. After: the page adds that the route is in the main table, because LDP runs in the default instance only.
 - `docs/architecture/rib/unified-locrib.md`, "Authoritative selected views", "Every row writes all five keys". Before: a row of `show rib nexthop` has five keys, and `dependents` is a list of prefixes. After: the page says a row has six, that `table-id` is the table the next hop is looked up in, and that each dependent is a record of its `prefix` and its own `table-id`. The rule on a null direct next hop and metric stays.
@@ -1134,31 +1169,33 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 6. **Phase: Table-addressed route RPCs** -- the wire fields and their YANG, the sink, dispatch, ownership and disconnect per table, the codemod that makes every in-tree sender name `254`, and, in the same commit, the refusal of a table-less or invalid entry
    - Depends: 2, 5
    - Tests: `TestSink*`, `TestRouteInstall*`, `TestRouteRemove*`, `TestDisconnect*`, `TestRouteMetricsRefusesOtherTable`, `TestEveryInTreeRouteSenderNamesATable`
-7. **Phase: The kernel importer** -- main-table routes only. Added after the approval: the withdrawal at stop, the answer to a replay, every route of a prefix, the reads of the table, and the reports (AC-31 to AC-37)
+7. **Phase: The kernel importer** -- main-table routes only. Added while the phase was built: the withdrawal at stop, the answer to a replay, every route of a prefix, the reads of the table, and the reports (AC-31 to AC-37)
    - Depends: 1. Parallel with 2 to 6
    - Tests: `TestKernelImporterAnnouncesMainTableOnly`, `kernel-import-main-only.ci`; the events in `kernel_test.go` name `254`. For the addition, the tests that the Unit Tests table lists for AC-31 to AC-37
 8. **Phase: Closing the zero, and the proofs** -- the FIB writers and the route-view output validation stop reading an absent table as main; `fib-vpp` stops searching for the table of a withdrawal that names none, and the tests that pin the search are replaced under `ze-test-judge`; the functional tests; every page of the Documentation checklist
    - Depends: 5, 6
-   - Tests: `TestFIBWritersRefuseTablelessEntry`, `TestVPPSRv6WithdrawalWithoutTableIsSkipped`, `TestRouteViewOutputRefusesInvalidTable`, `TestEveryInTreeRouteSenderNamesATable` over the entries of the forwarding event too, every `.ci` of the plan, written through `/ze-test`
-9. **Phase: The default routes of the router advertisement sender** (added after the approval) -- the sender takes the IPv6 default routes of a WAN from reads of the main table, leaves out one limited to a source prefix, and warns while it cannot read them (AC-39)
+   - Tests: `TestFIBWritersRefuseTablelessEntry`, `TestVPPSRv6WithdrawalWithoutTableIsSkipped`, `TestRouteViewOutputRefusesInvalidTable`, `TestEveryInTreeRouteSenderNamesATable` over the route install and remove entries, `TestEveryInTreeForwardingEntryNamesATable` over the forwarding entries outside `_test.go` files, every `.ci` of the plan, written through `/ze-test`
+9. **Phase: The default routes of the router advertisement sender** (added while the phase was built) -- the sender takes the IPv6 default routes of a WAN from reads of the main table, leaves out one limited to a source prefix, and warns while it cannot read them (AC-39)
    - Depends: 7, for `MainTable` in `internal/core/routewatch`
    - Tests: `TestWANDefault*`, `TestRFC7084*`, `TestIntegration_WatchDefaultRoutesFollowsTheKernel`, and the interop scenario `pppoe-dhcpv6-pd-ze-client`
 
-### Progress (2026-12-22)
+### Progress (2026-12-24)
 
-"Landed" means committed on `main`, and does not say that a test passed. A row says which tests passed. The Linux runs are of 2026-12-22. They ran on Linux 7.3 in a guest, on commit `27f18b197c` unless a row names another. The record of the two disconnect tests names no commit. No real VPP and no interop scenario has run for phases 2 to 9, and `./le rfc check` has not run.
+"Landed" means committed on `main`, and does not say that a test passed. A row says which tests passed. The Linux runs are of 2026-12-22 unless a row says otherwise. They ran on Linux 7.3 in a guest, on commit `27f18b197c` unless a row names another. The record of the two disconnect tests names no commit.
+
+A closing round followed on 2026-12-24. The packages this spec names passed on the Mac, and the kernel ones natively on Linux 7.4. Of 52 daemon tests of VRF and interfaces, 51 passed on Linux 7.4 at `9883644f2b`, and the other one, `kernel-import-events-lost` (AC-37), passed there at `45ad47105b` after its correction. On a real VPP v26.06, `fib-vrf-table` passed at `45ad47105b` and `48f7ee30b9`, and `mpls-label-pop`, `fib-ecmp` and `fib-stale-sweep` at `48f7ee30b9`. `TestVPPSRv6ServiceRoute` passed on a real VPP at `fb3570a7ff`, and `ipv4-fib` and `mpls-fib` passed three times out of three at `26f675b652`.
 
 | Phase | State | What exists | What is missing |
 |-------|-------|-------------|-----------------|
-| 1. Wiring | Part | `TestKernelImporterAnnouncesMainTableOnly` landed. Each `.ci` file of the Wiring Test table is in `test/` and passed | The last row of that table, the managed SRv6 probe on a real VPP |
-| 2. The table set | Landed, `957949c8d0` | `locrib.TableSet` holds one Loc-RIB per table. Each change and each shard metric names its table | The insert benchmark before and after (AC-12, A-5). Its commit says that it did not run |
-| 3. `fib-kernel` per table | Landed, `45a76a93b1` and `78f9aa0ff6` | Ownership, reports, drift check and external-change event by table and prefix. The table of a `show mpls forwarding` row. `fakefib` names a table. Unit tests passed on macOS. On Linux, as root, 276 tests of `internal/plugins/fib/kernel` and 10 of `internal/component/mpls` passed, and so did `forked-route-install-kernel`, `fib-table`, `fib-blackhole` and `fib-mpls-kernel` | No run of the changed `fib-srv6-kernel` is recorded |
-| 4. `fib-vpp`, `fib-dummy`, `fib-p4` per table | Landed, `fe0ba4c4f3` | `vppChangeOf` maps each route table to a VPP table once. SRv6 steering and its fallback record their route table. `fib-dummy` holds routes by table and prefix. `fib-p4` refuses a route of another table. `ze show doctor` lists each route refused for its table. Unit tests passed on macOS | A run against a real VPP |
-| 5. The system RIB per table | Landed, `7161846771` | A resolver per table, the Service SID in the main table, the table on every published entry and in route-view, `limit table-id` with its completion. Unit tests passed on macOS. The functional proofs below ran it in both placements | The FRR and BIRD interop runs |
+| 1. Wiring | Landed | `TestKernelImporterAnnouncesMainTableOnly` landed. Each `.ci` file of the Wiring Test table is in `test/` and passed. The managed SRv6 probe, the last row of that table, passed on a real VPP at `fb3570a7ff`, 2026-12-24 | - |
+| 2. The table set | Landed, `957949c8d0` | `locrib.TableSet` holds one Loc-RIB per table. Each change and each shard metric names its table. The insert benchmark ran on 2026-12-24 on the Mac, 40 rounds in alternating order, before and after the change. `BenchmarkLocribInsert` went from a median of 462.4 ns to 426.7 ns, `BenchmarkLocribInsertForwardHandle` from 459.1 ns to 396.9 ns, both with 0 allocations before and after (AC-12, A-5) | - |
+| 3. `fib-kernel` per table | Landed, `45a76a93b1` and `78f9aa0ff6` | Ownership, reports, drift check and external-change event by table and prefix. The table of a `show mpls forwarding` row. `fakefib` names a table. Unit tests passed on macOS. On Linux, as root, 276 tests of `internal/plugins/fib/kernel` and 10 of `internal/component/mpls` passed, and so did `forked-route-install-kernel`, `fib-table`, `fib-blackhole` and `fib-mpls-kernel`. The changed `fib-srv6-kernel` passed on Linux 7.4 at `45ad47105b`, 2026-12-24 | - |
+| 4. `fib-vpp`, `fib-dummy`, `fib-p4` per table | Landed, `fe0ba4c4f3` | `vppChangeOf` maps each route table to a VPP table once. SRv6 steering and its fallback record their route table. `fib-dummy` holds routes by table and prefix. `fib-p4` refuses a route of another table. `ze show doctor` lists each route refused for its table. Unit tests passed on macOS. The scenario `fib-vrf-table` and the managed SRv6 probe passed on a real VPP, 2026-12-24 | - |
+| 5. The system RIB per table | Landed, `7161846771` | A resolver per table, the Service SID in the main table, the table on every published entry and in route-view, `limit table-id` with its completion. Unit tests passed on macOS. The functional proofs below ran it in both placements. With FRR and BIRD, `bgp-recursive-nh-frr`, `bgp-ecmp-frr` and `bgp-igp-cost-bird` passed on 2026-12-24 | - |
 | 6. Table-addressed route RPCs | Landed, `70583160a9` | `route-install` and `route-remove` name a table, and `route-install` can name a next-hop table. The engine refuses a batch that holds an entry with a missing or invalid table. A route belongs to the plugin that installed it last, and a disconnect withdraws a plugin's routes from every table. Every sender in the tree names a table. Unit tests passed on macOS. The functional proofs below ran it on Linux, the disconnect included | - |
-| 7. The kernel importer | Landed, `ddb8dc3c33`, `f284a1996f` and the rework `e81ae1997b` | It imports the main table only, answers a replay and follows the table as "Design Insights" says. The runtime doctor check `kernel-route-import` reports when it cannot. Unit tests passed on macOS. On Linux, as root, 70 tests of `internal/plugins/kernel` passed and 1 failed, and 26 of `internal/core/routewatch` passed and 1 failed. Both failures were the tests': they wrote `net.ipv6.route.skip_notify_on_dev_down`, which Linux hides from a user namespace. `9a74c0e14f` fixes them, and on that commit all 71 and all 27 passed | No `.ci` test covers AC-31 or AC-33: no test reloads a running daemon, and none adds an IPv6 route with a source prefix to a real kernel |
-| 8. Closing the zero, and the proofs | Part. The code landed, `9300e787aa` and `657aafa62c` | The four FIB writers and the output validation refuse an entry with no table, a withdrawal included, and `fib-vpp` searches for no table. Unit tests passed on macOS. The `.ci` files listed next are in `test/` | The real VPP proofs, named after the table |
-| 9. The default routes of the router advertisement sender | Landed, `660133df42` | `defaultsFollower` takes the routes from reads of the main table, and `ze show doctor` warns while it cannot read them. Unit tests passed on macOS. On Linux, as root, the 45 tests of the integration package of `internal/plugins/iface/ra` passed | The interop scenario `pppoe-dhcpv6-pd-ze-client` has not run with this code. No test that has run goes from a lost default route, or from one limited to a source prefix, to the advertisement on the wire |
+| 7. The kernel importer | Landed, `ddb8dc3c33`, `f284a1996f` and the rework `e81ae1997b` | It imports the main table only, answers a replay and follows the table as "Design Insights" says. The runtime doctor check `kernel-route-import` reports when it cannot. Unit tests passed on macOS. On Linux, as root, 70 tests of `internal/plugins/kernel` passed and 1 failed, and 26 of `internal/core/routewatch` passed and 1 failed. Both failures were the tests': they wrote `net.ipv6.route.skip_notify_on_dev_down`, which Linux hides from a user namespace. `9a74c0e14f` fixes them, and on that commit all 71 and all 27 passed. `kernel-import-reload.ci` proves AC-31 in a running daemon, and `kernel-import-events-lost.ci` AC-37 | No `.ci` test covers AC-33: none adds an IPv6 route with a source prefix to a real kernel |
+| 8. Closing the zero, and the proofs | Landed, `9300e787aa` and `657aafa62c` | The four FIB writers and the output validation refuse an entry with no table, a withdrawal included, and `fib-vpp` searches for no table. Unit tests passed on macOS. The `.ci` files listed next are in `test/`. The managed SRv6 probe passed on a real VPP, 2026-12-24 | - |
+| 9. The default routes of the router advertisement sender | Landed, `660133df42` | `defaultsFollower` takes the routes from reads of the main table, and `ze show doctor` warns while it cannot read them. Unit tests passed on macOS. On Linux, as root, the 45 tests of the integration package of `internal/plugins/iface/ra` passed | The interop scenario `pppoe-dhcpv6-pd-ze-client` passed on 2026-12-24. `TestIntegration_WANDefaultRouteLimitedToASourceDoesNotCount`, from a default route limited to a source prefix to the advertisement on the wire, has no run: it skips on Ze's kernel, which has no `CONFIG_IPV6_SUBTREES` |
 
 **Functional proofs (phase 8).** Each `.ci` file below is in `test/`, and none is left under `test/draft/`.
 
@@ -1170,19 +1207,23 @@ Each phase is one work package of about sixty tool calls, one commit, and leaves
 | `plugin/show-rib-table-id-completion.ci` | The completion of AC-18 | `8f7a8a4cca` | Passed on macOS |
 | `plugin/forked-route-disconnect-tables.ci` | AC-5 | `6d2e77e490` | Passed on Linux, and in 80 runs under load. Red when the disconnect withdraws from table `254` only |
 | `plugin/forked-route-disconnect-tables-forked-rib.ci` | AC-8 for AC-5 | `6d2e77e490` | The same results |
-| `plugin/fib-vrf-table.ci` | AC-1, AC-2, AC-18 without its completion, AC-19 | `27f18b197c` | Passed on Linux, one run |
-| `plugin/fib-vrf-table-forked.ci` | AC-8 for the same criteria | `27f18b197c` | Passed on Linux, one run |
+| `plugin/fib-vrf-table.ci` | AC-1, AC-2, AC-18 without its completion, AC-19 | `27f18b197c` | Passed on Linux, one run. Two checks were added later, the emptied table and the refusal of `\| limit table 1001`. With them it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| `plugin/fib-vrf-table-forked.ci` | AC-8 for the same criteria | `27f18b197c` | Passed on Linux, one run. With the same two later checks it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
 | `plugin/fib-vrf-nexthop-table.ci` | AC-3, and the kernel route of AC-4. It does not prove that the published entry names next-hop table `254` | `27f18b197c` | Passed on Linux, one run |
 | `plugin/fib-vrf-nexthop-table-forked.ci` | AC-8 for the same criteria | `27f18b197c` | Passed on Linux, one run |
 | `plugin/fib-vrf-table-sweep.ci` | AC-10 on the kernel | `27f18b197c` | Passed on Linux, one run |
 | `plugin/kernel-import-main-only.ci` | AC-11 | `27f18b197c` | Passed on Linux, one run |
 | `vpp/vpp-fib-vrf-table.ci` | AC-9 against the VPP stub | `27f18b197c` | Passed on Linux, one run |
+| `plugin/kernel-import-reload.ci` | AC-31, but for an event that arrives during the stop, which two unit tests cover | `14696414ab` | Passed on Linux 7.4 at `9883644f2b`, 2026-12-24 |
+| `plugin/kernel-import-events-lost.ci` | AC-37 | `14696414ab`, corrected in `d06180d19b` | Passed on Linux 7.4 at `45ad47105b`, 2026-12-24. At `9883644f2b` both losses were recovered, and the last step failed because the test wanted no row in `ze show doctor` |
 
-What is still to run:
-- The insert benchmark, before and after (AC-12, A-5).
-- A real VPP. The scenario `fib-vrf-table` of `./le test deployment vpp` does not exist yet. The managed SRv6 probe names tables 1001 and 1002 and has not run since.
-- The FRR and BIRD interop runs, and `./le rfc check`.
-- The interop scenario `pppoe-dhcpv6-pd-ze-client` (AC-39).
+The last runs, of 2026-12-24. The independent review of that day is in "Review Gate":
+
+| Run | What it covers | Result |
+|-----|----------------|--------|
+| `./le job run label vpp-srv6 command go test -tags integration -count=1 -timeout 30m ./internal/le/test/deployment -run '^TestVPPSRv6ServiceRoute$' -v` | AC-22 on a real VPP, but for the finding of `ze show doctor`, which rests on `TestVPPSRv6RefusesMissingTable` | Passed at `fb3570a7ff` |
+| `./le rfc check` | The RFC rows of this spec | Exits 1. No finding is in a row of this spec |
+| `./le doc consistency check` | The pages of this spec | Exits 1. Its one finding from the VRF work, the source of the shared-YANG row in `yang-config-design.md`, was repaired in `7891ccae1a`. The other findings are of other areas |
 
 ### Critical Review Checklist
 
@@ -1202,27 +1243,27 @@ What is still to run:
 
 ### Deliverables Checklist
 
-| Deliverable | Verification method |
-|-------------|---------------------|
-| Two tables hold one prefix in the kernel | `./le test plugin fib-vrf-table` |
-| The forked system RIB does the same | `./le test plugin fib-vrf-table-forked` |
-| Next hops resolve in the right table | `./le test plugin fib-vrf-nexthop-table`, red when the resolver reads the main table |
-| A table-less entry is refused with its fix | `./le test plugin forked-route-install-no-table` |
-| No in-tree sender omits the table | `TestEveryInTreeRouteSenderNamesATable` |
-| Zero allocations per insert | `TestLocRIBInsertNoChainZeroAlloc`, and the pasted `./le perf` comparison |
-| The importer ignores other tables | `TestKernelImporterAnnouncesMainTableOnly`, `./le test plugin kernel-import-main-only` |
-| VPP holds a route per table | `./le test vpp vpp-fib-vrf-table` |
-| The importer follows the main table and says when it cannot (AC-31 to AC-37) | The tests that the Unit Tests table lists for them, `internal/plugins/kernel` and `internal/core/routewatch` as root on Linux |
-| A lost default route ends in a Router Lifetime of 0 on the LAN (AC-39) | The interop scenario `pppoe-dhcpv6-pd-ze-client` |
+| Deliverable | Verification method | Result |
+|-------------|---------------------|--------|
+| Two tables hold one prefix in the kernel | `./le test plugin fib-vrf-table` | Passed on Linux 7.3 at `27f18b197c`, 2026-12-22. With its two later checks (the emptied table, the refusal of `\| limit table 1001`) it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| The forked system RIB does the same | `./le test plugin fib-vrf-table-forked` | Passed on Linux 7.3 at `27f18b197c`, 2026-12-22. With the same two later checks it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| Next hops resolve in the right table | `./le test plugin fib-vrf-nexthop-table`, red when the resolver reads the main table | Passed on Linux 7.3 at `27f18b197c`, 2026-12-22. No run with the resolver changed is recorded |
+| A table-less entry is refused with its fix | `./le test plugin forked-route-install-no-table` | Passed on macOS at `8f7a8a4cca`, 2026-12-22 |
+| No in-tree sender omits the table | `TestEveryInTreeRouteSenderNamesATable` | Passed, 2026-12-24 |
+| Zero allocations per insert | `TestLocRIBInsertNoChainZeroAlloc`, and the benchmark before and after | Passed, 2026-12-24. The figures are in "Progress", phase 2 |
+| The importer ignores other tables | `TestKernelImporterAnnouncesMainTableOnly`, `./le test plugin kernel-import-main-only` | The first passed on 2026-12-24, the second on Linux 7.3 at `27f18b197c`, 2026-12-22 |
+| VPP holds a route per table | `./le test vpp vpp-fib-vrf-table` | Passed against the VPP stub at `27f18b197c`, 2026-12-22. The scenario `fib-vrf-table` passed on a real VPP v26.06 at `45ad47105b`, 2026-12-24 |
+| The importer follows the main table and says when it cannot (AC-31 to AC-37) | The tests that the Unit Tests table lists for them, `internal/plugins/kernel` and `internal/core/routewatch` as root on Linux | Passed as root on Linux 7.3 at `9a74c0e14f`, 2026-12-22: 71 and 27 tests. `kernel-import-reload.ci` passed at `9883644f2b`, and `kernel-import-events-lost.ci` at `45ad47105b`, 2026-12-24 |
+| A lost default route ends in a Router Lifetime of 0 on the LAN (AC-39) | The interop scenario `pppoe-dhcpv6-pd-ze-client` | Passed at `45ad47105b`, 2026-12-24, for a route lost with its PPPoE session |
 
 ### Security Review Checklist
 
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | A table number from a plugin is validated before any store is created, so a plugin cannot create tables without bound or write the local table `255`, an operator table, a policy-route table or an IKE source-guard table |
-| Resource exhaustion | The set creates a store only for a valid table, at most 1001 of them |
-| Ownership | A plugin can withdraw only what it installed, in the table it installed it in; a remove naming another table removes nothing of another plugin |
-| Error leakage | Refusals name the prefix and the table the plugin sent, nothing of another plugin |
+| Check | What to look for | Answer |
+|-------|-----------------|--------|
+| Input validation | A table number from a plugin is validated before any store is created, so a plugin cannot create tables without bound or write the local table `255`, an operator table, a policy-route table or an IKE source-guard table | Holds. `parseRouteInstall` judges the whole batch before `applyRouteInstall` asks for a store, and `TableSet.Table` asks `ValidateRouteTable` again before it creates one. `TestRouteInstallRefusesInvalidTable`, `TestTableSetRefusesInvalidTable`, `forked-route-install-no-table.ci` |
+| Resource exhaustion | The set creates a store only for a valid table, at most 1001 of them | Holds. `ValidateRouteTable` accepts `254` and the 1000 numbers of `iprule.VRFTables`. A caller that only reads uses `Lookup`, which creates nothing |
+| Ownership | A plugin can withdraw only what it installed, in the table it installed it in; a remove naming another table removes nothing of another plugin | Holds. `removePluginRoutes` removes only the keys recorded for the plugin that asks, and a key holds the table. `TestRouteRemoveOnlyInNamedTable`, `forked-route-disconnect-tables.ci` |
+| Error leakage | Refusals name the prefix and the table the plugin sent, nothing of another plugin | Holds. `checkRouteTable` builds the text from the prefix, the operation and the number of the entry |
 
 ### Failure Routing
 
@@ -1240,7 +1281,7 @@ What is still to run:
 
 - The cost of a design here is counted in producers, not in the store: the Loc-RIB change itself is small, and what decides the shape is whether twenty producers and their tests have to change with it.
 - A field lands in the phase that has a producer able to give it a second value. `inject-wire-route` and `route-metrics` have none before Phase 4.
-- The kernel importer gained behavior that this plan did not name when it was approved. AC-31 to AC-37 describe it now, and AC-38 describes the warning about steering left in a former main table. AC-39 describes the default routes behind the Router Lifetime of the router advertisement sender. AC-31 to AC-39 wait for Thomas's approval.
+- The kernel importer gained behavior that the first form of this plan did not name. AC-31 to AC-37 describe it now, and AC-38 describes the warning about steering left in a former main table. AC-39 describes the default routes behind the Router Lifetime of the router advertisement sender. Thomas approved the design that holds AC-31 to AC-39 on 2026-12-22, recorded in `9582dba34e`.
 
 | What the importer gained | Why |
 |--------------------------|-----|
@@ -1301,15 +1342,325 @@ What is still to run:
 - `fib-vpp` creates no VPP table. A table made by hand with `vppctl` is lost when a managed VPP restarts, unless the file of `vpp startup-cli-file` creates it again.
 - Completion offers nothing after `show rib | limit table`. After `| limit table-id` it offers the table numbers.
 - A restart of Ze with a `fib vpp table-id` that VPP does not hold loses the main table's routes, today and after this phase, and mending that is not this phase's work.
-- On Linux, routing rules choose the table of an encapsulated SRv6 packet, today and after this phase. They end in the main table, where Ze resolved the SID, unless a rule matches the packet's mark or its outer header. A rule on marks, such as one of Ze's policy routes, can therefore send the packet through a table other than main, and the route found for one packet also serves later ones with another mark. On a kernel without Ze's patch `0014-seg6-forward-ttl.patch` the ingress device counts too, so once `plan/post-release/features/spec-vrf.md` puts devices in instances, such a kernel would look the packet up in the instance's table. That spec has to refuse, document or lift the limit, and its Task does not name it yet. Linux 7.3 can be told the table, and a design that does so also has to change the delete in `replaceOwnedRoute`: the netlink library drops the table when it lists a route, and the kernel then answers ESRCH to the delete of an IPv4 route.
-- The umbrella's Task still describes the default instance as "internal table ID `0`", which contradicts its own decision row and `networkinstance.DefaultTableID`; the correction is `254`.
+- On Linux, routing rules choose the table of an encapsulated SRv6 packet, today and after this phase. They end in the main table, where Ze resolved the SID, unless a rule matches the packet's mark or its outer header. A rule on marks, such as one of Ze's policy routes, can therefore send the packet through a table other than main, and the route found for one packet also serves later ones with another mark. On a kernel without Ze's patch `0014-seg6-forward-ttl.patch` the ingress device counts too, so such a kernel would look the packet of an instance up in the instance's table, where the SID is not. AC-23 of `plan/post-release/features/spec-vrf-3-linux-instances.md` refuses that case: `fib-kernel` installs an SRv6 route in a table of `1000..1999` only when the kernel answers that it has the patch. Otherwise the route stays pending, and `doctor-srv6-instance-route` reports it. Linux 7.3 can be told the table, and a design that does so also has to change the delete in `replaceOwnedRoute`: the netlink library drops the table when it lists a route, and the kernel then answers ESRCH to the delete of an IPv4 route.
+## Implementation Summary
+
+### What Was Implemented
+- A Loc-RIB per route table (`locrib.TableSet`), in `957949c8d0`. `networkinstance.ValidateRouteTable` is the one check of the tables a route may name.
+- `fib-kernel` owns a route by prefix and table, in `45a76a93b1`. `show mpls forwarding` names the table of a labeled route, in `78f9aa0ff6`.
+- `fib-vpp` maps each route table to a VPP table once, and `fib-dummy` and `fib-p4` read the table, in `fe0ba4c4f3`.
+- The system RIB selects, resolves and publishes per table, in both placements, in `7161846771`.
+- `route-install` and `route-remove` name a table, and a plugin withdraws only what it installed, in `70583160a9`.
+- The kernel importer follows the main table, in `ddb8dc3c33`, `f284a1996f` and `e81ae1997b`.
+- An entry that names no table is refused by every FIB writer and by the route-view output check, in `9300e787aa` and `657aafa62c`.
+- The router advertisement sender takes its default routes from reads of the main table, in `660133df42`.
+
+### Bugs Found/Fixed
+
+| Bug | Covered by |
+|-----|------------|
+| A plugin could withdraw another plugin's route, and a disconnect took a route two plugins had installed | `TestDisconnectWithdrawsPerTable`, `forked-route-disconnect-tables.ci` |
+| The importer went on announcing after a reload removed it | `TestKernelPluginStopWithdrawsBeforeItReturns`, `kernel-import-reload.ci` |
+| The importer answered no replay, so a late consumer missed its routes | `TestKernelImporterReplaysCurrentRoutes` |
+| An IPv6 route limited to a source prefix was announced for every source | `TestDeliverSkipsARouteLimitedToASource` |
+| The last event of a prefix decided what was announced, whichever route the kernel preferred | `TestKernelImporterFollowsThePreferredRoute` |
+| Linux drops IPv4 routes with a link and sends no route event, so a dead route stayed announced | `TestKernelImporterWithdrawsWhenTheOnlyLinkGoesDown`, `TestIntegration_KernelImporterFollowsALinkGoingDown` |
+| A VPP path with a gateway and no device was looked up in VPP table 0 | `TestVPPPathTableFromNextHopTable`, `TestVPPLabelSwapPathNamesMainTable` |
+| A default route that went without an event kept the Router Lifetime above 0 | `TestWANDefaultsReadAgain`, `TestWANDefaultRemovedDuringARead` |
+| On VPP, a labelled route that lost its label or became a discard kept the old label. The review of 2026-12-24 found it; it is older than this spec. Fixed in `fib-vpp`, `ab22bb3971` | `TestVPPLabeledRouteLosesItsLabel`, `TestVPPLabeledRouteBecomesAGroupAndBack`, `TestVPPLabelLossThatFailsIsRetried`, `TestVPPDiscardReplacesSteering`, `TestVPPRouteCountFollowsTheLabel`. Not run on a real VPP |
+
+### Documentation Updates
+- "Documentation Verified" lists each page with its commit.
+- Public pages: `### Public Pages` above. The news fragment is `website/changes/fragments/vrf-2-route-tables.md` (`14696414ab`).
+- Wiki pages wait for the next wiki sync.
+- `./le doc consistency check` ran on 2026-12-24 and exits 1. Its one finding from the VRF work was repaired in `7891ccae1a`. The others are of other areas.
+
+### Deviations from Plan
+
+| What differs | Why |
+|--------------|-----|
+| AC-31 to AC-39 and phase 9 joined the plan while it was built | Faults found then. Thomas approved the design that holds them on 2026-12-22 (`9582dba34e`) |
+| The importer left the shared route watcher for `MainTable` | Events, link changes and reads arrive in one order on one socket |
+| `TestTableIDKindForked` does not exist as a Go test | `show-rib-table-id-forked.ci` asks the question of a daemon |
+| The scenario `fib-vrf-table` for a real VPP landed after phase 8, in `ee8a6f4945` | The closing review found that it did not exist |
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | AC-37 and its test said that `ze show doctor` has nothing about lost route events | The check `recent-events` lists every recent error event there, as history. Only `kernel-route-import` has no finding | `kernel-import-events-lost.ci` failed on Linux 7.4 at `9883644f2b` | Test corrected in `d06180d19b`; AC-37 and item 18 corrected here |
+| approach | The tests of AC-31 and AC-37 stayed in `test/draft/`, which git ignores, and had never run | A criterion needs a test that is in the tree and has run | Closing review, 2026-12-24 | Promoted in `14696414ab` |
+| approach | The plan named a real VPP scenario `fib-vrf-table` that nobody had written | Only the VPP stub had answered AC-9 | Closing review, 2026-12-24 | Written in `ee8a6f4945` |
+| assumption | Two kernel tests wrote `net.ipv6.route.skip_notify_on_dev_down` in a user namespace | Linux hides that setting from a user namespace | One failure in each of two packages on Linux 7.3 | Fixed in `9a74c0e14f` |
+| approach | A comment in `static/locrib.go` and a sentence of `docs/guide/cli.md` still described one store without tables | The Loc-RIB has a store per table since `957949c8d0` | Closing review, 2026-12-24 | Fixed in `6fa8a1a7b9` |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| One spelling of a table | Done | `internal/core/networkinstance/validate.go` (`ValidateRouteTable`) | - |
+| A Loc-RIB per table | Done | `internal/core/rib/locrib/table_set.go` (`TableSet`) | - |
+| Table-addressed route RPCs | Done | `internal/component/plugin/server/dispatch_route.go` (`checkRouteTable`, `applyRouteInstall`, `withdrawPluginRoutes`) | - |
+| A system RIB per table, in both placements | Done | `internal/component/sysrib/route_tables.go` | - |
+| FIB writers own a route per table and prefix | Done | `internal/plugins/fib/kernel/routekey.go`, `internal/plugins/fib/vpp/tables.go` (`vppChangeOf`), `internal/plugins/fib/dummy` | - |
+| SRv6 routes on VPP follow the same rule | Done | `internal/plugins/fib/vpp/srv6.go` (`requireTable`, `takeOverSteering`), `internal/component/sysrib/sysrib.go` (`srv6SIDResolvable`) | Passed on a real VPP at `fb3570a7ff` |
+| `show rib` answers one table | Done | `internal/component/sysrib/register_route_value_kinds.go` (`checkRoutingTableID`), `internal/core/rib/ribrows` | - |
+| The importer stops misattributing | Done | `internal/plugins/kernel/kernel.go` (`handleRouteEvent`) | - |
+| The refusal of a missing table lands last | Done | `9300e787aa`, `657aafa62c` | - |
+| The importer announces what the main table holds | Done | `internal/plugins/kernel/kernel.go` (`publishPreferred`), `held.go`, `follow.go` | - |
+| The importer says when its routes can be out of date | Done | `internal/plugins/kernel/doctor.go` | - |
+| A warning about steering in the old VPP table | Done | `internal/plugins/fib/vpp/doctor_srv6.go` | - |
+| A home router stops calling itself a default router | Done | `internal/plugins/iface/ra/wan_defaults.go` | - |
+
+### Acceptance Criteria
+
+"Done" says that the code exists and each test named here passed. "Partial" says that a proof is PENDING.
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `fib-vrf-table.ci`, `TestTableSetIsolatesOnePrefix` | - |
+| AC-2 | Done | `fib-vrf-table.ci`, `TestKernelPerTableRouteIdentity`, `TestKernelSRv6RoutePerTable` | - |
+| AC-3 | Done | `fib-vrf-nexthop-table.ci`, `TestSysRIBResolvesInRouteTable` | - |
+| AC-4 | Done | `fib-vrf-nexthop-table.ci`, `TestSysRIBResolvesInNextHopTable` | The unit test proves the published entry, the `.ci` file the kernel route |
+| AC-5 | Done | `forked-route-disconnect-tables.ci`, `TestDisconnectWithdrawsPerTable` | Red when the disconnect withdraws from table `254` only |
+| AC-6 | Done | `forked-route-install-no-table.ci`, `TestRouteInstallRefusesMissingTable` | - |
+| AC-7 | Done | `forked-route-install-no-table.ci`, `TestRouteInstallRefusesInvalidTable` | - |
+| AC-8 | Done | `fib-vrf-table-forked.ci`, `fib-vrf-nexthop-table-forked.ci`, `forked-route-disconnect-tables-forked-rib.ci` | - |
+| AC-9 | Done | The scenario `fib-vrf-table` on a real VPP, `vpp-fib-vrf-table.ci`, `TestVPPPerTableRouteIdentity`, `TestVPPMainMapsToConfiguredTable`, `TestVPPPathTableFromNextHopTable`, `TestVPPLabelSwapPathNamesMainTable`, `TestVPPRefusesInstanceRangeAsMainTable` | No break-and-restore run was made for the real VPP scenario |
+| AC-10 | Done | `fib-vrf-table-sweep.ci`, `TestKernelSweepPerTableAndPrefix`, `TestVPPSweepPerTableAndPrefix` | On VPP the proof is the unit test |
+| AC-11 | Done | `kernel-import-main-only.ci`, `TestKernelImporterAnnouncesMainTableOnly` | - |
+| AC-12 | Done | `TestLocRIBInsertNoChainZeroAlloc`, `BenchmarkLocribInsert`, `BenchmarkLocribInsertForwardHandle` | Figures in "Progress" |
+| AC-13 | Done | `TestSysRIBEveryEntryNamesItsTable`, `forked-route-install-kernel.ci`, `forked-route-install.ci` | The first `.ci` file passed on Linux 7.3 at `27f18b197c`, the second on macOS with `70583160a9` |
+| AC-14 | Done | `test/static/static-named-table-unchanged.ci` | - |
+| AC-15 | Done | `fib-dummy-vrf-table.ci`, `TestDummyHoldsOneRoutePerTable` | - |
+| AC-16 | Done | `TestRouteMetricsRefusesOtherTable` | - |
+| AC-17 | Done | `TestFIBWritersRefuseTablelessEntry`, `TestRouteViewOutputRefusesInvalidTable`, `TestVPPSRv6WithdrawalWithoutTableIsSkipped` | - |
+| AC-18 | Done | `fib-vrf-table.ci`, `show-rib-table-id-completion.ci`, `show-rib-table-id-forked.ci`, `TestTableIDKind`, `TestTableNullTellsNoNameFromNoTable`, `TestReceivedRowsLimitTableID`, `TestAdjRIBInLimitOtherTableID` | - |
+| AC-19 | Done | `fib-vrf-table.ci`, `TestShowRIBCountsOtherTables` | - |
+| AC-20 | Done | `TestReselectReachesEveryTable`, `TestSysRIBImportPolicyReachesEveryTable` | The second is in `route_tables_rejudge_test.go` |
+| AC-21 | Done | `TestLDPBindingDecoratesMainTableOnly` | - |
+| AC-22 | Done | `TestVPPSRv6ServiceRoute` on a real VPP, `TestVPPSRv6SteeringPerTable`, `TestVPPSRv6RefusesMissingTable` | Done, because each part of the criterion has a test that passed. The real VPP proves the steering in tables 7, 1001 and 1002, the outer lookup in table 7, the withdrawal, and that the route of table 1003 steers nothing and is logged. The unit test `TestVPPSRv6RefusesMissingTable` alone proves two parts for table 1003: that no steering request reaches VPP, and that `ze show doctor` reports the route |
+| AC-23 | Done | `TestSysRIBServiceSIDResolvesInMainTable`, `TestSysRIBServiceSIDCoverPublishesAWithheldRoute` | The second is in `route_tables_rejudge_test.go` |
+| AC-24 | Done | `TestVPPSRv6LabeledFallbackPerTable` | - |
+| AC-25 | Done | `TestVPPSRv6FormerMainTableIsCleaned` | - |
+| AC-26 | Done | `TestKernelSRv6DistanceChangeRetiresOldPriority` | The routes are written to and read from a real kernel. The test replaces the probe for patch 0014 with the answer "present", so it does not prove that the kernel it ran on has the patch |
+| AC-27 | Done | `TestKernelReportsNameTheTable`, `TestKernelRetryPerTable` | - |
+| AC-28 | Done | `TestKernelFirstFailureNamesTheTable` | - |
+| AC-29 | Done | `TestKernelDriftPerTable` | - |
+| AC-30 | Done | `TestMPLSForwardingRowsNameTheTable`, `TestShowRIBNexthopNamesEveryTable` | - |
+| AC-31 | Done | `kernel-import-reload.ci`, `TestKernelPluginStopWithdrawsBeforeItReturns`, `TestKernelStopDuringAnnouncementEndsWithdrawn`, `TestKernelStoppedImporterAnnouncesNothing` | - |
+| AC-32 | Done | `TestKernelImporterReplaysCurrentRoutes`, `TestKernelReplayOmitsRemovedRoute`, `TestKernelReplayCarriesChangedNextHop`, `TestKernelReplayIgnoresZeroToken` | - |
+| AC-33 | Done | `TestDeliverSkipsARouteLimitedToASource` | Proved at the message level. `TestIntegration_KernelImporterLeavesOutARouteLimitedToASource` asks it of a real kernel, but has no run: it skips on Ze's kernel, which has no `CONFIG_IPV6_SUBTREES`. No `.ci` file adds such a route |
+| AC-34 | Done | `TestKernelImporterFollowsThePreferredRoute`, `TestIntegration_KernelImporterFollowsALinkGoingDown` | - |
+| AC-35 | Done | `TestKernelImporterWithdrawsWhenTheOnlyLinkGoesDown`, `TestIntegration_KernelImporterFollowsALinkGoingDown` | - |
+| AC-36 | Done | `TestKernelDoctorReportsATableItCannotFollow`, `TestKernelDoctorReportsTheFamilyItCannotRead`, `TestKernelDoctorRefusesWhenTheImporterDoesNotRun`, `TestKernelPluginAnswersItsDoctorCheck` | - |
+| AC-37 | Done | `kernel-import-events-lost.ci`, `TestKernelReportsLostEventsOncePerInterval`, `TestKernelPluginReportsLostEventsToTheDaemon`, `TestKernelImporterDoesNotCountTheReadAfterALoss` | - |
+| AC-38 | Done | `TestVPPSRv6FormerTableWarningWaitsForTheReplay`, `TestVPPSRv6SteeringLeftInFormerTableIsReported` | - |
+| AC-39 | Done | `pppoe-dhcpv6-pd-ze-client`, `TestWANDefaultsReadAgain`, `TestWANDefaultRemovedDuringARead`, `TestRFC7084G5ImmediateZeroLifetime`, `TestIntegration_WatchDefaultRoutesFollowsTheKernel`, `TestWANDefaultsSurviveATableThatCannotBeOpened` | The scenario proves on the wire a route lost with its PPPoE session. The other cases rest on the Go tests |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Every Go test of "Unit Tests" but one | Done | Found by `grep` for `func <name>(` on 2026-12-24 | - |
+| `TestTableIDKindForked` | Changed | `test/plugin/show-rib-table-id-forked.ci` | "Deviations from Plan" |
+| Every `.ci` file of "Functional Tests" | Done | `test/plugin/`, `test/vpp/` | - |
+| The real VPP rows | Done | `internal/le/test/deployment` | `fib-vrf-table` and `TestVPPSRv6ServiceRoute` passed |
+| Interop `pppoe-dhcpv6-pd-ze-client` | Done | `docs/architecture/testing/interop.md` | - |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/rib/locrib`, `internal/core/networkinstance` | Done | `957949c8d0` |
+| `internal/core/rib/routeinstall`, `pkg/plugin/sdk`, `internal/core/ipc/yang` | Done | `70583160a9` |
+| `pkg/plugin/rpc` | Done | `7161846771`, `70583160a9` |
+| `internal/component/plugin/server` | Done | `70583160a9`, `9300e787aa` |
+| `internal/component/sysrib` | Done | `7161846771`, `9300e787aa` |
+| `internal/core/rib/ribrows`, `internal/core/routingtable`, `internal/component/bgp/plugins/rib`, `internal/component/bgp/plugins/adj_rib_in`, `internal/plugins/static` | Done | `7161846771` |
+| `internal/plugins/fib/kernel` | Done | `45a76a93b1`, `9300e787aa` |
+| `internal/core/mplsfib`, `internal/component/mpls`, `internal/test/plugins/fakefib` | Done | `78f9aa0ff6` |
+| `internal/plugins/fib/vpp`, `internal/plugins/fib/dummy`, `internal/plugins/fib/p4` | Done | `fe0ba4c4f3`, `9300e787aa`, `657aafa62c` |
+| `internal/plugins/kernel` | Done | `ddb8dc3c33`, `f284a1996f`, `e81ae1997b` |
+| `internal/core/routewatch`, `internal/core/rtproto` | Done | `e81ae1997b` |
+| `internal/plugins/iface/ra` | Done | `660133df42` |
+| `internal/component/config/yang/coreyang` | Done | The typedef `route-table-id` is in `ze-types.yang`. It came with `a8da014eb9`, a commit of other work |
+
+### Audit Summary
+- **Total items:** 13 requirements and 39 acceptance criteria
+- **Done:** 13 requirements in code, 39 criteria
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** one test ("Deviations from Plan")
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| One prefix is installed, updated and withdrawn independently in each table, on Linux | Functional, real kernel | `fib-vrf-table.ci`, passed on Linux 7.3 at `27f18b197c`, 2026-12-22. It reads `ip route show table all`. With its two later checks (the emptied table, the refusal of `\| limit table 1001`) it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| The same with the system RIB forked | Functional, real kernel | `fib-vrf-table-forked.ci`, the same run. It refuses to run unless the system RIB is external. With the same two later checks it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| The same on VPP | Functional, VPP stub; real VPP | `vpp-fib-vrf-table.ci`, the same run. Scenario `fib-vrf-table`, VPP v26.06 at `45ad47105b` and `48f7ee30b9`, 2026-12-24. No break-and-restore run was made for it, so its red has not been seen |
+| SRv6 steering per table on VPP | Unit; real VPP | `TestVPPSRv6SteeringPerTable`, 2026-12-24. `TestVPPSRv6ServiceRoute` on a real VPP at `fb3570a7ff`, 2026-12-24: one prefix steered in VPP tables 7, 1001 and 1002, packets from all three, the same after a restart of VPP. Red when Ze sends outer table 0. The finding of `ze show doctor` for a table VPP does not hold rests on `TestVPPSRv6RefusesMissingTable` |
+| A next hop resolves in the table of its route, or in the one the entry names | Functional, real kernel | `fib-vrf-nexthop-table.ci` and its forked twin, Linux 7.3 at `27f18b197c`, 2026-12-22 |
+| A route that names no table is refused | Functional | `forked-route-install-no-table.ci`, macOS at `8f7a8a4cca`, 2026-12-22 |
+| A disconnect withdraws from every table, and nothing of another plugin | Functional, real kernel | `forked-route-disconnect-tables.ci` and its forked twin, Linux, 80 runs each under load. Both fail when the disconnect withdraws from table `254` only |
+| The insert path costs no more | Benchmark | 40 alternating rounds on the Mac, 2026-12-24: 462.4 ns before and 426.7 ns after, 0 allocations in both |
+| The importer announces what the main table holds | Functional, real kernel | `kernel-import-main-only.ci`, Linux 7.3 at `27f18b197c`, 2026-12-22. `kernel-import-reload.ci`, Linux 7.4 at `9883644f2b`, 2026-12-24 |
+| The importer says when its routes can be out of date | Unit; functional, real kernel | The AC-36 tests, 2026-12-24. `kernel-import-events-lost.ci`, Linux 7.4 at `45ad47105b`, 2026-12-24 |
+| A home router stops calling itself a default router | Unit; interop | The AC-39 tests, 2026-12-24. `pppoe-dhcpv6-pd-ze-client`, with accel-ppp and dhcpcd, passed at `45ad47105b`, 2026-12-24 |
+| Main-table routing with other routers is unchanged | Interop | `bgp-recursive-nh-frr`, `bgp-ecmp-frr`, `bgp-igp-cost-bird`, passed on the Mac with Docker, 2026-12-24 |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| A table for `inject-wire-route` and `route-metrics` | Choice C-2, option (a): the BGP RIB has one instance until then | `plan/post-release/features/spec-vrf-4-protocols-and-services.md` |
+| The import of kernel routes of other tables | Choice C-4, option (a): no consumer before per-instance redistribution | `plan/post-release/features/spec-vrf-6-redistribution.md` |
 
 ## Review Gate
 
-### Run 1
+Round 1 left two ISSUE findings and two NOTEs. Round 2 was clean for the files it read: see "Run 2". Round 3 read the other files: see "Run 3".
 
-| Round | Scope | Lenses | Findings | Result |
-|-------|-------|--------|----------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | The record that `./le spec review record` writes, made just before the closing commit |
+| `./le spec review check` | Run just before the closing commit, on the files it holds |
+| Rounds | 3; the fixes of the third were checked by an independent reviewer |
+| Reviewer lenses used | Table identity; ownership and withdrawal; refusal by default; restart, reload and replay; locking; bounds and panics; AC against test; design page against code; style pass |
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| ISSUE-1 | ISSUE | The scenario `fib-vrf-table` of `./le test deployment vpp` did not exist (AC-9) | `internal/le/test/deployment` | `ee8a6f4945`. It passed on a real VPP at `45ad47105b` |
+| ISSUE-2 | ISSUE | The tests of AC-31 and AC-37 were git-ignored drafts that had never run | `test/draft/plugin/` | `14696414ab` and `d06180d19b`. Both passed on Linux 7.4 |
+
+NOTE-1 (the comment in `internal/plugins/static/locrib.go`) and NOTE-2 (`docs/guide/cli.md`, "System RIB Commands") are fixed in `6fa8a1a7b9`.
+
+### Run 2
+
+An independent `ze-read` reviewer, who wrote none of this work, read the code at HEAD on 2026-12-24. Verdict: CLEAN, with 0 BLOCKER, 0 ISSUE and 2 NOTE.
+
+| # | Result |
+|---|--------|
+| ISSUE-1 (AC-9) | Resolved. `runFIBVRFTable` is registered in `vppevidence.go`. It checks tables 7 and 1001, the next hops, that the routes are absent from table 0, and the withdrawal |
+| ISSUE-2 (AC-31, AC-37) | Resolved. Both `.ci` files and their fixtures are tracked and registered |
+| NOTE-1, NOTE-2 | Resolved, `6fa8a1a7b9` |
+| NOTE-3 (new) | `docs/architecture/rib/unified-locrib.md` said that every producer installs in the main table, but `connected` also installs in the tables of network instances. Fixed in the closing commit |
+| NOTE-4 (new) | `internal/plugins/iface/ra/wan_defaults.go` declared `254` a second time. It now uses `networkinstance.DefaultTableID`. Fixed in the closing commit. The unit tests of the package pass on the Mac, and it vets for Linux |
+
+The closing commit also corrects `docs/architecture/forked-route-install.md`, which named `OnAllPluginsReady` where static uses `OnRoutingActivate`.
+
+### Run 3
+
+Four more independent `ze-read` reviewers read the other 286 files of the change on 2026-12-24, tests and fixtures included. Result: 1 BLOCKER, 2 ISSUE, and notes.
+
+| Severity | Finding | State |
+|----------|---------|-------|
+| BLOCKER | On VPP a labelled route that loses its label kept the old label. The defect is older than this spec | Fixed in `ab22bb3971` |
+| ISSUE (AC-18) | `limit table-id` had no proof through the query path of the BGP RIB | Fixed in `ab22bb3971` |
+| ISSUE (AC-1) | No test asked for the emptied table after the withdrawal | Fixed in `ab22bb3971` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+
+Listed with `ls` on 2026-12-24.
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/rib/locrib/table_set.go`, `internal/component/sysrib/route_tables.go` | Yes | 4.5K, 7.6K |
+| `internal/plugins/fib/kernel/routekey.go`, `internal/plugins/fib/vpp/tables.go` | Yes | 1.9K, 13K |
+| `internal/plugins/kernel/doctor.go`, `follow.go`, `held.go` | Yes | 6.9K, 13K, 8.8K |
+| `internal/core/routewatch/maintable.go`, `maintable_linux.go`, `maintable_other.go` | Yes | 2.2K, 21K, 930 bytes |
+| `internal/plugins/iface/ra/wan_defaults.go` | Yes | 14K |
+| `internal/le/test/deployment/vppevidencefibtable.go`, `internal/test/fixture/vpp_fixture_route_table_real.go` | Yes | 13K, 3.2K |
+| `internal/test/fixture/route_table_fixture.go`, `route_table_nexthop_fixture.go`, `route_table_sweep_fixture.go`, `route_table_disconnect_fixture.go`, `route_table_plugin.go`, `vpp_fixture_route_table.go` | Yes | 19K, 6.9K, 8.1K to 8.5K for the next three, 6.6K |
+| `internal/test/fixture/kernel_import_main_only_fixture.go`, `kernel_import_reload_fixture.go`, `kernel_import_events_lost_fixture.go` | Yes | 6.5K, 4.9K, 11K |
+| `test/plugin/fib-vrf-table.ci`, `fib-vrf-table-forked.ci`, `fib-vrf-table-sweep.ci`, `fib-vrf-nexthop-table.ci`, `fib-vrf-nexthop-table-forked.ci` | Yes | 1.8K to 2.9K |
+| `test/plugin/forked-route-disconnect-tables.ci`, `forked-route-disconnect-tables-forked-rib.ci`, `forked-route-install-no-table.ci`, `fib-dummy-vrf-table.ci` | Yes | 1.8K to 3.8K |
+| `test/plugin/show-rib-table-id-completion.ci`, `show-rib-table-id-forked.ci`, `kernel-import-main-only.ci` | Yes | 2.0K, 4.0K, 3.1K |
+| `test/plugin/kernel-import-reload.ci`, `kernel-import-events-lost.ci` | Yes | Read on 2026-12-24 |
+| `test/vpp/vpp-fib-vrf-table.ci` | Yes | 2.4K |
+| `website/changes/fragments/vrf-2-route-tables.md` | Yes | Read on 2026-12-24 |
+
+### AC Verified (grep/test)
+
+Each test named below was found by `grep` or `ls` on 2026-12-24. "Closing round" is the unit run of 2026-12-24.
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2, AC-19 | Two tables hold one prefix, and one withdrawal leaves the other | `fib-vrf-table.ci`, Linux 7.3 at `27f18b197c`, 2026-12-22. With its later check of the emptied table it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| AC-3, AC-4 | The next hop resolves in the right table | `fib-vrf-nexthop-table.ci`, the same run |
+| AC-5 | A disconnect withdraws per table | `forked-route-disconnect-tables.ci`, Linux, 2026-12-22 |
+| AC-6, AC-7 | A missing or invalid table is refused | `forked-route-install-no-table.ci`, macOS at `8f7a8a4cca`, 2026-12-22 |
+| AC-8 | The forked system RIB answers the same | Three forked `.ci` files, Linux, 2026-12-22 |
+| AC-9 | VPP holds a route per table | `vpp-fib-vrf-table.ci`, the VPP stub at `27f18b197c`. Scenario `fib-vrf-table`, VPP v26.06 at `45ad47105b`, 2026-12-24 |
+| AC-10 | The sweep works per table and prefix | `fib-vrf-table-sweep.ci`, Linux 7.3 at `27f18b197c`; `TestVPPSweepPerTableAndPrefix`, closing round |
+| AC-11 | The importer ignores other tables | `kernel-import-main-only.ci`, Linux 7.3 at `27f18b197c` |
+| AC-12 | No allocation, no added cost | `TestLocRIBInsertNoChainZeroAlloc`, closing round; the benchmark of 2026-12-24 |
+| AC-13 | Main-table routing is as before | `forked-route-install-kernel.ci`, Linux 7.3 at `27f18b197c` |
+| AC-14 | A static route in a named table keeps its direct write | `static-named-table-unchanged.ci`, Linux 7.4 at `45ad47105b`, 2026-12-24 |
+| AC-15 | `fib-dummy` lists two rows | `fib-dummy-vrf-table.ci`, macOS at `8f7a8a4cca` |
+| AC-16, AC-17, AC-20, AC-21, AC-23 | Refusals, re-judging, LDP labels and Service SIDs per table | The unit tests of "Acceptance Criteria" above, closing round |
+| AC-18 | `limit table-id` and its completion | `show-rib-table-id-completion.ci` and `show-rib-table-id-forked.ci`, macOS at `8f7a8a4cca`. `fib-vrf-table.ci`, Linux 7.3 at `27f18b197c`, 2026-12-22. With its later check, the refusal of `\| limit table 1001`, it passed on Linux 7.4 at `ab22bb3971`, 2026-12-24 |
+| AC-22 | Steering per table | `TestVPPSRv6SteeringPerTable`, closing round. `TestVPPSRv6ServiceRoute` on a real VPP at `fb3570a7ff`, 2026-12-24, with the outer lookup in table 7. The finding of `ze show doctor` for table 1003: `TestVPPSRv6RefusesMissingTable` alone, not the real VPP |
+| AC-24, AC-25, AC-38 | Fallbacks, former main table and its warning | The `TestVPPSRv6*` tests above, closing round |
+| AC-26 | A distance change retires the old priority | `TestKernelSRv6DistanceChangeRetiresOldPriority`, in the 276 tests of `fib/kernel` that passed as root on Linux 7.3, 2026-12-22. The test replaces the probe for patch 0014 with the answer "present", so it does not prove that the kernel it ran on has the patch |
+| AC-27, AC-28, AC-29, AC-30 | Reports, drift and answers name the table | The `TestKernel*`, `TestMPLSForwardingRowsNameTheTable` and `TestShowRIBNexthopNamesEveryTable` tests above, closing round |
+| AC-31 | A reload withdraws, and another announces again | `kernel-import-reload.ci`, Linux 7.4 at `9883644f2b`, 2026-12-24 |
+| AC-32, AC-33, AC-34, AC-35, AC-36 | Replay, source prefix, preferred route, link loss, doctor check | 71 tests of `plugins/kernel` and 27 of `core/routewatch`, root on Linux 7.3 at `9a74c0e14f`, 2026-12-22 |
+| AC-37 | Lost events raise one error | Its unit tests, the same run. `kernel-import-events-lost.ci`, Linux 7.4 at `45ad47105b`, 2026-12-24 |
+| AC-39 | A lost default route ends in a Router Lifetime of 0 | 45 tests of `iface/ra`, root on Linux 7.3 at `27f18b197c`, 2026-12-22. On the wire: `pppoe-dhcpv6-pd-ze-client` at `45ad47105b`, 2026-12-24 |
+
+### Wiring Verified (end-to-end)
+
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `route-install` with table 1001 | `test/plugin/fib-vrf-table.ci` | Read: a plugin installs, and the kernel's own listing answers |
+| The same, system RIB forked | `test/plugin/fib-vrf-table-forked.ci` | Read: the fixture requires an external system RIB |
+| `route-install` with no table | `test/plugin/forked-route-install-no-table.ci` | Read: the plugin writes the JSON itself, and a later valid route is waited for before absence is judged |
+| A foreign route in table 1001 | `test/plugin/kernel-import-main-only.ci`, beside the unit test the table names | Read: a fence route proves that the event was judged |
+| `show rib \| limit table-id 1001` | `test/plugin/fib-vrf-table.ci` | Read: it expects "show rib answers one table and counts the others" |
+| `route-install` with table 1001 on VPP | `test/vpp/vpp-fib-vrf-table.ci` | Read: the stub's request log names the VPP table, with `table-id` unset and 7 |
+| An SRv6 entry in tables 254, 1001 and 1002 on a real VPP | none: `./le job run label vpp-srv6 command go test -tags integration -count=1 -timeout 30m ./internal/le/test/deployment -run '^TestVPPSRv6ServiceRoute$' -v` | Passed at `fb3570a7ff`, 2026-12-24: packets of the prefix leave VPP from each of the three tables |
+
+### Assumptions Resolved
+
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | At the parent of `957949c8d0`, `routeViewValidateOutputEntry` refused a table other than 0 or 254, and the only other writer `grep` found in `sysrib` copies the ledger |
+| A-2 | confirmed | `bmp_locrib.go`, `enrichbgp.go` and `register.go` of flow export, and `redistribute/producer.go` do not name `sysribevents` |
+| A-3 | confirmed | `show-rib-table-id-forked.ci`, macOS at `8f7a8a4cca`, 2026-12-22 |
+| A-4 | confirmed | `grep` for the keys `entries`, `prefix` and `paths` in the 16 `.ci` files that mention `route-install` finds none |
+| A-5 | confirmed | The benchmark of 2026-12-24: 462.4 ns to 426.7 ns, and 459.1 ns to 396.9 ns, 0 allocations |
+| A-6 | confirmed | For IPv4: `fib-vrf-nexthop-table.ci`, Linux 7.3 at `27f18b197c`. For IPv6 the basis is still the Linux source, not a run |
+| A-7 | confirmed | `TestKernelSRv6DistanceChangeRetiresOldPriority`, Linux 7.3 as root, 2026-12-22 |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 1, features | `features/route-installation.md` (`bc8cf7495c`), `features/fib-dummy.md` (`fe0ba4c4f3`), `docs/features/srv6.md` (`9582dba34e`), `docs/features/interfaces.md` (`660133df42`) | Yes |
+| 2, configuration | `docs/guide/vpp.md` (`fe0ba4c4f3`): `1000` to `1999` are refused | Yes |
+| 3, commands | `docs/guide/command-reference.md` (`45a76a93b1`, `7161846771`), `docs/guide/mpls.md` (`78f9aa0ff6`), `docs/guide/cli.md` and `docs/architecture/api/commands.md` (`7161846771`) | Yes |
+| 4 and 8, plugin protocol | `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/architecture/forked-route-install.md` (`70583160a9`) | Yes |
+| 5, 7, 11, 13, 15, 18, answered No | No plugin, wire format, metadata key or event type is added. The searches are in `### Public Pages` | Yes |
+| 6, guides | `docs/guide/plugins.md` (`14696414ab`), `docs/guide/health-checks.md` (`9300e787aa`), `docs/guide/production-diagnostics.md` (`9582dba34e`), `docs/guide/redistribution.md` (`e81ae1997b`). `docs/guide/route-injection.md` names neither `route-install` nor a table, so it needs no change | Yes |
+| 9, RFC summary | `standards/rfc/short/rfc9252.md` (`6f663cc2c2`): Ze's local policy for a SID reachable through several tables is the main table | Yes |
+| 10, test infrastructure | `docs/architecture/testing/interop.md`: tables 254, 1001 and 1002 with `fib vpp table-id 7` (`fb3570a7ff`), and the scenario `fib-vrf-table` (`ee8a6f4945`) | Yes |
+| 12, architecture | `unified-locrib.md` (`957949c8d0`, `7161846771`), `static-routes.md` (`957949c8d0`), `core-design.md`, `fib-depth-4-srv6.md`, `fib-vpp-route-ownership.md` (`fe0ba4c4f3`, `9300e787aa`), `mpls-kernel.md` (`78f9aa0ff6`), `diagnostics/production-diagnostics.md` (`9582dba34e`), `doctor-and-health-checks.md` (`e81ae1997b`) | Yes |
+| 12, `docs/architecture/linux-limitations.md` | "Considered and left out" has a row (`6f663cc2c2`) on the lookup of an SRv6 packet by the routing rules | Yes |
+| 12, `docs/architecture/plugin/plugin-relationships.md` | The `fib/external-change` row says that the event names the prefix and the route table (`6f663cc2c2`) | Yes |
+| 14, metrics | `unified-locrib.md`: the shard metrics carry the labels `table`, `family` and `shard` | Yes |
+| 16, source anchors | `./le spec citation anchors` ran on 2026-12-24. It lists pages by package and blocks on none, because this spec names directories and no file. Its pages outside the rows above were not read one by one | Advisory |
+| 17, examples | The `route-install` example of `process-protocol.md` names `"table-id": 254` | Yes |
+
+## Core Insight
+
+The route table is a part of a route's address, so it has to be in every place that names a route: the key, the retry, the count, the report and the answer. A store per table made the first of these free, and the reports and answers were most of the work.
 
 ## Checklist
 

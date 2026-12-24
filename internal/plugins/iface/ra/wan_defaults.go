@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/rtproto"
@@ -30,7 +31,7 @@ const (
 const (
 	// mainRouteTable is the kernel's main routing table (RT_TABLE_MAIN), that of an
 	// interface in no named network instance.
-	mainRouteTable = 254
+	mainRouteTable = networkinstance.DefaultTableID
 	// defaultsReadPause is the least time between two reads of the default routes.
 	defaultsReadPause = 100 * time.Millisecond
 	// defaultsRestFactor keeps the reads to a tenth of the time: a read that took T

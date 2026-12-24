@@ -1,6 +1,6 @@
 # Smoke fixture for the static plugin (`internal/plugins/static`).
 # Wakes static's issuequeue worker, Loc-RIB / route-install sink, OnConfigure
-# and OnAllPluginsReady route application, BFD service probe in OnStarted,
+# and OnRoutingActivate route application, BFD service probe in OnStarted,
 # redistribute ReplayRequest subscription, and the show rib static provider.
 
 option=needs-linux

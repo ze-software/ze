@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Full VRF isolation is not offered yet; this phase makes a named instance real on Linux and waits for Phase 2 |
 | RFC gaps | - |
-| Depends | spec-vrf-2-route-tables.md |
+| Depends | spec-vrf-2-route-tables (closed) |
 | Phase | 3 |
 | Handoff | - |
 | Design tier | strongest tier |
@@ -1125,7 +1125,7 @@ The Facts row on IPv6 gateways has no line: this spec writes no such route.
 |----------|--------|
 | What breaks if this is wrong? | On a router with an instance: local delivery, policy routing, MPLS bypass or isolation. On a router without one: the MPLS bypass and policy routing, whose rules have new priorities, and policy routing also by the next-hop route it writes again, and by a commit or a start that succeeds with that route owed. Its table `ze_pr` is the one of today but for the numbers of the marks and the arrival rule: if that rule cleared the mark of a member on its second pass, no policy on a member would steer. A config that is one of the six refused ones does not commit or start until it is changed |
 | How is it reverted? | Delete the instances and commit: the router returns to the old layout. The code reverts as commits |
-| Who else touches this path? | `spec-dhcp-learned-routes-table-and-next-hop.md` (learned routes), `spec-vrf-2-route-tables.md` (the connected producer), the VPP child of Phase 3, and Phase 4 |
+| Who else touches this path? | `spec-dhcp-learned-routes-table-and-next-hop.md` (learned routes), `spec-vrf-2-route-tables` (the connected producer), the VPP child of Phase 3, and Phase 4 |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

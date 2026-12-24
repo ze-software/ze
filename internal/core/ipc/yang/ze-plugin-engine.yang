@@ -1965,7 +1965,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
                 max-elements 4096;
                 ordered-by user;
                 ze:help "Next-hop addresses to resolve";
-                description "Each address is resolved through the engine's current Loc-RIB.";
+                description "Each address is resolved in the main table (254) of the engine's current Loc-RIB.";
             }
             list prospective-routes {
                 max-elements 4096;
