@@ -45,7 +45,7 @@ func commitVerifyRiskPlugin(ctx context.Context, args []string) error {
 			if origin == nil {
 				return nil, nil
 			}
-			if origin.Surface != "ssh" {
+			if origin.Surface != programSSH {
 				return nil, nil
 			}
 			return []rpc.VerifyWarning{
@@ -111,7 +111,7 @@ func commitVerifyRiskDriver(ctx context.Context, args []string) error {
 }
 
 func requireUnchangedRouterID(config, stage string) error {
-	raw, readErr := os.ReadFile(config)
+	raw, readErr := os.ReadFile(config) //nolint:gosec // test fixture reads its own staged config path
 	if readErr != nil {
 		return fmt.Errorf("read %s after %s: %w", config, stage, readErr)
 	}

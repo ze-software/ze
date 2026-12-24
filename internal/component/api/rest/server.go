@@ -1156,7 +1156,7 @@ func readOptionalJSON(r *http.Request, dst any) error {
 	if len(data) > maxRequestBody {
 		return fmt.Errorf("request body exceeds %d bytes", maxRequestBody)
 	}
-	if len(strings.TrimSpace(string(data))) == 0 {
+	if strings.TrimSpace(string(data)) == "" {
 		return nil
 	}
 	return json.Unmarshal(data, dst)
