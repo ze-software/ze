@@ -12,6 +12,10 @@ module ze-dns-resolver-conf {
          recursive queries from the LAN and subscriber prefixes the operator
          names, by forwarding to the upstream resolvers the operator names.";
 
+    revision 2026-12-24 {
+        description "Require explicit outbound source-address or source-listener on forward server entries.";
+    }
+
     revision 2026-12-12 {
         description "Use the shared source access lists for all resolver listeners.";
     }
@@ -110,6 +114,8 @@ module ze-dns-resolver-conf {
                             TLS port.";
                         ze:help "Upstream resolver port";
                     }
+
+                    uses zt:listener-source-address;
                 }
 
                 uses zt:dns-source {

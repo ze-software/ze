@@ -81,7 +81,7 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	applied := make(chan []byte, 1)
 	owner := newManagedClientOwner(func() (*managed.ClientConfig, error) {
 		return &managed.ClientConfig{
-			Name: name, Server: srv.Addrs()[0].String(), Token: secret, TLSInsecure: true,
+			Name: name, Server: srv.Addrs()[0].String(), SourceAddress: "auto", Token: secret, TLSInsecure: true,
 			Handler:  &managed.Handler{Validate: func([]byte) error { return nil }},
 			Baseline: managed.NewBaselineAccess(newTestStore(t)),
 		}, nil

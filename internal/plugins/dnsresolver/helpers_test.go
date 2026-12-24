@@ -12,6 +12,7 @@ import (
 	"github.com/miekg/dns"
 
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -78,7 +79,7 @@ func newFakeUpstream(t *testing.T, handle func(q *dns.Msg, tcp bool) []fakeReply
 
 func (u *fakeUpstream) upstream() upstream {
 	ap := netip.MustParseAddrPort(u.pc.LocalAddr().String())
-	return upstream{IP: ap.Addr(), Port: ap.Port()}
+	return upstream{IP: ap.Addr(), Port: ap.Port(), Source: network.SourceAddressAuto()}
 }
 
 func (u *fakeUpstream) record(q *dns.Msg, tcp bool) {

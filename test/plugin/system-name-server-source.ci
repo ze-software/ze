@@ -1,0 +1,101 @@
+# Test: system name-server requires an explicit usable source-address
+# VALIDATES: AC-14, AC-15 of spec-outbound-source-address-explicit.
+# Why not a unit test: proves ze config validate exits 1 with the refusal text
+# and a running daemon skips an un-sourced entry while serving its usable sibling.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=missing:terminator=EOF_MISSING
+system {
+	name-server 192.0.2.53 {
+	}
+}
+EOF_MISSING
+
+stdin=unspecified:terminator=EOF_UNSPEC
+system {
+	name-server 192.0.2.53 {
+		source-address 0.0.0.0
+	}
+}
+EOF_UNSPEC
+
+stdin=mismatch:terminator=EOF_MISMATCH
+system {
+	name-server 192.0.2.53 {
+		source-address 2001:db8::1
+	}
+}
+EOF_MISMATCH
+
+stdin=valid:terminator=EOF_VALID
+system {
+	name-server 192.0.2.53 {
+		source-address 127.0.0.1
+	}
+	name-server 198.51.100.53 {
+		source-address auto
+	}
+}
+EOF_VALID
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=mixed.conf:terminator=EOF_MIXED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+	name-server 192.0.2.53 {
+	}
+	name-server 198.51.100.53 {
+		source-address auto
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+EOF_MIXED
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing:exit=1
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=unspecified:exit=1
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=mismatch:exit=1
+expect=exit:code=1
+expect=stdout:contains=family
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=6:exec=ze start mixed.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=7:exec=ze cli -c "show system dns | json":exit=0
+expect=stdout:contains="198.51.100.53"
+reject=stdout:contains="192.0.2.53"
+
+cmd=stop:seq=8:name=daemon:signal=term

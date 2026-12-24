@@ -346,7 +346,9 @@ vpn {
 system {
 	host cpe
 	domain home.example.net
-	name-server 192.0.2.53
+	name-server 192.0.2.53 {
+		source-address auto
+	}
 	conntrack {
 		module ftp
 		module sip

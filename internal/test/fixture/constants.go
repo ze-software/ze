@@ -153,6 +153,8 @@ const (
 	directionLocal           = "local"
 	directionReceived        = "received"
 	directionRemote          = "remote"
+	serverSegment            = "server"
+	redistributeSegment      = "redistribute"
 	directionSent            = "sent"
 	eventActionDel           = "del"    // The action of an update event's NLRI entry that withdraws it.
 	eventSignal              = "signal" // The event kind a plugin subscribes to, and the message type it arrives as.

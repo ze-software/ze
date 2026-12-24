@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
@@ -52,10 +54,31 @@ type listenerEndpoint struct {
 	Port uint16
 }
 
-// upstream is one forward server, tried in configured order.
+// upstream is one forward server, tried in configured order. Source holds the
+// resolved outbound source address (concrete IP or auto). When SourceErr is
+// non-nil the entry stays in cfg.Forward so configured holds its class under
+// first-usable, but Ze never contacts it.
 type upstream struct {
-	IP   netip.Addr
-	Port uint16
+	IP        netip.Addr
+	Port      uint16
+	Source    network.SourceAddress
+	SourceErr error
+}
+
+// usable reports whether u carries a valid stated outbound source address.
+func (u upstream) usable() bool {
+	return u.SourceErr == nil && u.Source.IsStated()
+}
+
+// firstSourceErr returns the first forward server source-address error in cfg,
+// or nil when every forward server has a usable source.
+func firstSourceErr(cfg resolverConfig) error {
+	for _, u := range cfg.Forward {
+		if u.SourceErr != nil {
+			return u.SourceErr
+		}
+	}
+	return nil
 }
 
 // resolverConfig is one parsed service dns-resolver section. Every field is
@@ -131,7 +154,7 @@ func parseResolver(root map[string]any, groups policygroup.Lookup) (resolverConf
 		}
 		cfg.Mode = modeForward
 	}
-	forward, err := parseForward(r)
+	forward, err := parseForward(r, listeners)
 	if err != nil {
 		return cfg, err
 	}
@@ -210,7 +233,11 @@ func parseListener(name string, em map[string]any) (listenerEndpoint, error) {
 // configorder.Entries carries that order across the JSON boundary, and
 // refuses a multi-entry list delivered without one rather than inventing an
 // order nobody chose.
-func parseForward(r map[string]any) ([]upstream, error) {
+//
+// Each entry's source-address / source-listener is resolved against listeners;
+// an entry without a usable source is kept with SourceErr set so configured
+// holds its class at start without contacting the server.
+func parseForward(r map[string]any, listeners []listenerEndpoint) ([]upstream, error) {
 	fm, ok := asMap(r, "forward")
 	if !ok {
 		return nil, nil
@@ -223,9 +250,13 @@ func parseForward(r map[string]any) ([]upstream, error) {
 		return nil, fmt.Errorf("forward has %d servers, at most %d; delete `forward server` entries until %d remain",
 			len(entries), forwardServersMax, forwardServersMax)
 	}
+	candidates := make([]config.ListenerCandidate, 0, len(listeners))
+	for _, l := range listeners {
+		candidates = append(candidates, config.ListenerCandidate{Name: l.Name, IP: l.IP.String()})
+	}
 	out := make([]upstream, 0, len(entries))
 	for _, entry := range entries {
-		u, uerr := parseUpstream(entry)
+		u, uerr := parseUpstream(entry, candidates)
 		if uerr != nil {
 			return nil, uerr
 		}
@@ -234,32 +265,42 @@ func parseForward(r map[string]any) ([]upstream, error) {
 	return out, nil
 }
 
-// parseUpstream reads one forward server entry: its key is the address, and
-// its port defaults to 53, and port 853 is refused.
-func parseUpstream(entry configorder.Entry) (upstream, error) {
+// parseUpstream reads one forward server entry: its key is the address, its
+// port defaults to 53, port 853 is refused, and its outbound source is
+// resolved against candidates. A missing or unusable source is stored in
+// SourceErr rather than failing parse so startup keeps the entry uncontacted.
+func parseUpstream(entry configorder.Entry, candidates []config.ListenerCandidate) (upstream, error) {
 	ip, err := netip.ParseAddr(entry.Key)
 	if err != nil {
 		return upstream{}, fmt.Errorf("forward server %q is not an IP address", entry.Key)
 	}
 	u := upstream{IP: ip, Port: defaultPort}
-	text, ok := asString(entry.Map, "port")
-	if !ok {
-		return u, nil
+	if text, ok := asString(entry.Map, "port"); ok {
+		p, err := strconv.ParseUint(text, 10, 16)
+		if err != nil {
+			return upstream{}, fmt.Errorf("forward server %s port %q is not a port number 1-65535", entry.Key, text)
+		}
+		if p == 0 {
+			return upstream{}, fmt.Errorf("forward server %s port 0 is not a port a resolver answers on; set `port 53`", entry.Key)
+		}
+		// RFC 7858 Section 3.1: the forwarder sends cleartext DNS only (exchange in
+		// forward.go), so no forward server may be on port 853.
+		if err := dnsserver.RefuseCleartextOnDoTPort("forward server "+entry.Key, uint16(p),
+			"set service dns-resolver forward server "+entry.Key+" port 53"); err != nil {
+			return upstream{}, err
+		}
+		u.Port = uint16(p)
 	}
-	p, err := strconv.ParseUint(text, 10, 16)
-	if err != nil {
-		return upstream{}, fmt.Errorf("forward server %s port %q is not a port number 1-65535", entry.Key, text)
+	sourceAddr, _ := asString(entry.Map, "source-address")
+	sourceListener, _ := asString(entry.Map, "source-listener")
+	cliPath := "service dns-resolver forward server " + entry.Key
+	src, srcErr := config.ResolveListenerSource(cliPath, sourceAddr, sourceListener, entry.Key, dnsResolverListenerSourceSpec, candidates)
+	if srcErr != nil {
+		u.SourceErr = srcErr
+		// Keep the entry so configured holds its class at start (AC-23); verify refuses firstSourceErr.
+		return u, nil //nolint:nilerr // intentional soft-hold; error stored in u.SourceErr
 	}
-	if p == 0 {
-		return upstream{}, fmt.Errorf("forward server %s port 0 is not a port a resolver answers on; set `port 53`", entry.Key)
-	}
-	// RFC 7858 Section 3.1: the forwarder sends cleartext DNS only (exchange in
-	// forward.go), so no forward server may be on port 853.
-	if err := dnsserver.RefuseCleartextOnDoTPort("forward server "+entry.Key, uint16(p),
-		"set service dns-resolver forward server "+entry.Key+" port 53"); err != nil {
-		return upstream{}, err
-	}
-	u.Port = uint16(p)
+	u.Source = src
 	return u, nil
 }
 
@@ -341,7 +382,7 @@ func checkEnabled(cfg resolverConfig) error {
 	}
 	return errors.New("mode forward with no forward server and a " + forwardDNSSourcePath +
 		" that names no received source, so the resolver has nowhere to resolve; " +
-		"add `forward server <upstream resolver address>`, or `forward dns-source source received`")
+		"add `forward server <upstream resolver address> { source-address auto; }`, or `forward dns-source source received`")
 }
 
 // forwardDNSSourcePath is the config path of the LAN resolver's dns-source
@@ -360,7 +401,7 @@ var forwardRefusals = []dnssource.Refusal{
 		Class: dnssource.ClassSelf,
 		Why:   "self is Ze's own LAN resolver, and the resolver cannot be its own upstream: its queries would loop back to itself",
 		Fix: func(path string) string {
-			return "delete " + path + " source self, and set service dns-resolver forward server <address> " +
+			return "delete " + path + " source self, and set service dns-resolver forward server <address> source-address auto " +
 				"or take the upstreams from the network with set " + path + " source received"
 		},
 	},
@@ -385,7 +426,7 @@ func parseForwardSources(r map[string]any) (dnssource.List, error) {
 	fm, isContainer := raw.(map[string]any)
 	if !isContainer {
 		return dnssource.List{}, errors.New("service dns-resolver forward is not a container, so Ze cannot read its dns-source list\n" +
-			"run ze config validate, and write service dns-resolver forward { server <address>; } or delete service dns-resolver forward")
+			"run ze config validate, and write service dns-resolver forward { server <address> { source-address auto; } } or delete service dns-resolver forward")
 	}
 	return dnssource.ParseContainer(fm, forwardDNSSourcePath, forwardDefault, dnssource.FamilyAll, dnssource.AudienceZe,
 		forwardRefusals...)

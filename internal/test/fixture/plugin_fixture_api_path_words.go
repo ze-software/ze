@@ -26,12 +26,19 @@ import (
 )
 
 const (
-	apiPathRADIUSOne   = "192.0.2.10"
-	apiPathRADIUSTwo   = "198.51.100.10"
-	apiPathTACACSOne   = "192.0.2.20"
-	apiPathNewPort     = "18120"
-	apiPathListRefusal = "system authentication tacacs server is a list, so it takes no value"
-	apiPathListFix     = "fix: set system authentication tacacs server <address> <setting> <value>"
+	apiPathRADIUSOne       = "192.0.2.10"
+	apiPathRADIUSTwo       = "198.51.100.10"
+	apiPathTACACSOne       = "192.0.2.20"
+	apiPathNSOne           = "192.0.2.53"
+	apiPathNSTwo           = "198.51.100.53"
+	apiPathNewPort         = "18120"
+	apiPathListRefusal     = "system authentication tacacs server is a list, so it takes no value"
+	apiPathListFix         = "fix: set system authentication tacacs server <address> <setting> <value>"
+	apiPathNSListRefusal   = "system name-server is a list, so it takes no value"
+	apiPathNSListFix       = "fix: set system name-server <address> <setting> <value>"
+	nameServerSegment      = "name-server"
+	sourceAddressLeaf      = "source-address"
+	sourceAddressAutoValue = "auto"
 )
 
 func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpoint string) error {
@@ -52,11 +59,19 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 
 	// AC-41: setting a value on a list name is refused with HTTP 400.
 	listText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, "tacacs", "server"}, fieldValue: apiPathTACACSOne})
+		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, sourceTacacs, serverSegment}, fieldValue: apiPathTACACSOne})
 	if err != nil {
 		return err
 	}
 	if err := plugin01RefusalHolds("REST list name", listText, []string{apiPathListRefusal, apiPathListFix}, nil); err != nil {
+		return err
+	}
+	nsListText, err := plugin01RESTRefusalAt(ctx, endpoint, http.MethodPut, session,
+		map[string]any{fieldPath: []string{namespaceSystem, nameServerSegment}, fieldValue: apiPathNSOne})
+	if err != nil {
+		return err
+	}
+	if err := plugin01RefusalHolds("REST name-server list name", nsListText, []string{apiPathNSListRefusal, apiPathNSListFix}, nil); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: REST refused set on list name with HTTP 400") //nolint:errcheck // fixture progress line
@@ -96,10 +111,17 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 
 	// AC-40: update one RADIUS server keyed by IP and delete the other, then commit.
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,
-		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSOne, leafPort}, fieldValue: apiPathNewPort}); err != nil {
+		map[string]any{fieldPath: []string{namespaceSystem, containerAuthentication, mockRadius, serverSegment, apiPathRADIUSOne, leafPort}, fieldValue: apiPathNewPort}); err != nil {
 		return err
 	}
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodDelete, session+"/system/authentication/radius/server/"+apiPathRADIUSTwo, nil); err != nil {
+		return err
+	}
+	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPut, session,
+		map[string]any{fieldPath: []string{namespaceSystem, nameServerSegment, apiPathNSOne, sourceAddressLeaf}, fieldValue: sourceAddressAutoValue}); err != nil {
+		return err
+	}
+	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodDelete, session+"/system/name-server/"+apiPathNSTwo, nil); err != nil {
 		return err
 	}
 	if _, err := plugin01RESTAt(ctx, endpoint, http.MethodPost, session+"/commit", nil); err != nil {
@@ -108,7 +130,10 @@ func restConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, endpo
 	if err := checkRADIUSServerEntryRunning(ctx, plugin, "REST"); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: REST updated and deleted RADIUS server entries keyed by address") //nolint:errcheck // fixture progress line
+	if err := checkNameServerEntryRunning(ctx, plugin, "REST"); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "OK: REST updated and deleted RADIUS and system name-server entries keyed by address") //nolint:errcheck // fixture progress line
 	return nil
 }
 
@@ -141,7 +166,15 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	// AC-41: setting a value on a list name is refused with InvalidArgument.
 	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: id,
-		Path:      []string{namespaceSystem, containerAuthentication, "tacacs", "server"},
+		Path:      []string{namespaceSystem, nameServerSegment},
+		Value:     apiPathNSOne,
+	})
+	if err := requireInvalidArgContains("gRPC name-server list name", err, apiPathNSListRefusal, apiPathNSListFix); err != nil {
+		return err
+	}
+	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
+		SessionId: id,
+		Path:      []string{namespaceSystem, containerAuthentication, sourceTacacs, serverSegment},
 		Value:     apiPathTACACSOne,
 	})
 	if err := requireInvalidArgContains("gRPC list name", err, apiPathListRefusal, apiPathListFix); err != nil {
@@ -167,14 +200,27 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	// AC-40: update one RADIUS server keyed by IP and delete the other, then commit.
 	if _, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: id,
-		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSOne, leafPort},
+		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, serverSegment, apiPathRADIUSOne, leafPort},
 		Value:     apiPathNewPort,
 	}); err != nil {
 		return err
 	}
 	if _, err := client.DeleteConfig(ctx, &zepb.ConfigDeleteRequest{
 		SessionId: id,
-		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, "server", apiPathRADIUSTwo},
+		Path:      []string{namespaceSystem, containerAuthentication, mockRadius, serverSegment, apiPathRADIUSTwo},
+	}); err != nil {
+		return err
+	}
+	if _, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
+		SessionId: id,
+		Path:      []string{namespaceSystem, nameServerSegment, apiPathNSOne, sourceAddressLeaf},
+		Value:     sourceAddressAutoValue,
+	}); err != nil {
+		return err
+	}
+	if _, err := client.DeleteConfig(ctx, &zepb.ConfigDeleteRequest{
+		SessionId: id,
+		Path:      []string{namespaceSystem, nameServerSegment, apiPathNSTwo},
 	}); err != nil {
 		return err
 	}
@@ -184,7 +230,10 @@ func grpcConfigSessionServerEntry(ctx context.Context, plugin *sdk.Plugin, addre
 	if err := checkRADIUSServerEntryRunning(ctx, plugin, "gRPC"); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "OK: gRPC updated and deleted RADIUS server entries keyed by address") //nolint:errcheck // fixture progress line
+	if err := checkNameServerEntryRunning(ctx, plugin, "gRPC"); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "OK: gRPC updated and deleted RADIUS and system name-server entries keyed by address") //nolint:errcheck // fixture progress line
 	return nil
 }
 
@@ -211,11 +260,20 @@ func gnmiSetListNameRefusal(ctx context.Context, plugin *sdk.Plugin, address, ce
 	}
 	_, err = client.Set(ctx, &gpb.SetRequest{Update: []*gpb.Update{{
 		Path: &gpb.Path{Elem: []*gpb.PathElem{
-			{Name: namespaceSystem}, {Name: containerAuthentication}, {Name: "tacacs"}, {Name: "server"},
+			{Name: namespaceSystem}, {Name: containerAuthentication}, {Name: sourceTacacs}, {Name: serverSegment},
 		}},
 		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: apiPathTACACSOne}},
 	}}})
 	if err := requireInvalidArgContains("gNMI list name", err, apiPathListRefusal, apiPathListFix); err != nil {
+		return err
+	}
+	_, err = client.Set(ctx, &gpb.SetRequest{Update: []*gpb.Update{{
+		Path: &gpb.Path{Elem: []*gpb.PathElem{
+			{Name: namespaceSystem}, {Name: nameServerSegment},
+		}},
+		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: apiPathNSOne}},
+	}}})
+	if err := requireInvalidArgContains("gNMI name-server list name", err, apiPathNSListRefusal, apiPathNSListFix); err != nil {
 		return err
 	}
 	afterConfig, err := plugin01RequireDone(ctx, plugin, "show config running")
@@ -263,6 +321,25 @@ func checkRADIUSServerEntryRunning(ctx context.Context, plugin *sdk.Plugin, surf
 	}
 	if strings.Contains(text, apiPathRADIUSTwo) {
 		return fmt.Errorf("%s commit did not delete %s: %s", surface, apiPathRADIUSTwo, text)
+	}
+	return nil
+}
+
+func checkNameServerEntryRunning(ctx context.Context, plugin *sdk.Plugin, surface string) error {
+	running, err := plugin01RequireDone(ctx, plugin, "show config running")
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(running)
+	if err != nil {
+		return err
+	}
+	text := string(raw)
+	if !strings.Contains(text, apiPathNSOne) {
+		return fmt.Errorf("%s commit did not keep %s: %s", surface, apiPathNSOne, text)
+	}
+	if strings.Contains(text, apiPathNSTwo) {
+		return fmt.Errorf("%s commit did not delete %s: %s", surface, apiPathNSTwo, text)
 	}
 	return nil
 }

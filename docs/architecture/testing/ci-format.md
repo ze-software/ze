@@ -3068,6 +3068,7 @@ snapshot and holds its group lease through child reaping and cleanup.
 
 The `.et` format extends `.ci` for interactive editor testing. Tests are located in `test/editor/`.
 <!-- source: internal/component/cli/testing/parser.go -- editor test parsing -->
+<!-- source: test/editor/session/ -->
 
 ### Overview
 

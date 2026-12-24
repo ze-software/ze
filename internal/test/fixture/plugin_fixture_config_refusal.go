@@ -108,7 +108,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	}
 	_, err = client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      []string{"ospf", "redistribute", cliWireUnclaimedToken, leafNSSAPropagate},
+		Path:      []string{fibControllerKeptProto, redistributeSegment, cliWireUnclaimedToken, leafNSSAPropagate},
 		Value:     valueTrue,
 	})
 	if err := configKeyStatus(err); err != nil {
@@ -117,7 +117,7 @@ func grpcConfigEnumRefusal(ctx context.Context, address, certificate string) err
 	fmt.Fprintln(os.Stderr, "OK: gRPC enum key refused with InvalidArgument and the complete set fix")
 	set, err := client.SetConfig(ctx, &zepb.ConfigSetRequest{
 		SessionId: created.GetSessionId(),
-		Path:      []string{namespaceBGP, fieldPeer, "peer1", configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf},
+		Path:      []string{namespaceBGP, fieldPeer, peerNameOne, configRefusalSessionContainer, containerCapability, configRefusalRouteRefreshLeaf},
 		Value:     configRefusalInvalidRequire,
 	})
 	if err != nil {
@@ -203,8 +203,8 @@ func gnmiSetEnumRefusal(ctx context.Context, plugin *sdk.Plugin, address, certif
 	}
 	_, err = client.Set(ctx, &gpb.SetRequest{Update: []*gpb.Update{{
 		Path: &gpb.Path{Elem: []*gpb.PathElem{
-			{Name: "ospf"}, {Name: "redistribute", Key: map[string]string{"source": "bogus"}},
-			{Name: "nssa-propagate"},
+			{Name: fibControllerKeptProto}, {Name: redistributeSegment, Key: map[string]string{"source": cliWireUnclaimedToken}},
+			{Name: leafNSSAPropagate},
 		}},
 		Val: &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: valueTrue}},
 	}}})

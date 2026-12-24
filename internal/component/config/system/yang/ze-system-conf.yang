@@ -64,15 +64,26 @@ module ze-system-conf {
             ze:help "System domain, supports $ENV_VAR expansion.";
         }
 
-        leaf-list name-server {
-            type zt:ip-address;
+        list name-server {
+            key "address";
+            ordered-by user;
             description "The configured source of the router's resolvers. Under the
-                         default dns-source list, Ze writes each address to the
-                         resolv.conf file named by dns/resolv-conf-path, and its own
-                         resolver asks these servers, whenever any is set.
+                         default dns-source list, Ze writes each address with a usable
+                         source-address to the resolv.conf file named by
+                         dns/resolv-conf-path, and its own resolver asks those servers
+                         in order, whenever any entry is present.
                          When environment mtu reference-address is not set, show mtu
-                         measures the first server as its reference address.";
+                         measures the first server with a usable source-address as its
+                         reference address.";
             ze:help "Static DNS name servers used by Ze's internal resolver and optional resolv.conf output.";
+
+            leaf address {
+                type zt:ip-address;
+                description "IPv4 or IPv6 address of the DNS name server.";
+                ze:help "Name server IP address.";
+            }
+
+            uses zt:source-address;
         }
 
         uses zt:dns-source {

@@ -36,12 +36,12 @@ func TestApplianceResolversNeverTouchResolvConf(t *testing.T) {
 	defer stop()
 
 	// Startup preparation publishes configured servers without touching disk.
-	static := []string{"198.51.100.53"}
+	static := []NameServer{{Address: "198.51.100.53", SourceAddress: "auto"}}
 	if err := r.Prepare(static, routerDefault); err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
-	if !slices.Equal(seen, static) {
-		t.Fatalf("watcher after Prepare = %v, want %v", seen, static)
+	if !slices.Equal(seen, []string{"198.51.100.53"}) {
+		t.Fatalf("watcher after Prepare = %v, want %v", seen, []string{"198.51.100.53"})
 	}
 	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
 		t.Fatalf("Prepare created %s: %v", outFile, err)

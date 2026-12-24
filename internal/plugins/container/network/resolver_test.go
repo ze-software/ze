@@ -47,7 +47,7 @@ func TestResolverPrecedence(t *testing.T) {
 	m.receive(newFakeEngine())
 	cfg, err := parseSections([]sdk.ConfigSection{
 		{Root: containerRoot, Data: `{"container":{"instance":{"explicit":{"name-server":["192.0.2.10","127.0.0.1"]},"inherited":{}}}}`},
-		{Root: systemRoot, Data: `{"system":{"name-server":["127.0.0.1","192.0.2.1","198.51.100.1"]}}`},
+		{Root: systemRoot, Data: `{"system":{"name-server":{"127.0.0.1":{"source-address":"auto"},"192.0.2.1":{"source-address":"192.0.2.10"},"198.51.100.1":{}},"@name-server":["127.0.0.1","192.0.2.1","198.51.100.1"]}}`},
 	})
 	if err != nil {
 		t.Fatalf("parseSections: %v", err)
@@ -94,7 +94,7 @@ func TestResolverPrecedence(t *testing.T) {
 	}
 	emptyCfg, err := parseSections([]sdk.ConfigSection{
 		{Root: containerRoot, Data: `{"container":{"instance":{"empty":{}}}}`},
-		{Root: systemRoot, Data: `{"system":{"name-server":["127.0.0.1","::1"]}}`},
+		{Root: systemRoot, Data: `{"system":{"name-server":{"127.0.0.1":{},"::1":{}},"@name-server":["127.0.0.1","::1"]}}`},
 	})
 	if err != nil {
 		t.Fatalf("parse empty resolver config: %v", err)
@@ -130,6 +130,27 @@ func TestResolverPrecedence(t *testing.T) {
 	for _, bad := range []string{"", "../escape", "a/b", "-bad", "bad-", "UPPER"} {
 		if _, err := m.contribute(bad); err == nil {
 			t.Errorf("contribute accepted invalid instance name %q", bad)
+		}
+	}
+}
+
+// TestNameServerListOtherReaders proves container network reads system
+// name-server list keys in operator-written order whether or not
+// source-address is set on each entry.
+func TestNameServerListOtherReaders(t *testing.T) {
+	cfg, err := parseSections([]sdk.ConfigSection{
+		{Root: systemRoot, Data: `{"system":{"name-server":{"198.51.100.2":{},"192.0.2.1":{"source-address":"auto"},"203.0.113.3":{"source-address":"192.0.2.10"}},"@name-server":["198.51.100.2","192.0.2.1","203.0.113.3"]}}`},
+	})
+	if err != nil {
+		t.Fatalf("parseSections: %v", err)
+	}
+	want := []string{"198.51.100.2", "192.0.2.1", "203.0.113.3"}
+	if len(cfg.SystemNameServers) != len(want) {
+		t.Fatalf("SystemNameServers = %v, want %v", cfg.SystemNameServers, want)
+	}
+	for i, w := range want {
+		if got := cfg.SystemNameServers[i].String(); got != w {
+			t.Fatalf("SystemNameServers[%d] = %q, want %q (all: %v)", i, got, w, cfg.SystemNameServers)
 		}
 	}
 }

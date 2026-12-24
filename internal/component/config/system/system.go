@@ -22,8 +22,8 @@ type SystemConfig struct {
 	Host   string
 	Domain string
 
-	// Static DNS name servers (from system { name-server [...] }).
-	NameServers []string
+	// Static DNS name servers (from system { name-server <address> { source-address ...; } }).
+	NameServers []NameServer
 
 	// DNSSource is the router's resolver source list (system { dns-source }),
 	// or the built-in default when the container is absent. It is the zero
@@ -226,7 +226,7 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 		sc.Domain = ExpandEnvValue(domain)
 	}
 
-	if servers := sys.GetSlice("name-server"); len(servers) > 0 {
+	if servers := extractNameServers(sys); len(servers) > 0 {
 		sc.NameServers = servers
 	}
 
@@ -306,6 +306,36 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 	}
 
 	return sc
+}
+
+// extractNameServers reads system/name-server list entries in operator-written
+// order, carrying each entry's address and source-address. Entries without a
+// usable source-address are preserved so startup holds the configured class
+// under first-usable and diagnostics report the exact entry to fix.
+func extractNameServers(sys *config.Tree) []NameServer {
+	entries := sys.GetListOrdered("name-server")
+	if len(entries) == 0 {
+		return nil
+	}
+	servers := make([]NameServer, 0, len(entries))
+	for _, entry := range entries {
+		addr := sys.ListEntryKey("name-server", entry.Key)
+		if addr == "" {
+			continue
+		}
+		source := ""
+		if entry.Value != nil {
+			source, _ = entry.Value.Get("source-address")
+		}
+		servers = append(servers, NameServer{
+			Address:       addr,
+			SourceAddress: source,
+		})
+	}
+	if len(servers) == 0 {
+		return nil
+	}
+	return servers
 }
 
 // dnssecValidationPath is the leaf the model declares the DNSSEC modes at.

@@ -85,12 +85,12 @@ func TestPendingReviewElidesReversedToggles(t *testing.T) {
 		ed, session, configPath := newLoadSessionEditor(t, leafListSeedConfig)
 		require.True(t, ed.treeValid)
 
-		require.NoError(t, ed.DeactivateLeafListValue([]string{"system"}, "name-server", "9.9.9.9"))
+		require.NoError(t, ed.DeactivateLeafListValue([]string{"system", "conntrack"}, "module", "ftp"))
 		review, err := ed.PendingReview(nil)
 		require.NoError(t, err)
-		assert.Equal(t, "~ deactivate system name-server 9.9.9.9\n", review)
+		assert.Equal(t, "~ deactivate system conntrack module ftp\n", review)
 
-		require.NoError(t, ed.ActivateLeafListValue([]string{"system"}, "name-server", "9.9.9.9"))
+		require.NoError(t, ed.ActivateLeafListValue([]string{"system", "conntrack"}, "module", "ftp"))
 		review, err = ed.PendingReview(nil)
 		require.NoError(t, err)
 		assert.Empty(t, review, "activating a pending member deactivation must produce an empty review")
@@ -107,14 +107,14 @@ func TestPendingReviewElidesReversedToggles(t *testing.T) {
 	t.Run("whole leaf-list deactivate then activate produces empty review and keeps change-file ops", func(t *testing.T) {
 		ed, session, configPath := newLoadSessionEditor(t, leafListSeedConfig)
 		require.True(t, ed.treeValid)
-		systemPath := []string{"system"}
+		conntrackPath := []string{"system", "conntrack"}
 
-		require.NoError(t, ed.DeactivateLeaf(systemPath, "name-server"))
+		require.NoError(t, ed.DeactivateLeaf(conntrackPath, "module"))
 		review, err := ed.PendingReview(nil)
 		require.NoError(t, err)
-		assert.Equal(t, "~ deactivate system name-server\n", review)
+		assert.Equal(t, "~ deactivate system conntrack module\n", review)
 
-		require.NoError(t, ed.ActivateLeaf(systemPath, "name-server"))
+		require.NoError(t, ed.ActivateLeaf(conntrackPath, "module"))
 		review, err = ed.PendingReview(nil)
 		require.NoError(t, err)
 		assert.Empty(t, review, "activating a pending whole leaf-list deactivation must produce an empty review")

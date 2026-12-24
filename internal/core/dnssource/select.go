@@ -338,11 +338,25 @@ type Selection struct {
 // A one-source list with ModeUnspecified answers that source's entries, which
 // is what both modes answer for it.
 func Select(list List, candidates Candidates) Selection {
+	return SelectWithHeld(list, candidates, nil)
+}
+
+// SelectWithHeld applies list to candidates while treating any class with
+// held[class] == true as present even when it offers zero usable servers.
+// Under ModeFirstUsable, a held class stops selection from falling through to
+// later classes (for example, configured entries that lack a usable
+// source-address still hold the configured class). Under ModeMerge, later
+// classes still contribute.
+func SelectWithHeld(list List, candidates Candidates, held map[Class]bool) Selection {
 	var selection Selection
 	for _, class := range list.sources {
 		before := len(selection.Servers)
 		selection.Servers, selection.Dropped = appendUsable(selection.Servers, selection.Dropped, candidates[class], &list)
 		if len(selection.Servers) == before {
+			if held[class] && list.mode != ModeMerge {
+				selection.Used = append(selection.Used, class)
+				break
+			}
 			continue
 		}
 		selection.Used = append(selection.Used, class)

@@ -12,12 +12,12 @@ import (
 	"log/slog"
 	"math"
 	"net"
-	"slices"
 	"sync/atomic"
 	"time"
 
 	mdns "github.com/miekg/dns"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -157,30 +157,61 @@ func statusFromRcode(rcode int) Status {
 	return StatusRefused
 }
 
+// Server pairs one upstream DNS server address with the outbound source-address
+// used to dial it. A zero Source (SourceUnstated) is refused without opening a
+// socket.
+type Server struct {
+	Address string
+	Source  network.SourceAddress
+}
+
 // Resolver provides DNS query services to Ze components.
 // Safe for concurrent use. Caller MUST call Close when done.
 type Resolver struct {
 	client  *mdns.Client
-	servers atomic.Pointer[[]string] // host:port, in the order asked; never nil after NewResolver
+	servers atomic.Pointer[[]Server] // host:port + source, in the order asked; never nil after NewResolver
 	cache   *cache
 	logger  *slog.Logger
 	dnssec  string // one of dnssecOff/dnssecPermissive/dnssecStrict
 }
 
-// SetServers replaces the servers the resolver asks, in order. A query in
-// flight finishes on the list it started with. Safe for concurrent use.
+// SetServers replaces the servers the resolver asks, in order, using system
+// source selection (auto) for each. A query in flight finishes on the list it
+// started with. Safe for concurrent use.
 func (r *Resolver) SetServers(servers []string) {
-	withPorts := make([]string, len(servers))
+	entries := make([]Server, len(servers))
 	for i, server := range servers {
-		withPorts[i] = serverWithPort(server)
+		entries[i] = Server{
+			Address: server,
+			Source:  network.SourceAddressAuto(),
+		}
 	}
-	r.servers.Store(&withPorts)
+	r.SetServerEntries(entries)
+}
+
+// SetServerEntries replaces the servers and their per-server outbound
+// source-addresses in order. A query in flight finishes on the list it started
+// with. Safe for concurrent use.
+func (r *Resolver) SetServerEntries(servers []Server) {
+	entries := make([]Server, len(servers))
+	for i, server := range servers {
+		entries[i] = Server{
+			Address: serverWithPort(server.Address),
+			Source:  server.Source,
+		}
+	}
+	r.servers.Store(&entries)
 }
 
 // Servers answers the servers the resolver asks, in order, each with its
 // port. The slice is the caller's.
 func (r *Resolver) Servers() []string {
-	return slices.Clone(*r.servers.Load())
+	entries := *r.servers.Load()
+	out := make([]string, len(entries))
+	for i, entry := range entries {
+		out[i] = entry.Address
+	}
+	return out
 }
 
 // serverWithPort answers server with port 53 added when it names none.
@@ -435,7 +466,7 @@ func (r *Resolver) query(ctx context.Context, name string, qtype uint16) ([]stri
 	for try := range queryTries {
 		// silent: the servers of this pass that timed out, in order, which
 		// the next pass asks again.
-		var silent []string
+		var silent []Server
 		for i, server := range servers {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s: %w", name, mdns.TypeToString[qtype], ctxErr)
@@ -455,7 +486,7 @@ func (r *Resolver) query(ctx context.Context, name string, qtype uint16) ([]stri
 				if timedOut(err) {
 					silent = append(silent, server)
 				}
-				r.logger.Warn("DNS server did not answer, asking the next", "server", server, "name", name, "err", err)
+				r.logger.Warn("DNS server did not answer, asking the next", "server", server.Address, "name", name, "err", err)
 				lastErr = err
 				continue
 			}
@@ -463,7 +494,7 @@ func (r *Resolver) query(ctx context.Context, name string, qtype uint16) ([]stri
 			// other bizarre contents, delete the server from the SLIST and go back
 			// to step 3."
 			if !status.Authoritative() {
-				r.logger.Warn("DNS server answered a server failure, asking the next", "server", server, "name", name, "rcode", status.String())
+				r.logger.Warn("DNS server answered a server failure, asking the next", "server", server.Address, "name", name, "rcode", status.String())
 				failure = status
 				continue
 			}
@@ -516,7 +547,7 @@ func (e *unansweredError) Unwrap() error { return e.err }
 // queryServerWithin is queryServer with an equal share of the time to ctx's
 // deadline, when ctx has one. possible is how many exchanges share that time,
 // this one included, and MUST be at least 1.
-func (r *Resolver) queryServerWithin(ctx context.Context, possible int, server, name string, qtype uint16) ([]string, uint32, Status, error) {
+func (r *Resolver) queryServerWithin(ctx context.Context, possible int, server Server, name string, qtype uint16) ([]string, uint32, Status, error) {
 	deadline, bounded := ctx.Deadline()
 	if !bounded {
 		return r.queryServer(ctx, server, name, qtype)
@@ -527,9 +558,16 @@ func (r *Resolver) queryServerWithin(ctx context.Context, possible int, server, 
 }
 
 // queryServer asks one server. A failure to obtain an answer is an
-// *unansweredError; an answer refused by DNSSEC policy is not, because another
-// server would be refused for the same chain.
-func (r *Resolver) queryServer(ctx context.Context, server, name string, qtype uint16) ([]string, uint32, Status, error) {
+// *unansweredError; an answer refused by DNSSEC policy or a missing/invalid
+// source-address is not, because another server must not mask it.
+func (r *Resolver) queryServer(ctx context.Context, server Server, name string, qtype uint16) ([]string, uint32, Status, error) {
+	if !server.Source.IsStated() {
+		return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, network.ErrUnstatedSource)
+	}
+	if server.Source.IsListener() {
+		return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, network.ErrListenerSourceUnresolved)
+	}
+
 	fqdn := mdns.Fqdn(name)
 
 	validating := r.dnssec != "" && r.dnssec != dnssecOff
@@ -542,15 +580,35 @@ func (r *Resolver) queryServer(ctx context.Context, server, name string, qtype u
 	// chain (CD stays 0). Off mode keeps today's non-DNSSEC query exactly.
 	m.SetEdns0(4096, validating)
 
-	// ExchangeContext ends the exchange at the earlier of ctx's deadline and
-	// the client's configured timeout.
-	resp, _, err := r.client.ExchangeContext(ctx, m, server)
+	raddr, err := net.ResolveUDPAddr("udp", server.Address)
 	if err != nil {
-		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server, err)}
+		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)}
+	}
+	conn, err := network.DialUDP("udp", server.Source, raddr)
+	if err != nil {
+		if errors.Is(err, network.ErrUnstatedSource) {
+			return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)
+		}
+		if errors.Is(err, network.ErrListenerSourceUnresolved) {
+			return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)
+		}
+		if errors.Is(err, network.ErrSourceFamilyMismatch) {
+			return nil, 0, StatusUnspecified, fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)
+		}
+		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)}
+	}
+	defer conn.Close() //nolint:errcheck // query socket is discarded after the exchange
+
+	// ExchangeWithConnContext ends the exchange at the earlier of ctx's
+	// deadline and the client's configured timeout.
+	dnsConn := &mdns.Conn{Conn: conn, UDPSize: 4096}
+	resp, _, err := r.client.ExchangeWithConnContext(ctx, m, dnsConn)
+	if err != nil {
+		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: %w", name, mdns.TypeToString[qtype], server.Address, err)}
 	}
 
 	if resp == nil {
-		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: nil response", name, mdns.TypeToString[qtype], server)}
+		return nil, 0, StatusUnspecified, &unansweredError{fmt.Errorf("dns query %s %s to %s: nil response", name, mdns.TypeToString[qtype], server.Address)}
 	}
 
 	if resp.Truncated {

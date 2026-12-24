@@ -146,6 +146,14 @@ func TestMemberUseRefused(t *testing.T) {
 			setting: "service dhcp-server shared-network lan subnet 192.0.2.0/24 server-identifier", value: "192.0.2.1",
 		},
 		{
+			feature: "the DNS name servers of the router", kind: address,
+			setting: "system name-server 192.0.2.53 source-address", value: "192.0.2.1",
+		},
+		{
+			feature: "the DNS resolver", kind: address, before: "set service dns-resolver enabled true\n",
+			setting: "service dns-resolver forward server 198.51.100.53 source-address", value: "192.0.2.1",
+		},
+		{
 			feature: "the DNS resolver", kind: name, before: "set service dns-resolver enabled true\n",
 			setting: "service dns-resolver forward dns-source received-interface", value: "eth0",
 		},

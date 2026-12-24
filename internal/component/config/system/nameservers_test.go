@@ -20,23 +20,30 @@ func TestNameServersPublication(t *testing.T) {
 		t.Fatalf("nothing published answered %v, true; want false", servers)
 	}
 
-	input := []string{"192.0.2.53", "192.0.2.54"}
+	input := []NameServer{
+		{Address: "192.0.2.53", SourceAddress: "auto"},
+		{Address: "192.0.2.54", SourceAddress: "192.0.2.1"},
+	}
 	PublishNameServers(input)
-	input[0] = "198.51.100.1"
+	input[0].Address = "198.51.100.1"
 	servers, ok := NameServers()
 	if !ok {
 		t.Fatal("a publication answered false")
 	}
-	if !slices.Equal(servers, []string{"192.0.2.53", "192.0.2.54"}) {
+	want := []NameServer{
+		{Address: "192.0.2.53", SourceAddress: "auto"},
+		{Address: "192.0.2.54", SourceAddress: "192.0.2.1"},
+	}
+	if !slices.Equal(servers, want) {
 		t.Errorf("published %v; want the list as it was when published", servers)
 	}
-	servers[0] = "198.51.100.2"
+	servers[0].Address = "198.51.100.2"
 	again, _ := NameServers()
-	if again[0] != "192.0.2.53" {
+	if again[0].Address != "192.0.2.53" {
 		t.Errorf("a reader changed the published list: %v", again)
 	}
 
-	// A reload that removes the leaf-list publishes the empty list.
+	// A reload that removes the list publishes the empty list.
 	PublishNameServers(nil)
 	servers, ok = NameServers()
 	if !ok {

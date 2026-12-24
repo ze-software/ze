@@ -66,7 +66,7 @@ const (
 // reference them.
 func addressGroupRestartConfig() string {
 	return `system {
-	name-server 127.0.0.1;
+	name-server 127.0.0.1 { source-address auto; }
 	dns { resolv-conf-path ""; }
 }
 policy {

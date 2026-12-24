@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -220,12 +221,12 @@ func TestForwardPassThroughDefault(t *testing.T) {
 	if err := res.relearn(learnedSnapshot(t, 1, []string{"192.0.2.53"})); err != nil {
 		t.Fatalf("relearn: %v", err)
 	}
-	if got, want := publishedForward(t, res), []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53}}; !slices.Equal(got, want) {
+	if got, want := publishedForward(t, res), []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53, Source: network.SourceAddressAuto()}}; !slices.Equal(got, want) {
 		t.Fatalf("after the lease: forward = %v, want %v", got, want)
 	}
 
 	next := cfg
-	next.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: 53}}
+	next.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: 53, Source: network.SourceAddressAuto()}}
 	res.apply(&next)
 	if got, want := publishedForward(t, res), next.Forward; !slices.Equal(got, want) {
 		t.Fatalf("after forward server: forward = %v, want %v alone", got, want)
@@ -269,7 +270,7 @@ func TestForwardListFromSelectionNoRebind(t *testing.T) {
 	if err := res.relearn(learnedSnapshot(t, 5, []string{"192.0.2.53"})); err != nil {
 		t.Fatalf("relearn lease: %v", err)
 	}
-	if got, want := publishedForward(t, res), []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53}}; !slices.Equal(got, want) {
+	if got, want := publishedForward(t, res), []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53, Source: network.SourceAddressAuto()}}; !slices.Equal(got, want) {
 		t.Fatalf("with the lease: forward = %v, want %v", got, want)
 	}
 	if err := res.relearn(learnedSnapshot(t, 6)); err != nil {

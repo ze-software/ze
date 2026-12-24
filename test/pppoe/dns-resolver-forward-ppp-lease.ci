@@ -51,6 +51,7 @@ service {
 		forward {
 			server 127.0.23.74 {
 				port 53
+				source-address auto
 			}
 			dns-source {
 				source [ received configured ]

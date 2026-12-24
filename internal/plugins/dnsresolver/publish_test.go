@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // decodePublication decodes one body the announcer sent.
@@ -29,7 +30,7 @@ func TestResolverPublishesSelectionOnceStarted(t *testing.T) {
 	res := newResolver(time.Now)
 	cfg := defaultConfig()
 	cfg.Enabled = true
-	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: defaultPort}}
+	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: defaultPort, Source: network.SourceAddressAuto()}}
 	cfg.Listeners = []listenerEndpoint{{Name: "lan", IP: netip.MustParseAddr("192.0.2.1"), Port: defaultPort}}
 	res.onListenerChange(networkUDP, netip.AddrPortFrom(cfg.Listeners[0].IP, cfg.Listeners[0].Port), true)
 	res.apply(&cfg)
@@ -62,7 +63,7 @@ func TestResolverPublishesSelectionOnceStarted(t *testing.T) {
 		t.Errorf("serves = %v, want the listener address", selection.Serves)
 	}
 
-	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.54"), Port: defaultPort}}
+	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.54"), Port: defaultPort, Source: network.SourceAddressAuto()}}
 	res.apply(&cfg)
 	if len(bodies) != 2 {
 		t.Fatalf("a changed selection was not sent: %d bodies", len(bodies))
@@ -123,7 +124,7 @@ func TestDisabledResolverPublishesNoSelection(t *testing.T) {
 	res := newResolver(time.Now)
 	cfg := defaultConfig()
 	cfg.Enabled = false
-	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: defaultPort}}
+	cfg.Forward = []upstream{{IP: netip.MustParseAddr("198.51.100.53"), Port: defaultPort, Source: network.SourceAddressAuto()}}
 	cfg.Listeners = []listenerEndpoint{{Name: "lan", IP: netip.MustParseAddr("192.0.2.1"), Port: defaultPort}}
 	res.apply(&cfg)
 

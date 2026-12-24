@@ -26,15 +26,18 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/installlayout"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -50,6 +53,12 @@ const codeUpdateCheckUnreachable = "doctor-update-check-unreachable"
 // codeConfigPlatformMismatch names a leaf whose value fits another platform
 // than the one the daemon runs on.
 const codeConfigPlatformMismatch = "doctor-config-platform-mismatch"
+
+// codeDoctorServiceNotStarted matches the code cmd/ze/hub/doctor_codes.go
+// registers for services and entries kept out of use at start. It is omitted
+// from systemDoctorChecks.Codes because internal/component/doctor's metadata
+// test does not link cmd/ze/hub.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
 
 // doctorComponentSystem names this package as the owner of every check it
 // registers.
@@ -207,9 +216,10 @@ func doctorTree(ctx diagnostic.DoctorCheckContext) *config.Tree {
 	return tree
 }
 
-// checkDNSResolvers warns when the config names name servers and none of them
-// answers a query. One answer is enough, whatever it says: the resolver takes
-// the servers in order and needs only one to be there.
+// checkDNSResolvers warns when a name server lacks a usable source-address
+// (without probing it) or when none of the usable name servers answers a
+// query. One answer is enough, whatever it says: the resolver takes the
+// servers in order and needs only one to be there.
 func checkDNSResolvers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree := doctorTree(ctx)
 	if tree == nil {
@@ -219,36 +229,87 @@ func checkDNSResolvers(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 	if sysBlock == nil {
 		return nil
 	}
-	servers := sysBlock.GetSlice("name-server")
+	servers := extractNameServers(sysBlock)
 	if len(servers) == 0 {
 		return nil
 	}
 
-	if slices.ContainsFunc(servers, dnsResolverResponds) {
-		return nil
+	var diags []diagnostic.Diagnostic
+	var usable []struct {
+		addr string
+		src  network.SourceAddress
+	}
+	for _, entry := range servers {
+		src, err := parseNameServerSource(entry)
+		if err != nil {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "system name-server " + entry.Address + ": " + err.Error() + ", so no probe was sent",
+				Path:     "system/name-server/" + entry.Address + "/source-address",
+				Fix:      "set system name-server " + entry.Address + " source-address auto",
+			})
+			continue
+		}
+		usable = append(usable, struct {
+			addr string
+			src  network.SourceAddress
+		}{addr: entry.Address, src: src})
 	}
 
-	return []diagnostic.Diagnostic{{
+	if len(usable) == 0 {
+		return diags
+	}
+	for _, entry := range usable {
+		if dnsResolverResponds(entry.addr, entry.src) {
+			return diags
+		}
+	}
+
+	return append(diags, diagnostic.Diagnostic{
 		Code:     codeDNSResolver,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "none of the configured name servers responded",
-	}}
+		Fix:      "check reachability to " + usable[0].addr + " port 53 from its configured source-address, or run ze show system dns",
+	})
 }
 
-// dnsServerResponds probes a DNS server with a query. Returns true if the
-// server responds at all (including NXDOMAIN or SERVFAIL), false only if
-// the server is unreachable or times out.
-func dnsServerResponds(addr string) bool {
+func parseNameServerSource(entry NameServer) (network.SourceAddress, error) {
+	src, err := network.ParseSourceAddress(entry.SourceAddress)
+	if err != nil {
+		return network.SourceAddress{}, err
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, errors.New("source-address listener is not supported on system name-server")
+	}
+	if err := network.CheckSourceFamily(src, entry.Address); err != nil {
+		return network.SourceAddress{}, err
+	}
+	return src, nil
+}
+
+// dnsServerResponds probes a DNS server with a query bound to src. Returns
+// true if the server responds at all (including NXDOMAIN or SERVFAIL), false
+// only if the server is unreachable, times out, or src cannot be used.
+func dnsServerResponds(addr string, src network.SourceAddress) bool {
+	if !src.IsStated() {
+		return false
+	}
+	dst, err := netip.ParseAddr(strings.TrimSpace(addr))
+	// refuse-by-default: guards probe -- unparseable server address cannot be dialed and reports unreachable.
+	if err != nil {
+		return false
+	}
+	raddr := &net.UDPAddr{IP: dst.Unmap().AsSlice(), Port: 53}
 	resolver := &net.Resolver{
 		PreferGo: true,
-		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			d := net.Dialer{}
-			return d.DialContext(ctx, "udp", net.JoinHostPort(addr, "53"))
+		Dial: func(_ context.Context, _, _ string) (net.Conn, error) {
+			return network.DialUDP("udp", src, raddr)
 		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), diagnostic.DoctorProbeTimeout(dnsProbeTimeout))
 	defer cancel()
-	_, err := resolver.LookupHost(ctx, "_dns-probe.invalid.")
+	_, err = resolver.LookupHost(ctx, "_dns-probe.invalid.")
 	if err == nil {
 		return true
 	}

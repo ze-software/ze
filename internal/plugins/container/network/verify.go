@@ -599,20 +599,28 @@ func refuseHostNetworkConflict(instance, target string) error {
 	)
 }
 
-// parseSystemNameServers reads system name-server entries in config order.
+// parseSystemNameServers reads system name-server entries in config order,
+// whether or not source-address is set on each entry.
 func parseSystemNameServers(system map[string]any) ([]netip.Addr, error) {
-	values := configvalue.LeafList(system[leafNameServer])
-	if len(values) == 0 {
+	entries, err := configorder.Entries(system, leafNameServer, leafAddress)
+	if err != nil {
+		return nil, opererr.Wrap(err,
+			"system name-server arrived without its order",
+			"containers inherit the router's system name-server addresses in the order configured",
+			"set system name-server 192.0.2.53 source-address auto",
+		)
+	}
+	if len(entries) == 0 {
 		return nil, nil
 	}
-	servers := make([]netip.Addr, 0, len(values))
-	for _, value := range values {
-		address, err := netip.ParseAddr(value)
-		if err != nil {
+	servers := make([]netip.Addr, 0, len(entries))
+	for _, entry := range entries {
+		address, parseErr := netip.ParseAddr(entry.Key)
+		if parseErr != nil {
 			return nil, opererr.New(
-				"system name-server "+value+" is not an IP address",
+				"system name-server "+entry.Key+" is not an IP address",
 				"containers inherit the router's system name-server addresses when they configure none of their own",
-				"set system name-server 192.0.2.53",
+				"set system name-server 192.0.2.53 source-address auto",
 			)
 		}
 		servers = append(servers, address.Unmap())

@@ -299,3 +299,42 @@ func TestSelectAttributesSelf(t *testing.T) {
 		t.Fatalf("self = %v, want none: configured won under first-usable", got.Self)
 	}
 }
+
+// TestSelectWithHeldAndServerSources: a held class with zero usable servers
+// stops fall-through under first-usable, still allows later classes under
+// merge, and ConsumerSelection.Equal compares ServerSources.
+//
+// VALIDATES: AC-23 and AC-25 class-holding rule and ConsumerSelection.ServerSources equality.
+// PREVENTS: configured entries without usable source-address falling back to
+// learned servers under first-usable, or losing source updates on snapshot diff.
+func TestSelectWithHeldAndServerSources(t *testing.T) {
+	first := mustList(t, FamilyAll, ModeFirstUsable, ClassConfigured, ClassReceived)
+	held := map[Class]bool{ClassConfigured: true}
+	got := SelectWithHeld(first, Candidates{ClassReceived: addrs(t, "192.0.2.53")}, held)
+	if len(got.Servers) != 0 || !slices.Equal(got.Used, []Class{ClassConfigured}) {
+		t.Fatalf("first-usable with held configured = %+v, want empty servers with used [configured]", got)
+	}
+
+	merge := mustList(t, FamilyAll, ModeMerge, ClassConfigured, ClassReceived)
+	got = SelectWithHeld(merge, Candidates{ClassReceived: addrs(t, "192.0.2.53")}, held)
+	if want := addrs(t, "192.0.2.53"); !slices.Equal(got.Servers, want) {
+		t.Fatalf("merge with held configured servers = %v, want %v", got.Servers, want)
+	}
+	if want := []Class{ClassReceived}; !slices.Equal(got.Used, want) {
+		t.Fatalf("merge with held configured used = %v, want %v", got.Used, want)
+	}
+
+	a := ConsumerSelection{
+		Path:          "system dns-source",
+		Servers:       addrs(t, "192.0.2.53"),
+		ServerSources: []string{"auto"},
+	}
+	b := ConsumerSelection{
+		Path:          "system dns-source",
+		Servers:       addrs(t, "192.0.2.53"),
+		ServerSources: []string{"192.0.2.1"},
+	}
+	if a.Equal(&b) {
+		t.Fatal("ConsumerSelection.Equal ignored differing ServerSources")
+	}
+}

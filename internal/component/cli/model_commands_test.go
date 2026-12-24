@@ -2863,12 +2863,14 @@ func TestInsertValidatesValueType(t *testing.T) {
 	tmpDir := t.TempDir()
 	configPath := filepath.Join(tmpDir, "test.conf")
 
-	configWithNameServer := testValidBGPConfigWithPeer + `
+	configWithModule := testValidBGPConfigWithPeer + `
 system {
-	name-server [ 8.8.8.8 ]
+	conntrack {
+		module [ ftp ]
+	}
 }`
 
-	err := os.WriteFile(configPath, []byte(configWithNameServer), 0o600)
+	err := os.WriteFile(configPath, []byte(configWithModule), 0o600)
 	require.NoError(t, err)
 
 	ed, err := NewLooseFileEditor(nil, configPath)
@@ -2878,18 +2880,18 @@ system {
 	model, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
 	require.NoError(t, err)
 
-	// name-server is zt:ip-address: a non-IP value must be rejected
+	// conntrack module is an enum leaf-list: an invalid member must be rejected
 	// before it reaches the tree.
-	_, err = model.cmdInsert([]string{"system", "name-server", "not-an-ip", "last"})
+	_, err = model.cmdInsert([]string{"system", "conntrack", "module", "not-a-module", "last"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `system name-server: invalid IP: "not-an-ip"`)
-	assert.NotContains(t, ed.WorkingContent(), "not-an-ip")
+	assert.Contains(t, err.Error(), "not-a-module")
+	assert.NotContains(t, ed.WorkingContent(), "not-a-module")
 
-	// A valid IP is accepted at the requested position.
-	result, err := model.cmdInsert([]string{"system", "name-server", "1.1.1.1", "first"})
+	// A valid member is accepted at the requested position.
+	result, err := model.cmdInsert([]string{"system", "conntrack", "module", "sip", "first"})
 	require.NoError(t, err)
-	assert.Contains(t, result.statusMessage, "Inserted 1.1.1.1")
-	assert.Contains(t, ed.WorkingContent(), "name-server [ 1.1.1.1 8.8.8.8 ]")
+	assert.Contains(t, result.statusMessage, "Inserted sip")
+	assert.Contains(t, ed.WorkingContent(), "module [ sip ftp ]")
 }
 
 // TestDeactivateLeafListValue verifies deactivate adds inactive: prefix.

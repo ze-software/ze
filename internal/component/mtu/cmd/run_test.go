@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/ike/crypto"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -44,6 +45,7 @@ func (f *fakeProber) close() error {
 type fakeDeps struct {
 	paths           map[netip.Addr]*fakePath
 	probers         []*fakeProber
+	bound           map[netip.Addr]netip.Addr
 	dfModes         []probe.DFMode
 	tunnels         []ipsecinventory.Tunnel
 	tunnelsErr      error
@@ -66,7 +68,7 @@ type fakeDeps struct {
 	// nameServers is the running config's system name-server list. Its
 	// default names refV4, so a default run measures refV4 as the reference
 	// the way a host with that one name server would.
-	nameServers []string
+	nameServers []system.NameServer
 	// nameServersUnpublished makes the seam answer that the daemon has not
 	// published its name servers yet.
 	nameServersUnpublished bool
@@ -75,12 +77,13 @@ type fakeDeps struct {
 func newFakeDeps() *fakeDeps {
 	return &fakeDeps{
 		paths:        map[netip.Addr]*fakePath{},
+		bound:        map[netip.Addr]netip.Addr{},
 		underlay:     "eth0",
 		underlayMTU:  1500,
 		underlayType: "device",
 		cached:       map[netip.Addr]uint32{},
 		probing:      tcpMTUProbingDisabled,
-		nameServers:  []string{refV4.String()},
+		nameServers:  []system.NameServer{{Address: refV4.String(), SourceAddress: "auto"}},
 	}
 }
 
@@ -95,7 +98,8 @@ func (f *fakeDeps) install(t *testing.T) {
 			}
 			return f.tunnels, nil
 		},
-		openProber: func(_ context.Context, target netip.Addr, df probe.DFMode) (targetProber, error) {
+		openProber: func(_ context.Context, target, bind netip.Addr, df probe.DFMode) (targetProber, error) {
+			f.bound[target] = bind
 			f.dfModes = append(f.dfModes, df)
 			path, ok := f.paths[target]
 			if !ok {
@@ -140,7 +144,7 @@ func (f *fakeDeps) install(t *testing.T) {
 		fragmentation:   func() (fragmentationCounters, error) { return f.counters, nil },
 		tcpMTUProbing:   func() (tcpMTUProbing, error) { return f.probing, nil },
 		routeMTUExpires: func() (uint32, error) { return 600, nil },
-		nameServers: func() ([]string, bool) {
+		nameServers: func() ([]system.NameServer, bool) {
 			if f.nameServersUnpublished {
 				return nil, false
 			}
@@ -1518,7 +1522,7 @@ func TestShowMTUKeepsICMPTargetWhenIKEMoves(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeDeps()
 			f.paths[peerA] = clampedAt(1400)
-			f.nameServers = []string{peerA.String()}
+			f.nameServers = []system.NameServer{{Address: peerA.String(), SourceAddress: "auto"}}
 			f.tunnels = []ipsecinventory.Tunnel{gcmTunnel("site-a", peerA)}
 			f.install(t)
 			registerFakeIKEProber(t, func(_ context.Context, req ikeprobe.Request) (ikeprobe.Result, error) {
@@ -1550,7 +1554,7 @@ func TestShowMTUKeepsICMPTargetWhenIKEMoves(t *testing.T) {
 func TestShowMTUAttributesSharedAddressToTheProbedSA(t *testing.T) {
 	f := newFakeDeps()
 	f.paths[peerA] = clampedAt(1400)
-	f.nameServers = []string{peerA.String()}
+	f.nameServers = []system.NameServer{{Address: peerA.String(), SourceAddress: "auto"}}
 	natT := gcmTunnel("site-a", peerA)
 	natT.UDPEncap = true
 	natT.OutboundUDPEncap = true

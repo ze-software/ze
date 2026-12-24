@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/installlayout"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
@@ -28,14 +29,19 @@ func testPlatform(platformType host.PlatformType) *host.PlatformInfo {
 	return &host.PlatformInfo{Type: platformType}
 }
 
+type dnsProbeCall struct {
+	addr string
+	src  network.SourceAddress
+}
+
 // withDNSProbe stands in the DNS probe for one test and records every server
-// it was asked about.
-func withDNSProbe(t *testing.T, responds bool) *[]string {
+// and source-address it was asked about.
+func withDNSProbe(t *testing.T, responds bool) *[]dnsProbeCall {
 	t.Helper()
 	previous := dnsResolverResponds
-	var asked []string
-	dnsResolverResponds = func(addr string) bool {
-		asked = append(asked, addr)
+	var asked []dnsProbeCall
+	dnsResolverResponds = func(addr string, src network.SourceAddress) bool {
+		asked = append(asked, dnsProbeCall{addr: addr, src: src})
 		return responds
 	}
 	t.Cleanup(func() { dnsResolverResponds = previous })
@@ -52,7 +58,25 @@ func withUpdateCheckProbe(t *testing.T, err error) {
 
 func nameServerTree(servers ...string) *config.Tree {
 	tree := config.NewTree()
-	tree.GetOrCreateContainer("system").SetSlice("name-server", servers)
+	sys := tree.GetOrCreateContainer("system")
+	for _, addr := range servers {
+		entry := config.NewTree()
+		entry.Set("source-address", "auto")
+		sys.AddListEntry("name-server", addr, entry)
+	}
+	return tree
+}
+
+func nameServerEntriesTree(entries ...NameServer) *config.Tree {
+	tree := config.NewTree()
+	sys := tree.GetOrCreateContainer("system")
+	for _, ns := range entries {
+		entry := config.NewTree()
+		if ns.SourceAddress != "" {
+			entry.Set("source-address", ns.SourceAddress)
+		}
+		sys.AddListEntry("name-server", ns.Address, entry)
+	}
 	return tree
 }
 
@@ -109,7 +133,7 @@ func TestCheckDNSResolvers_UnreachableServer(t *testing.T) {
 	require.Len(t, diags, 1)
 	assert.Equal(t, codeDNSResolver, diags[0].Code)
 	assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
-	assert.Equal(t, []string{"192.0.2.254"}, *asked)
+	assert.Equal(t, []dnsProbeCall{{addr: "192.0.2.254", src: network.SourceAddressAuto()}}, *asked)
 }
 
 // TestCheckDNSResolvers_OneAnswerIsEnough pins the failover shape: the first
@@ -117,14 +141,42 @@ func TestCheckDNSResolvers_UnreachableServer(t *testing.T) {
 func TestCheckDNSResolvers_OneAnswerIsEnough(t *testing.T) {
 	asked := withDNSProbe(t, true)
 	assert.Empty(t, checkDNSResolvers(diagnostic.DoctorCheckContext{Tree: nameServerTree("192.0.2.1", "192.0.2.2")}))
-	assert.Equal(t, []string{"192.0.2.1"}, *asked)
+	assert.Equal(t, []dnsProbeCall{{addr: "192.0.2.1", src: network.SourceAddressAuto()}}, *asked)
+}
+
+// TestDoctorProbeSource proves AC-33 for system name-server: an entry with a
+// missing or unusable source-address is never probed and reports
+// doctor-service-not-started with the auto fix, while a sibling with a
+// concrete source-address is probed from that exact source.
+//
+// VALIDATES: AC-33 (system name-server doctor probe source).
+// PREVENTS: ze doctor probing from an OS-chosen address or reporting a missing
+// source-address as unreachable.
+func TestDoctorProbeSource(t *testing.T) {
+	asked := withDNSProbe(t, true)
+	tree := nameServerEntriesTree(
+		NameServer{Address: "192.0.2.53"},
+		NameServer{Address: "192.0.2.54", SourceAddress: "192.0.2.1"},
+	)
+	diags := checkDNSResolvers(diagnostic.DoctorCheckContext{Tree: tree})
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeDoctorServiceNotStarted, diags[0].Code)
+	assert.Equal(t, "system/name-server/192.0.2.53/source-address", diags[0].Path)
+	assert.Equal(t, "set system name-server 192.0.2.53 source-address auto", diags[0].Fix)
+
+	wantSrc, err := network.ParseSourceAddress("192.0.2.1")
+	require.NoError(t, err)
+	assert.Equal(t, []dnsProbeCall{{addr: "192.0.2.54", src: wantSrc}}, *asked)
+
+	// Unstated source directly at dnsServerResponds sends no probe.
+	assert.False(t, dnsServerResponds("192.0.2.254", network.SourceAddress{}))
 }
 
 func TestDNSServerResponds_Unreachable(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires network timeout")
 	}
-	assert.False(t, dnsServerResponds("192.0.2.254"))
+	assert.False(t, dnsServerResponds("192.0.2.254", network.SourceAddressAuto()))
 }
 
 // --- update-check tests ---

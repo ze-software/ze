@@ -25,7 +25,9 @@ service {
 		}
 		allow-from 127.0.0.0/8
 		forward {
-			server 198.51.100.1
+			server 198.51.100.1 {
+				source-address auto
+			}
 		}
 	}
 }

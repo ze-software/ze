@@ -654,7 +654,7 @@ func (s restoreFilterScenario) config() string {
 }
 system {
 	authentication { user admin { password "`).Str(extra1AdminHash).Str(`"; } }
-	name-server 127.0.0.1;
+	name-server 127.0.0.1 { source-address auto; }
 	dns { resolv-conf-path ""; }
 	irr { server 127.0.0.1:`).Str(s.irrPort).Str(`; refresh-interval 3600; }
 }

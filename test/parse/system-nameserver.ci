@@ -1,5 +1,5 @@
 # Test: ze config validate with static DNS name-servers
-# VALIDATES: AC-1 -- YANG config specifies name-server leaf-list, accepted by schema
+# VALIDATES: AC-1 -- YANG config specifies name-server list, accepted by schema
 # VALIDATES: AC-5 -- resolv-conf-path under system dns accepted by schema
 stdin=config:terminator=EOF_CONF
 bgp {
@@ -23,7 +23,12 @@ bgp {
 }
 
 system {
-	name-server [8.8.8.8 1.1.1.1]
+	name-server 8.8.8.8 {
+		source-address auto
+	}
+	name-server 1.1.1.1 {
+		source-address auto
+	}
 	dns {
 		resolv-conf-path /tmp/resolv.conf
 	}

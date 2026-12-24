@@ -39,7 +39,7 @@ service {
 		listener lan { ip 127.0.0.1; port $PORT; }
 		allow-from [ 127.0.0.0/8 ]
 		deny-from [ @standby 127.0.0.2 ]
-		forward { server 127.0.0.1 { port $PORT2; } }
+		forward { server 127.0.0.1 { port $PORT2; source-address auto; } }
 	}
 }
 EOF_CONF

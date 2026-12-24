@@ -29,7 +29,11 @@ func buildDNSFormData(tree *config.Tree) dNSFormData {
 		return data
 	}
 	if systemTree := tree.GetContainer("system"); systemTree != nil {
-		data.Servers = append(data.Servers, systemTree.GetSlice("name-server")...)
+		for _, entry := range systemTree.GetListOrdered("name-server") {
+			if addr := systemTree.ListEntryKey("name-server", entry.Key); addr != "" {
+				data.Servers = append(data.Servers, addr)
+			}
+		}
 		if dnsTree := systemTree.GetContainer("dns"); dnsTree != nil {
 			if resolvConfPath, ok := dnsTree.Get("resolv-conf-path"); ok {
 				data.ResolvConfPath = resolvConfPath
@@ -89,7 +93,7 @@ func buildDNSWorkbenchForm(data dNSFormData) WorkbenchFormData {
 			Label:       "Static Name Servers",
 			Type:        wbFormListType,
 			Items:       data.Servers,
-			Description: "Static DNS name servers",
+			Description: "Static DNS name servers (set each entry's source-address under /show/system/name-server/<address>/)",
 		},
 	}
 

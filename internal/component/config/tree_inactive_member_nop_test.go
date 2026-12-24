@@ -56,25 +56,25 @@ func TestHierarchicalInactiveMemberLikeNop(t *testing.T) {
 func TestHierarchicalInactiveMemberRoundTrips(t *testing.T) {
 	schema := testLeafListSchema(t)
 
-	tree, err := NewParser(schema).Parse("system {\n\tname-server 9.9.9.9\n\tinactive: name-server 8.8.8.8\n}\n")
+	tree, err := NewParser(schema).Parse("system {\n\tconntrack {\n\t\tmodule ftp\n\t\tinactive: module tftp\n\t}\n}\n")
 	require.NoError(t, err)
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	assert.Equal(t, []MemberState{{Value: "9.9.9.9"}, {Value: "8.8.8.8", Inactive: true}}, system.GetMultiValuesState("name-server"))
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	assert.Equal(t, []MemberState{{Value: "ftp"}, {Value: "tftp", Inactive: true}}, ct.GetMultiValuesState("module"))
 	again, err := NewParser(schema).Parse(Serialize(tree, schema))
 	require.NoError(t, err)
-	assert.Equal(t, system.GetMultiValuesState("name-server"), again.GetContainer("system").GetMultiValuesState("name-server"))
+	assert.Equal(t, ct.GetMultiValuesState("module"), again.GetContainer("system").GetContainer("conntrack").GetMultiValuesState("module"))
 
-	whole, err := NewParser(schema).Parse("system {\n\tinactive: name-server [ 9.9.9.9 ]\n}\n")
+	whole, err := NewParser(schema).Parse("system {\n\tconntrack {\n\t\tinactive: module [ ftp ]\n\t}\n}\n")
 	require.NoError(t, err)
-	require.True(t, whole.GetContainer("system").IsLeafInactive("name-server"))
+	require.True(t, whole.GetContainer("system").GetContainer("conntrack").IsLeafInactive("module"))
 	out := Serialize(whole, schema)
 	reparsed, err := NewParser(schema).Parse(out)
 	require.NoError(t, err, out)
-	ws := reparsed.GetContainer("system")
+	ws := reparsed.GetContainer("system").GetContainer("conntrack")
 	require.NotNil(t, ws, out)
-	assert.True(t, ws.IsLeafInactive("name-server"), "whole-leaf inactive must survive the round-trip:\n%s", out)
-	assert.Equal(t, []MemberState{{Value: "9.9.9.9"}}, ws.GetMultiValuesState("name-server"), out)
+	assert.True(t, ws.IsLeafInactive("module"), "whole-leaf inactive must survive the round-trip:\n%s", out)
+	assert.Equal(t, []MemberState{{Value: "ftp"}}, ws.GetMultiValuesState("module"), out)
 }
 
 // TestInactiveLeafListBlameAndAnnotatedMatchSerialize: the blame and the

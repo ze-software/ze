@@ -17,9 +17,14 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnsserver"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
+const severityWarning = "warning"
 
 // doctorProbeTimeout bounds one upstream probe. DoctorProbeTimeout can only
 // shorten it.
@@ -125,7 +130,7 @@ func listenerDiagnostics(listeners []listenerEndpoint, bind func(netip.AddrPort)
 		out = append(out, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorDNSResolverPortUnavailable,
 			Fix:      "sudo setcap cap_net_bind_service+ep /usr/local/bin/ze",
-			Severity: "warning",
+			Severity: severityWarning,
 			Message:  msg.String(),
 		})
 	}
@@ -171,23 +176,50 @@ func checkResolverUpstreams(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDi
 	return nil
 }
 
-// upstreamDiagnostics probes each upstream in order and warns only when none
-// answers: one answering upstream is enough to resolve, and failover reaches
-// it. Any reply counts, whatever its rcode, because it proves the server is
-// there and speaks DNS.
+// upstreamDiagnostics probes each usable upstream in order from its resolved
+// source address. Entries without a usable source are skipped (no probe is
+// sent) and reported under doctor-service-not-started with the fix. It warns
+// doctor-dns-resolver-upstream-unreachable only when at least one upstream was
+// probed and none answered: one answering upstream is enough to resolve, and
+// failover reaches it. Any reply counts, whatever its rcode, because it proves
+// the server is there and speaks DNS.
 func upstreamDiagnostics(forward []upstream, timeout time.Duration) []rpc.DoctorCheckDiagnostic {
+	var missing []rpc.DoctorCheckDiagnostic
 	var tried textbuf.Buffer
-	for i, u := range forward {
-		err := probeUpstream(u.addrPort(), timeout)
-		if err == nil {
-			return nil
+	probed := 0
+	answered := false
+	for _, u := range forward {
+		if !u.usable() {
+			reason := "source-address is not set"
+			if u.SourceErr != nil {
+				reason = u.SourceErr.Error()
+			}
+			missing = append(missing, rpc.DoctorCheckDiagnostic{
+				Code:     codeDoctorServiceNotStarted,
+				Fix:      "set service dns-resolver forward server " + u.IP.String() + " source-address auto",
+				Severity: severityWarning,
+				Message:  "dns-resolver forward server " + u.IP.String() + ": " + reason + ", so no probe was sent",
+			})
+			continue
 		}
-		if i > 0 {
+		err := probeUpstream(u.addrPort(), u.Source, timeout)
+		probed++
+		if err == nil {
+			answered = true
+			continue
+		}
+		if probed > 1 {
 			tried.WriteString(", ")
 		}
 		tried.WriteString(u.addrPort().String())
 		tried.WriteString(": ")
 		tried.WriteString(err.Error())
+	}
+	if answered {
+		return missing
+	}
+	if probed == 0 {
+		return missing
 	}
 	var msg textbuf.Buffer
 	msg.WriteString("no dns-resolver forward server answered a probe query within ")
@@ -196,19 +228,19 @@ func upstreamDiagnostics(forward []upstream, timeout time.Duration) []rpc.Doctor
 	msg.WriteString(tried.String())
 	msg.WriteString("), so every client query would get SERVFAIL; check `service dns-resolver forward server` " +
 		"and the route and firewall towards each upstream")
-	return []rpc.DoctorCheckDiagnostic{{
+	return append(missing, rpc.DoctorCheckDiagnostic{
 		Code:     codeDoctorDNSResolverUpstreamUnreachable,
 		Fix:      "ze show system dns",
-		Severity: "warning",
+		Severity: severityWarning,
 		Message:  msg.String(),
-	}}
+	})
 }
 
 // probeUpstream sends the query the resolver itself would send for the
-// root NS RRset, over UDP through the resolver's own exchange, and answers
-// the error when no matching reply came back within timeout.
-func probeUpstream(up netip.AddrPort, timeout time.Duration) error {
+// root NS RRset, over UDP through the resolver's own exchange bound to src,
+// and answers the error when no matching reply came back within timeout.
+func probeUpstream(up netip.AddrPort, src network.SourceAddress, timeout time.Duration) error {
 	query := upstreamQuery(dns.Question{Name: ".", Qtype: dns.TypeNS, Qclass: dns.ClassINET}, dns.Id())
-	_, err := exchange(networkUDP, up, query, time.Now().Add(timeout))
+	_, err := exchange(networkUDP, up, src, query, time.Now().Add(timeout))
 	return err
 }

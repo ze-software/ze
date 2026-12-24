@@ -47,7 +47,9 @@ option=timeout:value=90s
 
 stdin=ze-conf:terminator=EOF_CONF
 system {
-	name-server [ 198.51.100.53 ]
+	name-server 198.51.100.53 {
+		source-address auto
+	}
 	dns-source {
 		source [ received configured ]
 		mode merge

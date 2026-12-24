@@ -114,7 +114,7 @@ func (r *resolver) forwardUnchanged(pol *policy, network string, wire []byte, q 
 		binary.BigEndian.PutUint16(out, id)
 		match := &dns.Msg{Question: q.Question}
 		match.Id = id
-		_, reply, err := exchangeWire(network, up.addrPort(), match, out, dns.MaxMsgSize, attemptEnd)
+		_, reply, err := exchangeWire(network, up.addrPort(), up.Source, match, out, dns.MaxMsgSize, attemptEnd)
 		if err != nil {
 			if err == errUpstreamTimeout { //nolint:errorlint // exchangeWire returns the sentinel itself
 				r.upstreamOutcome(upstreamTimeout)

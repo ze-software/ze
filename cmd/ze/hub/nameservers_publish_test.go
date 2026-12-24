@@ -40,7 +40,11 @@ func nameServerTree(dir string, servers ...string) *zeconfig.Tree {
 	sys.SetContainer("dns", dns)
 	sys.SetContainer("authentication", zeconfig.NewTree())
 	if len(servers) > 0 {
-		sys.SetSlice("name-server", servers)
+		for _, addr := range servers {
+			entry := zeconfig.NewTree()
+			entry.Set("source-address", "auto")
+			sys.AddListEntry("name-server", addr, entry)
+		}
 	}
 	tree := zeconfig.NewTree()
 	tree.SetContainer("system", sys)
@@ -53,7 +57,15 @@ func requirePublishedNameServers(t *testing.T, want []string, msg string) {
 	t.Helper()
 	servers, ok := system.NameServers()
 	require.True(t, ok, "%s: the name servers must be published", msg)
-	assert.Equal(t, want, servers, msg)
+	if len(want) == 0 {
+		assert.Empty(t, servers, msg)
+		return
+	}
+	wantEntries := make([]system.NameServer, len(want))
+	for i, addr := range want {
+		wantEntries[i] = system.NameServer{Address: addr, SourceAddress: "auto"}
+	}
+	assert.Equal(t, wantEntries, servers, msg)
 }
 
 // VALIDATES: startup publishes the name servers of the loaded tree, in config

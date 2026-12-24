@@ -14,11 +14,11 @@
     "rid": "RFC8106-1.2-1",
     "polarity": "negative",
     "unit": "internal/component/iface/rfc8106_ra_rdnss_test.go::TestRARDNSSStaticNameServerWins",
-    "unit-sha": "fcd8bc64eecdb1c1",
+    "unit-sha": "b8006c239606972b",
     "claim-sha": "f1b8ca971888683d",
     "route": "mutant",
-    "producer": "internal/core/dnssource/select.go::Select",
-    "producer-sha": "0110e209d3ed1804",
-    "break": "line 343: \"list.mode != ModeMerge\" -\u003e \"list.mode != ModeMerge \u0026\u0026 false\""
+    "producer": "internal/core/dnssource/select.go::SelectWithHeld",
+    "producer-sha": "d23d863426f933aa",
+    "break": "line 366: \"list.mode != ModeMerge\" -\u003e \"list.mode != ModeMerge \u0026\u0026 false\""
   }
 ]

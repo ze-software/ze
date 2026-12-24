@@ -40,6 +40,7 @@ import (
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/identity"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -84,11 +85,23 @@ func newResolvers(sc *system.SystemConfig) (resolvers *resolve.Resolvers, unwatc
 			return
 		}
 		applied.Store(snapshot.Sequence)
-		servers := make([]string, len(snapshot.Router.Servers))
+		servers := make([]resolveDNS.Server, len(snapshot.Router.Servers))
 		for i, addr := range snapshot.Router.Servers {
-			servers[i] = addr.String()
+			src := network.SourceAddressAuto()
+			if i < len(snapshot.Router.ServerSources) && snapshot.Router.ServerSources[i] != "" {
+				parsed, err := network.ParseSourceAddress(snapshot.Router.ServerSources[i])
+				if err != nil {
+					slogutil.Logger("hub").Warn("router DNS server source-address is invalid",
+						"code", codeDoctorServiceNotStarted,
+						"server", addr.String(), "source", snapshot.Router.ServerSources[i], "err", err)
+					src = network.SourceAddress{}
+				} else {
+					src = parsed
+				}
+			}
+			servers[i] = resolveDNS.Server{Address: addr.String(), Source: src}
 		}
-		dnsResolver.SetServers(servers)
+		dnsResolver.SetServerEntries(servers)
 	})
 
 	// Cymru asks through ResolveTXTWithin, so a caller's deadline (the

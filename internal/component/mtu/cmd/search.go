@@ -617,11 +617,11 @@ type wireProber struct {
 	readBuffer []byte
 }
 
-// openWireProber opens the DF socket for target in mode df. The caller
-// MUST close the prober.
-func openWireProber(ctx context.Context, target netip.Addr, df probe.DFMode) (*wireProber, error) {
+// openWireProber opens the DF socket for target in mode df, bound to bind
+// (the zero Addr lets the kernel choose). The caller MUST close the prober.
+func openWireProber(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (*wireProber, error) {
 	family := probe.FamilyOf(target)
-	sock, err := probe.OpenICMP(ctx, family, netip.Addr{}, df)
+	sock, err := probe.OpenICMP(ctx, family, bind, df)
 	if err != nil {
 		return nil, err
 	}

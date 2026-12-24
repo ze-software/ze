@@ -21,7 +21,7 @@ import (
 func TestConfigureWithoutChangePublishesNothing(t *testing.T) {
 	clk := &manualClock{now: time.Unix(1_000_000, 0)}
 	r := &Resolvers{clock: clk}
-	if err := r.Configure("", []string{"198.51.100.53"}, routerDefault); err != nil {
+	if err := r.Configure("", []NameServer{{Address: "198.51.100.53", SourceAddress: "auto"}}, routerDefault); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	if err := r.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
@@ -37,7 +37,7 @@ func TestConfigureWithoutChangePublishesNothing(t *testing.T) {
 	seen = seen[:0] // Watch calls fn at once with the current snapshot.
 
 	clk.advance(time.Minute)
-	if err := r.Configure("", []string{"198.51.100.53"}, routerDefault); err != nil {
+	if err := r.Configure("", []NameServer{{Address: "198.51.100.53", SourceAddress: "auto"}}, routerDefault); err != nil {
 		t.Fatalf("Configure again: %v", err)
 	}
 	if err := r.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
@@ -54,7 +54,7 @@ func TestConfigureWithoutChangePublishesNothing(t *testing.T) {
 		t.Fatalf("records = %+v, want %+v (received times kept)", after.Records, before.Records)
 	}
 
-	if err := r.Configure("", []string{"198.51.100.54"}, routerDefault); err != nil {
+	if err := r.Configure("", []NameServer{{Address: "198.51.100.54", SourceAddress: "auto"}}, routerDefault); err != nil {
 		t.Fatalf("Configure with a new name-server: %v", err)
 	}
 	if got, want := r.Snapshot().Sequence, before.Sequence+1; got != want {

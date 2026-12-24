@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/plugins/dnsresolver/yang"
 )
 
@@ -61,16 +62,16 @@ func TestParseForwardKeepsConfiguredOrder(t *testing.T) {
 		{"in key order", "192.0.2.10", "192.0.2.20"},
 	} {
 		text := "service {\n dns-resolver {\n  forward {\n" +
-			"   server " + tc.first + " {\n    port 5300\n   }\n" +
-			"   server " + tc.then + " {\n    port 5301\n   }\n" +
+			"   server " + tc.first + " {\n    port 5300\n    source-address auto\n   }\n" +
+			"   server " + tc.then + " {\n    port 5301\n    source-address auto\n   }\n" +
 			"  }\n }\n}\n"
 		cfg, err := parseDelivered(t, text)
 		if err != nil {
 			t.Fatalf("%s: parse: %v", tc.name, err)
 		}
 		want := []upstream{
-			{IP: netip.MustParseAddr(tc.first), Port: 5300},
-			{IP: netip.MustParseAddr(tc.then), Port: 5301},
+			{IP: netip.MustParseAddr(tc.first), Port: 5300, Source: network.SourceAddressAuto()},
+			{IP: netip.MustParseAddr(tc.then), Port: 5301, Source: network.SourceAddressAuto()},
 		}
 		if len(cfg.Forward) != len(want) {
 			t.Fatalf("%s: %d forward servers, want %d", tc.name, len(cfg.Forward), len(want))

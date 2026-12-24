@@ -184,7 +184,7 @@ func (r *resolver) forwardPass(pass []upstream, b *budget, q dns.Question) (*dns
 		addr := up.addrPort()
 		attemptEnd := time.Now().Add(attemptShare(left, len(pass)-i))
 		query := upstreamQuery(q, dns.Id())
-		reply, err := exchange(networkUDP, addr, query, attemptEnd)
+		reply, err := exchange(networkUDP, addr, up.Source, query, attemptEnd)
 		if err == nil && reply.Truncated {
 			// RFC 1035 Section 4.2.1: "Messages carried by UDP are restricted
 			// to 512 bytes (not counting the IP or UDP headers).  Longer
@@ -194,7 +194,7 @@ func (r *resolver) forwardPass(pass []upstream, b *budget, q dns.Question) (*dns
 				return nil, nil, false
 			}
 			query = upstreamQuery(q, dns.Id())
-			reply, err = exchange(networkTCP, addr, query, attemptEnd)
+			reply, err = exchange(networkTCP, addr, up.Source, query, attemptEnd)
 		}
 		if err != nil {
 			if err == errUpstreamTimeout { //nolint:errorlint // exchange returns the sentinel itself

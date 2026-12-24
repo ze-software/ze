@@ -20,9 +20,10 @@ scheduled, so nothing here starts a measurement.";
 reference outside the tunnels is what tells a clamped access circuit from a
 clamped peer path: when it measures the full interface MTU the circuit is not
 clamped, and when it measures the same as the peers the whole circuit is. When
-the leaf is not set, the first system name-server is the reference. When
-neither is set, show mtu refuses to run. The environment variable
-ze.mtu.reference-address overrides this leaf.";
+the leaf is not set, the first system name-server with a usable source-address
+is the reference. When none is set or none has a usable source-address, show mtu
+refuses to run. The environment variable ze.mtu.reference-address overrides this
+leaf.";
                 ze:help "Address show mtu measures to tell a clamped circuit from a clamped peer path.";
             }
         }

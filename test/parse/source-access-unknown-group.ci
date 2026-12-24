@@ -10,7 +10,7 @@ service {
 		enabled true;
 		listener lan { ip 127.0.0.1; port 5300; }
 		allow-from [ @noc ];
-		forward { server 127.0.0.1 { port 5353; } }
+		forward { server 127.0.0.1 { port 5353; source-address auto; } }
 	}
 }
 EOF_DEFINED
@@ -22,7 +22,7 @@ service {
 		enabled true;
 		listener lan { ip 127.0.0.1; port 5300; }
 		allow-from [ @nco ];
-		forward { server 127.0.0.1 { port 5353; } }
+		forward { server 127.0.0.1 { port 5353; source-address auto; } }
 	}
 }
 EOF_UNKNOWN
@@ -34,7 +34,7 @@ service {
 		enabled true;
 		listener lan { ip 127.0.0.1; port 5300; }
 		allow-from [ @nco 127.0.0.1 ];
-		forward { server 127.0.0.1 { port 5353; } }
+		forward { server 127.0.0.1 { port 5353; source-address auto; } }
 	}
 }
 EOF_BESIDE

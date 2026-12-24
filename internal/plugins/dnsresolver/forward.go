@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // upstreamUDPSize is the EDNS0 buffer the resolver advertises upstream, and
@@ -78,21 +80,23 @@ const (
 	networkTCP = "tcp"
 )
 
-// exchange sends query to up over network ("udp" or "tcp") and returns the
-// first reply that matches it, before deadline.
-func exchange(network string, up netip.AddrPort, query *dns.Msg, deadline time.Time) (*dns.Msg, error) {
+// exchange sends query to up over nw ("udp" or "tcp") bound to src and
+// returns the first reply that matches it, before deadline. An unstated or
+// unresolved src returns an error without opening a socket.
+func exchange(nw string, up netip.AddrPort, src network.SourceAddress, query *dns.Msg, deadline time.Time) (*dns.Msg, error) {
 	wire, err := query.Pack()
 	if err != nil {
 		return nil, err
 	}
-	reply, _, err := exchangeWire(network, up, query, wire, upstreamUDPSize, deadline)
+	reply, _, err := exchangeWire(nw, up, src, query, wire, upstreamUDPSize, deadline)
 	return reply, err
 }
 
-// exchangeWire sends wire, the packed form of query, to up over network
-// ("udp" or "tcp") and returns the first reply that matches query, parsed
+// exchangeWire sends wire, the packed form of query, to up over nw ("udp" or
+// "tcp") bound to src and returns the first reply that matches query, parsed
 // and as received, before deadline. A datagram reply is read into
-// datagramOctets; a stream reply may be as long as a DNS message can be.
+// datagramOctets; a stream reply may be as long as a DNS message can be. An
+// unstated or unresolved src returns an error without opening a socket.
 //
 // RFC 5452 Section 9.2: "Use an unpredictable source port for outgoing
 // queries from the range of available ports (53, or 1024 and above) that is
@@ -104,14 +108,28 @@ func exchange(network string, up netip.AddrPort, query *dns.Msg, deadline time.T
 // that does not match, or does not parse, is ignored and the read goes on
 // until the deadline; on TCP the stream carries one reply, so a mismatch
 // fails the exchange.
-func exchangeWire(network string, up netip.AddrPort, query *dns.Msg, wire []byte, datagramOctets int, deadline time.Time) (*dns.Msg, []byte, error) {
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-
-	var d net.Dialer
-	c, err := d.DialContext(ctx, network, up.String())
-	if err != nil {
-		return nil, nil, err
+func exchangeWire(nw string, up netip.AddrPort, src network.SourceAddress, query *dns.Msg, wire []byte, datagramOctets int, deadline time.Time) (*dns.Msg, []byte, error) {
+	if !src.IsStated() {
+		return nil, nil, network.ErrUnstatedSource
+	}
+	var c net.Conn
+	var err error
+	if nw == networkUDP {
+		c, err = network.DialUDP(networkUDP, src, net.UDPAddrFromAddrPort(up))
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		defer cancel()
+		d := &network.RealDialer{Timeout: time.Until(deadline)}
+		if err := d.SetSourceAddress(src); err != nil {
+			return nil, nil, err
+		}
+		c, err = d.DialContext(ctx, nw, up.String())
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	defer func() { _ = c.Close() }()
 
@@ -123,7 +141,7 @@ func exchangeWire(network string, up netip.AddrPort, query *dns.Msg, wire []byte
 		return nil, nil, err
 	}
 	buf := make([]byte, datagramOctets)
-	if network != networkUDP {
+	if nw != networkUDP {
 		buf = make([]byte, dns.MaxMsgSize)
 	}
 	// Bounded by the socket deadline: every read returns by then.
@@ -138,7 +156,7 @@ func exchangeWire(network string, up netip.AddrPort, query *dns.Msg, wire []byte
 		}
 		r := new(dns.Msg)
 		if err := r.Unpack(buf[:n]); err != nil {
-			if network != networkUDP {
+			if nw != networkUDP {
 				return nil, nil, err
 			}
 			// A datagram that does not parse is not the reply; keep reading.
@@ -147,7 +165,7 @@ func exchangeWire(network string, up netip.AddrPort, query *dns.Msg, wire []byte
 		if replyMatches(query, r) {
 			return r, buf[:n], nil
 		}
-		if network != networkUDP {
+		if nw != networkUDP {
 			return nil, nil, errReplyMismatch
 		}
 	}

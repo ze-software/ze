@@ -121,7 +121,7 @@ var interfaceUseExceptions = []struct{ leaf, reason string }{
 	{"bgp/bmp/sender/collector/address", "a remote address with no zone"},
 	{"flow-export/collector/address", "a remote address with no zone"},
 	{"service/dns-resolver/forward/server/ip", "a remote address with no zone"},
-	{"system/name-server", "a remote address with no zone"},
+	{"system/name-server/address", "a remote address with no zone"},
 	{"system/authentication/radius/server/address", "a remote address with no zone"},
 	{"system/authentication/tacacs/server/address", "a remote address with no zone"},
 	{"system/irr/server", "a remote address with no zone"},

@@ -13,6 +13,9 @@ bgp {
   }
   router-id 1.2.3.4;
 }
+firewall {
+  backend kernel;
+}
 EOF_CONF
 
 option=file:path=test.conf
@@ -21,7 +24,7 @@ option=reload:mode=success
 option=session:user=thomas:origin=ssh
 
 # Set a leaf-list member
-input=type:text=set system name-server 8.8.8.8
+input=type:text=set system conntrack module tftp
 input=enter
 expect=error:none
 
@@ -34,5 +37,5 @@ expect=status:contains=1 change(s) applied and reloaded
 # The editor's committed view holds the member, and the reload of
 # option=reload:mode=success promotes the candidate as the daemon does, so
 # the active configuration holds it too.
-expect=content:contains=8.8.8.8
-expect=key:path=file/active/test.conf:contains=8.8.8.8
+expect=content:contains=tftp
+expect=key:path=file/active/test.conf:contains=tftp

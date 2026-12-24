@@ -7,6 +7,21 @@
 option=timeout:value=20s
 
 stdin=none-usable:terminator=EOF_NU
+system {
+	name-server 198.51.100.53 {
+	}
+}
+service {
+	dns-resolver {
+		enabled false
+		listener lan { ip 192.0.2.1; port 53; }
+		allow-from [ 192.0.2.0/24 ]
+		forward {
+			server 198.51.100.54 {
+			}
+		}
+	}
+}
 bgp {
 	router-id 1.2.3.4
 	session { asn { local 65000; } }
@@ -28,4 +43,6 @@ EOF_NU
 cmd=foreground:seq=1:exec=ze --plugin ze.bgp-rpki -:stdin=none-usable:timeout=20s
 await=stderr:contains=192.0.2.30
 await=stderr:contains=source-address
+await=stderr:contains=198.51.100.53
+await=stderr:contains=198.51.100.54
 await=stderr:contains=c1:timeout=20s:then=stop

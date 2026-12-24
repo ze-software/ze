@@ -36,7 +36,9 @@ bus {
 	}
 }
 system {
-	name-server 10.99.2.1
+	name-server 10.99.2.1 {
+		source-address auto
+	}
 	dns {
 		resolv-conf-path ""
 	}

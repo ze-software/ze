@@ -42,7 +42,7 @@ func TestSessionCommitReloadWritesResolvConf(t *testing.T) {
 	t.Cleanup(func() { _ = ed.Close() })
 	ed.SetSession(cli.NewEditSession("thomas", "ssh"))
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.SetValue([]string{"system", "name-server", "8.8.8.8"}, "source-address", "auto"))
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)

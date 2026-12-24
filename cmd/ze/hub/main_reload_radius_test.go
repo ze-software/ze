@@ -198,6 +198,7 @@ func TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting(t *testing.T) {
 				"timeout": "1",
 				"server": map[string]any{"test": map[string]any{
 					"address": "127.0.0.1", "port": radiusPort, "key": "reload-key",
+					"source-address": "auto",
 					// Accounting has its own destination, defaulting to 1813.
 					"accounting-port": radiusPort,
 				}},

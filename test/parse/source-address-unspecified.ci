@@ -109,6 +109,29 @@ bus {
 }
 EOF_H
 
+stdin=nameserver:terminator=EOF_NS
+system {
+	name-server 192.0.2.53 {
+		source-address 0.0.0.0;
+	}
+}
+EOF_NS
+
+stdin=dnsresolver:terminator=EOF_DR
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+				source-address 0.0.0.0;
+			}
+		}
+	}
+}
+EOF_DR
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=radius
 expect=exit:code=1
 expect=stdout:contains=0.0.0.0
@@ -156,3 +179,15 @@ expect=exit:code=1
 expect=stdout:contains=0.0.0.0
 expect=stdout:contains=auto
 expect=stdout:contains=set bus hub client north source-address auto
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=nameserver
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set system name-server 192.0.2.53 source-address auto
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=dnsresolver
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+expect=stdout:contains=set service dns-resolver forward server 198.51.100.53 source-address auto

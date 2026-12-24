@@ -40,5 +40,19 @@ func init() {
 	if err := config.RegisterServiceBlock("system/update-check", "system update-check"); err != nil {
 		panic("BUG: system update-check service block registration refused: " + err.Error())
 	}
+	// system/name-server[*] carries per-server outbound source-address: the
+	// shared check refuses unspecified addresses and family mismatches, the
+	// closed leaf keeps offending entries in the tree at start so configured
+	// holds its class under first-usable, and InterfaceUse guards VRFs.
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "system-name-server-source-address",
+		Path:    "system/name-server[*]",
+		Service: "system name-server",
+		Feature: "the DNS name servers of the router",
+		Effect:  "keeps this entry in the configuration without asking it; under first-usable, learned servers are not asked either",
+		Target:  func(_ *config.Tree, key string) string { return key },
+	}); err != nil {
+		panic("BUG: system name-server source-address registration refused: " + err.Error())
+	}
 	registerBackend(BackendPackageManaged, newPackageManagedBackend)
 }

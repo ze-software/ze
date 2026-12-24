@@ -16,11 +16,17 @@ and the LAN resolver `dnsresolver` (`service { dns-resolver { ... } }`), a
 caching forwarder that answers recursive queries from customer LANs
 ([LAN DNS resolver guide](../guide/dns-resolver.md)).
 <!-- source: internal/plugins/dnsresolver/server.go -- newResolverServer -->
-The client side shares no configuration and no cache with any of them.
+The client side shares no configuration and no cache with any of them. On the
+LAN resolver (`service dns-resolver`), each `forward server` entry states
+either `source-address <ip|auto|listener>` or `source-listener <name>` (reusing
+a non-wildcard `service dns-resolver listener` binding IP); at `ze start`, an
+entry without a usable source stays in the configuration, is never contacted,
+and holds the `configured` class under `first-usable` so queries get `SERVFAIL`
+rather than falling back to DHCP-learned servers.
 
 | Feature | Description |
 |---------|-------------|
-| Static name servers | `system { name-server [8.8.8.8 1.1.1.1]; }` sets upstream DNS servers |
+| Static name servers | `system { name-server 8.8.8.8 { source-address auto; } name-server 1.1.1.1 { source-address auto; } }` sets upstream DNS servers |
 | Router resolver selection | One rule picks the router's servers: the configured `name-server` list when it has an entry, else every learned record (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS). Ze never reads `/etc/resolv.conf` |
 | resolv.conf writer | Off the appliance on Linux, optionally writes the router's servers to `resolv-conf-path` for other programs on the host, rewriting it whenever a source changes. Disabled by default (`""`); compiled out on the appliance. Ze itself never reads or uses `resolv.conf` |
 | Learned DNS | Under the default list, static servers take priority over the servers a DHCP lease, a PPPoE session or a router advertisement supplied |

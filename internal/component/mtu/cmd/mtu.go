@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -187,7 +188,7 @@ func handleShowMTU(cctx *pluginserver.CommandContext, validated command.Validate
 	// Only a default run measures the reference address. A host run measures
 	// the one host and routes the underlay through it, so it needs none.
 	if !req.host.IsValid() {
-		if _, refErr := referenceAddress(&liveDeps); refErr != nil {
+		if _, _, refErr := referenceAddress(&liveDeps); refErr != nil {
 			return &plugin.Response{Status: plugin.StatusError, Error: refErr.Error()}, nil //nolint:nilerr // operational error in Response
 		}
 	}
@@ -251,34 +252,54 @@ func parseMTUArgs(args []string) (mtuRequest, error) {
 	return req, nil
 }
 
-// referenceAddress answers the address a default run measures beside the
-// peers. The reference-address leaf, read through the env layer so the OS
-// environment wins over the config value, comes first; the first system
-// name-server of the running config comes second, because a name server is an
-// address the operator configured and the host must already reach. With
-// neither, the run is refused before any probe is sent: there is no public
-// default, because a host with no internet access would wait out every probe.
-// A value that is not an address is refused by name rather than read as no
-// reference, because no reference is a different outcome and the two must
-// not be confused.
-func referenceAddress(deps *mtuDeps) (netip.Addr, error) {
+// referenceAddress answers the address and outbound source a default run
+// measures beside the peers. The reference-address leaf, read through the env
+// layer so the OS environment wins over the config value, comes first and uses
+// system choice (auto); otherwise the first system name-server of the running
+// config with a usable source-address (auto, or a non-unspecified IP matching
+// the server's family) is chosen, skipping entries without one. With no
+// name-server, or when none has a usable source-address, the run is refused
+// before any probe is sent. A malformed reference-address leaf is refused by
+// name rather than read as no reference.
+func referenceAddress(deps *mtuDeps) (netip.Addr, network.SourceAddress, error) {
 	if value := env.Get(envKeyReferenceAddress); value != "" {
 		addr, err := netip.ParseAddr(value)
 		if err != nil {
-			return netip.Addr{}, fmt.Errorf("mtu: the reference address %q (environment mtu reference-address, or %s) is not an IPv4 or IPv6 address: %w\nfix: set environment mtu reference-address <ip>, or unset %s in the daemon's environment, which wins over the leaf", value, envKeyReferenceAddress, err, envKeyReferenceAddress)
+			return netip.Addr{}, network.SourceAddress{}, fmt.Errorf("mtu: the reference address %q (environment mtu reference-address, or %s) is not an IPv4 or IPv6 address: %w\nfix: set environment mtu reference-address <ip>, or unset %s in the daemon's environment, which wins over the leaf", value, envKeyReferenceAddress, err, envKeyReferenceAddress)
 		}
-		return addr, nil
+		return addr, network.SourceAddressAuto(), nil
 	}
 	servers, published := deps.nameServers()
 	if !published {
-		return netip.Addr{}, errors.New("mtu: internal fault: the system name servers were never published in this process, because the daemon start that publishes them from the loaded config did not run, so show mtu has no default reference address\nfix: report this as a Ze bug; until then, set environment mtu reference-address <ip>")
+		return netip.Addr{}, network.SourceAddress{}, errors.New("mtu: internal fault: the system name servers were never published in this process, because the daemon start that publishes them from the loaded config did not run, so show mtu has no default reference address\nfix: report this as a Ze bug; until then, set environment mtu reference-address <ip>")
 	}
 	if len(servers) == 0 {
-		return netip.Addr{}, errors.New("mtu: no reference address: show mtu measures one address outside the tunnels to tell a clamped circuit from a clamped peer path, and neither environment mtu reference-address nor system name-server is configured\nfix: set environment mtu reference-address <ip>, or set system name-server <ip>")
+		return netip.Addr{}, network.SourceAddress{}, opererr.New(
+			"show mtu has no reference address",
+			"show mtu measures one address outside the tunnels to tell a clamped circuit from a clamped peer path, and neither environment mtu reference-address nor system name-server is configured",
+			"set environment mtu reference-address <ip>, or set system name-server <ip> source-address auto",
+		)
 	}
-	addr, err := netip.ParseAddr(servers[0])
-	if err != nil {
-		return netip.Addr{}, fmt.Errorf("mtu: the first system name-server %q is not an IPv4 or IPv6 address, so it cannot be the reference address: %w\nfix: set environment mtu reference-address <ip>", servers[0], err)
+	for _, entry := range servers {
+		addr, err := netip.ParseAddr(entry.Address)
+		if err != nil {
+			continue
+		}
+		src, err := network.ParseSourceAddress(entry.SourceAddress)
+		if err != nil {
+			continue
+		}
+		if src.IsListener() {
+			continue
+		}
+		if err := network.CheckSourceFamily(src, addr.Unmap().String()); err != nil {
+			continue
+		}
+		return addr, src, nil
 	}
-	return addr, nil
+	return netip.Addr{}, network.SourceAddress{}, opererr.New(
+		"show mtu has no reference address: no system name-server has a usable source-address",
+		"Ze sends to a name server only from the source written on its entry",
+		"set system name-server "+servers[0].Address+" source-address auto, or set environment mtu reference-address <address>",
+	)
 }

@@ -13,7 +13,7 @@ import (
 func TestDNSFormData_Build(t *testing.T) {
 	tree := config.NewTree()
 	system := tree.GetOrCreateContainer("system")
-	system.SetSlice("name-server", []string{"8.8.8.8"})
+	system.AddListEntry("name-server", "8.8.8.8", config.NewTree())
 	dns := system.GetOrCreateContainer("dns")
 	dns.Set("resolv-conf-path", "/etc/resolv.conf")
 	dns.Set("timeout", "3")
@@ -109,4 +109,25 @@ func TestDNSPageSavesOnlyWhatTheOperatorChose(t *testing.T) {
 	form.Set(field, "")
 	session.save(saveURL, form)
 	assert.Empty(t, getConfigValue(session.mgr.snapshotTree("alice"), path))
+}
+
+// TestNameServerListOtherReaders proves the web DNS page reads system
+// name-server list keys in operator-written order whether or not
+// source-address is set on each entry, and notes where source-address is set.
+func TestNameServerListOtherReaders(t *testing.T) {
+	tree := config.NewTree()
+	system := tree.GetOrCreateContainer("system")
+	withAuto := config.NewTree()
+	withAuto.Set("source-address", "auto")
+	system.AddListEntry("name-server", "198.51.100.2", config.NewTree())
+	system.AddListEntry("name-server", "192.0.2.1", withAuto)
+	withIP := config.NewTree()
+	withIP.Set("source-address", "192.0.2.10")
+	system.AddListEntry("name-server", "203.0.113.3", withIP)
+
+	data := buildDNSFormData(tree)
+	assert.Equal(t, []string{"198.51.100.2", "192.0.2.1", "203.0.113.3"}, data.Servers)
+	form := buildDNSWorkbenchForm(data)
+	require.Len(t, form.Fields, 5)
+	assert.Contains(t, form.Fields[4].Description, "/show/system/name-server/<address>/")
 }

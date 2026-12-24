@@ -449,16 +449,23 @@ network, until that entry expires or the DNS cache is cleared too.
 ## DNS Config
 
 DNS resolver configuration comes from YANG (`ze-system-conf.yang`):
-`system/name-server` (leaf-list of IP addresses), `system/dns-source` (resolver
+`system/name-server` (user-ordered list keyed by `address`, each entry
+carrying `source-address`), `system/dns-source` (resolver
 source precedence), and `system/dns` with leaves: `resolv-conf-path`,
 `timeout`, `cache-size`, `cache-ttl`, and `dnssec-validation`.
 
 Ze itself never reads or uses `/etc/resolv.conf` on any platform. The router's
 in-memory resolver registry (`system.Resolvers`) derives servers exclusively
-from configured `system/name-server` entries and dynamically learned sources
+from configured `system/name-server` entries with a usable `source-address`
+(entries without one are skipped while still holding the `configured` class
+under `first-usable`) and dynamically learned sources
 (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS), and offline `ze resolve dns` / `ze
 resolve cymru` require an explicit `--server` / `--dns-server` flag. With no
 server configured or learned, queries fail closed (`no DNS server configured`).
+Ze's internal DNS resolver (`internal/component/resolve/dns`) dials each server
+through `network.DialUDP` using that entry's `source-address` (`auto` for
+learned servers); an unstated zero `network.SourceAddress` is refused without
+opening a socket.
 
 `system/dns/resolv-conf-path` defaults to `""` (writing disabled everywhere)
 and exists solely as an opt-in output writer for other programs on
@@ -551,5 +558,6 @@ gokrazy's `tools` v0.0.0-20261026191944-942a8faaca93, the MCP SDK v1.8.0 and
 | The linter `forbidigo` compares its patterns with the text of names and of selectors such as `net.Dialer`. A struct value that leaves a field out has no such text, so it cannot refuse a dialer because it has no resolver. | vendor/github.com/ashanbrown/forbidigo/v2/forbidigo/forbidigo.go visitor.Visit | verified: read in the source, not run | 2026-12-23 |
 
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- name-server -->
+<!-- source: test/pppoe/dns-source-router-merge.ci -->
 <!-- source: internal/component/resolve/cymru/cymru.go -- LookupASNName -->
 <!-- source: internal/component/resolve/irr/rir.go -- publishedDelegation -->

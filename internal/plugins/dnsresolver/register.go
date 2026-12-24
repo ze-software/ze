@@ -134,8 +134,14 @@ func init() {
 // verify runs (parseResolverSections, through sdk.ConfigTx), so the two
 // cannot disagree.
 func verifyResolverConfig(sections []sdk.ConfigSection) error {
-	_, _, err := parseResolverSections(sections)
-	return err
+	cfg, present, err := parseResolverSections(sections)
+	if err != nil {
+		return err
+	}
+	if present {
+		return firstSourceErr(cfg)
+	}
+	return nil
 }
 
 // runResolverPlugin is the engine entry point: it registers the config

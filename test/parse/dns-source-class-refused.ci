@@ -31,6 +31,7 @@ service {
 		forward {
 			server 198.51.100.53 {
 				port 53
+				source-address auto
 			}
 			dns-source {
 				source self
@@ -52,6 +53,7 @@ service {
 		forward {
 			server 198.51.100.53 {
 				port 53
+				source-address auto
 			}
 			dns-source {
 				source radius

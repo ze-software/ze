@@ -40,9 +40,11 @@ service {
 		forward {
 			server 127.0.0.2 {
 				port $PORT2
+				source-address auto
 			}
 			server 127.0.0.3 {
 				port $PORT2
+				source-address auto
 			}
 		}
 		timeout 1

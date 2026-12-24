@@ -90,7 +90,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        CodeDoctorDNSSourceEmpty,
 		Title:       "A dns-source list selected no resolver",
-		Description: "A consumer's dns-source list (written, or its built-in default) names received, and the list selected no server, so that consumer offers no DNS resolver: no lease, router advertisement or PPP session has supplied one, and no later class in the list holds a usable server. Run show system dns to see the records and each selection. Add a fallback, for example set system name-server <address> and the source configured, or check why no interface learned a resolver.",
+		Description: "A consumer's dns-source list (written, or its built-in default) names received, and the list selected no server, so that consumer offers no DNS resolver: no lease, router advertisement or PPP session has supplied one, and no later class in the list holds a usable server. Run show system dns to see the records and each selection. Add a fallback, for example set system name-server <address> source-address auto and the source configured, or check why no interface learned a resolver.",
 		Examples:    []string{exampleShowDoctor, exampleShowSystemDNS},
 	},
 	{

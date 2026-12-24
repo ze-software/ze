@@ -9,7 +9,9 @@
 
 stdin=no-mode:terminator=EOF_NO_MODE
 system {
-	name-server [ 198.51.100.53 ]
+	name-server 198.51.100.53 {
+		source-address auto
+	}
 	dns-source {
 		source [ configured received ]
 	}
@@ -51,7 +53,9 @@ EOF_ONE
 
 stdin=merge:terminator=EOF_MERGE
 system {
-	name-server [ 198.51.100.53 ]
+	name-server 198.51.100.53 {
+		source-address auto
+	}
 	dns-source {
 		source [ received configured ]
 		mode merge

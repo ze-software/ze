@@ -14,6 +14,7 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -83,7 +84,7 @@ func listeningResolver(t *testing.T, up netip.AddrPort) string {
 	cfg := defaultConfig()
 	cfg.Enabled = true
 	cfg.Access = testAccess("127.0.0.0/8")
-	cfg.Forward = []upstream{{IP: up.Addr(), Port: up.Port()}}
+	cfg.Forward = []upstream{{IP: up.Addr(), Port: up.Port(), Source: network.SourceAddressAuto()}}
 	cfg.Timeout = 2 * time.Second
 	listen := listenerEndpoint{Name: "lan", IP: netip.MustParseAddr("127.0.0.1"), Port: freeLoopbackPort(t)}
 	cfg.Listeners = []listenerEndpoint{listen}

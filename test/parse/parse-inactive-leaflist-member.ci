@@ -1,9 +1,9 @@
 # Test: parser accepts `inactive: <leaf-list> <member>;` member deactivation
 # Validates the hierarchical serializer's deactivated-member form on a TYPED
-# leaf-list (system name-server, ip-address): the member stays bare in the
+# leaf-list (system conntrack module, enumeration): the member stays bare in the
 # leaf line and the follow-up inactive: statement marks it. This is the
 # canonical serialized form. The compact inline form
-# (`name-server [ inactive:8.8.8.8 ]`) is also accepted as input and normalized
+# (`module [ inactive:tftp ]`) is also accepted as input and normalized
 # to this form -- see parse-inactive-leaflist-member-inline.ci.
 stdin=config:terminator=EOF_CONF
 bgp {
@@ -27,8 +27,10 @@ bgp {
 }
 
 system {
-	name-server [ 9.9.9.9 8.8.8.8 ]
-	inactive: name-server 8.8.8.8
+	conntrack {
+		module [ ftp tftp ]
+		inactive: module tftp
+	}
 }
 EOF_CONF
 

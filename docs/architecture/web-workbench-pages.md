@@ -61,7 +61,9 @@ default page, rather than one flat switch in the workbench handler.
   refresh is a GET returning a small HTML fragment, and SSE would add
   connection management for no gain.
 - DNS resolver config is one object, so it renders as a singleton form rather
-  than a table.
+  than a table. Static name servers list the `system name-server` keys in
+  operator-written order whether or not `source-address` is set; each entry's
+  `source-address` is edited on `/show/system/name-server/<address>/`.
 - The counter table renders "not available" only where no live counters
   exist: no backend is loaded, or the backend holds no such device (a
   configured interface not yet created). Any other failed counter read, a

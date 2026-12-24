@@ -83,32 +83,32 @@ func TestInlineInactiveMemberPrefixNormalized(t *testing.T) {
 		input string
 	}{
 		{"hierarchical", func(s string) (*Tree, error) { return NewParser(schema).Parse(s) },
-			"system {\n\tname-server [ inactive:8.8.8.8 9.9.9.9 ]\n}\n"},
+			"system {\n\tconntrack {\n\t\tmodule [ inactive:tftp ftp ]\n\t}\n}\n"},
 		{"set-format", func(s string) (*Tree, error) { return NewSetParser(schema).Parse(s) },
-			"set system name-server [ inactive:8.8.8.8 9.9.9.9 ]\n"},
+			"set system conntrack module [ inactive:tftp ftp ]\n"},
 	}
-	wantState := []MemberState{{Value: "8.8.8.8", Inactive: true}, {Value: "9.9.9.9"}}
+	wantState := []MemberState{{Value: "tftp", Inactive: true}, {Value: "ftp"}}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tree, err := tc.parse(tc.input)
 			require.NoError(t, err)
-			system := tree.GetContainer("system")
-			require.NotNil(t, system)
+			ct := tree.GetContainer("system").GetContainer("conntrack")
+			require.NotNil(t, ct)
 
 			// Stored clean, out-of-band marker set, effective view excludes it.
-			assert.Equal(t, []string{"9.9.9.9"}, system.GetSlice("name-server"))
-			_, inactive := system.MultiValueMemberState("name-server", "8.8.8.8")
-			assert.True(t, inactive, "8.8.8.8 recorded deactivated out-of-band")
-			assert.Equal(t, wantState, system.GetMultiValuesState("name-server"))
+			assert.Equal(t, []string{"ftp"}, ct.GetSlice("module"))
+			_, inactive := ct.MultiValueMemberState("module", "tftp")
+			assert.True(t, inactive, "tftp recorded deactivated out-of-band")
+			assert.Equal(t, wantState, ct.GetMultiValuesState("module"))
 
 			// No raw prefix reaches serialized output; round-trip is stable.
 			out := SerializeSet(tree, schema)
-			assert.NotContains(t, out, "inactive:8.8.8.8",
+			assert.NotContains(t, out, "inactive:tftp",
 				"the inline prefix must normalize away, not persist on a value")
 			tree2, err := NewSetParser(schema).Parse(out)
 			require.NoError(t, err)
-			assert.Equal(t, wantState, tree2.GetContainer("system").GetMultiValuesState("name-server"))
+			assert.Equal(t, wantState, tree2.GetContainer("system").GetContainer("conntrack").GetMultiValuesState("module"))
 		})
 	}
 }
@@ -149,8 +149,8 @@ func TestInlineInactiveFilterMember(t *testing.T) {
 	assert.Equal(t, "accept", final)
 }
 
-// testLeafListSchema returns the full YANG schema (system name-server is the
-// reference plain leaf-list: ValueOrArrayNode, ip-address items).
+// testLeafListSchema returns the full YANG schema (system conntrack module is
+// the reference plain leaf-list: ValueOrArrayNode, enumeration items).
 func testLeafListSchema(t *testing.T) *Schema {
 	t.Helper()
 	schema, err := YANGSchema()
@@ -173,19 +173,19 @@ func TestSetParserLeafListRoundTrip(t *testing.T) {
 		input string
 		want  []string
 	}{
-		{"single member", "set system name-server 8.8.8.8\n", []string{"8.8.8.8"}},
-		{"bracket form", "set system name-server [ 8.8.8.8 1.1.1.1 ]\n", []string{"8.8.8.8", "1.1.1.1"}},
-		{"per-member lines accumulate", "set system name-server 8.8.8.8\nset system name-server 1.1.1.1\n", []string{"8.8.8.8", "1.1.1.1"}},
-		{"duplicate member line is idempotent", "set system name-server 8.8.8.8\nset system name-server 8.8.8.8\n", []string{"8.8.8.8"}},
+		{"single member", "set system conntrack module tftp\n", []string{"tftp"}},
+		{"bracket form", "set system conntrack module [ tftp sip ]\n", []string{"tftp", "sip"}},
+		{"per-member lines accumulate", "set system conntrack module tftp\nset system conntrack module sip\n", []string{"tftp", "sip"}},
+		{"duplicate member line is idempotent", "set system conntrack module tftp\nset system conntrack module tftp\n", []string{"tftp"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tree, err := NewSetParser(schema).Parse(tt.input)
 			require.NoError(t, err)
-			system := tree.GetContainer("system")
-			require.NotNil(t, system, "system container should exist")
-			assert.Equal(t, tt.want, system.GetSlice("name-server"),
+			ct := tree.GetContainer("system").GetContainer("conntrack")
+			require.NotNil(t, ct, "system conntrack container should exist")
+			assert.Equal(t, tt.want, ct.GetSlice("module"),
 				"members must land in the multi-value store")
 
 			out := SerializeSet(tree, schema)
@@ -207,22 +207,22 @@ func TestSetParserLeafListMemberDelete(t *testing.T) {
 	schema := testLeafListSchema(t)
 
 	tree, err := NewSetParser(schema).Parse(
-		"set system name-server [ 9.9.9.9 8.8.8.8 ]\ndelete system name-server 8.8.8.8\n")
+		"set system conntrack module [ ftp tftp ]\ndelete system conntrack module tftp\n")
 	require.NoError(t, err)
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	assert.Equal(t, []string{"9.9.9.9"}, system.GetSlice("name-server"),
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	assert.Equal(t, []string{"ftp"}, ct.GetSlice("module"),
 		"member delete must remove exactly one member")
 
 	tree, err = NewSetParser(schema).Parse(
-		"set system name-server [ 9.9.9.9 8.8.8.8 ]\ndelete system name-server\n")
+		"set system conntrack module [ ftp tftp ]\ndelete system conntrack module\n")
 	require.NoError(t, err)
-	system = tree.GetContainer("system")
-	require.NotNil(t, system)
-	assert.Empty(t, system.GetSlice("name-server"),
+	ct = tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	assert.Empty(t, ct.GetSlice("module"),
 		"whole-leaf delete must clear the multi-value store")
 	out := SerializeSet(tree, schema)
-	assert.NotContains(t, out, "name-server", "deleted leaf-list must not serialize")
+	assert.NotContains(t, out, "module", "deleted leaf-list must not serialize")
 }
 
 // TestMetaTreeMemberEntries: SetEntry keyed by (session, member) — two
@@ -274,48 +274,48 @@ func TestMetaTreeMemberEntries(t *testing.T) {
 // PREVENTS: member metadata lost or merged on change-file re-read.
 func TestParseWithMetaLeafListMembers(t *testing.T) {
 	schema := testLeafListSchema(t)
-	input := "#thomas @ssh %2026-06-10T12:00:00Z set system name-server 8.8.8.8\n" +
-		"#thomas @ssh %2026-06-10T12:00:00Z set system name-server 1.1.1.1\n" +
-		"#thomas @ssh %2026-06-10T12:00:00Z delete system name-server 9.9.9.9\n"
+	input := "#thomas @ssh %2026-06-10T12:00:00Z set system conntrack module tftp\n" +
+		"#thomas @ssh %2026-06-10T12:00:00Z set system conntrack module sip\n" +
+		"#thomas @ssh %2026-06-10T12:00:00Z delete system conntrack module ftp\n"
 
 	tree, meta, err := NewSetParser(schema).ParseWithMeta(input)
 	require.NoError(t, err)
 
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	assert.Equal(t, []string{"8.8.8.8", "1.1.1.1"}, system.GetSlice("name-server"))
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	assert.Equal(t, []string{"tftp", "sip"}, ct.GetSlice("module"))
 
-	sysMeta := meta.GetContainer("system")
-	require.NotNil(t, sysMeta, "system metadata container should exist")
-	entries := sysMeta.GetAllEntries("name-server")
+	ctMeta := meta.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ctMeta, "system conntrack metadata container should exist")
+	entries := ctMeta.GetAllEntries("module")
 	require.Len(t, entries, 3, "one entry per member operation")
 
 	byMember := map[string]MetaEntry{}
 	for _, e := range entries {
 		byMember[e.Member] = e
 	}
-	require.Contains(t, byMember, "8.8.8.8")
-	require.Contains(t, byMember, "1.1.1.1")
-	require.Contains(t, byMember, "9.9.9.9")
-	assert.Equal(t, "8.8.8.8", byMember["8.8.8.8"].Value)
-	assert.Equal(t, "1.1.1.1", byMember["1.1.1.1"].Value)
-	assert.Empty(t, byMember["9.9.9.9"].Value, "member delete intent has empty Value")
+	require.Contains(t, byMember, "tftp")
+	require.Contains(t, byMember, "sip")
+	require.Contains(t, byMember, "ftp")
+	assert.Equal(t, "tftp", byMember["tftp"].Value)
+	assert.Equal(t, "sip", byMember["sip"].Value)
+	assert.Empty(t, byMember["ftp"].Value, "member delete intent has empty Value")
 
 	// Round-trip: serialize the change file and re-parse.
 	out := SerializeChangeFile(tree, meta, nil, schema)
-	assert.Contains(t, out, "set system name-server 8.8.8.8")
-	assert.Contains(t, out, "set system name-server 1.1.1.1")
-	assert.Contains(t, out, "delete system name-server 9.9.9.9")
+	assert.Contains(t, out, "set system conntrack module tftp")
+	assert.Contains(t, out, "set system conntrack module sip")
+	assert.Contains(t, out, "delete system conntrack module ftp")
 
 	tree2, meta2, err := NewSetParser(schema).ParseWithMeta(out)
 	require.NoError(t, err)
-	system2 := tree2.GetContainer("system")
-	require.NotNil(t, system2)
-	assert.Equal(t, []string{"8.8.8.8", "1.1.1.1"}, system2.GetSlice("name-server"),
+	ct2 := tree2.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct2)
+	assert.Equal(t, []string{"tftp", "sip"}, ct2.GetSlice("module"),
 		"members must survive the round-trip")
-	sysMeta2 := meta2.GetContainer("system")
-	require.NotNil(t, sysMeta2)
-	assert.Len(t, sysMeta2.GetAllEntries("name-server"), 3,
+	ctMeta2 := meta2.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ctMeta2)
+	assert.Len(t, ctMeta2.GetAllEntries("module"), 3,
 		"member metadata must survive the round-trip")
 }
 
@@ -401,35 +401,35 @@ func TestLeafListMemberKeepsEveryOwner(t *testing.T) {
 // the daemon can no longer parse.
 func TestSetFormatDeactivatedMemberRoundTrip(t *testing.T) {
 	schema := testLeafListSchema(t)
-	input := "set system name-server [ 9.9.9.9 8.8.8.8 ]\ninactive system name-server 8.8.8.8\n"
+	input := "set system conntrack module [ ftp tftp ]\ninactive system conntrack module tftp\n"
 
 	tree, err := NewSetParser(schema).Parse(input)
 	require.NoError(t, err)
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	require.Equal(t, []string{"9.9.9.9"}, system.GetSlice("name-server"))
-	require.Equal(t, []MemberState{{Value: "9.9.9.9"}, {Value: "8.8.8.8", Inactive: true}},
-		system.GetMultiValuesState("name-server"))
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	require.Equal(t, []string{"ftp"}, ct.GetSlice("module"))
+	require.Equal(t, []MemberState{{Value: "ftp"}, {Value: "tftp", Inactive: true}},
+		ct.GetMultiValuesState("module"))
 
 	for _, out := range []string{
 		SerializeSet(tree, schema),
 		SerializeSetWithMeta(tree, NewMetaTree(), schema),
 	} {
-		assert.NotContains(t, out, "inactive:8.8.8.8",
+		assert.NotContains(t, out, "inactive:tftp",
 			"raw inactive: prefix must not be serialized (fails reparse validation)")
-		assert.Contains(t, out, "nop system name-server 8.8.8.8",
+		assert.Contains(t, out, "nop system conntrack module tftp",
 			"deactivated member must serialize as nop line")
-		assert.Contains(t, out, "set system name-server 9.9.9.9",
+		assert.Contains(t, out, "set system conntrack module ftp",
 			"active member must serialize as set line")
 
 		tree2, parseErr := NewSetParser(schema).Parse(out)
 		require.NoError(t, parseErr, "serialized form must reparse")
-		system2 := tree2.GetContainer("system")
-		require.NotNil(t, system2)
-		assert.Equal(t, []string{"9.9.9.9"}, system2.GetSlice("name-server"),
+		ct2 := tree2.GetContainer("system").GetContainer("conntrack")
+		require.NotNil(t, ct2)
+		assert.Equal(t, []string{"ftp"}, ct2.GetSlice("module"),
 			"active member survives the round-trip")
-		assert.Equal(t, []MemberState{{Value: "9.9.9.9"}, {Value: "8.8.8.8", Inactive: true}},
-			system2.GetMultiValuesState("name-server"),
+		assert.Equal(t, []MemberState{{Value: "ftp"}, {Value: "tftp", Inactive: true}},
+			ct2.GetMultiValuesState("module"),
 			"deactivated member must survive the round-trip, tagged inactive out-of-band")
 	}
 }
@@ -446,30 +446,30 @@ func TestSetFormatDeactivatedMemberRoundTrip(t *testing.T) {
 // reparse.
 func TestHierarchicalDeactivatedMemberRoundTrip(t *testing.T) {
 	schema := testLeafListSchema(t)
-	input := "system {\n\tname-server [ 9.9.9.9 8.8.8.8 ]\n}\n"
+	input := "system {\n\tconntrack {\n\t\tmodule [ ftp tftp ]\n\t}\n}\n"
 
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	require.NoError(t, system.DeactivateMultiValue("name-server", "8.8.8.8"))
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	require.NoError(t, ct.DeactivateMultiValue("module", "tftp"))
 
 	out := Serialize(tree, schema)
-	assert.NotContains(t, out, "inactive:8.8.8.8",
+	assert.NotContains(t, out, "inactive:tftp",
 		"raw inactive: prefix must not be serialized (fails reparse validation)")
-	assert.Contains(t, out, "inactive: name-server 8.8.8.8",
+	assert.Contains(t, out, "inactive: module tftp",
 		"deactivation must serialize as an inactive: member statement")
 
 	tree2, parseErr := NewParser(schema).Parse(out)
 	require.NoError(t, parseErr, "serialized form must reparse")
-	system2 := tree2.GetContainer("system")
-	require.NotNil(t, system2)
-	assert.Equal(t, []string{"9.9.9.9"}, system2.GetSlice("name-server"),
+	ct2 := tree2.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct2)
+	assert.Equal(t, []string{"ftp"}, ct2.GetSlice("module"),
 		"active member survives the round-trip")
-	assert.Equal(t, []MemberState{{Value: "9.9.9.9"}, {Value: "8.8.8.8", Inactive: true}},
-		system2.GetMultiValuesState("name-server"),
+	assert.Equal(t, []MemberState{{Value: "ftp"}, {Value: "tftp", Inactive: true}},
+		ct2.GetMultiValuesState("module"),
 		"deactivated member must survive the round-trip, tagged inactive out-of-band")
-	assert.False(t, system2.IsLeafInactive("name-server"),
+	assert.False(t, ct2.IsLeafInactive("module"),
 		"member deactivation must not deactivate the whole leaf")
 }
 
@@ -488,15 +488,15 @@ func TestHierarchicalWholeLeafInactiveStillWorks(t *testing.T) {
 		input string
 		want  []string
 	}{
-		{"bracket form", "system {\n\tinactive: name-server [ 9.9.9.9 8.8.8.8 ]\n}\n", []string{"9.9.9.9", "8.8.8.8"}},
+		{"bracket form", "system {\n\tconntrack {\n\t\tinactive: module [ ftp tftp ]\n\t}\n}\n", []string{"ftp", "tftp"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tree, err := NewParser(schema).Parse(tc.input)
 			require.NoError(t, err)
-			system := tree.GetContainer("system")
-			require.NotNil(t, system)
-			assert.Equal(t, tc.want, system.GetSlice("name-server"))
-			assert.True(t, system.IsLeafInactive("name-server"),
+			ct := tree.GetContainer("system").GetContainer("conntrack")
+			require.NotNil(t, ct)
+			assert.Equal(t, tc.want, ct.GetSlice("module"))
+			assert.True(t, ct.IsLeafInactive("module"),
 				"whole leaf must be inactive")
 		})
 	}
@@ -512,23 +512,23 @@ func TestHierarchicalWholeLeafInactiveStillWorks(t *testing.T) {
 func TestHierarchicalSingleDeactivatedMemberRoundTrip(t *testing.T) {
 	schema := testLeafListSchema(t)
 
-	tree, err := NewParser(schema).Parse("system {\n\tname-server 8.8.8.8\n}\n")
+	tree, err := NewParser(schema).Parse("system {\n\tconntrack {\n\t\tmodule tftp\n\t}\n}\n")
 	require.NoError(t, err)
-	system := tree.GetContainer("system")
-	require.NotNil(t, system)
-	require.NoError(t, system.DeactivateMultiValue("name-server", "8.8.8.8"))
+	ct := tree.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct)
+	require.NoError(t, ct.DeactivateMultiValue("module", "tftp"))
 
 	out := Serialize(tree, schema)
 	tree2, parseErr := NewParser(schema).Parse(out)
 	require.NoError(t, parseErr, "serialized form must reparse: %s", out)
-	system2 := tree2.GetContainer("system")
-	require.NotNil(t, system2)
+	ct2 := tree2.GetContainer("system").GetContainer("conntrack")
+	require.NotNil(t, ct2)
 	// The sole member is deactivated -> effective config is empty, but the
 	// member survives structurally, tagged inactive.
-	assert.Nil(t, system2.GetSlice("name-server"))
-	assert.Equal(t, []MemberState{{Value: "8.8.8.8", Inactive: true}},
-		system2.GetMultiValuesState("name-server"))
-	assert.False(t, system2.IsLeafInactive("name-server"),
+	assert.Nil(t, ct2.GetSlice("module"))
+	assert.Equal(t, []MemberState{{Value: "tftp", Inactive: true}},
+		ct2.GetMultiValuesState("module"))
+	assert.False(t, ct2.IsLeafInactive("module"),
 		"member deactivation must not deactivate the whole leaf")
 }
 
@@ -543,13 +543,13 @@ func TestChangeFileMemberOpsRoundTrip(t *testing.T) {
 	when := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	ops := []StructuralOp{
 		{Type: StructuralOpInsertMember, User: "thomas", Source: "ssh", Time: when,
-			ParentPath: EditTokens{"system"}, ListName: "name-server", NewKey: "1.1.1.1", Position: InsertFirst},
+			ParentPath: EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "sip", Position: InsertFirst},
 		{Type: StructuralOpInsertMember, User: "thomas", Source: "ssh", Time: when,
-			ParentPath: EditTokens{"system"}, ListName: "name-server", NewKey: "4.4.4.4", Position: InsertBefore, OldKey: "9.9.9.9"},
+			ParentPath: EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "h323", Position: InsertBefore, OldKey: "ftp"},
 		{Type: StructuralOpDeactivateMember, User: "thomas", Source: "ssh", Time: when,
-			ParentPath: EditTokens{"system"}, ListName: "name-server", NewKey: "8.8.8.8"},
+			ParentPath: EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "tftp"},
 		{Type: StructuralOpActivateMember, User: "thomas", Source: "ssh", Time: when,
-			ParentPath: EditTokens{"system"}, ListName: "name-server", NewKey: "8.8.8.8"},
+			ParentPath: EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "tftp"},
 	}
 
 	out := SerializeChangeFile(NewTree(), NewMetaTree(), ops, schema)

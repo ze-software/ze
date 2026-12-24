@@ -32,7 +32,9 @@ system {
 	# internal/component/config/system/resolv.go), and newResolvers
 	# (cmd/ze/hub/main_system.go) hands that selection to the resolver the
 	# Cymru lookup uses, so every ASN name comes from the stub.
-	name-server 127.0.0.1;
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
 	dns {
 		# An empty path stops Ze writing a resolv.conf. The runner's container is
 		# shared, and the file is not what the resolver reads here.

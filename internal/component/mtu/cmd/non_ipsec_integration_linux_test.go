@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/ipsecinventory"
 	_ "github.com/ze-software/ze/internal/plugins/iface/netlink"
@@ -86,7 +87,9 @@ func TestShowMTUNonIPsecClampedPathIntegration(t *testing.T) {
 		// inventory and the test reference address.
 		previous := liveDeps
 		liveDeps.tunnels = func() ([]ipsecinventory.Tunnel, error) { return nil, nil }
-		liveDeps.nameServers = func() ([]string, bool) { return []string{refAddr.String()}, true }
+		liveDeps.nameServers = func() ([]system.NameServer, bool) {
+			return []system.NameServer{{Address: refAddr.String(), SourceAddress: "auto"}}, true
+		}
 		t.Cleanup(func() { liveDeps = previous })
 
 		doc := showMTU(t)

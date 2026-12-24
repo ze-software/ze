@@ -1,0 +1,237 @@
+# Test: LAN DNS resolver forward server source-address and Option A listener / source-listener
+#
+# VALIDATES: Phase 4b / AC-1, AC-3, AC-4, AC-28, AC-43 -- per-server
+# listener-aware source-address on service dns-resolver forward server
+# (auto, explicit IP, missing refused, 0.0.0.0 refused, source-address listener
+# single match / ambiguous refused / zero matching family refused, and
+# source-listener <name> accepted / dangling refused / both-set refused /
+# family mismatch refused).
+# PREVENTS: absent source accepted, unspecified 0.0.0.0 accepted, or
+# ambiguous/dangling/conflicting listener selection passing validation.
+
+stdin=fwd-auto:terminator=EOF_AUTO
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address auto
+			}
+		}
+	}
+}
+EOF_AUTO
+
+stdin=fwd-explicit:terminator=EOF_EXPLICIT
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address 127.0.0.1
+			}
+		}
+	}
+}
+EOF_EXPLICIT
+
+stdin=fwd-missing:terminator=EOF_MISSING
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53
+		}
+	}
+}
+EOF_MISSING
+
+stdin=fwd-unspecified:terminator=EOF_UNSPEC
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address 0.0.0.0
+			}
+		}
+	}
+}
+EOF_UNSPEC
+
+stdin=fwd-listener-ok:terminator=EOF_LISTENER_OK
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address listener
+			}
+		}
+	}
+}
+EOF_LISTENER_OK
+
+stdin=fwd-listener-ambiguous:terminator=EOF_LISTENER_AMB
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		listener dmz {
+			ip 127.0.0.2
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address listener
+			}
+		}
+	}
+}
+EOF_LISTENER_AMB
+
+stdin=fwd-source-listener-ok:terminator=EOF_SRC_LISTENER_OK
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		listener dmz {
+			ip 127.0.0.2
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-listener dmz
+			}
+		}
+	}
+}
+EOF_SRC_LISTENER_OK
+
+stdin=fwd-source-listener-dangling:terminator=EOF_SRC_LISTENER_DANGLING
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-listener missing
+			}
+		}
+	}
+}
+EOF_SRC_LISTENER_DANGLING
+
+stdin=fwd-source-listener-both:terminator=EOF_SRC_LISTENER_BOTH
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 198.51.100.53 {
+				source-address auto
+				source-listener lan
+			}
+		}
+	}
+}
+EOF_SRC_LISTENER_BOTH
+
+stdin=fwd-source-listener-family:terminator=EOF_SRC_LISTENER_FAM
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 127.0.0.1
+			port 5353
+		}
+		allow-from 127.0.0.0/8
+		forward {
+			server 2001:db8::53 {
+				source-listener lan
+			}
+		}
+	}
+}
+EOF_SRC_LISTENER_FAM
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=fwd-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=fwd-explicit
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=fwd-missing
+expect=exit:code=1
+expect=stdout:contains=source-address is not set
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=fwd-unspecified
+expect=exit:code=1
+expect=stdout:contains=not an address Ze can send from
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=fwd-listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=fwd-listener-ambiguous
+expect=exit:code=1
+expect=stdout:contains=source-listener
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=fwd-source-listener-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=fwd-source-listener-dangling
+expect=exit:code=1
+expect=stdout:contains=does not exist
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=fwd-source-listener-both
+expect=exit:code=1
+expect=stdout:contains=both source-address and source-listener
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=fwd-source-listener-family
+expect=exit:code=1
+expect=stdout:contains=does not match target 2001:db8::53

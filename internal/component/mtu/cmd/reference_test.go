@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -93,7 +94,10 @@ func TestReferenceAddressDefaultsToFirstNameServer(t *testing.T) {
 	first := netip.MustParseAddr("203.0.113.53")
 	second := netip.MustParseAddr("203.0.113.54")
 	f := newFakeDeps()
-	f.nameServers = []string{first.String(), second.String()}
+	f.nameServers = []system.NameServer{
+		{Address: first.String(), SourceAddress: "auto"},
+		{Address: second.String(), SourceAddress: "auto"},
+	}
 	f.paths[first] = clampedAt(1500)
 	f.paths[second] = clampedAt(1500)
 	f.install(t)
@@ -117,7 +121,7 @@ func TestReferenceAddressRefusedWithNeither(t *testing.T) {
 	for _, want := range []string{
 		"no reference address",
 		"set environment mtu reference-address <ip>",
-		"set system name-server <ip>",
+		"set system name-server <ip> source-address auto",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the refusal %q does not carry %q", text, want)
@@ -168,4 +172,87 @@ func TestHostRunNeedsNoReference(t *testing.T) {
 	if doc[fieldStatus] != runStatusOK.String() {
 		t.Errorf("status %v, want ok", doc[fieldStatus])
 	}
+}
+
+// TestShowMTUReferenceSource verifies AC-34: show mtu picks the first system
+// name-server with a usable source-address, binds the ICMP probe socket to
+// that source (auto binds nothing), refuses with exact text when none has a
+// usable source-address, and leaves reference-address and host runs unbound.
+func TestShowMTUReferenceSource(t *testing.T) {
+	first := netip.MustParseAddr("203.0.113.53")
+	second := netip.MustParseAddr("203.0.113.54")
+	srcIP := netip.MustParseAddr("192.0.2.10")
+
+	t.Run("skips unusable and wrong-family entries and binds second source", func(t *testing.T) {
+		clearReferenceLeaf(t)
+		f := newFakeDeps()
+		f.nameServers = []system.NameServer{
+			{Address: first.String()},
+			{Address: "2001:db8::53", SourceAddress: srcIP.String()},
+			{Address: second.String(), SourceAddress: srcIP.String()},
+		}
+		f.paths[second] = clampedAt(1500)
+		f.install(t)
+
+		doc := showMTU(t)
+		if got := referenceHost(t, doc); got != second.String() {
+			t.Fatalf("reference = %s, want %s", got, second)
+		}
+		if got := f.bound[second]; got != srcIP {
+			t.Fatalf("bind for %s = %v, want %s", second, got, srcIP)
+		}
+	})
+
+	t.Run("auto binds no local address", func(t *testing.T) {
+		clearReferenceLeaf(t)
+		f := newFakeDeps()
+		f.nameServers = []system.NameServer{{Address: first.String(), SourceAddress: "auto"}}
+		f.paths[first] = clampedAt(1500)
+		f.install(t)
+
+		doc := showMTU(t)
+		if got := referenceHost(t, doc); got != first.String() {
+			t.Fatalf("reference = %s, want %s", got, first)
+		}
+		if got := f.bound[first]; got.IsValid() {
+			t.Fatalf("auto bind = %v, want zero Addr", got)
+		}
+	})
+
+	t.Run("refuses before probing when no entry has a usable source", func(t *testing.T) {
+		clearReferenceLeaf(t)
+		f := newFakeDeps()
+		f.nameServers = []system.NameServer{
+			{Address: first.String()},
+			{Address: second.String(), SourceAddress: "2001:db8::1"},
+		}
+		f.install(t)
+
+		got := refusedShowMTU(t, f)
+		want := "show mtu has no reference address: no system name-server has a usable source-address\n" +
+			"Ze sends to a name server only from the source written on its entry\n" +
+			"fix: set system name-server " + first.String() + " source-address auto, or set environment mtu reference-address <address>"
+		if got != want {
+			t.Fatalf("refusal =\n%s\nwant:\n%s", got, want)
+		}
+	})
+
+	t.Run("reference-address leaf and host run bind nothing", func(t *testing.T) {
+		leaf := netip.MustParseAddr("192.0.2.53")
+		setReferenceLeaf(t, leaf.String())
+		f := newFakeDeps()
+		f.nameServers = []system.NameServer{{Address: first.String(), SourceAddress: srcIP.String()}}
+		f.paths[leaf] = clampedAt(1500)
+		f.paths[peerA] = clampedAt(1400)
+		f.install(t)
+
+		_ = showMTU(t)
+		if got := f.bound[leaf]; got.IsValid() {
+			t.Fatalf("reference-address bind = %v, want zero Addr", got)
+		}
+		_ = showMTU(t, argHost, peerA.String())
+		if got := f.bound[peerA]; got.IsValid() {
+			t.Fatalf("host bind = %v, want zero Addr", got)
+		}
+	})
 }

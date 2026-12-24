@@ -21,7 +21,7 @@ func TestShowSystemDNSAnswersRouterAndConsumers(t *testing.T) {
 	var registry system.Resolvers
 	routerList := dnssource.StatedDefault("system dns-source", dnssource.FamilyAll, dnssource.AudienceZe,
 		dnssource.ModeFirstUsable, dnssource.ClassConfigured, dnssource.ClassReceived)
-	if err := registry.Configure("", []string{"198.51.100.1"}, routerList); err != nil {
+	if err := registry.Configure("", []system.NameServer{{Address: "198.51.100.1", SourceAddress: "auto"}}, routerList); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	resolverServes := netip.MustParseAddr("192.0.2.1")

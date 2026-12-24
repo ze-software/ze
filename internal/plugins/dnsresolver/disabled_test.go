@@ -43,7 +43,7 @@ func resolverJSON(enabled bool, listen, forward uint16) string {
 	return `{"service":{"dns-resolver":{"enabled":"` + strconv.FormatBool(enabled) + `",` +
 		`"listener":{"lan":{"ip":"127.0.0.1","port":"` + strconv.Itoa(int(listen)) + `"}},` +
 		`"allow-from":["127.0.0.0/8"],` +
-		`"forward":{"server":[{"ip":"127.0.0.1","port":"` + strconv.Itoa(int(forward)) + `"}]}}}}`
+		`"forward":{"server":[{"ip":"127.0.0.1","port":"` + strconv.Itoa(int(forward)) + `","source-address":"auto"}]}}}}`
 }
 
 // bindBoth binds addr over TCP and UDP and releases both at once. It answers
@@ -156,7 +156,8 @@ func TestDisableReleasesListener(t *testing.T) {
 // -deps`), so an external plugin process cannot reach them either; this test
 // keeps an in-process write from arriving unseen.
 func TestResolverLeavesSystemNameServers(t *testing.T) {
-	stub := []string{"192.0.2.53"}
+	stub := []system.NameServer{{Address: "192.0.2.53", SourceAddress: "auto"}}
+	wantAddrs := []string{"192.0.2.53"}
 	previous, published := system.NameServers()
 	system.PublishNameServers(stub)
 	t.Cleanup(func() {
@@ -199,8 +200,8 @@ func TestResolverLeavesSystemNameServers(t *testing.T) {
 	if got, ok := system.NameServers(); !ok || !slices.Equal(got, stub) {
 		t.Fatalf("published name servers %v (published %v), want %v unchanged", got, ok, stub)
 	}
-	if got := system.ProcessResolvers().Servers(); !slices.Equal(got, stub) {
-		t.Fatalf("stub servers %v, want %v unchanged", got, stub)
+	if got := system.ProcessResolvers().Servers(); !slices.Equal(got, wantAddrs) {
+		t.Fatalf("stub servers %v, want %v unchanged", got, wantAddrs)
 	}
 	fileAfter, err := os.ReadFile(resolvConf)
 	if err != nil {

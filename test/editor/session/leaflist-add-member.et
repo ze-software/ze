@@ -14,8 +14,13 @@ bgp {
   }
   router-id 1.2.3.4;
 }
+firewall {
+  backend kernel;
+}
 system {
-  name-server [ 9.9.9.9 ];
+  conntrack {
+    module [ ftp ];
+  }
 }
 EOF_CONF
 
@@ -24,13 +29,13 @@ option=timeout:value=10s
 option=session:user=thomas:origin=ssh
 
 # Add two members, the second one twice (idempotency)
-input=type:text=set system name-server 8.8.8.8
+input=type:text=set system conntrack module tftp
 input=enter
 expect=error:none
-input=type:text=set system name-server 1.1.1.1
+input=type:text=set system conntrack module sip
 input=enter
 expect=error:none
-input=type:text=set system name-server 1.1.1.1
+input=type:text=set system conntrack module sip
 input=enter
 expect=error:none
 
@@ -41,8 +46,8 @@ expect=error:none
 expect=dirty:false
 
 # All three members present: the committed seed and both added members
-expect=key:path=file/active/test.conf:contains=9.9.9.9
-expect=key:path=file/active/test.conf:contains=8.8.8.8
-expect=key:path=file/active/test.conf:contains=1.1.1.1
+expect=key:path=file/active/test.conf:contains=ftp
+expect=key:path=file/active/test.conf:contains=tftp
+expect=key:path=file/active/test.conf:contains=sip
 # No duplicate of the twice-set member
-expect=key:path=file/active/test.conf:not-contains=1.1.1.1 1.1.1.1
+expect=key:path=file/active/test.conf:not-contains=sip sip

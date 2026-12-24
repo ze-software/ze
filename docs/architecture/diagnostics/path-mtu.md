@@ -178,14 +178,20 @@ host with no internet access, and a run would wait out every probe to it.
 | Order | Source | Read through |
 |-------|--------|--------------|
 | 1 | The `reference-address` leaf, or the OS environment key `ze.mtu.reference-address`, which wins over it | the env layer: the config package plumbs `environment/mtu/reference-address` into the key (`envPlumbingTable`) |
-| 2 | The first `system { name-server }` of the running config | `system.NameServers` (`mtuDeps.nameServers`), which the hub's `publishNameServers` fills: at start from the loaded tree, before any plugin starts, and on a reload only after the candidate is promoted |
-| 3 | Neither: the run is refused before any probe, naming both leaves to set | |
+| 2 | The first `system { name-server }` of the running config with a usable `source-address` (`auto`, or a non-unspecified IP matching the server's family) | `system.NameServers` (`mtuDeps.nameServers`), which the hub's `publishNameServers` fills: at start from the loaded tree, before any plugin starts, and on a reload only after the candidate is promoted |
+| 3 | None, or entries exist but none has a usable `source-address`: the run is refused before any probe, naming both fixes | |
+
+Entries without a usable `source-address` are skipped in order; when a usable
+entry is chosen, `show mtu` binds its ICMP probe socket to that entry's
+`source-address` (`auto` binds nothing). `environment mtu reference-address`,
+`ze.mtu.reference-address`, and `show mtu host <address>` keep system source
+selection (no local address bound).
 
 A name server is the default because it is an address the operator configured
 and the host must already reach. A reload publishes the list it accepted, so a
 commit that is rolled back, including one whose candidate fails to promote,
 leaves the running config's servers in place, and an accepted config that drops
-the leaf-list publishes an empty list rather than keeping the old one. A process
+the list publishes an empty list rather than keeping the old one. A process
 in which nothing was ever published is a different answer from a config that
 names no server: the run is refused as an internal fault, because the daemon
 start publishes before anything can dispatch `show mtu`.

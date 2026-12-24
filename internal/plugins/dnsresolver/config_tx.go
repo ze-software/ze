@@ -57,7 +57,18 @@ func parseResolverSections(sections []sdk.ConfigSection) (resolverConfig, bool, 
 // binds.
 func registerResolverConfigTx(p *sdk.Plugin, tx *sdk.ConfigTx[resolverConfig], in *resolverInstaller) {
 	p.OnConfigure(func(sections []sdk.ConfigSection) error { return in.configureAtBoot(tx, sections) })
-	p.OnConfigVerify(tx.Verify)
+	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
+		cfg, present, err := parseResolverSections(sections)
+		if err != nil {
+			return err
+		}
+		if present {
+			if srcErr := firstSourceErr(cfg); srcErr != nil {
+				return srcErr
+			}
+		}
+		return tx.Verify(sections)
+	})
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error { return tx.Apply() })
 	p.OnConfigRollback(func(_ string) error { return tx.Rollback() })
 }
@@ -130,6 +141,13 @@ func (in *resolverInstaller) install(cfg resolverConfig) error {
 
 // applied logs that cfg is the running config.
 func (in *resolverInstaller) applied(cfg resolverConfig) {
+	for _, u := range cfg.Forward {
+		if u.SourceErr != nil {
+			in.log.Error("dns-resolver: forward server has no usable source-address and will not be contacted",
+				"code", codeDoctorServiceNotStarted,
+				"server", u.IP.String(), "error", u.SourceErr)
+		}
+	}
 	in.log.Info("dns-resolver: config applied", "enabled", cfg.Enabled,
 		"listeners", len(cfg.Listeners), "allow-from", cfg.Access.allowCount, "deny-from", cfg.Access.denyCount, "forward", len(cfg.Forward))
 }

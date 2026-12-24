@@ -97,6 +97,7 @@ service {
 		forward {
 			server 127.0.23.64 {
 				port 53
+				source-address auto
 			}
 		}
 	}

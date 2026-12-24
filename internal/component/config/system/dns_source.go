@@ -20,7 +20,7 @@ var routerDNSSourceRefusals = []dnssource.Refusal{
 		Class: dnssource.ClassSelf,
 		Why:   "self is Ze's own LAN resolver, and Ze cannot be its own upstream: its lookups would loop back to itself",
 		Fix: func(path string) string {
-			return "delete " + path + " source self, and name the upstream servers with set system name-server <address> " +
+			return "delete " + path + " source self, and name the upstream servers with set system name-server <address> source-address auto " +
 				"or take them from the network with set " + path + " source received"
 		},
 	},

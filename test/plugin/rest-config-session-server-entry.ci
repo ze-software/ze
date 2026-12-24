@@ -25,6 +25,12 @@ environment {
     }
 }
 system {
+    name-server 192.0.2.53 {
+        source-address 127.0.0.1;
+    }
+    name-server 198.51.100.53 {
+        source-address auto;
+    }
     authentication {
         radius {
             server 192.0.2.10 {
@@ -46,6 +52,6 @@ cmd=foreground:seq=1:exec=ze start rest-config-session-server-entry.conf:timeout
 expect=exit:code=0
 expect=stderr:contains=OK: REST refused set on list name with HTTP 400
 expect=stderr:contains=OK: REST refused dotted paths and empty words with HTTP 400
-expect=stderr:contains=OK: REST updated and deleted RADIUS server entries keyed by address
+expect=stderr:contains=OK: REST updated and deleted RADIUS and system name-server entries keyed by address
 expect=key:path=meta/config/rest-config-session-server-entry.conf/active:exists=true
 expect=key:path=meta/config/rest-config-session-server-entry.conf/candidate:absent=true

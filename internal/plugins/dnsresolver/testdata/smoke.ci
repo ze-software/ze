@@ -37,6 +37,7 @@ service {
 		forward {
 			server 127.0.0.1 {
 				port $PORT3;
+				source-address auto;
 			}
 		}
 	}

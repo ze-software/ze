@@ -41,6 +41,29 @@ bgp {
 }
 EOF_HN
 
+stdin=nameserver-mismatch:terminator=EOF_NSMM
+system {
+	name-server 192.0.2.53 {
+		source-address 2001:db8::1;
+	}
+}
+EOF_NSMM
+
+stdin=dnsresolver-mismatch:terminator=EOF_DRMM
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+				source-address 2001:db8::1;
+			}
+		}
+	}
+}
+EOF_DRMM
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=bad-word
 expect=exit:code=1
 expect=stdout:contains=any
@@ -54,3 +77,13 @@ expect=stdout:contains=192.0.2.20
 cmd=foreground:seq=3:exec=ze config validate -:stdin=hostname-ok
 expect=exit:code=0
 expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=nameserver-mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=192.0.2.53
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=dnsresolver-mismatch
+expect=exit:code=1
+expect=stdout:contains=2001:db8::1
+expect=stdout:contains=198.51.100.53

@@ -28,7 +28,8 @@ func TestPreparePublishesConfiguredServersWithoutTouchingResolvConf(t *testing.T
 	defer stop()
 
 	want := []string{"198.51.100.53"}
-	if err := r.Prepare(want, routerDefault); err != nil {
+	wantEntries := []NameServer{{Address: "198.51.100.53", SourceAddress: "auto"}}
+	if err := r.Prepare(wantEntries, routerDefault); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(seen, want) {
@@ -37,7 +38,7 @@ func TestPreparePublishesConfiguredServersWithoutTouchingResolvConf(t *testing.T
 	if len(r.Snapshot().Records) != 0 {
 		t.Fatalf("records after Prepare with no leases = %+v, want none", r.Snapshot().Records)
 	}
-	if err := r.Prepare([]string{"192.0.2.1"}, dnssource.List{}); !errors.Is(err, errNoRouterList) {
+	if err := r.Prepare([]NameServer{{Address: "192.0.2.1", SourceAddress: "auto"}}, dnssource.List{}); !errors.Is(err, errNoRouterList) {
 		t.Fatalf("invalid startup source returned %v, want %v", err, errNoRouterList)
 	}
 	if !slices.Equal(seen, want) || !slices.Equal(r.Servers(), want) {

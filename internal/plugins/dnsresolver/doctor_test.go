@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // TestDoctorCodes reads the doctor checks this plugin's init() registered and
@@ -55,7 +56,7 @@ func resolverText(enabled bool, port uint16, forward netip.AddrPort) string {
 	return "service {\n dns-resolver {\n  enabled " + strconv.FormatBool(enabled) + "\n" +
 		"  listener lan {\n   ip 127.0.0.1\n   port " + strconv.Itoa(int(port)) + "\n  }\n" +
 		"  allow-from 127.0.0.0/8\n" +
-		"  forward {\n   server " + forward.Addr().String() + " {\n    port " + strconv.Itoa(int(forward.Port())) + "\n   }\n  }\n" +
+		"  forward {\n   server " + forward.Addr().String() + " {\n    port " + strconv.Itoa(int(forward.Port())) + "\n    source-address auto\n   }\n  }\n" +
 		" }\n}\n"
 }
 
@@ -139,5 +140,45 @@ func TestDoctorUpstreamUnreachable(t *testing.T) {
 	}
 	if answering.queries.Load() == 0 {
 		t.Error("the answering upstream saw no probe query")
+	}
+}
+
+// TestDoctorProbeSource proves AC-33 for the LAN DNS resolver: a forward
+// server without a usable source sends no probe and reports
+// doctor-service-not-started with the exact fix, while a server with a
+// concrete source is probed from that source.
+func TestDoctorProbeSource(t *testing.T) {
+	answering := aUpstream(t, 0)
+	unusable := answering.upstream()
+	unusable.Source = network.SourceAddress{}
+	timeout := 300 * time.Millisecond
+
+	diags := upstreamDiagnostics([]upstream{unusable}, timeout)
+	if len(diags) != 1 {
+		t.Fatalf("unstated source: %d diagnostics %v, want 1", len(diags), diags)
+	}
+	if diags[0].Code != codeDoctorServiceNotStarted {
+		t.Errorf("code = %q, want %q", diags[0].Code, codeDoctorServiceNotStarted)
+	}
+	wantFix := "set service dns-resolver forward server " + unusable.IP.String() + " source-address auto"
+	if diags[0].Fix != wantFix {
+		t.Errorf("fix = %q, want %q", diags[0].Fix, wantFix)
+	}
+	if answering.queries.Load() != 0 {
+		t.Errorf("unstated source sent %d probe queries, want 0", answering.queries.Load())
+	}
+
+	concrete, err := network.SourceAddressFromAddr(netip.MustParseAddr("127.0.0.1"))
+	if err != nil {
+		t.Fatalf("SourceAddressFromAddr: %v", err)
+	}
+	usable := answering.upstream()
+	usable.Source = concrete
+	diags = upstreamDiagnostics([]upstream{unusable, usable}, timeout)
+	if len(diags) != 1 || diags[0].Code != codeDoctorServiceNotStarted {
+		t.Fatalf("mixed usable and unusable: %v, want only the unusable report", diags)
+	}
+	if answering.queries.Load() == 0 {
+		t.Error("usable upstream with concrete source received no probe query")
 	}
 }

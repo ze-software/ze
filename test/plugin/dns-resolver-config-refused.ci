@@ -21,7 +21,9 @@ service {
 		}
 		allow-from 192.0.2.0/24
 		forward {
-			server 198.51.100.1
+			server 198.51.100.1 {
+				source-address auto
+			}
 		}
 	}
 }
@@ -36,7 +38,9 @@ service {
 			port 53
 		}
 		forward {
-			server 198.51.100.1
+			server 198.51.100.1 {
+				source-address auto
+			}
 		}
 	}
 }
@@ -70,11 +74,31 @@ service {
 		}
 		allow-from 192.0.2.0/24
 		forward {
-			server 198.51.100.1
+			server 198.51.100.1 {
+				source-address auto
+			}
 		}
 	}
 }
 EOF_GOOD
+
+stdin=printed-check-enabled:terminator=EOF_PRINTED_ENABLED
+service {
+	dns-resolver {
+		enabled true
+		listener lan {
+			ip 192.0.2.1
+			port 53
+		}
+		allow-from 192.0.2.0/24
+		forward server 198.51.100.53 { source-address auto; }
+	}
+}
+EOF_PRINTED_ENABLED
+
+stdin=printed-parse-forward:terminator=EOF_PRINTED_FORWARD
+service dns-resolver forward { server 198.51.100.53 { source-address auto; } }
+EOF_PRINTED_FORWARD
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=wildcard:exit=1
 expect=stdout:contains=wildcard address
@@ -87,9 +111,17 @@ expect=stdout:contains=add `allow-from
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=no-forward:exit=1
 expect=stdout:contains=no forward server
-expect=stdout:contains=add `forward server
+expect=stdout:contains=forward server <upstream resolver address> { source-address auto; }
 
 # The same config with all three set validates, so the refusals above are
 # the three conditions and not something else in the section.
 cmd=foreground:seq=4:exec=ze config validate -:stdin=good:exit=0
+expect=exit:code=0
+
+# AC-38: both printed LAN resolver file-form lines validate as printed once
+# the placeholder address is replaced.
+cmd=foreground:seq=5:exec=ze config validate -:stdin=printed-check-enabled:exit=0
+expect=exit:code=0
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=printed-parse-forward:exit=0
 expect=exit:code=0

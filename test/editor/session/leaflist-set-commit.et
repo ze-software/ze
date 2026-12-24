@@ -1,5 +1,5 @@
 # Test: Session leaf-list set persists through commit
-# VALIDATES: spec-session-commit-apply AC-1: session `set system name-server 8.8.8.8`
+# VALIDATES: spec-session-commit-apply AC-1: session `set system conntrack module tftp`
 #            stores the member, the change file is non-empty, and commit applies 1 change
 # PREVENTS: leaf-list set reporting "0 change(s) applied" with an empty change file
 #           (value stored in the scalar map while serializers read the multi-value map)
@@ -13,6 +13,9 @@ bgp {
   }
   router-id 1.2.3.4;
 }
+firewall {
+  backend kernel;
+}
 EOF_CONF
 
 option=file:path=test.conf
@@ -23,13 +26,13 @@ option=session:user=thomas:origin=ssh
 expect=dirty:false
 
 # Set a leaf-list member
-input=type:text=set system name-server 8.8.8.8
+input=type:text=set system conntrack module tftp
 input=enter
 expect=dirty:true
 expect=error:none
 
 # The per-user change file must contain the member (was empty before the fix)
-expect=key:path=file/active/test.conf.change.thomas:contains=8.8.8.8
+expect=key:path=file/active/test.conf.change.thomas:contains=tftp
 
 # Commit the change
 input=type:text=commit now
@@ -39,6 +42,6 @@ expect=error:none
 expect=status:contains=1 change(s) applied
 
 # Committed config holds the member; session state is cleaned up
-expect=key:path=file/active/test.conf:contains=name-server 8.8.8.8
+expect=key:path=file/active/test.conf:contains=module tftp
 expect=key:path=file/active/test.conf.change.thomas:absent
 expect=key:path=file/active/test.conf.draft:absent

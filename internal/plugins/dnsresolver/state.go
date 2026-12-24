@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
@@ -53,30 +54,41 @@ func newPolicy(cfg *resolverConfig, forward []upstream) *policy {
 // at now and answers the upstreams in the order the resolver asks them, and
 // the selection they came from, which the resolver publishes. The
 // configured class is the forward server entries: each selected address
-// keeps every entry written for it, with its port, so a list that selects
-// configured asks exactly what forward server names. A received address
-// that no entry names is asked on port 53.
+// keeps every usable entry written for it, with its port and resolved source,
+// so a list that selects configured asks exactly what forward server names.
+// When forward server entries exist but none has a usable source, configured
+// still holds its class under first-usable (AC-23) so no later class such as
+// DHCP-learned servers is asked. A received address that no entry names is
+// asked on port 53 with SourceAddressAuto.
 func forwardUpstreams(cfg *resolverConfig, records []dnssource.Record, now time.Time) ([]upstream, dnssource.Selection) {
-	configured := make([]netip.Addr, len(cfg.Forward))
-	for i, u := range cfg.Forward {
-		configured[i] = u.IP
+	usableConfigured := make([]netip.Addr, 0, len(cfg.Forward))
+	for _, u := range cfg.Forward {
+		if u.usable() {
+			usableConfigured = append(usableConfigured, u.IP)
+		}
 	}
-	selection := dnssource.Select(cfg.Sources, dnssource.Candidates{
-		dnssource.ClassConfigured: configured,
-		dnssource.ClassReceived:   cfg.Sources.Received(records, now),
-	})
+	received := cfg.Sources.Received(records, now)
+
+	var held map[dnssource.Class]bool
+	if len(cfg.Forward) > 0 && len(usableConfigured) == 0 {
+		held = map[dnssource.Class]bool{dnssource.ClassConfigured: true}
+	}
+	selection := dnssource.SelectWithHeld(cfg.Sources, dnssource.Candidates{
+		dnssource.ClassConfigured: usableConfigured,
+		dnssource.ClassReceived:   received,
+	}, held)
 	usedConfigured := slices.Contains(selection.Used, dnssource.ClassConfigured)
 	out := make([]upstream, 0, len(selection.Servers))
 	for _, addr := range selection.Servers {
-		if usedConfigured && slices.Contains(configured, addr) {
+		if usedConfigured && slices.Contains(usableConfigured, addr) {
 			for _, u := range cfg.Forward {
-				if u.IP == addr {
+				if u.usable() && u.IP == addr {
 					out = append(out, u)
 				}
 			}
 			continue
 		}
-		out = append(out, upstream{IP: addr, Port: defaultPort})
+		out = append(out, upstream{IP: addr, Port: defaultPort, Source: network.SourceAddressAuto()})
 	}
 	// The query path shares the timeout equally among the upstreams, so the
 	// learned ones are bounded like the written ones, in list order.

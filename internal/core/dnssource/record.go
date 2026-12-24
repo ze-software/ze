@@ -194,6 +194,11 @@ type ConsumerSelection struct {
 	Used []Class `json:"used"`
 	// Servers are the consumer's resolvers, in the order it hands them on.
 	Servers []netip.Addr `json:"servers"`
+	// ServerSources is optional per-server source-address text aligned with
+	// Servers ("auto", a concrete IP string, or "" when no source is stated
+	// on a configured entry, such as a learned server). Empty when a consumer
+	// supplies no per-server source metadata.
+	ServerSources []string `json:"server-sources,omitempty"`
 	// Self are the Servers entries the self class contributed: Ze's own
 	// addresses, reachable only while some consumer Serves them.
 	Self []netip.Addr `json:"self,omitempty"`
@@ -230,6 +235,9 @@ func (c *ConsumerSelection) Equal(other *ConsumerSelection) bool {
 		return false
 	}
 	if !slices.Equal(c.Servers, other.Servers) {
+		return false
+	}
+	if !slices.Equal(c.ServerSources, other.ServerSources) {
 		return false
 	}
 	if !slices.Equal(c.Self, other.Self) {

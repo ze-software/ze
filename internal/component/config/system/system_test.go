@@ -123,17 +123,25 @@ func TestExtractSystemConfig_PeeringDB_Defaults(t *testing.T) {
 	assert.Equal(t, uint8(10), sc.PeeringDBMargin)
 }
 
-// TestExtractSystemConfig_NameServers verifies leaf-list extraction.
+// TestExtractSystemConfig_NameServers verifies ordered list extraction with source-address.
 //
-// VALIDATES: AC-1 -- system { name-server [8.8.8.8 1.1.1.1]; } extracts both servers.
-// PREVENTS: Name servers being silently ignored.
+// VALIDATES: system { name-server 8.8.8.8 { source-address auto; } name-server 1.1.1.1 { source-address 192.0.2.1; } } extracts both entries in order.
+// PREVENTS: Name servers or their source-address values being silently ignored or reordered.
 func TestExtractSystemConfig_NameServers(t *testing.T) {
 	tree := config.NewTree()
 	sys := tree.GetOrCreateContainer("system")
-	sys.SetSlice("name-server", []string{"8.8.8.8", "1.1.1.1"})
+	first := config.NewTree()
+	first.Set("source-address", "auto")
+	sys.AddListEntry("name-server", "8.8.8.8", first)
+	second := config.NewTree()
+	second.Set("source-address", "192.0.2.1")
+	sys.AddListEntry("name-server", "1.1.1.1", second)
 
 	sc := system.ExtractSystemConfig(tree)
-	assert.Equal(t, []string{"8.8.8.8", "1.1.1.1"}, sc.NameServers)
+	assert.Equal(t, []system.NameServer{
+		{Address: "8.8.8.8", SourceAddress: "auto"},
+		{Address: "1.1.1.1", SourceAddress: "192.0.2.1"},
+	}, sc.NameServers)
 }
 
 // TestExtractSystemConfig_NameServers_Empty verifies no servers returns nil.

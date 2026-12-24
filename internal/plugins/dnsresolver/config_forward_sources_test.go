@@ -36,4 +36,8 @@ func TestParseForwardSourcesAbsentAndWrongType(t *testing.T) {
 	if !strings.Contains(err.Error(), "ze config validate") {
 		t.Fatalf("forward as a string: err = %v, want the fix", err)
 	}
+	wantLine := "service dns-resolver forward { server <address> { source-address auto; } }"
+	if !strings.Contains(err.Error(), wantLine) {
+		t.Fatalf("forward as a string: err = %v, want printed line %q", err, wantLine)
+	}
 }

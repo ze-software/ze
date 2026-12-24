@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/ikeprobe"
 	"github.com/ze-software/ze/internal/core/ipsecinventory"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -213,7 +214,7 @@ type tunnelSnapshot struct {
 // producer.
 type mtuDeps struct {
 	tunnels        func() ([]ipsecinventory.Tunnel, error)
-	openProber     func(ctx context.Context, target netip.Addr, df probe.DFMode) (targetProber, error)
+	openProber     func(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (targetProber, error)
 	probeIKE       ikeprobe.Prober
 	kernelPathMTU  func(ctx context.Context, target netip.Addr) (uint32, error)
 	routeInterface func(target netip.Addr) (string, error)
@@ -225,8 +226,9 @@ type mtuDeps struct {
 	tcpMTUProbing   func() (tcpMTUProbing, error)
 	routeMTUExpires func() (uint32, error)
 	// nameServers answers the system name servers of the running config and
-	// whether any were published; the reference address defaults to the first.
-	nameServers func() ([]string, bool)
+	// whether any were published; the reference address defaults to the first
+	// entry with a usable source-address.
+	nameServers func() ([]system.NameServer, bool)
 }
 
 // liveDeps is the production dependency set. It is a variable for the same
@@ -250,8 +252,8 @@ var liveDeps = mtuDeps{
 
 // openLiveProber adapts openWireProber to the seam. The nil check keeps a
 // failed open from becoming a non-nil interface holding a nil pointer.
-func openLiveProber(ctx context.Context, target netip.Addr, df probe.DFMode) (targetProber, error) {
-	w, err := openWireProber(ctx, target, df)
+func openLiveProber(ctx context.Context, target, bind netip.Addr, df probe.DFMode) (targetProber, error) {
+	w, err := openWireProber(ctx, target, bind, df)
 	if err != nil {
 		return nil, err
 	}
@@ -689,7 +691,7 @@ func (r *mtuRun) readUnderlay() (row map[string]any, link underlayLink, mtu uint
 	if len(r.measurements) > 0 {
 		routeTo = r.measurements[0].target
 	} else {
-		ref, err := referenceAddress(r.deps)
+		ref, _, err := referenceAddress(r.deps)
 		if err != nil {
 			r.note(noteSeverityFault, "the underlay interface could not be found: "+err.Error())
 			return nil, underlayLink{}, 0
@@ -761,13 +763,13 @@ func (r *mtuRun) measureTargets() {
 			r.measurements[i].err = errors.New("not probed: an earlier target answered the Don't Fragment gate")
 			continue
 		}
-		r.measure(&r.measurements[i])
+		r.measure(&r.measurements[i], network.SourceAddressAuto())
 	}
 }
 
 // measure runs one target: the cache read first, then the search. An error
 // leaves the target unmeasurable and the run continues with the next (AC-7).
-func (r *mtuRun) measure(m *measurement) {
+func (r *mtuRun) measure(m *measurement, src network.SourceAddress) {
 	// ErrPathMTUUnknown is the kernel holding no entry, which earns no note;
 	// any other error is a read that failed, and the cache note it would
 	// have produced is replaced by one saying so rather than silently absent.
@@ -779,8 +781,23 @@ func (r *mtuRun) measure(m *measurement) {
 	default:
 		r.note(noteSeverityCaution, "the cached path MTU for "+m.target.String()+" could not be read, so the cache note is missing: "+err.Error())
 	}
+	var bind netip.Addr
+	switch {
+	case !src.IsStated():
+		m.err = network.ErrUnstatedSource
+		r.note(noteSeverityFault, m.target.String()+" could not be probed: "+m.err.Error())
+		return
+	case src.IsListener():
+		m.err = network.ErrListenerSourceUnresolved
+		r.note(noteSeverityFault, m.target.String()+" could not be probed: "+m.err.Error())
+		return
+	case src.IsAddr():
+		bind = src.Addr()
+	case src.IsAuto():
+		bind = netip.Addr{}
+	}
 	df := r.dfMode()
-	p, err := r.deps.openProber(r.ctx, m.target, df)
+	p, err := r.deps.openProber(r.ctx, m.target, bind, df)
 	if err != nil {
 		m.err = err
 		r.note(noteSeverityFault, m.target.String()+" could not be probed: "+err.Error())
@@ -979,7 +996,7 @@ func (r *mtuRun) cacheNote(m *measurement) {
 // measureReference measures the reference address on a default run, unless
 // it is already a target, in which case that measurement is the reference.
 func (r *mtuRun) measureReference() {
-	ref, err := referenceAddress(r.deps)
+	ref, src, err := referenceAddress(r.deps)
 	if err != nil {
 		panic("BUG: handleShowMTU validated the reference address before the run")
 	}
@@ -992,7 +1009,7 @@ func (r *mtuRun) measureReference() {
 		return
 	}
 	m := measurement{target: ref, label: labelReference}
-	r.measure(&m)
+	r.measure(&m, src)
 	r.reference = &m
 	if !m.measured() {
 		r.note(noteSeverityCaution, "the reference address "+ref.String()+" did not answer, so the underlay advice is undecidable")

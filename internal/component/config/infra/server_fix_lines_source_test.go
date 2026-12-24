@@ -44,6 +44,8 @@ func TestServerFixLinesStateSource(t *testing.T) {
 		"bgp bmp sender collector ",
 		"flow-export collector ",
 		"bus hub client ",
+		"system name-server ",
+		"service dns-resolver forward server ",
 	}
 	entries := []serverFixLineEntry{
 		{
@@ -77,6 +79,11 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			commitLines:  []string{"set system authentication tacacs server 192.0.2.20 key k", "set system authentication tacacs server 192.0.2.20 source-address auto"},
 		},
 		{
+			fileContains: "internal/component/tacacs/doctor.go",
+			lineContains: "key <shared-secret-at-least-16-chars>",
+			skipReason:   "replaces a weak secret on an existing TACACS+ server entry",
+		},
+		{
 			fileContains: "internal/component/bgp/plugins/rpki/doctor.go",
 			lineContains: "source-address auto",
 			commitLines:  []string{"set bgp rpki cache-server 192.0.2.30 trusted-network true", "set bgp rpki cache-server 192.0.2.30 source-address auto"},
@@ -100,6 +107,56 @@ func TestServerFixLinesStateSource(t *testing.T) {
 			fileContains: "internal/test/fixture/plugin_fixture_api_path_words.go",
 			lineContains: "set system authentication tacacs server <address> <setting> <value>",
 			skipReason:   "test fixture constant mirroring listTakesNoValueError output",
+		},
+		{
+			fileContains: "internal/test/fixture/plugin_fixture_api_path_words.go",
+			lineContains: "set system name-server <address> <setting> <value>",
+			skipReason:   "test fixture constant mirroring listTakesNoValueError output",
+		},
+		{
+			fileContains: "internal/component/config/system/dns_source.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/system/resolv.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/system/doctor.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/component/config/system/register_doctor_codes.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/component/mtu/cmd/mtu.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/container/network/verify.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set system name-server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/dnsresolver/config.go",
+			lineContains: "port 53",
+			skipReason:   "corrects port on an existing dns-resolver forward server entry",
+		},
+		{
+			fileContains: "internal/plugins/dnsresolver/config.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set service dns-resolver forward server 192.0.2.53 source-address auto"},
+		},
+		{
+			fileContains: "internal/plugins/dnsresolver/doctor.go",
+			lineContains: "source-address auto",
+			commitLines:  []string{"set service dns-resolver forward server 192.0.2.53 source-address auto"},
 		},
 	}
 

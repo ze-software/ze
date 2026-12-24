@@ -82,7 +82,9 @@ system {
 	dns {
 		resolv-conf-path "";
 	}
-	name-server [ 198.51.100.53 ];
+	name-server 198.51.100.53 {
+		source-address auto;
+	}
 	dns-source {
 		source [ received configured ];
 		mode merge;
@@ -133,7 +135,9 @@ system {
 	dns {
 		resolv-conf-path "";
 	}
-	name-server [ 198.51.100.53 ];
+	name-server 198.51.100.53 {
+		source-address auto;
+	}
 	dns-source {
 		source [ received configured ];
 	}

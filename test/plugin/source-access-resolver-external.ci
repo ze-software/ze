@@ -12,7 +12,7 @@ service {
 		enabled true
 		listener lan { ip 127.0.0.1; port $PORT; }
 		allow-from [ @lan ]
-		forward { server 127.0.0.1 { port $PORT2; } }
+		forward { server 127.0.0.1 { port $PORT2; source-address auto; } }
 	}
 }
 EOF_CONF

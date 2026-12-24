@@ -210,6 +210,90 @@ bus {
 }
 EOF_HA
 
+stdin=nameserver-missing:terminator=EOF_NSM
+system {
+	name-server 192.0.2.53 {
+	}
+}
+EOF_NSM
+
+stdin=nameserver-auto:terminator=EOF_NSA
+system {
+	name-server 192.0.2.53 {
+		source-address auto;
+	}
+}
+EOF_NSA
+
+stdin=nameserver-listener-refused:terminator=EOF_NSLR
+system {
+	name-server 192.0.2.53 {
+		source-address listener;
+	}
+}
+EOF_NSLR
+
+stdin=dnsresolver-missing:terminator=EOF_DRM
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+			}
+		}
+	}
+}
+EOF_DRM
+
+stdin=dnsresolver-listener:terminator=EOF_DRL
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_DRL
+
+stdin=dnsresolver-source-listener:terminator=EOF_DRSL
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		listener dmz { ip 203.0.113.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+				source-listener lan;
+			}
+		}
+	}
+}
+EOF_DRSL
+
+stdin=dnsresolver-ambiguous:terminator=EOF_DRA
+service {
+	dns-resolver {
+		enabled true;
+		listener lan { ip 192.0.2.1; port 53; }
+		listener dmz { ip 203.0.113.1; port 53; }
+		allow-from [ 192.0.2.0/24 ];
+		forward {
+			server 198.51.100.53 {
+				source-address listener;
+			}
+		}
+	}
+}
+EOF_DRA
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=radius-missing
 expect=exit:code=1
 expect=stdout:contains=source-address
@@ -268,3 +352,27 @@ expect=stdout:contains=set bus hub client north source-address auto
 cmd=foreground:seq=15:exec=ze config validate -:stdin=hub-auto
 expect=exit:code=0
 expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=nameserver-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set system name-server 192.0.2.53 source-address auto
+cmd=foreground:seq=17:exec=ze config validate -:stdin=nameserver-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=18:exec=ze config validate -:stdin=nameserver-listener-refused
+expect=exit:code=1
+
+cmd=foreground:seq=19:exec=ze config validate -:stdin=dnsresolver-missing
+expect=exit:code=1
+expect=stdout:contains=source-address
+expect=stdout:contains=set service dns-resolver forward server 198.51.100.53 source-address auto
+cmd=foreground:seq=20:exec=ze config validate -:stdin=dnsresolver-listener
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=21:exec=ze config validate -:stdin=dnsresolver-source-listener
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=22:exec=ze config validate -:stdin=dnsresolver-ambiguous
+expect=exit:code=1
+expect=stdout:contains=source-listener

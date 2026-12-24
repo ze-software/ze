@@ -39,9 +39,12 @@ service {
 		}
 		allow-from [ 192.168.1.0/24 127.0.0.0/8 ]
 		forward {
-			server 192.0.2.53
+			server 192.0.2.53 {
+				source-address auto
+			}
 			server 198.51.100.53 {
 				port 53
+				source-address 192.168.1.1
 			}
 		}
 	}
@@ -64,7 +67,11 @@ service {
 		listener lan { ip 192.168.1.1 }
 		allow-from [ @lan ]
 		deny-from [ 192.168.1.66 ]
-		forward { server 192.0.2.53 }
+		forward {
+			server 192.0.2.53 {
+				source-address listener
+			}
+		}
 	}
 }
 ```
@@ -96,6 +103,8 @@ All leaves are under `service { dns-resolver { ... } }`.
 | `mode` | enumeration | `forward` | `forward` is the only value. |
 | `forward server <ip>` | IP address | (none) | One upstream resolver, at most 8. They are tried in the order you write them. |
 | `forward server <ip> port` | port | 53 | The upstream's port. 0 is refused. 853 is refused, because Ze forwards cleartext DNS and RFC 7858 Section 3.1 forbids sending it to the DNS over TLS port. <!-- source: internal/plugins/dnsresolver/config.go -- parseUpstream --> |
+| `forward server <ip> source-address` | IP address, `auto`, or `listener` | (none; required unless `source-listener` is set) | Outbound source address for queries to this upstream: an explicit IPv4 or IPv6 address of the same family, `auto` to let the OS choose, or `listener` to reuse this resolver's single non-wildcard `listener` binding address of the target family. Unspecified addresses (`0.0.0.0`, `::`, `::0`, `::ffff:0:0`) are refused. <!-- source: internal/plugins/dnsresolver/register_interface_use.go -- dnsResolverListenerSourceSpec --> |
+| `forward server <ip> source-listener` | listener name | (none; mutually exclusive with `source-address`) | Name of a declared `service dns-resolver listener` entry whose non-wildcard binding address of the target family is reused as the outbound source address. Use this when more than one non-wildcard listener matches `source-address listener`. <!-- source: internal/plugins/dnsresolver/config.go -- parseUpstream --> |
 | `forward dns-source source` | leaf-list: `configured`, `received` | `configured`, `received` | Where the upstreams come from, in fall-through order. `configured` is `forward server`; `received` is every resolver Ze learned by DHCPv4, DHCPv6, IPCP or RA, asked on port 53. `self` and `radius` are refused: the resolver cannot be its own upstream, and it is not a subscriber. |
 | `forward dns-source mode` | `first-usable` or `merge` | `first-usable` (default list only) | Needed once `source` names two classes. |
 | `forward dns-source received-interface` | leaf-list of interfaces | (all) | Takes `received` only from these interfaces, in this order. |
@@ -118,6 +127,7 @@ safely, and names the fix:
 | `enabled true` with no listener | it would answer on no address |
 | `enabled true` with no `allow-from` or with an allow list that matches nobody | it would refuse every client; answering every source would make Ze an open resolver |
 | `enabled true` with no `forward server` and a `forward dns-source` that names no `received` | it would have nowhere to resolve |
+| `forward server` with neither `source-address` nor `source-listener`, both set, unspecified (`0.0.0.0`, `::`), family mismatch, ambiguous/zero `listener` match, or dangling `source-listener` | Ze refuses to choose an outbound source address silently or bind a wildcard listener address |
 | `forward dns-source` naming two sources with no `mode` | Ze cannot tell whether the second is a backup or an addition |
 | `forward dns-source source self` or `radius` | the resolver would forward to itself, or to a subscriber's servers |
 | `timeout 0`, `limit outstanding 0` | every query would get SERVFAIL, or be dropped |
@@ -220,7 +230,8 @@ it exits 1 and lists `all`, the word you must type.
 | Code | Means | Fix |
 |------|-------|-----|
 | `doctor-dns-resolver-port-unavailable` | the system refuses to let ze bind a listener: a port below 1024 needs `CAP_NET_BIND_SERVICE` or root | run ze with that capability, or set the listener port to 1024 or above |
-| `doctor-dns-resolver-upstream-unreachable` | no `forward server` answered a probe query; each server tried is named with its error | check the `forward server` addresses and the route and firewall to each upstream |
+| `doctor-dns-resolver-upstream-unreachable` | no usable `forward server` answered a probe query; each server tried is named with its error | check the `forward server` addresses and the route and firewall to each upstream |
+| `doctor-service-not-started` | a `forward server` entry lacks a usable `source-address` or `source-listener`, so no probe was sent and the entry is kept uncontacted | `set service dns-resolver forward server <ip> source-address auto` |
 
 A port that another program holds is reported by the general listener check,
 `doctor-listen-unavailable`. A listen address that is not on the host yet is

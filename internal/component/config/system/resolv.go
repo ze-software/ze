@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/dnssource"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -186,11 +187,13 @@ var routerDefault = dnssource.StatedDefault(routerDNSSourcePath, dnssource.Famil
 // built-in default list until Configure hands it another. Safe for
 // concurrent use.
 type Resolvers struct {
-	mu     sync.Mutex
-	path   string                   // empty: writing disabled
-	static []netip.Addr             // system { name-server }
-	list   dnssource.List           // system dns-source; zero: the built-in default
-	leases map[ResolverSource]lease // non-empty server lists only
+	mu            sync.Mutex
+	path          string                   // empty: writing disabled
+	static        []netip.Addr             // usable system { name-server } entries
+	staticSources map[netip.Addr]string    // source-address text per usable static entry
+	staticHeld    bool                     // true when any system { name-server } entry is configured
+	list          dnssource.List           // system dns-source; zero: the built-in default
+	leases        map[ResolverSource]lease // non-empty server lists only
 	// holdWrites keeps startup selections and leases in memory until Configure
 	// runs after startup succeeds.
 	holdWrites bool
@@ -243,14 +246,17 @@ var errNoRouterList = errors.New("the router's dns-source list could not be read
 // arriving during startup also stay in memory until Configure runs after
 // engine startup and PID creation succeed. A zero list is refused and changes
 // nothing.
-func (r *Resolvers) Prepare(static []string, list dnssource.List) error {
+func (r *Resolvers) Prepare(static []NameServer, list dnssource.List) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
+	usable, sources, held := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = true
 	r.list = list
-	r.static = parseServers(static, "system name-server", "")
+	r.static = usable
+	r.staticSources = sources
+	r.staticHeld = held
 	err := r.refresh()
 	r.mu.Unlock()
 	r.deliver()
@@ -265,13 +271,14 @@ func (r *Resolvers) Prepare(static []string, list dnssource.List) error {
 // every reload. A name-server that is not an IP address is dropped with a
 // warning: YANG types the leaf as an address, so only a Ze defect reaches
 // that branch. A zero list is refused and changes nothing.
-func (r *Resolvers) Configure(path string, static []string, list dnssource.List) error {
+func (r *Resolvers) Configure(path string, static []NameServer, list dnssource.List) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
 	if !resolvConfSupported {
 		path = ""
 	}
+	usable, sources, held := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = false
 	r.list = list
@@ -279,7 +286,9 @@ func (r *Resolvers) Configure(path string, static []string, list dnssource.List)
 		r.written = false
 	}
 	r.path = path
-	r.static = parseServers(static, "system name-server", "")
+	r.static = usable
+	r.staticSources = sources
+	r.staticHeld = held
 	err := r.refresh()
 	r.mu.Unlock()
 	r.deliver()
@@ -544,11 +553,17 @@ func (r *Resolvers) refresh() error {
 		list = routerDefault
 	}
 	records := r.records()
-	selection := dnssource.Select(list, dnssource.Candidates{
+	candidates := dnssource.Candidates{
 		dnssource.ClassConfigured: r.static,
 		dnssource.ClassReceived:   list.Received(records, now),
-	})
+	}
+	var held map[dnssource.Class]bool
+	if r.staticHeld {
+		held = map[dnssource.Class]bool{dnssource.ClassConfigured: true}
+	}
+	selection := dnssource.SelectWithHeld(list, candidates, held)
 	router := dnssource.NewConsumerSelection(list, "", selection)
+	router.ServerSources = serverSourcesFor(list, candidates, selection, r.staticSources)
 	// Sequence 0 is the zero Resolvers' snapshot, which was never delivered,
 	// so the first refresh always publishes.
 	if r.snapshot.Sequence == 0 || !dnssource.SameRecords(records, r.snapshot.Records) || !router.Equal(&r.snapshot.Router) {
@@ -604,6 +619,89 @@ func (r *Resolvers) flush(servers []string) error {
 	r.written = true
 	r.last = servers
 	return nil
+}
+
+// parseConfiguredNameServers splits configured system name-server entries into
+// usable addresses and their source-address text. held is true whenever at
+// least one entry is configured (even if none has a usable source-address), so
+// ClassConfigured holds its position under ModeFirstUsable (AC-25).
+func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sources map[netip.Addr]string, held bool) {
+	if len(entries) == 0 {
+		return nil, nil, false
+	}
+	held = true
+	usable = make([]netip.Addr, 0, len(entries))
+	sources = make(map[netip.Addr]string, len(entries))
+	for _, entry := range entries {
+		addr, err := netip.ParseAddr(strings.TrimSpace(entry.Address))
+		if err != nil {
+			slogutil.Logger("resolv").Warn("resolver server dropped: not an IP address",
+				"code", codeDoctorServiceNotStarted,
+				"origin", "system name-server", "server", entry.Address, "err", err)
+			continue
+		}
+		addr = addr.Unmap()
+		src, err := network.ParseSourceAddress(entry.SourceAddress)
+		if err != nil {
+			slogutil.Logger("resolv").Warn("system name-server skipped: unusable source-address",
+				"code", codeDoctorServiceNotStarted,
+				"server", addr.String(), "source-address", entry.SourceAddress, "err", err,
+				"fix", "set system name-server "+addr.String()+" source-address auto")
+			continue
+		}
+		if src.IsListener() {
+			slogutil.Logger("resolv").Warn("system name-server skipped: source-address listener is not supported",
+				"code", codeDoctorServiceNotStarted,
+				"server", addr.String(),
+				"fix", "set system name-server "+addr.String()+" source-address auto")
+			continue
+		}
+		if err := network.CheckSourceFamily(src, addr.String()); err != nil {
+			slogutil.Logger("resolv").Warn("system name-server skipped: source-address family mismatch",
+				"code", codeDoctorServiceNotStarted,
+				"server", addr.String(), "source-address", src.String(), "err", err,
+				"fix", "set system name-server "+addr.String()+" source-address auto")
+			continue
+		}
+		usable = append(usable, addr)
+		sources[addr] = src.String()
+	}
+	return usable, sources, held
+}
+
+// serverSourcesFor aligns per-server source-address text with selection.Servers.
+// Returns nil when no configured entry contributed to selection.Servers.
+func serverSourcesFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticSources map[netip.Addr]string) []string {
+	if len(selection.Servers) == 0 {
+		return nil
+	}
+	if !slices.Contains(selection.Used, dnssource.ClassConfigured) {
+		return nil
+	}
+	sourceByAddr := make(map[netip.Addr]string, len(selection.Servers))
+	for _, class := range list.Sources() {
+		for _, addr := range candidates[class] {
+			if !dnssource.Usable(addr) {
+				continue
+			}
+			if _, seen := sourceByAddr[addr]; seen {
+				continue
+			}
+			if class == dnssource.ClassConfigured {
+				sourceByAddr[addr] = staticSources[addr]
+			} else {
+				sourceByAddr[addr] = ""
+			}
+		}
+		if list.Mode() != dnssource.ModeMerge && slices.Contains(selection.Used, class) {
+			break
+		}
+	}
+	out := make([]string, len(selection.Servers))
+	for i, addr := range selection.Servers {
+		out[i] = sourceByAddr[addr]
+	}
+	return out
 }
 
 // parseServers converts the server texts a source supplied into addresses,

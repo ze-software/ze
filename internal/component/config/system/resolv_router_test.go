@@ -116,6 +116,14 @@ func addrList(texts ...string) []netip.Addr {
 	return out
 }
 
+func autoNameServers(addrs ...string) []NameServer {
+	out := make([]NameServer, len(addrs))
+	for i, addr := range addrs {
+		out[i] = NameServer{Address: addr, SourceAddress: "auto"}
+	}
+	return out
+}
+
 // TestRecordExpiryWithdraws: a lease whose validity ends leaves the router's
 // selection at that instant with no producer call, the next class in the
 // list takes over, the watcher (Ze's internal resolver) is told, and the
@@ -131,7 +139,7 @@ func TestRecordExpiryWithdraws(t *testing.T) {
 		Sources: []dnssource.Class{dnssource.ClassReceived, dnssource.ClassConfigured},
 		Mode:    dnssource.ModeFirstUsable,
 	})
-	if err := r.Configure("", []string{"198.51.100.53"}, list); err != nil {
+	if err := r.Configure("", autoNameServers("198.51.100.53"), list); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	var seen [][]netip.Addr
@@ -242,7 +250,7 @@ func TestRouterSourceOrderReceivedFirst(t *testing.T) {
 		Sources: []dnssource.Class{dnssource.ClassReceived, dnssource.ClassConfigured},
 		Mode:    dnssource.ModeFirstUsable,
 	})
-	if err := r.Configure("", []string{"198.51.100.53"}, list); err != nil {
+	if err := r.Configure("", autoNameServers("198.51.100.53"), list); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	if got, want := routerServers(t, r), addrList("198.51.100.53"); !slices.Equal(got, want) {
@@ -265,7 +273,7 @@ func TestRouterSourceOrderConfiguredFirst(t *testing.T) {
 		Sources: []dnssource.Class{dnssource.ClassConfigured, dnssource.ClassReceived},
 		Mode:    dnssource.ModeFirstUsable,
 	})
-	if err := r.Configure("", []string{"198.51.100.53"}, list); err != nil {
+	if err := r.Configure("", autoNameServers("198.51.100.53"), list); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	if err := r.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
@@ -288,7 +296,7 @@ func TestRouterSourceMerge(t *testing.T) {
 		Sources: []dnssource.Class{dnssource.ClassReceived, dnssource.ClassConfigured},
 		Mode:    dnssource.ModeMerge,
 	})
-	if err := r.Configure("", []string{"198.51.100.53", "192.0.2.53"}, list); err != nil {
+	if err := r.Configure("", autoNameServers("198.51.100.53", "192.0.2.53"), list); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	if err := r.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
@@ -336,7 +344,7 @@ func TestRouterReceivedInterface(t *testing.T) {
 // PREVENTS: the default changing an existing router's resolv.conf.
 func TestDefaultListsReproduceToday(t *testing.T) {
 	r := &Resolvers{}
-	if err := r.Configure("", []string{"9.9.9.9"}, DefaultRouterDNSSource()); err != nil {
+	if err := r.Configure("", autoNameServers("9.9.9.9"), DefaultRouterDNSSource()); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	if err := r.SetLease(routerTestPPP.Source("wan0", ""), []string{"192.0.2.54"}, UntilWithdrawn); err != nil {
@@ -366,10 +374,10 @@ func TestDefaultListsReproduceToday(t *testing.T) {
 // PREVENTS: a refused system dns-source silently becoming the default.
 func TestConfigureRefusesZeroList(t *testing.T) {
 	r := &Resolvers{}
-	if err := r.Configure("", []string{"9.9.9.9"}, DefaultRouterDNSSource()); err != nil {
+	if err := r.Configure("", autoNameServers("9.9.9.9"), DefaultRouterDNSSource()); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
-	if err := r.Configure("", []string{"192.0.2.1"}, dnssource.List{}); !errors.Is(err, errNoRouterList) {
+	if err := r.Configure("", autoNameServers("192.0.2.1"), dnssource.List{}); !errors.Is(err, errNoRouterList) {
 		t.Fatalf("zero list: err = %v, want errNoRouterList", err)
 	}
 	if got, want := r.Servers(), []string{"9.9.9.9"}; !slices.Equal(got, want) {
@@ -426,7 +434,7 @@ func TestModeRequiredEachConsumer(t *testing.T) {
 		{"self", dnsSourceTree([]string{"self"}, "", nil), []string{
 			"system dns-source names self",
 			"self is Ze's own LAN resolver, and Ze cannot be its own upstream: its lookups would loop back to itself",
-			"delete system dns-source source self, and name the upstream servers with set system name-server <address> or take them from the network with set system dns-source source received",
+			"delete system dns-source source self, and name the upstream servers with set system name-server <address> source-address auto or take them from the network with set system dns-source source received",
 		}},
 		{"radius", dnsSourceTree([]string{"radius"}, "", nil), []string{"system dns-source names radius"}},
 	}
@@ -461,5 +469,46 @@ func TestModeRequiredEachConsumer(t *testing.T) {
 	}
 	if list := ExtractSystemConfig(config.NewTree()).DNSSource; !list.Stated() {
 		t.Fatal("no system container: extracted list is not the built-in default")
+	}
+}
+
+// TestNameServerWithoutSourceHoldsItsClass verifies AC-25: under first-usable,
+// a configured system name-server with no usable source-address still holds
+// the configured class so learned servers do not take over; under merge,
+// learned servers still answer.
+func TestNameServerWithoutSourceHoldsItsClass(t *testing.T) {
+	noSource := []NameServer{{Address: "198.51.100.53"}}
+
+	r := &Resolvers{}
+	firstUsable := routerList(t, dnssource.Written{
+		Sources: []dnssource.Class{dnssource.ClassConfigured, dnssource.ClassReceived},
+		Mode:    dnssource.ModeFirstUsable,
+	})
+	if err := r.Configure("", noSource, firstUsable); err != nil {
+		t.Fatalf("Configure first-usable: %v", err)
+	}
+	if err := r.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
+		t.Fatalf("SetLease: %v", err)
+	}
+	if got := r.Servers(); len(got) != 0 {
+		t.Fatalf("first-usable with un-sourced configured server: got %v, want none (configured holds its class)", got)
+	}
+	if sel := r.Snapshot().Router; !slices.Equal(sel.Used, []dnssource.Class{dnssource.ClassConfigured}) {
+		t.Fatalf("first-usable used = %v, want [configured]", sel.Used)
+	}
+
+	m := &Resolvers{}
+	merge := routerList(t, dnssource.Written{
+		Sources: []dnssource.Class{dnssource.ClassConfigured, dnssource.ClassReceived},
+		Mode:    dnssource.ModeMerge,
+	})
+	if err := m.Configure("", noSource, merge); err != nil {
+		t.Fatalf("Configure merge: %v", err)
+	}
+	if err := m.SetLease(routerTestDHCPv4.Source("eth0", "0"), []string{"192.0.2.53"}, UntilWithdrawn); err != nil {
+		t.Fatalf("SetLease merge: %v", err)
+	}
+	if got, want := m.Servers(), []string{"192.0.2.53"}; !slices.Equal(got, want) {
+		t.Fatalf("merge with un-sourced configured server: got %v, want %v", got, want)
 	}
 }

@@ -674,7 +674,7 @@ func agBaseSystemAndSSH(sshPort string, includeDNSStub bool) string {
 	var tb textbuf.Buffer
 	tb.Str("system {\n")
 	if includeDNSStub {
-		tb.Str("\tname-server 127.0.0.1;\n")
+		tb.Str("\tname-server 127.0.0.1 { source-address auto; }\n")
 	}
 	tb.Str("\tdns { resolv-conf-path \"\"; }\n")
 	tb.Str("\tauthentication {\n")

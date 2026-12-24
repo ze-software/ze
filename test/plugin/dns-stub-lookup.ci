@@ -29,7 +29,9 @@ system {
 	# newResolvers (cmd/ze/hub/main_system.go) hands that selection to the
 	# internal resolver, and SetServers adds port 53 to a server that carries
 	# none. This is what points every lookup at the stub.
-	name-server 127.0.0.1;
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
 	dns {
 		# An empty path stops Ze writing a resolv.conf. The runner's container is
 		# shared, and the file is not what the resolver reads here.

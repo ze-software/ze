@@ -16,15 +16,17 @@ import (
 // delete/idempotency tests start from committed members.
 const leafListSeedConfig = validBGPConfig + `
 system {
-	name-server [ 9.9.9.9 ]
+	conntrack {
+		module [ ftp ]
+	}
 }
 `
 
-// committedNameServers parses the committed config file and returns the
-// name-server members from the multi-value store (the store every
+// committedModules parses the committed config file and returns the
+// conntrack module members from the multi-value store (the store every
 // serializer reads). Reading through a fresh parse proves the change
 // survives a restart.
-func committedNameServers(t *testing.T, store storage.Storage, configPath string) []string {
+func committedModules(t *testing.T, store storage.Storage, configPath string) []string {
 	t.Helper()
 	data, err := store.ReadFile(configPath)
 	require.NoError(t, err)
@@ -34,13 +36,15 @@ func committedNameServers(t *testing.T, store storage.Storage, configPath string
 	require.NoError(t, err)
 	system := tree.GetContainer("system")
 	require.NotNil(t, system, "committed config should contain the system container")
-	return system.GetSlice("name-server")
+	conntrack := system.GetContainer("conntrack")
+	require.NotNil(t, conntrack, "committed config should contain the system conntrack container")
+	return conntrack.GetSlice("module")
 }
 
-// committedNameServerState re-reads the committed config and returns the full
+// committedModuleState re-reads the committed config and returns the full
 // ordered member view (including deactivated members, tagged), for tests that
 // must observe per-member deactivation surviving commit.
-func committedNameServerState(t *testing.T, store storage.Storage, configPath string) []config.MemberState {
+func committedModuleState(t *testing.T, store storage.Storage, configPath string) []config.MemberState {
 	t.Helper()
 	data, err := store.ReadFile(configPath)
 	require.NoError(t, err)
@@ -50,7 +54,9 @@ func committedNameServerState(t *testing.T, store storage.Storage, configPath st
 	require.NoError(t, err)
 	system := tree.GetContainer("system")
 	require.NotNil(t, system, "committed config should contain the system container")
-	return system.GetMultiValuesState("name-server")
+	conntrack := system.GetContainer("conntrack")
+	require.NotNil(t, conntrack, "committed config should contain the system conntrack container")
+	return conntrack.GetMultiValuesState("module")
 }
 
 // stripSchemaStamp drops the leading "# ze-schema:" comment line so the
@@ -87,7 +93,7 @@ func TestMemberReplayIgnoresNonmemberKinds(t *testing.T) {
 			ed, _ := newLeafListSessionEditor(t, leafListSeedConfig)
 			before := config.Serialize(ed.tree, ed.schema)
 			op := config.StructuralOp{
-				Type: kind, ParentPath: config.EditTokens{"system"}, ListName: "name-server", NewKey: "9.9.9.9",
+				Type: kind, ParentPath: config.EditTokens{"system", "conntrack"}, ListName: "module", NewKey: "ftp",
 			}
 			require.NoError(t, applyMemberOp(ed.tree, ed.schema, op, false))
 			assert.Equal(t, before, config.Serialize(ed.tree, ed.schema))
@@ -106,7 +112,7 @@ func TestMemberWriteThroughRejectsNonmemberKinds(t *testing.T) {
 			ed, configPath := newLeafListSessionEditor(t, leafListSeedConfig)
 			before := config.Serialize(ed.tree, ed.schema)
 			ed.draftSaved = true
-			err := ed.writeThroughMemberOp([]string{"system"}, kind, "name-server", "9.9.9.9", "", "")
+			err := ed.writeThroughMemberOp([]string{"system", "conntrack"}, kind, "module", "ftp", "", "")
 			require.ErrorContains(t, err, "unsupported member op")
 			assert.Equal(t, before, config.Serialize(ed.tree, ed.schema))
 			assert.False(t, ed.dirty.Load())
@@ -118,22 +124,22 @@ func TestMemberWriteThroughRejectsNonmemberKinds(t *testing.T) {
 }
 
 // TestSessionLeafListSetCommits is the AC-1 regression for Bug B: a session
-// `set system name-server 8.8.8.8` used to report "0 change(s) applied"
+// `set system conntrack module sip` used to report "0 change(s) applied"
 // because writeThroughSet stored the value in the scalar map while every
 // leaf-list serializer reads the multi-value map.
 //
 // VALIDATES: AC-1 "Session committed: 1 change(s) applied; change file
-// non-empty; committed config contains name-server 8.8.8.8 in the
+// non-empty; committed config contains module sip in the
 // multi-value store; survives restart".
 // PREVENTS: leaf-list session edits silently dropped at serialize/commit.
 func TestSessionLeafListSetCommits(t *testing.T) {
 	ed, configPath := newLeafListSessionEditor(t, validBGPConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 
 	changeData, err := ed.store.ReadFile(ChangePath(configPath, "thomas"))
 	require.NoError(t, err, "change file should exist after write-through")
-	assert.Contains(t, string(changeData), "8.8.8.8",
+	assert.Contains(t, string(changeData), "sip",
 		"change file must contain the leaf-list member (was empty before the fix)")
 
 	result, err := ed.CommitSession()
@@ -141,8 +147,8 @@ func TestSessionLeafListSetCommits(t *testing.T) {
 	require.Empty(t, result.Conflicts)
 	assert.Equal(t, 1, result.Applied, "leaf-list set must count as an applied change")
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.Equal(t, []string{"8.8.8.8"}, members,
+	members := committedModules(t, ed.store, configPath)
+	assert.Equal(t, []string{"sip"}, members,
 		"committed config must hold the member in the multi-value store")
 }
 
@@ -153,16 +159,16 @@ func TestSessionLeafListSetCommits(t *testing.T) {
 func TestSessionLeafListAddMember(t *testing.T) {
 	ed, configPath := newLeafListSessionEditor(t, validBGPConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "1.1.1.1"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "tftp"))
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 	assert.Equal(t, 2, result.Applied, "each added member counts as one change")
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.ElementsMatch(t, []string{"8.8.8.8", "1.1.1.1"}, members,
+	members := committedModules(t, ed.store, configPath)
+	assert.ElementsMatch(t, []string{"sip", "tftp"}, members,
 		"both members must survive commit (add-member, not replace)")
 }
 
@@ -174,14 +180,14 @@ func TestSessionLeafListAddMember(t *testing.T) {
 func TestSessionLeafListAddMemberPreservesExisting(t *testing.T) {
 	ed, configPath := newLeafListSessionEditor(t, leafListSeedConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.ElementsMatch(t, []string{"9.9.9.9", "8.8.8.8"}, members,
+	members := committedModules(t, ed.store, configPath)
+	assert.ElementsMatch(t, []string{"ftp", "sip"}, members,
 		"committed member must be preserved alongside the new one")
 }
 
@@ -193,15 +199,15 @@ func TestSessionLeafListAddMemberPreservesExisting(t *testing.T) {
 func TestSessionLeafListSetIdempotent(t *testing.T) {
 	ed, configPath := newLeafListSessionEditor(t, validBGPConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.Equal(t, []string{"8.8.8.8"}, members, "duplicate set must not duplicate the member")
+	members := committedModules(t, ed.store, configPath)
+	assert.Equal(t, []string{"sip"}, members, "duplicate set must not duplicate the member")
 }
 
 // TestSessionLeafListDeleteMember: deleting one member removes only that
@@ -212,19 +218,21 @@ func TestSessionLeafListSetIdempotent(t *testing.T) {
 func TestSessionLeafListDeleteMember(t *testing.T) {
 	seed := validBGPConfig + `
 system {
-	name-server [ 9.9.9.9 8.8.8.8 ]
+	conntrack {
+		module [ ftp sip ]
+	}
 }
 `
 	ed, configPath := newLeafListSessionEditor(t, seed)
 
-	require.NoError(t, ed.deleteLeafListValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.deleteLeafListValue([]string{"system", "conntrack"}, "module", "sip"))
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.Equal(t, []string{"9.9.9.9"}, members,
+	members := committedModules(t, ed.store, configPath)
+	assert.Equal(t, []string{"ftp"}, members,
 		"only the deleted member is removed; the other remains")
 }
 
@@ -270,8 +278,8 @@ func TestLeafListConflictDetection(t *testing.T) {
 	edB.SetSession(NewEditSession("bob", "local"))
 
 	// Non-overlapping members: no conflict in either direction.
-	require.NoError(t, edA.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
-	require.NoError(t, edB.SetValue([]string{"system"}, "name-server", "1.1.1.1"))
+	require.NoError(t, edA.SetValue([]string{"system", "conntrack"}, "module", "sip"))
+	require.NoError(t, edB.SetValue([]string{"system", "conntrack"}, "module", "tftp"))
 	conflicts, err := edA.detectConflicts()
 	require.NoError(t, err)
 	assert.Empty(t, conflicts, "different members must not conflict")
@@ -287,14 +295,14 @@ func TestLeafListConflictDetection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, resultB.Conflicts, "no stale conflict for non-overlapping members")
 
-	members := committedNameServers(t, store, configPath)
-	assert.ElementsMatch(t, []string{"9.9.9.9", "8.8.8.8", "1.1.1.1"}, members,
+	members := committedModules(t, store, configPath)
+	assert.ElementsMatch(t, []string{"ftp", "sip", "tftp"}, members,
 		"both sessions' members and the seed member must all be committed")
 
 	// Same member, opposing intents on a committed member: live conflict.
 	// Bob re-asserts the seed member while Alice deletes it.
-	require.NoError(t, edB.SetValue([]string{"system"}, "name-server", "9.9.9.9"))
-	require.NoError(t, edA.deleteLeafListValue([]string{"system"}, "name-server", "9.9.9.9"))
+	require.NoError(t, edB.SetValue([]string{"system", "conntrack"}, "module", "ftp"))
+	require.NoError(t, edA.deleteLeafListValue([]string{"system", "conntrack"}, "module", "ftp"))
 	conflicts, err = edA.detectConflicts()
 	require.NoError(t, err)
 	assert.NotEmpty(t, conflicts, "set vs delete of the same member must conflict")
@@ -325,24 +333,24 @@ func TestDiscardPathPreservesOtherSessionMembers(t *testing.T) {
 	// same-origin sessions created in the same second would collide.
 	edB.SetSession(NewEditSession("thomas", "ssh"))
 
-	require.NoError(t, edA.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
-	require.NoError(t, edB.SetValue([]string{"system"}, "name-server", "1.1.1.1"))
+	require.NoError(t, edA.SetValue([]string{"system", "conntrack"}, "module", "sip"))
+	require.NoError(t, edB.SetValue([]string{"system", "conntrack"}, "module", "tftp"))
 
-	require.NoError(t, edA.DiscardSessionPath([]string{"system", "name-server"}))
+	require.NoError(t, edA.DiscardSessionPath([]string{"system", "conntrack", "module"}))
 
 	changeData, err := store.ReadFile(ChangePath(configPath, "thomas"))
 	require.NoError(t, err)
 	content := string(changeData)
-	assert.NotContains(t, content, "8.8.8.8",
+	assert.NotContains(t, content, "sip",
 		"discarded member must leave the change file")
-	assert.Equal(t, 1, strings.Count(content, "set system name-server 1.1.1.1"),
+	assert.Equal(t, 1, strings.Count(content, "set system conntrack module tftp"),
 		"sibling session's member must survive in the tree exactly once, not as a duplicated orphan line")
 
 	result, err := edB.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
-	members := committedNameServers(t, store, configPath)
-	assert.ElementsMatch(t, []string{"9.9.9.9", "1.1.1.1"}, members,
+	members := committedModules(t, store, configPath)
+	assert.ElementsMatch(t, []string{"ftp", "tftp"}, members,
 		"commit after sibling discard must apply only the surviving member")
 }
 
@@ -355,18 +363,18 @@ func TestDiscardPathPreservesOtherSessionMembers(t *testing.T) {
 func TestCommitSessionCandidateAppliesLeafList(t *testing.T) {
 	ed, _ := newLeafListSessionEditor(t, validBGPConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 
 	result, content, err := ed.CommitSessionCandidate(time.Now())
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 	assert.Equal(t, 1, result.Applied)
-	assert.Contains(t, content, "name-server 8.8.8.8",
+	assert.Contains(t, content, "module sip",
 		"candidate content must contain the leaf-list member")
 }
 
 // twoSessionsAddOneMember opens two editors of one account whose logins are a
-// minute apart. The first adds name-server 8.8.8.8 and saves its draft, as a
+// minute apart. The first adds module sip and saves its draft, as a
 // refused commit leaves it. The second then adds the same member.
 func twoSessionsAddOneMember(t *testing.T) (first, second *Editor, configPath string) {
 	t.Helper()
@@ -381,9 +389,9 @@ func twoSessionsAddOneMember(t *testing.T) (first, second *Editor, configPath st
 		return ed
 	}
 	first, second = open(start), open(start.Add(time.Minute))
-	require.NoError(t, first.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, first.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 	require.NoError(t, first.SaveDraft())
-	require.NoError(t, second.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
+	require.NoError(t, second.SetValue([]string{"system", "conntrack"}, "module", "sip"))
 	return first, second, configPath
 }
 
@@ -402,7 +410,7 @@ func TestCommitKeepsAMemberAnotherSessionAdded(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts, "two sessions that add one member agree")
 	assert.Equal(t, 1, result.Applied)
-	assert.Contains(t, content, "name-server 8.8.8.8")
+	assert.Contains(t, content, "module sip")
 }
 
 // TestDiscardLeavesAMemberAnotherSessionAdded: both sessions saved the same
@@ -422,7 +430,7 @@ func TestDiscardLeavesAMemberAnotherSessionAdded(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 	assert.Equal(t, 1, result.Applied)
-	assert.Equal(t, []string{"8.8.8.8"}, committedNameServers(t, second.store, configPath))
+	assert.Equal(t, []string{"sip"}, committedModules(t, second.store, configPath))
 }
 
 // TestSessionLeafListInsertDeactivate: insert/deactivate/activate work in
@@ -435,36 +443,38 @@ func TestDiscardLeavesAMemberAnotherSessionAdded(t *testing.T) {
 func TestSessionLeafListInsertDeactivate(t *testing.T) {
 	seed := validBGPConfig + `
 system {
-	name-server [ 9.9.9.9 8.8.8.8 ]
+	conntrack {
+		module [ ftp sip ]
+	}
 }
 `
 	ed, configPath := newLeafListSessionEditor(t, seed)
 
-	require.NoError(t, ed.InsertLeafListValue([]string{"system"}, "name-server", "1.1.1.1", config.InsertFirst, ""),
+	require.NoError(t, ed.InsertLeafListValue([]string{"system", "conntrack"}, "module", "tftp", config.InsertFirst, ""),
 		"insert must work in session mode")
-	require.NoError(t, ed.DeactivateLeafListValue([]string{"system"}, "name-server", "8.8.8.8"),
+	require.NoError(t, ed.DeactivateLeafListValue([]string{"system", "conntrack"}, "module", "sip"),
 		"deactivate must work in session mode")
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 
-	members := committedNameServers(t, ed.store, configPath)
-	assert.Equal(t, []string{"1.1.1.1", "9.9.9.9"}, members,
+	members := committedModules(t, ed.store, configPath)
+	assert.Equal(t, []string{"tftp", "ftp"}, members,
 		"active members survive commit in order (deactivated member excluded from effective view)")
 	assert.Equal(t, []config.MemberState{
-		{Value: "1.1.1.1"}, {Value: "9.9.9.9"}, {Value: "8.8.8.8", Inactive: true},
-	}, committedNameServerState(t, ed.store, configPath),
+		{Value: "tftp"}, {Value: "ftp"}, {Value: "sip", Inactive: true},
+	}, committedModuleState(t, ed.store, configPath),
 		"insert position and per-member deactivation must survive commit exactly")
 
-	require.NoError(t, ed.ActivateLeafListValue([]string{"system"}, "name-server", "8.8.8.8"),
+	require.NoError(t, ed.ActivateLeafListValue([]string{"system", "conntrack"}, "module", "sip"),
 		"activate must work in session mode")
 	result, err = ed.CommitSession()
 	require.NoError(t, err)
 	require.Empty(t, result.Conflicts)
 
-	members = committedNameServers(t, ed.store, configPath)
-	assert.Equal(t, []string{"1.1.1.1", "9.9.9.9", "8.8.8.8"}, members,
+	members = committedModules(t, ed.store, configPath)
+	assert.Equal(t, []string{"tftp", "ftp", "sip"}, members,
 		"activation must restore the member in place")
 }
 
@@ -476,13 +486,13 @@ system {
 func TestSessionLeafListPendingDiffMatchesCommit(t *testing.T) {
 	ed, _ := newLeafListSessionEditor(t, validBGPConfig)
 
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "8.8.8.8"))
-	require.NoError(t, ed.SetValue([]string{"system"}, "name-server", "1.1.1.1"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "sip"))
+	require.NoError(t, ed.SetValue([]string{"system", "conntrack"}, "module", "tftp"))
 
 	pending := ed.PendingChanges(ed.session.ID)
 	require.Len(t, pending, 2, "each member must appear as its own pending change")
 	values := []string{pending[0].Value, pending[1].Value}
-	assert.ElementsMatch(t, []string{"8.8.8.8", "1.1.1.1"}, values)
+	assert.ElementsMatch(t, []string{"sip", "tftp"}, values)
 
 	result, err := ed.CommitSession()
 	require.NoError(t, err)

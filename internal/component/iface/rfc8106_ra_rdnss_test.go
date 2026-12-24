@@ -113,7 +113,7 @@ func TestRARDNSSRecordFromUserOpt(t *testing.T) {
 func TestRARDNSSStaticNameServerWins(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, resolvers := newTestRARDNSS(t)
-		if err := resolvers.Configure("", []string{"192.0.2.53"}, system.DefaultRouterDNSSource()); err != nil {
+		if err := resolvers.Configure("", []system.NameServer{{Address: "192.0.2.53", SourceAddress: "auto"}}, system.DefaultRouterDNSSource()); err != nil {
 			t.Fatal(err)
 		}
 		p.handle(userOptEvent(t, "eth0", rdnssOption(t, 600, "2001:db8::53")))

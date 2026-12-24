@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -59,7 +60,7 @@ func TestLearnedSnapshotBatchKeepsLaterSnapshot(t *testing.T) {
 	if rejected.steps != 1 {
 		t.Fatalf("rejection counter stepped %v times, want 1", rejected.steps)
 	}
-	want := []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53}}
+	want := []upstream{{IP: netip.MustParseAddr("192.0.2.53"), Port: 53, Source: network.SourceAddressAuto()}}
 	if got := publishedForward(t, res); !slices.Equal(got, want) {
 		t.Fatalf("forward = %v after the batch, want %v from the valid snapshot", got, want)
 	}
