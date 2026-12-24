@@ -53,7 +53,7 @@ func resolveCyclePair(name string, peer ipsec.SiteToSitePeer) (cyclePair, error)
 			"check the name and the system resolvers, or give the address with: set vpn ipsec site-to-site peer %s remote-address <ipv4>",
 			name, peer.RemoteAddress, err, name)
 	}
-	if peer.LocalAddress != "" {
+	if !usesAutoLocal(peer) {
 		local := net.ParseIP(peer.LocalAddress)
 		if local == nil {
 			return cyclePair{}, fmt.Errorf("ike: peer %s local-address %q is not an IP address; fix it with: set vpn ipsec site-to-site peer %s local-address <ipv4>",

@@ -71,6 +71,17 @@ type peerPlan struct {
 	fromInterface map[string]bool
 }
 
+// usesAutoLocal reports whether peer delegates its local address to the interface
+// (when vpn ipsec interface is set) or to the routing table (otherwise).
+// SourceUnstated still takes this path in Phase 1 until Phase 2 adds plan.held.
+func usesAutoLocal(peer ipsec.SiteToSitePeer) bool {
+	if peer.LocalAddress != "" {
+		return false
+	}
+	src := peer.LocalSource()
+	return src.IsAuto() || !src.IsStated()
+}
+
 // planPeers derives the plan of cfg for the interface address ifIP (empty: none, or the
 // lookup failed). It is a pure function of its inputs, so the apply path and the address
 // worker reach the same answer for the same address.
@@ -91,8 +102,8 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 		// rebindListeners stops every session on it.
 		peerLocal := ""
 		for _, name := range slices.Sorted(maps.Keys(cfg.Peers)) {
-			if la := cfg.Peers[name].LocalAddress; la != "" {
-				peerLocal = la
+			if p := cfg.Peers[name]; p.LocalSource().IsAddr() {
+				peerLocal = p.LocalAddress
 				break
 			}
 		}
@@ -109,10 +120,10 @@ func planPeers(cfg *ipsec.IPsecConfig, ifIP string) *peerPlan {
 		peer := cfg.Peers[name]
 		host := ifIP
 		switch {
-		case peer.LocalAddress == "" && ifIP == "":
+		case usesAutoLocal(peer) && ifIP == "":
 			plan.waiting = append(plan.waiting, name)
 			continue
-		case peer.LocalAddress == "":
+		case usesAutoLocal(peer):
 			peer.LocalAddress = ifIP
 			plan.fromInterface[name] = true
 		case peer.LocalAddress == ifIP:
@@ -451,7 +462,7 @@ func (s *ikeEngineState) restartVanishedRouteSources() {
 	bus := getEventBus()
 	stopped := false
 	for name, ps := range running {
-		if ps.peerCfg.LocalAddress != "" {
+		if !usesAutoLocal(ps.peerCfg) {
 			continue
 		}
 		sa := ps.getSA()

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 const unknownEnum = "unknown"
@@ -792,6 +793,14 @@ type SiteToSitePeer struct {
 	// is worse than no tunnel at all.
 	TransportRequired bool
 
+	// LocalAddressKind records whether LocalAddress is unstated, auto, or an explicit
+	// address. It is one octet and fills the single byte of tail padding between
+	// TransportRequired and PolicyPriority so SiteToSitePeer stays under the hugeParam
+	// threshold (types_size_test.go). Read and update it through LocalSource and
+	// SetLocalSource. A respond peer with no local-address parses as SourceAuto with
+	// empty LocalAddress so writing auto later leaves the struct equal.
+	LocalAddressKind network.SourceKind
+
 	// PolicyPriority is where this peer's SPD entries sit in the operator's ordering of
 	// the Security Policy Database. LOWER VALUE MEANS HIGHER PRECEDENCE, in ze and in
 	// the kernel (dataplane.PriorityChildSA).
@@ -847,6 +856,61 @@ type SiteToSitePeer struct {
 // nothing that matters. AuthConfig.Equal above takes the same trade for the same reason.
 func (p SiteToSitePeer) Equal(q SiteToSitePeer) bool {
 	return reflect.DeepEqual(p, q)
+}
+
+// LocalSource returns the peer's local-address selection mode and concrete address.
+// When LocalAddress is non-empty it takes precedence so existing literal-only test
+// structs and interface-filled copies resolve as SourceAddr; an invalid literal returns
+// the zero SourceUnstated value without panicking.
+func (p SiteToSitePeer) LocalSource() network.SourceAddress {
+	if p.LocalAddress != "" {
+		addr, err := netip.ParseAddr(p.LocalAddress)
+		// refuse-by-default: guards parseSiteToSitePeerWithGroups -- malformed text returns SourceUnstated without panicking.
+		if err != nil {
+			return network.SourceAddress{}
+		}
+		src, err := network.SourceAddressFromAddr(addr)
+		// refuse-by-default: guards parseSiteToSitePeerWithGroups -- unspecified or zoned text returns SourceUnstated without panicking.
+		if err != nil {
+			return network.SourceAddress{}
+		}
+		return src
+	}
+	// network.SourceKind is defined outside this package; default keeps it safe if extended.
+	switch p.LocalAddressKind {
+	case network.SourceAuto:
+		return network.SourceAddressAuto()
+	case network.SourceUnstated, network.SourceListener, network.SourceAddr:
+		return network.SourceAddress{}
+	default:
+		return network.SourceAddress{}
+	}
+}
+
+// SetLocalSource updates LocalAddressKind and LocalAddress together so the two fields
+// stay consistent. SourceAuto and SourceUnstated both clear LocalAddress, so a respond
+// peer with no local-address and one with local-address auto produce equal structs.
+func (p *SiteToSitePeer) SetLocalSource(src network.SourceAddress) {
+	// network.SourceKind is defined outside this package; default keeps it safe if extended.
+	switch src.Kind() {
+	case network.SourceAddr:
+		if src.IsAddr() {
+			p.LocalAddressKind = network.SourceAddr
+			p.LocalAddress = src.Addr().String()
+			return
+		}
+		p.LocalAddressKind = network.SourceUnstated
+		p.LocalAddress = ""
+	case network.SourceAuto:
+		p.LocalAddressKind = network.SourceAuto
+		p.LocalAddress = ""
+	case network.SourceUnstated, network.SourceListener:
+		p.LocalAddressKind = network.SourceUnstated
+		p.LocalAddress = ""
+	default:
+		p.LocalAddressKind = network.SourceUnstated
+		p.LocalAddress = ""
+	}
 }
 
 // VirtualIPBinding is a peer's virtual-ip-pool leaf: the pool it leases its inner address

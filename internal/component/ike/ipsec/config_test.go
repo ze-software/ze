@@ -360,15 +360,15 @@ func TestParseSiteToSitePeerX509(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-9: local-address takes an IP literal and nothing else. VyOS's `any`, an
-// interface name or a DNS name is refused with a message that says the value is not an
-// address, that omitting the leaf selects the route's source, and that `vpn ipsec
-// interface` binds an interface.
+// VALIDATES: AC-10: local-address takes an IP literal or auto and nothing else. VyOS's
+// `any`, an interface name, a DNS name, or `listener` is refused with a message that
+// names the two accepted forms (an IP address or auto) and tells the operator to set
+// local-address auto or bind an interface with `vpn ipsec interface`.
 //
 // RED before the fix: the leaf was stored as written, and every reader's net.ParseIP
 // turned it into no address, so the peer committed and never built a Child SA.
 func TestLocalAddressMustBeLiteral(t *testing.T) {
-	for _, value := range []string{"any", "eth0", "vpn.example.net"} {
+	for _, value := range []string{"any", "eth0", "vpn.example.net", "listener"} {
 		tree := makePeerTree("p", peerOpts{
 			ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
 			authMode: "pre-shared-secret", psk: "k", localAddr: value, remoteAddr: "192.0.2.1",
@@ -377,19 +377,19 @@ func TestLocalAddressMustBeLiteral(t *testing.T) {
 		if err == nil {
 			t.Fatalf("local-address %q was accepted", value)
 		}
-		for _, want := range []string{"is not an IP address", "delete the leaf", "route", "set vpn ipsec interface"} {
+		for _, want := range []string{"is not an IP address or auto", "local-address auto", "set vpn ipsec interface"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("local-address %q refusal %q does not say %q", value, err, want)
 			}
 		}
 	}
-	for _, value := range []string{"203.0.113.1", "2001:db8::1"} {
+	for _, value := range []string{"203.0.113.1", "2001:db8::1", "auto"} {
 		tree := makePeerTree("p", peerOpts{
 			ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
 			authMode: "pre-shared-secret", psk: "k", localAddr: value, remoteAddr: "192.0.2.1",
 		})
 		if _, err := ParseIPsecConfig(tree); err != nil {
-			t.Fatalf("literal local-address %q refused: %v", value, err)
+			t.Fatalf("valid local-address %q refused: %v", value, err)
 		}
 	}
 }

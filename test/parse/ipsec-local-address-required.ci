@@ -1,0 +1,212 @@
+# Test: ze config validate enforces explicit local-address on initiating IPsec peers.
+#
+# VALIDATES: AC-1, AC-2, AC-9, AC-10 of spec-ipsec-local-address-explicit.
+# PREVENTS: an initiating IPsec peer omitting local-address, using 0.0.0.0/::/any/listener/interface,
+#           or pairing mismatched address families between local-address and remote-address.
+#
+# Expected RED in Phase 1: absence, 0.0.0.0, ::, and family mismatch are still accepted until
+# Phase 3 registers the entry check.
+
+stdin=init-default-missing:terminator=EOF_IDM
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_IDM
+
+stdin=init-explicit-missing:terminator=EOF_IEM
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				connection-type initiate
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_IEM
+
+stdin=init-auto:terminator=EOF_IA
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address auto
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_IA
+
+stdin=respond-missing:terminator=EOF_RM
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer branch {
+				ike-group IKE-T
+				esp-group ESP-T
+				connection-type respond
+				remote-address 198.51.100.30
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_RM
+
+stdin=family-mismatch:terminator=EOF_FM
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address 192.0.2.1
+				remote-address 2001:db8::1
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_FM
+
+stdin=local-any:terminator=EOF_LA
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address any
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LA
+
+stdin=local-iface:terminator=EOF_LI
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address eth0
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LI
+
+stdin=local-zero-v4:terminator=EOF_LZ4
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address 0.0.0.0
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LZ4
+
+stdin=local-zero-v6:terminator=EOF_LZ6
+vpn {
+	ipsec {
+		ike-group IKE-T { proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; } }
+		esp-group ESP-T { proposal 1 { encryption aes256gcm; } }
+		site-to-site {
+			peer hq {
+				ike-group IKE-T
+				esp-group ESP-T
+				local-address ::
+				remote-address 198.51.100.9
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_LZ6
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=init-default-missing
+expect=exit:code=1
+expect=stdout:contains=local-address is not set
+expect=stdout:contains=set vpn ipsec site-to-site peer hq local-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=init-explicit-missing
+expect=exit:code=1
+expect=stdout:contains=local-address is not set
+expect=stdout:contains=set vpn ipsec site-to-site peer hq local-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=init-auto
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=respond-missing
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=family-mismatch
+expect=exit:code=1
+expect=stdout:contains=192.0.2.1
+expect=stdout:contains=2001:db8::1
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=local-any
+expect=exit:code=1
+expect=stdout:contains=any
+expect=stdout:contains=auto
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=local-iface
+expect=exit:code=1
+expect=stdout:contains=eth0
+expect=stdout:contains=auto
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=local-zero-v4
+expect=exit:code=1
+expect=stdout:contains=0.0.0.0
+expect=stdout:contains=auto
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=local-zero-v6
+expect=exit:code=1
+expect=stdout:contains=::
+expect=stdout:contains=auto

@@ -56,7 +56,7 @@ func ipsecInterfaces(root map[string]any) []ni.InterfaceUseValue {
 func peerLocalAddresses(root map[string]any) []ni.InterfaceUseValue {
 	var values []ni.InterfaceUseValue
 	for _, peer := range siteToSitePeers(root) {
-		address, _ := peer.Fields["local-address"].(string) // without the leaf the interface or the route gives the address
+		address, _ := peer.Fields["local-address"].(string) // absent or auto uses the interface or route address
 		if _, err := netip.ParseAddr(address); err != nil { // no address: parseSiteToSitePeerWithGroups refuses any text here
 			continue
 		}

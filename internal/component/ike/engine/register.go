@@ -51,7 +51,7 @@ func ikeSends() []rpc.MessageSendDecl {
 func peersWithoutLocalAddress(cfg *ipsec.IPsecConfig) int {
 	count := 0
 	for name := range cfg.Peers {
-		if cfg.Peers[name].LocalAddress == "" {
+		if usesAutoLocal(cfg.Peers[name]) {
 			count++
 		}
 	}
@@ -1205,7 +1205,7 @@ func tryResponderSAInit(pkt transport.Packet, iSPI, rSPI [8]byte, table *SATable
 		// A remote-address written as a name then reaches the NAT_DETECTION payloads and
 		// the Child SA as an address (cycleRemoteAddress, cycle_addr.go).
 		sa.cycleRemote = append(net.IP(nil), pkt.RemoteAddr.IP...)
-		if sa.PeerCfg.LocalAddress == "" && pkt.LocalAddr != nil && !pkt.LocalAddr.IP.IsUnspecified() {
+		if usesAutoLocal(sa.PeerCfg) && pkt.LocalAddr != nil && !pkt.LocalAddr.IP.IsUnspecified() {
 			sa.cycleLocal = append(net.IP(nil), pkt.LocalAddr.IP...)
 		}
 	}

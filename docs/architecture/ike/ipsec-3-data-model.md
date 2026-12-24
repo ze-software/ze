@@ -102,6 +102,24 @@ nobody listed it.
 
 <!-- source: internal/component/ike/ipsec/types.go -- SiteToSitePeer.Equal, AuthConfig.Equal -->
 
+**`local-address` is a three-state value packed into `SiteToSitePeer`.**
+The leaf uses the shared `zt:source-address-value` typedef (an IP address
+literal or `auto`, never `listener`). On `SiteToSitePeer`, the one-byte
+`LocalAddressKind` (`network.SourceKind`: `SourceUnstated`, `SourceAuto`, or
+`SourceAddr`) sits in the tail padding between `TransportRequired` and
+`PolicyPriority`, keeping the struct under gocritic's 288-byte `hugeParam`
+threshold (`types_size_test.go`). Callers read and update the pair through
+`LocalSource` and `SetLocalSource`. On a `respond` peer, leaving
+`local-address` absent parses to `SourceAuto` with an empty `LocalAddress`, so
+adding `local-address auto` later yields an equal struct and restarts no
+tunnel. Unspecified addresses (`0.0.0.0`, `::`, `::0`, `::ffff:0:0`) parse to
+`SourceUnstated` with an empty `LocalAddress` so startup can hold only that
+peer while validation refuses it. `ValidateLocalAddressValue` checks the
+accepted forms (IP literal or `auto`).
+
+<!-- source: internal/component/ike/ipsec/types.go -- SiteToSitePeer.LocalAddressKind, SiteToSitePeer.LocalSource, SiteToSitePeer.SetLocalSource -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups, ValidateLocalAddressValue -->
+
 **A remote-access pool is a named value, and a peer binds to it by name.**
 `RemoteAccessConfig.Pools` maps each `remote-access pool` name to a
 `VirtualIPPool` (its `range`, `range6` and `dns`). A `site-to-site` peer's

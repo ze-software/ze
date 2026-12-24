@@ -180,7 +180,7 @@ module ze-ipsec-conf {
                 type string;
                 description "Commit accepts a name no interface on the host carries yet, so a WAN created
                     after Ze (a PPPoE unit) can be named; the doctor check ipsec-interface reports
-                    a name the host does not hold. The first IPv4 address of the interface fills the local-address of every peer that names none, and Ze
+                    a name the host does not hold. The first IPv4 address of the interface fills the local-address of every peer that sets local-address auto (and every respond peer that leaves local-address out), and Ze
                     follows it: when an address appears (a PPPoE or DHCP WAN that came up after
                     Ze), those peers start; when it changes, they restart from the new address;
                     when it leaves, they stop and remove their Child SAs, and wait. The IKE socket
@@ -1080,16 +1080,18 @@ module ze-ipsec-conf {
                     }
 
                     leaf local-address {
-                        type string;
-                        description "The value is an IP address literal, and commit refuses anything else,
-                            an interface name or a keyword such as any included. Leave it out to let
-                            the address follow something: under vpn ipsec interface, the first IPv4
-                            address of that interface, followed as it changes; without it, the source
-                            address the kernel's route to the remote selects, resolved at the start
-                            of every connection attempt. On a host with several addresses that
-                            source is the route's, and replies to a peer that initiates leave from
-                            it too.";
-                        ze:help "Local endpoint IP address.";
+                        type zt:source-address-value;
+                        description "An IP address literal or auto. An initiating peer must set it.
+                            A respond peer may leave it out, which has the same meaning as auto.
+                            With auto under vpn ipsec interface, Ze sends from the first IPv4
+                            address of that interface and follows it as it changes. With auto and
+                            no vpn ipsec interface, Ze sends from the source address the kernel's
+                            route to the remote selects, resolved at the start of every connection
+                            attempt. On a host with several addresses that source is the route's,
+                            and replies to a peer that initiates leave from it too. Commit refuses
+                            an unspecified address (0.0.0.0 or ::), an interface name, or any
+                            other keyword such as any.";
+                        ze:help "Local endpoint IP address, or auto.";
                     }
 
                     leaf remote-address {

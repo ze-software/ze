@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | ipsec |
 | Release reason | Ze dials an IPsec peer from an address the operator never stated, and says nothing. The correction makes a setting required, and a configuration form can change without conversion code only before the first release |
 | RFC gaps | - |
-| Depends | `spec-outbound-source-address-explicit`, which lands first. This spec uses its address-or-`auto` type, its source value and family check, its refusal text and its closed block on one leaf below a list entry |
-| Phase | - |
+| Depends | `spec-outbound-source-address-explicit`, which lands first. This spec uses its address-or-`auto` type, its source value and family check, its refusal text and its closed block on one leaf below a list entry. `spec-start-from-an-accepted-configuration` owns the rescue when `ze start` meets a value the YANG type refuses (such as `local-address any`); this spec has no phase-ordering dependency on it |
+| Phase | 1/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-24 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -63,7 +63,7 @@ The goal: validate, commit and reload refuse an initiating peer with no
 - `initiate` is the default of `connection-type`. A peer that does not write it owes `local-address`.
 - An initiating peer never answers a first request, today or after this spec. It answers only a reauthentication of an IKE SA that is already up (RFC 7296 Section 2.8.3). A peer held at start has no IKE SA, so it is silent in both directions.
 - `vpn ipsec` is one service block. A failure reported at that path at start removes every tunnel, every SPD entry and the final discard, so traffic can leave in clear. The report must carry the path of the leaf.
-- The parser refuses the whole IPsec configuration for one bad `local-address`. At start it must mark the peer instead.
+- Post-parse checks (missing setting, `0.0.0.0`/`::`, family mismatch) keep the `vpn ipsec` block and hold only that peer via the closed leaf. A value the YANG type refuses (`any`, an interface name) stops the YANG parse before IPsec runs and leads to the rescue of `spec-start-from-an-accepted-configuration` (or exit 1 when no earlier configuration can run; section 5).
 - The existing group of waiting peers starts when the interface gets an address. A peer with nothing written must not be in that group.
 
 ## Current Behavior (MANDATORY)
@@ -120,7 +120,10 @@ The goal: validate, commit and reload refuse an initiating peer with no
 | docs/architecture/config/yang-config-design.md | Design decisions | ike/ipsec | "When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef" | agrees | The leaf uses the shared type |
 | docs/architecture/config/yang-config-design.md | Design decisions | ike/ipsec | "Ze has no built-in server" | agrees | A peer is always written by the operator |
 | docs/architecture/config/yang-config-design.md | Design decisions | ike/ipsec | "Completion lists the well-known public DNS servers" | agrees | Not touched |
-| docs/architecture/core-design.md | Design decisions | ike/engine | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Only the peer that lacks the setting stays down, and it is reported with its fix |
+| docs/architecture/config/yang-config-design.md | Design decisions | ike/ipsec | "outbound `source-address` also accepts `listener` to send from the listener's binding address without duplicating it" | agrees | Not touched: IPsec uses one `local-address` leaf for both listening and dialing, and `interface` for following a dynamic WAN address |
+| docs/architecture/config/yang-config-design.md | Design decisions | ike/ipsec | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration start path" | agrees | Not touched: post-parse IPsec failures hold only that peer via the closed leaf, and parse-refused values follow the earlier-configuration rescue without pruning policy |
+| docs/architecture/core-design.md | Design decisions | ike/engine | "Ze always starts. The configuration of one service never makes `ze start` exit" | agrees | Only the peer that lacks the setting, carries `0.0.0.0`/`::`, or has a family mismatch stays down and is reported with its fix. A value the YANG type refuses (such as `local-address any`) stops the parse before service blocks run and leads to the rescue of `spec-start-from-an-accepted-configuration.md` (or exits 1 when no earlier configuration can run) |
+| docs/architecture/core-design.md | Design decisions | ike/engine | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | Post-parse failures (missing local-address, 0.0.0.0/::, family mismatch) keep vpn ipsec and hold only that peer via the closed leaf; parse-refused values (such as local-address any) stop the parse and follow the earlier-configuration rescue (doctor-config-rescue) or exit 1 when no earlier version can run |
 | docs/architecture/core-design.md | Design decisions | ike/engine | "The two rows of 2026-11-26 above hold for the additional services only" | agrees | IPsec is an additional service. Its SPD entries stay in force |
 | docs/architecture/ike/ipsec-7-ikev2-engine.md | Design decisions | ike/engine | "runs inside the daemon only, for now, and a process of its own" | agrees | Not touched |
 | docs/architecture/ike/ipsec-7-ikev2-engine.md | Following a dynamic WAN address | ike/engine | "survives an address move" | agrees | A peer with `auto` beside an interface is the session that decision is about |
@@ -193,6 +196,7 @@ The goal: validate, commit and reload refuse an initiating peer with no
 | docs/architecture/core-design.md | Design decisions | ike/engine | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | ike/engine | "A BGP prefix-list entry may name an address group" | agrees | Not touched |
 | docs/architecture/core-design.md | Design decisions | ike/engine | "Ze accepts by default a second BGP session whose neighbor presents a router-id" | agrees | Not touched |
+| docs/architecture/core-design.md | Design decisions | ike/engine | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | A `local-address` value the YANG type refuses (such as `any`) is refused at parse time and leads to the rescue of `spec-start-from-an-accepted-configuration.md`, never to a left-out block; a missing setting, `0.0.0.0`/`::` and a family mismatch are post-parse checks that hold the one peer without touching policy routes |
 | docs/architecture/api/process-protocol.md | Design decisions | ike/engine | "Every engine operation names the message it carries" | agrees | Not touched |
 | docs/architecture/api/process-protocol.md | Design decisions | ike/engine | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Not touched |
 | docs/architecture/api/process-protocol.md | Design decisions | ike/engine | "a plugin that only an optional dependency edge loads" | agrees | Not touched |
@@ -212,7 +216,7 @@ The goal: validate, commit and reload refuse an initiating peer with no
 - The configuration text `local-address` of a `vpn ipsec site-to-site peer`: an address, `auto`, or nothing.
 
 ### Transformation Path
-1. The YANG type refuses anything but an address or `auto`.
+1. The YANG type refuses anything but an address or `auto`. At start, that refusal stops the parse before any service block runs and leads to the rescue of `spec-start-from-an-accepted-configuration` (or exits 1 when no earlier configuration can run; section 5).
 2. The entry check of the IPsec component reads `connection-type`, with an absent value as `initiate`, and refuses an initiating peer with no `local-address`. It also refuses an unspecified address and a family that differs from the remote.
 3. The parser stores the shared source value: not stated, `auto`, or an address. On a `respond` peer, nothing written is stored as `auto`, so both mean the same.
 4. The plan turns the value into the address and the sockets of the peer. `auto` takes the interface's address, or none when no interface is written. A value not stated holds the peer.
@@ -327,9 +331,19 @@ Ze starts. The peer stays in the configuration and is held:
 - The log and `ze doctor` report it under `doctor-service-not-started`, with the text of section 3. It is not reported as waiting for an address.
 - The commit that writes the setting starts it. The other tunnels keep their SAs.
 
-A value of the wrong form or the wrong family at start has the same result. The
-leaf is registered as a closed block, so the failure never removes the `vpn
-ipsec` block. Every other error in the block has the result it has today.
+`0.0.0.0`, `::`, and an address of the wrong family for `remote-address` pass
+the YANG type and are caught by the entry check, so at start they have the same
+result: the leaf is registered as a closed block, the failure never removes the
+`vpn ipsec` block, and only that peer is held.
+
+**A value the YANG type refuses leads to the rescue.** Examples are `any` and an
+interface name. `loadConfig` returns the error of `parseTreeWithYANG` before any
+service block runs, in start mode too. Under
+`spec-start-from-an-accepted-configuration`, that refusal
+runs the last configuration that ran on this router, leaves the refused text
+untouched, and reports the line to correct, or exits 1 when no earlier
+configuration can run. Before that spec lands, `ze start` exits 1 as for any
+parse refusal today. Every other error in the block has the result it has today.
 
 ### 6. An address that cannot work
 
@@ -394,7 +408,7 @@ There is no conversion of an operator's file, as in the shared spec.
 |----------|--------|
 | What breaks if this is wrong? | IPsec tunnels Ze starts do not come up, or, if the failure removes the block, traffic leaves in clear. Tunnels Ze answers are not touched |
 | How is it reverted? | A revert of the commits. A file that holds `auto` is refused by the older program |
-| Who else touches this path? | `spec-outbound-source-address-explicit.md` (shared parts), `spec-ike-ipv6-transport.md`, and `spec-vrf-3-linux-instances.md`, which refuses `local-address` in an instance |
+| Who else touches this path? | `spec-outbound-source-address-explicit.md` (shared parts), `spec-start-from-an-accepted-configuration.md` (owns the rescue when `ze start` meets a parse-refused `local-address` such as `any`), `spec-ike-ipv6-transport.md`, and `spec-vrf-3-linux-instances.md`, which refuses `local-address` in an instance |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -423,7 +437,7 @@ There is no conversion of an operator's file, as in the shared spec.
 | AC-13 | As AC-11, with `unmatched discard` and an XFRM interface bound by the first peer | The final discard and the entries of that interface are in the kernel, and traffic for the held tunnel is dropped | None |
 | AC-14 | As AC-11, then an address appears on `vpn ipsec interface`, then `clear vpn ipsec sa` runs | The first peer stays held and reported, and the cleared tunnels come back | None |
 | AC-15 | As AC-11, then the correcting commit | The first tunnel comes up, the other SAs are unchanged, and the report is gone | None |
-| AC-16 | `ze start` with `local-address any`, and with a family mismatch, on one peer | As AC-11 for that peer | None |
+| AC-16 | `ze start` on one peer with (a) `0.0.0.0`, `::`, or a family mismatch, beside a complete peer; and (b) `local-address any`, with no earlier version in the store | (a) As AC-11: Ze starts, the complete peer comes up, the affected peer stays held and is reported with its fix. (b) The YANG parser refuses the configuration before starting any service, naming `any` and the two accepted forms (an address or `auto`); Ze exits 1 and opens no socket | In (b), when an earlier configuration ran on the router and `spec-start-from-an-accepted-configuration.md` is present, the rescue runs that earlier configuration (owned by that spec's AC-1) |
 | AC-17 | `local-address auto` is added to a `respond` peer whose tunnel is up | The commit succeeds and the tunnel keeps its SAs | None |
 | AC-18 | Completion after `local-address` in the editor | `auto` is offered | None |
 
@@ -550,7 +564,10 @@ A peer that Ze connects to says which local address Ze uses: an address, or
 interface. Without it, the system chooses. Ze refuses a commit that leaves the
 setting out and gives the line to type. A peer that only answers does not need
 it. A router with an old file still starts: that one tunnel stays down, the
-others work, and `ze doctor` gives the line.
+others work, and `ze doctor` gives the line. A value the YANG type refuses
+(such as `local-address any`) is refused by the parser at start, leading to the
+rescue of `spec-start-from-an-accepted-configuration.md` (or exit 1 when none
+can run; item 6).
 
 ### Before and after
 
@@ -583,6 +600,15 @@ after:  dc comes up; hq sends nothing and answers nothing;
 
 5. `local-address 0.0.0.0`: accepted before, now refused with `auto` as the fix.
 
+6. `ze start` on `local-address any`.
+
+```text
+before: Ze does not start
+after:  the parser refuses the value; under spec-start-from-an-accepted-configuration.md
+        Ze runs the last configuration that ran on this router and reports the line to
+        correct, or exits 1 when no earlier configuration can run
+```
+
 ### Alternatives set aside
 
 | Alternative | Why set aside |
@@ -602,7 +628,7 @@ after:  dc comes up; hq sends nothing and answers nothing;
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | `vpn ipsec interface pppoe0` is written, and a peer says `local-address auto`. The route to that peer goes out of `eth1`. Which address does Ze use? Your decision on servers says that `auto` lets the operating system choose | (a) recommended: the address of `pppoe0`, because the operator named that interface. This is what Ze does today for a peer with nothing written. `auto` then has one more meaning than on a server; (b) always the system's choice, here the address of `eth1`. One meaning everywhere, but the `interface` line no longer affects this peer, and a tunnel meant for `pppoe0` can leave elsewhere | |
+| C-1 | `vpn ipsec interface pppoe0` is written, and a peer says `local-address auto`. The route to that peer goes out of `eth1`. Which address does Ze use? Your decision on servers says that `auto` lets the operating system choose | (a) recommended: the address of `pppoe0`, because the operator named that interface. This is what Ze does today for a peer with nothing written. `auto` then has one more meaning than on a server; (b) always the system's choice, here the address of `eth1`. One meaning everywhere, but the `interface` line no longer affects this peer, and a tunnel meant for `pppoe0` can leave elsewhere | Answered 2026-12-24: (a) ("Follow the recommendations." — when `vpn ipsec interface` is set and a peer writes `local-address auto`, Ze uses the first IPv4 address of that interface, keeping MOBIKE working on dynamic WANs). |
 
 ## Implementation Steps
 
@@ -614,7 +640,7 @@ shipped configuration is valid after each phase.
    - Verify: `auto` behaves as today's absent value, and the wiring test fails because absence is still accepted
 2. **Phase: start** -- the closed leaf, the held peers, the reports
    - Tests: `TestPlanHoldsUnstatedPeer`, `TestStartHoldsOnlyThePeerWithoutLocalAddress`, `TestInterfaceWaitTextNamesAuto`
-   - Verify: a value of the wrong form holds one peer at start
+   - Verify: an absent value, `0.0.0.0`/`::`, or a family mismatch holds one peer at start, while a parse-refused value such as `any` exits 1 on a fresh store
 3. **Phase: the check and the conversion** -- the entry check, and every configuration of section 7
    - Tests: `TestLocalAddressRequiredWhenInitiating`, `TestLocalAddressFamily`, and the functional tests
    - Verify: `ipsec-local-address-required` is green, and the IPsec suites start with no unexpected `doctor-service-not-started`

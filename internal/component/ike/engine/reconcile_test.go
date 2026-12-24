@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/crypto"
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func testIPsecConfig(peers ...ipsec.SiteToSitePeer) *ipsec.IPsecConfig {
@@ -215,12 +216,13 @@ func testSelectorPolicy(t testing.TB, number, localPrefix, remotePrefix string) 
 func testPeerEveryMember(t testing.TB) ipsec.SiteToSitePeer {
 	t.Helper()
 	return ipsec.SiteToSitePeer{
-		Name:           "branch-1",
-		IKEGroup:       "test-ike",
-		ESPGroup:       "test-esp",
-		ConnectionType: ipsec.ConnectionRespond,
-		LocalAddress:   "192.0.2.10",
-		RemoteAddress:  "192.0.2.1",
+		Name:             "branch-1",
+		IKEGroup:         "test-ike",
+		ESPGroup:         "test-esp",
+		ConnectionType:   ipsec.ConnectionRespond,
+		LocalAddress:     "192.0.2.10",
+		LocalAddressKind: network.SourceAddr,
+		RemoteAddress:    "192.0.2.1",
 		Auth: ipsec.AuthConfig{
 			Mode:          ipsec.AuthPreSharedSecret,
 			PSK:           "test-secret",
