@@ -35,7 +35,7 @@ func (c *TreeCompleter) instanceCandidates(words []string, partial string) ([]Su
 	if len(words) > instanceNameAt {
 		return nil, nil
 	}
-	if !answersInInstanceUnder(words[0]) {
+	if !answersInInstanceUnder(c.root, words[0]) {
 		return nil, nil
 	}
 	form := []string{instanceWordNetwork, instanceWordInstance}
@@ -103,7 +103,7 @@ func (c *TreeCompleter) completeInInstance(bare []string, instance, partial stri
 		if suggestion.Type == SuggestionCommand {
 			var child textbuf.Buffer
 			child.Str(path).Byte(' ').Str(suggestion.Text)
-			if answersInInstanceUnder(child.String()) {
+			if answersInInstanceUnder(c.root, child.String()) {
 				offered = append(offered, suggestion)
 			}
 			continue

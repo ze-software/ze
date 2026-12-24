@@ -170,7 +170,8 @@ func suggestedTexts(suggestions []Suggestion) []string {
 // no form), or call ArgumentHints for an instance in completeWords.
 func TestCompletionAfterInstance(t *testing.T) {
 	t.Cleanup(EmptyInstanceCommandsForTest())
-	RegisterInstanceCommand("show testrib", "show testrib rpf", "set testproto")
+	// The tree has no `clear testgone`, so `clear` leads nowhere in an instance.
+	RegisterInstanceCommand("show testrib", "show testrib rpf", "set testproto", "clear testgone")
 	tree := &Node{Children: map[string]*Node{
 		"set": {Children: map[string]*Node{"testproto": {WireMethod: "t:set"}}},
 		"show": {Children: map[string]*Node{

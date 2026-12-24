@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -46,11 +47,11 @@ func TestRouteOverflowRadiusProfiles(t *testing.T) {
 // native source tokens. These parser controls make no daemon-path claim.
 func TestRouteOverflowObserverRejectsChangedReplay(t *testing.T) {
 	state := new(routeOverflowObservation)
-	entries := []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, 0), SourceInstance: 41}}
+	entries := []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, 0), Table: networkinstance.DefaultTableID, SourceInstance: 41}}
 	// The real expected host is distinct from all64 framed prefixes.
 	entries[0].Prefix = netip.MustParsePrefix(routeOverflowNeighbor + "/32")
 	for index := range 64 {
-		entries = append(entries, redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, index), Metric: 7, SourceInstance: 41})
+		entries = append(entries, redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, index), Metric: 7, Table: networkinstance.DefaultTableID, SourceInstance: 41})
 	}
 	routeOverflowReceiveBatch(t, state, 0, entries)
 	before, err := state.usefulNeighbor()

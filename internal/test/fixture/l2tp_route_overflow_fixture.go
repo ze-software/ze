@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -350,9 +351,9 @@ func (state *routeOverflowObservation) usefulNeighbor() ([]redistevents.RouteCha
 	if instance == 0 {
 		return nil, errors.New("useful neighbor has no native source token")
 	}
-	expected := []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(routeOverflowNeighbor + "/32"), SourceInstance: instance}}
+	expected := []redistevents.RouteChangeEntry{{Action: redistevents.ActionAdd, Prefix: netip.MustParsePrefix(routeOverflowNeighbor + "/32"), Table: networkinstance.DefaultTableID, SourceInstance: instance}}
 	for index := range 64 {
-		expected = append(expected, redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, index), Metric: 7, SourceInstance: instance})
+		expected = append(expected, redistevents.RouteChangeEntry{Action: redistevents.ActionAdd, Prefix: routeOverflowPrefix(0, index), Metric: 7, Table: networkinstance.DefaultTableID, SourceInstance: instance})
 	}
 	if !slices.Equal(expected, state.incremental) {
 		return nil, fmt.Errorf("useful neighbor entries differ: got %+v, want %+v", state.incremental, expected)

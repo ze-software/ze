@@ -82,6 +82,7 @@ var interfaceUseExceptions = []struct{ leaf, reason string }{
 	{"policy/statement/rule/set/next-hop", "an attribute a route takes"},
 	{"policy/statement/rule/when/interface", "compared with the interface of a route"},
 	{"redistribute/destination/import/source", "the name of a protocol"},
+	{"network/instance/redistribute/destination/import/source", "the name of a protocol"},
 	{"flow-export/collector/agent-address", "an identifier in the datagram"},
 	{"ospf/router-id", "an identifier in the OSPF header"},
 	{"ospf/areas/area/virtual-link/remote-router-id", "an identifier of another router"},

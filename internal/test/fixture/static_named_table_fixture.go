@@ -1,5 +1,5 @@
 // Design: docs/architecture/static-routes.md -- a named-table static route keeps the direct data-plane write
-// Related: ../../plugins/static/locrib.go -- inMainTable, the boundary this scenario observes
+// Related: ../../plugins/static/model.go -- throughLocRIB, the boundary this scenario observes
 // Related: static_distance_fixture.go -- ribWinner02, the system RIB read shared with the distance drivers
 // Related: register_static_distance.go -- registers the two drivers below
 

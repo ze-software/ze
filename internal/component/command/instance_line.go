@@ -193,9 +193,10 @@ func EmptyInstanceCommandsForTest() (restore func()) {
 	return instanceCommandRegistry.emptyForTest()
 }
 
-// answersInInstanceUnder reports whether the command at path, or one below it,
-// answers in a network instance. The completer offers a word that leads to one.
-func answersInInstanceUnder(path string) bool {
+// answersInInstanceUnder reports whether root holds the command at path, or one
+// below it, that answers in a network instance. The completer offers a word that
+// leads to one. A build can declare commands that the tree of a session lacks.
+func answersInInstanceUnder(root *Node, path string) bool {
 	path = normalizeCommand(path)
 	instanceCommandRegistry.mu.RLock()
 	defer instanceCommandRegistry.mu.RUnlock()
@@ -203,10 +204,10 @@ func answersInInstanceUnder(path string) bool {
 		if entry.value != instanceAnswerOne {
 			continue
 		}
-		if held == path {
-			return true
+		if held != path && !strings.HasPrefix(held, path+" ") {
+			continue
 		}
-		if strings.HasPrefix(held, path+" ") {
+		if FindNode(root, strings.Fields(held)) != nil {
 			return true
 		}
 	}
