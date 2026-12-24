@@ -8,6 +8,7 @@ package iface
 import (
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -231,13 +232,20 @@ func reconcileRA(cfg *ifaceConfig, active map[raUnitKey]raEntry, log *slog.Logge
 // stopAllRASenders stops every running sender and empties the map. Called on
 // component shutdown, where RFC 4861 Section 6.2.5 asks each sender for a final
 // advertisement with a Router Lifetime of zero.
+//
+// The senders stop together. Each one can wait up to ndp.MinDelayBetweenRAs
+// before that advertisement (Section 6.2.6), and the whole daemon stop has about
+// as long. One after the other, the later interfaces would lose theirs, and their
+// hosts would keep Ze as default router until the lifetime runs out.
 func stopAllRASenders(active map[raUnitKey]raEntry, log *slog.Logger) {
+	var stopping sync.WaitGroup
 	for key := range active {
 		log.Debug("interface: stopping router advertisement sender on shutdown",
 			"iface", key.ifaceName, "unit", key.unit)
-		active[key].sender.Stop()
+		stopping.Go(active[key].sender.Stop)
 		delete(active, key)
 	}
+	stopping.Wait()
 }
 
 // raSpecFor turns one unit's parsed configuration into the sender spec. The

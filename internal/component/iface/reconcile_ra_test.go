@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -271,4 +273,47 @@ func TestReconcileRACoversEveryInterfaceKind(t *testing.T) {
 			assert.Equal(t, tt.want, rec.started[0].spec.Interface)
 		})
 	}
+}
+
+// meetingRASender ends its stop only when every sender of the group is stopping.
+type meetingRASender struct {
+	group *sync.WaitGroup
+	alone chan struct{}
+}
+
+func (s *meetingRASender) Update(RASenderSpec) {}
+
+func (s *meetingRASender) Stop() {
+	s.group.Done()
+	met := make(chan struct{})
+	go func() { s.group.Wait(); close(met) }()
+	select {
+	case <-met:
+	case <-time.After(5 * time.Second):
+		s.alone <- struct{}{}
+	}
+}
+
+// VALIDATES: at shutdown all senders stop at the same time, so the wait of one
+// before its final advertisement (RFC 4861 Section 6.2.6) does not delay the next.
+// PREVENTS: the second LAN of a router that stops keeping it as default router
+// for the whole Router Lifetime, because the daemon ended before its goodbye.
+//
+// MUTATION: call Stop directly in the loop of stopAllRASenders; the first sender
+// waits alone, and this test fails.
+func TestStopAllRASendersTogether(t *testing.T) {
+	const senders = 3
+	var group sync.WaitGroup
+	group.Add(senders)
+	alone := make(chan struct{}, senders)
+	active := make(map[raUnitKey]raEntry)
+	for i := range senders {
+		key := raUnitKey{ifaceName: "eth" + strconv.Itoa(i), unit: "0"}
+		active[key] = raEntry{sender: &meetingRASender{group: &group, alone: alone}}
+	}
+
+	stopAllRASenders(active, slog.New(slog.DiscardHandler))
+
+	assert.Empty(t, active)
+	assert.Empty(t, alone, "a sender waited for the others in vain")
 }

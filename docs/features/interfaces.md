@@ -1544,6 +1544,13 @@ keeps the routes it last read until the next successful read.
 <!-- test: internal/plugins/iface/ra/wan_defaults_test.go -- TestWANDefaultRemovedDuringARead, TestWANDefaultsWhenReadsMayMiss -->
 <!-- source: internal/component/iface/delegated_consumer.go -- runDelegationWorker, installDelegatedAddress -->
 
+When Ze stops, each LAN gets one last advertisement with Router Lifetime 0, so its hosts
+drop Ze as default router at once. It leaves at least 3 seconds after the one before (RFC
+4861 Section 6.2.6), and all LANs wait at the same time. The stop of the daemon has about
+3 seconds too, so a LAN whose last advertisement left just before the stop can miss it. Its
+hosts then keep Ze until the lifetime runs out or the neighbor no longer answers.
+<!-- source: internal/component/iface/reconcile_ra.go -- stopAllRASenders -->
+<!-- test: internal/component/iface/reconcile_ra_test.go -- TestStopAllRASendersTogether -->
 <!-- source: internal/plugins/iface/ra/sender_linux.go -- openRASocket, run, sendFinal -->
 <!-- source: internal/core/ndp/schedule.go -- SolicitedDelay, SolicitedSendTime, MinDelayBetweenRAs -->
 
