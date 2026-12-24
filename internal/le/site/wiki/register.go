@@ -1,3 +1,5 @@
+//go:build !zone_scoped || zone_ze
+
 // Design: docs/architecture/core-design.md -- le's composition, one import per tool
 //
 // One package, one register.go, one init(). Adding a tool to le is this file
