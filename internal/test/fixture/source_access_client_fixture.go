@@ -34,7 +34,7 @@ const (
 
 	sourceAdmittedUsage = "client/source-admitted <tcp|tls> <source> <addr:port> <none|h2-preface|http-get <path>> <want>"
 	sourceRefusedUsage  = "client/source-refused <tcp|tls> <source> <addr:port> <none|h2-preface|http-get <path>>"
-	portClosedUsage     = "client/port-closed <tcp|udp> <port>"
+	portClosedUsage     = "client/port-closed <tcp|udp> <port|ip:port>"
 )
 
 // HTTP/2 frame header, RFC 9113 Section 4.1:
@@ -55,8 +55,8 @@ const (
 // TLS over its TCP connection.
 var sourceTransports = map[string]bool{protocolTCP: false, "tls": true}
 
-// portProbes answers, for each transport word, the check that its port is free.
-var portProbes = map[string]func(context.Context, uint16) error{protocolTCP: tcpPortClosed, protocolUDP: udpPortClosed}
+// portProbes answers, for each transport word, the check that its endpoint is free.
+var portProbes = map[string]func(context.Context, netip.AddrPort) error{protocolTCP: tcpAddrClosed, protocolUDP: udpAddrClosed}
 
 // sourceClientCall is one parsed command line: who dials what, and what it
 // says once connected. An empty request says nothing.
@@ -298,10 +298,11 @@ func (call sourceClientCall) dial(ctx context.Context) (net.Conn, error) {
 	return conn, nil
 }
 
-// portClosed runs `client/port-closed <tcp|udp> <port>`. It passes when no
-// socket holds the port: a TCP connect to 127.0.0.1 is refused, or a UDP bind
-// of 0.0.0.0 succeeds. It looks once, so a .ci runs it after the step that
-// proves the daemon serves.
+// portClosed runs `client/port-closed <tcp|udp> <port|ip:port>`. It passes when
+// no socket holds the endpoint: a TCP connect is refused (127.0.0.1:<port> for
+// a bare port, or the explicit <ip:port>), or a UDP bind succeeds (0.0.0.0:<port>
+// for a bare port, or the explicit <ip:port>). It looks once, so a .ci runs it
+// after the step that proves the daemon serves.
 func portClosed(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return fmt.Errorf("%d arguments where two are due; usage: %s", len(args), portClosedUsage)
@@ -310,31 +311,56 @@ func portClosed(ctx context.Context, args []string) error {
 	if !known {
 		return fmt.Errorf("%q is not a transport; usage: %s", args[0], portClosedUsage)
 	}
-	port, err := strconv.ParseUint(args[1], 10, 16)
+	target, err := parsePortClosedTarget(args[0], args[1])
 	if err != nil {
-		return fmt.Errorf("port: %w; usage: %s", err, portClosedUsage)
+		return fmt.Errorf("%w; usage: %s", err, portClosedUsage)
 	}
-	// Binding port 0 takes any free port, so it would always pass.
-	if port == 0 {
-		return fmt.Errorf("port 0 names no port; usage: %s", portClosedUsage)
-	}
-	if err := probe(ctx, uint16(port)); err != nil {
+	if err := probe(ctx, target); err != nil {
 		return err
 	}
 	return printSourceVerdict(args[1], "closed")
 }
 
-// tcpPortClosed answers nil when the kernel refuses a connect to the port. Any
-// other failure, a timeout included, says nothing about the port and fails.
+// parsePortClosedTarget parses either a bare port (mapped to 127.0.0.1 for TCP
+// or 0.0.0.0 for UDP) or an explicit ip:port address.
+func parsePortClosedTarget(transport, raw string) (netip.AddrPort, error) {
+	if target, err := netip.ParseAddrPort(raw); err == nil {
+		if target.Port() == 0 {
+			return netip.AddrPort{}, errors.New("port 0 names no port")
+		}
+		return target, nil
+	}
+	port, err := strconv.ParseUint(raw, 10, 16)
+	if err != nil {
+		return netip.AddrPort{}, fmt.Errorf("port: %w", err)
+	}
+	// Binding port 0 takes any free port, so it would always pass.
+	if port == 0 {
+		return netip.AddrPort{}, errors.New("port 0 names no port")
+	}
+	host := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	if transport == protocolUDP {
+		host = netip.IPv4Unspecified()
+	}
+	return netip.AddrPortFrom(host, uint16(port)), nil
+}
+
+// tcpPortClosed answers nil when the kernel refuses a connect to the port on
+// 127.0.0.1.
 func tcpPortClosed(ctx context.Context, port uint16) error {
-	server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), port)
+	return tcpAddrClosed(ctx, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), port))
+}
+
+// tcpAddrClosed answers nil when the kernel refuses a connect to server. Any
+// other failure, a timeout included, says nothing about the port and fails.
+func tcpAddrClosed(ctx context.Context, server netip.AddrPort) error {
 	dialer := net.Dialer{Timeout: sourceClientExchangeTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", server.String())
 	if err == nil {
-		return errors.Join(fmt.Errorf("TCP port %d is open: %s accepted a connection", port, server), conn.Close())
+		return errors.Join(fmt.Errorf("TCP port %s is open: accepted a connection", server), conn.Close())
 	}
 	if !errors.Is(err, syscall.ECONNREFUSED) {
-		return fmt.Errorf("TCP port %d was not refused: %w", port, err)
+		return fmt.Errorf("TCP port %s was not refused: %w", server, err)
 	}
 	return nil
 }
@@ -342,13 +368,22 @@ func tcpPortClosed(ctx context.Context, port uint16) error {
 // udpPortClosed answers nil when this process can bind the port on every IPv4
 // address, which it cannot do while another socket holds it on one of them.
 func udpPortClosed(ctx context.Context, port uint16) error {
+	return udpAddrClosed(ctx, netip.AddrPortFrom(netip.IPv4Unspecified(), port))
+}
+
+// udpAddrClosed answers nil when this process can bind target.
+func udpAddrClosed(ctx context.Context, target netip.AddrPort) error {
+	network := "udp4"
+	if target.Addr().Is6() {
+		network = "udp6"
+	}
 	var config net.ListenConfig
-	conn, err := config.ListenPacket(ctx, "udp4", netip.AddrPortFrom(netip.IPv4Unspecified(), port).String())
+	conn, err := config.ListenPacket(ctx, network, target.String())
 	if err != nil {
-		return fmt.Errorf("UDP port %d is not free: %w", port, err)
+		return fmt.Errorf("UDP port %s is not free: %w", target, err)
 	}
 	if err := conn.Close(); err != nil {
-		return fmt.Errorf("release UDP port %d: %w", port, err)
+		return fmt.Errorf("release UDP port %s: %w", target, err)
 	}
 	return nil
 }

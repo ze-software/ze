@@ -29,6 +29,7 @@ import (
 func sshTestConfigTree(listenIP, listenPort, hostKeyPath string) *zeconfig.Tree {
 	tree := zeconfig.NewTree()
 	sshNode := tree.GetOrCreateContainer("environment").GetOrCreateContainer("ssh")
+	sshNode.Set("enabled", "true")
 	entry := zeconfig.NewTree()
 	if listenIP == "" {
 		listenIP = "127.0.0.1"

@@ -10,21 +10,64 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// ExtractSSHConfig extracts SSH server configuration from the parsed config tree.
-// Returns plain data (no ssh package types). The caller converts to ssh.Config.
+// configTrue is the canonical string representation of a true boolean leaf in
+// the parsed config tree.
+const configTrue = "true"
+
+// ExtractSSHSettings extracts SSH server configuration from the parsed config
+// tree whenever environment/ssh is present, regardless of its enabled leaf.
+// ok=true means the operator wrote an environment/ssh block; it does NOT mean
+// config starts an SSH listener -- callers that decide whether to start or
+// migrate SSH must use ExtractSSHConfig.
+func ExtractSSHSettings(tree *config.Tree) (SSHExtractedConfig, bool) {
+	cfg, _, present := extractSSHBlock(tree)
+	if !present {
+		return SSHExtractedConfig{}, false
+	}
+	return cfg, true
+}
+
+// ExtractSSHConfig extracts SSH server configuration from the parsed config tree
+// when environment/ssh is present and enabled (enabled true per
+// ze-ssh-conf.yang, default false). Returns plain data (no ssh package types).
+// The caller converts to ssh.Config.
 func ExtractSSHConfig(tree *config.Tree) SSHExtractedConfig {
+	cfg, enabled, present := extractSSHBlock(tree)
+	// refuse-by-default: guards SSHExtractedConfig -- absent environment/ssh leaves HasConfig false so SSH does not start
+	if !present {
+		return SSHExtractedConfig{}
+	}
+	// refuse-by-default: guards SSHExtractedConfig -- disabled or omitted enabled (default false) leaves HasConfig false so SSH does not start
+	if !enabled {
+		return SSHExtractedConfig{}
+	}
+	cfg.HasConfig = true
+	return cfg
+}
+
+// extractSSHBlock parses environment/ssh in full and reports both whether the
+// block asks for a listener (enabled) and whether the container exists (present).
+// It applies no gate of its own; each caller above decides what its own result
+// means.
+func extractSSHBlock(tree *config.Tree) (cfg SSHExtractedConfig, enabled, present bool) {
+	if tree == nil {
+		return SSHExtractedConfig{}, false, false
+	}
 	env := tree.GetContainer("environment")
 	if env == nil {
-		return SSHExtractedConfig{}
+		return SSHExtractedConfig{}, false, false
 	}
 
 	sshContainer := env.GetContainer("ssh")
 	if sshContainer == nil {
-		return SSHExtractedConfig{}
+		return SSHExtractedConfig{}, false, false
 	}
 
-	var cfg SSHExtractedConfig
-	cfg.HasConfig = true
+	// SSH must be explicitly enabled (default false in ze-ssh-conf.yang) for
+	// config to start a listener. Settings are still parsed so source access
+	// lists remain enforceable on ephemeral or flag-started listeners.
+	enabledLeaf, _ := sshContainer.Get("enabled")
+	enabled = enabledLeaf == configTrue
 
 	if servers := sshContainer.GetListOrdered("server"); len(servers) > 0 {
 		// Listen brackets an IPv6 address: "::" and "22" joined by hand give
@@ -58,5 +101,5 @@ func ExtractSSHConfig(tree *config.Tree) SSHExtractedConfig {
 	cfg.AllowFrom = config.SourceAccessMembers(sshContainer, "allow-from")
 	cfg.DenyFrom = config.SourceAccessMembers(sshContainer, "deny-from")
 
-	return cfg
+	return cfg, enabled, true
 }

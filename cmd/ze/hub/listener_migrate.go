@@ -1166,12 +1166,15 @@ func (m *listenerMigrator) buildChanges(tree *zeconfig.Tree) []serviceChange {
 	}
 
 	if sshSrv := m.sshHandle(); sshSrv != nil {
-		// A config without an SSH block, or with an empty server list, does
-		// not describe the listeners, and the server keeps the ones it has,
-		// as every other service here does.
-		if sshCfg := infra.ExtractSSHConfig(tree); sshCfg.HasConfig && len(sshCfg.ListenAddrs) > 0 {
-			if sc, ok := m.buildChange(svcSSH, sshSrv, sshCfg.ListenAddrs); ok {
-				changes = append(changes, sc)
+		// A config without an enabled SSH block, or with an empty server list,
+		// does not describe the listeners, and the server keeps the ones it
+		// has, as every other service here does.
+		sshCfg := infra.ExtractSSHConfig(tree)
+		if sshCfg.HasConfig {
+			if len(sshCfg.ListenAddrs) > 0 {
+				if sc, ok := m.buildChange(svcSSH, sshSrv, sshCfg.ListenAddrs); ok {
+					changes = append(changes, sc)
+				}
 			}
 		}
 	}

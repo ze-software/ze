@@ -38,7 +38,7 @@ type SSHExtractedConfig struct {
 	MaxSessions  int
 	AllowFrom    []string
 	DenyFrom     []string
-	HasConfig    bool // true if SSH block was present in config
+	HasConfig    bool // true when environment/ssh is present and enabled (enabled true)
 }
 
 // LoginWarning holds a warning message and optional command for the SSH login

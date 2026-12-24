@@ -136,7 +136,7 @@ type hubSourceAccessPolicies struct {
 func buildHubSourceAccessPolicies(tree *zeconfig.Tree, pluginHubListenHost string) (*hubSourceAccessPolicies, error) {
 	lookup := zeconfig.PolicyLookup(tree)
 
-	sshCfg := infra.ExtractSSHConfig(tree)
+	sshCfg, _ := infra.ExtractSSHSettings(tree)
 	sshPolicy, err := sourceaccess.Build(sourcePathSSH, sshCfg.AllowFrom, sshCfg.DenyFrom, lookup)
 	if err != nil {
 		return nil, err
@@ -216,7 +216,7 @@ func buildBootHubSourceAccessPolicies(tree *zeconfig.Tree, pluginHubListenHost s
 	lookup := zeconfig.PolicyLookup(tree)
 	out := &hubSourceAccessPolicies{}
 
-	sshCfg := infra.ExtractSSHConfig(tree)
+	sshCfg, _ := infra.ExtractSSHSettings(tree)
 	if p, err := sourceaccess.Build(sourcePathSSH, sshCfg.AllowFrom, sshCfg.DenyFrom, lookup); err == nil {
 		out.ssh = p
 	}
@@ -552,10 +552,18 @@ func planSSHStartup(tree *zeconfig.Tree, excluded, allowEphemeral bool, configPa
 		sshCfg = infra.ExtractSSHConfig(tree)
 	}
 	ephemeralFile := env.Get("ze.ssh.ephemeral")
-	if !sshCfg.HasConfig && allowEphemeral && ephemeralFile != "" {
-		sshCfg = infra.SSHExtractedConfig{
-			Listen:    "127.0.0.1:0",
-			HasConfig: true,
+	if !sshCfg.HasConfig && allowEphemeral {
+		if ephemeralFile != "" {
+			var sshSettings infra.SSHExtractedConfig
+			if tree != nil {
+				sshSettings, _ = infra.ExtractSSHSettings(tree)
+			}
+			sshCfg = infra.SSHExtractedConfig{
+				Listen:    "127.0.0.1:0",
+				AllowFrom: sshSettings.AllowFrom,
+				DenyFrom:  sshSettings.DenyFrom,
+				HasConfig: true,
+			}
 		}
 	}
 	if !sshCfg.HasConfig {

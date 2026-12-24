@@ -95,6 +95,7 @@ func TestDroppedBlockKeepsSurfaceDown(t *testing.T) {
 	})
 
 	t.Run("ssh_ephemeral_infra_setup", func(t *testing.T) {
+		resetAAABundleForTest(t)
 		ephemeralPath := filepath.Join(t.TempDir(), "ssh-ephemeral-bgp")
 		t.Setenv("ze.ssh.ephemeral", ephemeralPath)
 		env.ResetCache()
@@ -535,4 +536,107 @@ func TestBuildBootHubSourceAccessPoliciesIsolatesBrokenSurface(t *testing.T) {
 	assert.False(t, sshSrv.policy().Allows(newIP))
 	assert.True(t, mcpSrv.policy().Allows(oldIP), "rollback restores healthy mcp boot policy")
 	assert.False(t, mcpSrv.policy().Allows(newIP))
+}
+
+// TestPlanSSHStartupEnabledGate verifies planSSHStartup and startHubManagement
+// respect environment/ssh/enabled (default false) across absent, explicit
+// false, omitted enabled with endpoints, and explicit true, while ephemeral
+// SSH still enforces configured source-access lists on disabled/omitted blocks.
+// VALIDATES: SSH does not start when enabled is false or omitted; ephemeral SSH
+// enforces allow-from/deny-from and fails closed on invalid lists.
+// PREVENTS: set environment ssh enabled false or omitted enabled starting SSH.
+func TestPlanSSHStartupEnabledGate(t *testing.T) {
+	t.Cleanup(env.ResetCache)
+	t.Setenv("ze.ssh.ephemeral", "")
+	env.ResetCache()
+
+	buildSSH := func(enabled, ip, port string, allow, deny []string) *zeconfig.Tree {
+		tree := zeconfig.NewTree()
+		sshNode := tree.GetOrCreateContainer("environment").GetOrCreateContainer("ssh")
+		if enabled != "" {
+			sshNode.Set("enabled", enabled)
+		}
+		if ip != "" || port != "" {
+			entry := zeconfig.NewTree()
+			if ip != "" {
+				entry.Set("ip", ip)
+			}
+			if port != "" {
+				entry.Set("port", port)
+			}
+			sshNode.AddListEntry("server", "mgmt", entry)
+		}
+		if len(allow) > 0 {
+			sshNode.SetSlice("allow-from", allow)
+		}
+		if len(deny) > 0 {
+			sshNode.SetSlice("deny-from", deny)
+		}
+		return tree
+	}
+
+	cases := []struct {
+		name      string
+		tree      *zeconfig.Tree
+		wantStart bool
+		wantAddr  string
+	}{
+		{name: "absent_block", tree: zeconfig.NewTree(), wantStart: false},
+		{name: "explicit_false_bare", tree: buildSSH("false", "", "", nil, nil), wantStart: false},
+		{name: "explicit_false_loopback", tree: buildSSH("false", "127.0.0.1", "2222", nil, nil), wantStart: false},
+		{name: "explicit_false_nonloopback", tree: buildSSH("false", "192.0.2.10", "2222", nil, nil), wantStart: false},
+		{name: "omitted_enabled_loopback", tree: buildSSH("", "127.0.0.1", "2222", nil, nil), wantStart: false},
+		{name: "omitted_enabled_nonloopback", tree: buildSSH("", "192.0.2.10", "2222", nil, nil), wantStart: false},
+		{name: "explicit_true_bare", tree: buildSSH("true", "", "", nil, nil), wantStart: true},
+		{name: "explicit_true_nonloopback", tree: buildSSH("true", "192.0.2.10", "2222", nil, nil), wantStart: true, wantAddr: "192.0.2.10:2222"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, pol, down := planSSHStartup(tc.tree, false, true, "test.conf")
+			assert.Nil(t, down)
+			assert.Equal(t, tc.wantStart, cfg.HasConfig)
+			assert.Equal(t, tc.wantAddr, cfg.Listen)
+			if !tc.wantStart {
+				assert.Nil(t, pol)
+			}
+
+			resetAAABundleForTest(t)
+			prevBuild := sshBuild
+			built := false
+			sshBuild = func(*sshBuildInputs) sshServer {
+				built = true
+				return authWiringSSHServer{}
+			}
+			t.Cleanup(func() { sshBuild = prevBuild })
+
+			_ = startHubManagement(nil, hubManagementConfig{
+				ConfigTree: tc.tree,
+				Mutations:  &configMutationOwner{},
+			}, nil)
+			assert.Equal(t, tc.wantStart, built)
+		})
+	}
+
+	t.Run("ephemeral_enforces_source_access_when_disabled", func(t *testing.T) {
+		ephemeralPath := filepath.Join(t.TempDir(), "ssh-ephemeral-disabled")
+		t.Setenv("ze.ssh.ephemeral", ephemeralPath)
+		env.ResetCache()
+
+		tree := buildSSH("false", "192.0.2.10", "2222", []string{"198.51.100.0/24"}, []string{"198.51.100.9/32"})
+		cfg, pol, down := planSSHStartup(tree, false, true, "test.conf")
+		require.Nil(t, down)
+		require.True(t, cfg.HasConfig)
+		assert.Equal(t, "127.0.0.1:0", cfg.Listen)
+		require.NotNil(t, pol)
+		assert.True(t, pol.Allows(netip.MustParseAddr("198.51.100.10")))
+		assert.False(t, pol.Allows(netip.MustParseAddr("198.51.100.9")))
+		assert.False(t, pol.Allows(netip.MustParseAddr("127.0.0.1")))
+
+		badTree := buildSSH("false", "", "", []string{"@missing"}, nil)
+		badCfg, badPol, badDown := planSSHStartup(badTree, false, true, "test.conf")
+		assert.False(t, badCfg.HasConfig, "invalid allow-from must fail closed for ephemeral SSH")
+		assert.Nil(t, badPol)
+		require.NotNil(t, badDown)
+	})
 }

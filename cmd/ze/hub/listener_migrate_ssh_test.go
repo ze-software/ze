@@ -8,10 +8,10 @@ import (
 	"errors"
 	"testing"
 
-	zeconfig "github.com/ze-software/ze/internal/component/config"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 )
 
 // sshReloadTree is a reloaded config that moves web to port 3444 and gives SSH
@@ -21,6 +21,7 @@ func sshReloadTree(entries map[string][2]string) *zeconfig.Tree {
 	env := zeconfig.NewTree()
 	env.SetContainer("web", listenerServiceTree("3444"))
 	sshBlock := zeconfig.NewTree()
+	sshBlock.Set("enabled", "true")
 	for key, ipPort := range entries {
 		srv := zeconfig.NewTree()
 		srv.Set("ip", ipPort[0])
@@ -86,4 +87,85 @@ func TestReloadSSHListenerMoves(t *testing.T) {
 	_, err = migrator.reloadListeners(context.Background(), tree)
 	require.NoError(t, err)
 	assert.Len(t, sshSrv.calls, 1)
+}
+
+// TestReloadSSHListenerIgnoresDisabledAndAbsentBlocks verifies a reload whose
+// environment/ssh block is absent, disabled, or omits enabled does not
+// reconfigure a running SSH server, an enabled block migrates to a
+// non-loopback endpoint, and an unstarted SSH server reports no change for
+// every state.
+// VALIDATES: reload respects environment/ssh/enabled (default false).
+// PREVENTS: a disabled or omitted-enabled SSH block moving a running listener.
+func TestReloadSSHListenerIgnoresDisabledAndAbsentBlocks(t *testing.T) {
+	buildTree := func(present bool, enabled, ip, port string) *zeconfig.Tree {
+		tree := zeconfig.NewTree()
+		if !present {
+			return tree
+		}
+		sshBlock := zeconfig.NewTree()
+		if enabled != "" {
+			sshBlock.Set("enabled", enabled)
+		}
+		if ip != "" || port != "" {
+			srv := zeconfig.NewTree()
+			srv.Set("ip", ip)
+			srv.Set("port", port)
+			sshBlock.AddListEntry("server", "mgmt", srv)
+		}
+		tree.GetOrCreateContainer("environment").SetContainer("ssh", sshBlock)
+		return tree
+	}
+
+	ignoredCases := []struct {
+		name string
+		tree *zeconfig.Tree
+	}{
+		{name: "absent_block", tree: buildTree(false, "", "", "")},
+		{name: "explicit_false_loopback", tree: buildTree(true, "false", "127.0.0.1", "2223")},
+		{name: "explicit_false_nonloopback", tree: buildTree(true, "false", "192.0.2.1", "2223")},
+		{name: "omitted_enabled_loopback", tree: buildTree(true, "", "127.0.0.1", "2223")},
+		{name: "omitted_enabled_nonloopback", tree: buildTree(true, "", "192.0.2.1", "2223")},
+	}
+
+	for _, tc := range ignoredCases {
+		t.Run("running_"+tc.name, func(t *testing.T) {
+			sshSrv := &recordingReconfigurable{addrs: []string{"127.0.0.1:2222"}}
+			migrator := newListenerMigrator()
+			migrator.setSSH(sshSrv)
+
+			assert.False(t, migrator.hasSSHChange(tc.tree))
+			_, err := migrator.reloadListeners(context.Background(), tc.tree)
+			require.NoError(t, err)
+			assert.Empty(t, sshSrv.calls)
+			assert.Equal(t, []string{"127.0.0.1:2222"}, sshSrv.addrs)
+		})
+	}
+
+	t.Run("running_explicit_true_nonloopback", func(t *testing.T) {
+		sshSrv := &recordingReconfigurable{addrs: []string{"127.0.0.1:2222"}}
+		migrator := newListenerMigrator()
+		migrator.setSSH(sshSrv)
+
+		tree := buildTree(true, "true", "192.0.2.1", "2223")
+		assert.True(t, migrator.hasSSHChange(tree))
+		_, err := migrator.reloadListeners(context.Background(), tree)
+		require.NoError(t, err)
+		assert.Equal(t, [][]string{{"192.0.2.1:2223"}}, sshSrv.calls)
+		assert.Equal(t, []string{"192.0.2.1:2223"}, sshSrv.addrs)
+	})
+
+	t.Run("unstarted_ssh_all_states", func(t *testing.T) {
+		migrator := newListenerMigrator()
+		trees := []*zeconfig.Tree{
+			buildTree(false, "", "", ""),
+			buildTree(true, "false", "192.0.2.1", "2223"),
+			buildTree(true, "", "192.0.2.1", "2223"),
+			buildTree(true, "true", "192.0.2.1", "2223"),
+		}
+		for _, tree := range trees {
+			assert.False(t, migrator.hasSSHChange(tree))
+			_, err := migrator.reloadListeners(context.Background(), tree)
+			require.NoError(t, err)
+		}
+	})
 }

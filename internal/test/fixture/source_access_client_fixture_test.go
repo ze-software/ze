@@ -431,3 +431,28 @@ func sourceDriverStdout(t *testing.T, driver Driver, args []string) (string, err
 	}
 	return string(printed), driverErr
 }
+
+// VALIDATES: client/port-closed accepts an explicit ip:port address as well as
+// a bare port, and fails when a listener serves that explicit address.
+// PREVENTS: non-loopback port-closed checks probing 127.0.0.1 instead of the
+// configured endpoint.
+func TestPortClosedExplicitAddress(t *testing.T) {
+	freeAddr := freeTCPPort(t)
+	printed, err := sourceDriverStdout(t, portClosed, []string{"tcp", freeAddr})
+	if err != nil {
+		t.Fatalf("free explicit address %s: %v", freeAddr, err)
+	}
+	if printed != "OK: "+freeAddr+" closed\n" {
+		t.Fatalf("printed %q, want %q", printed, "OK: "+freeAddr+" closed\n")
+	}
+
+	serving := serveSource(t, closeSource)
+	printed, err = sourceDriverStdout(t, portClosed, []string{"tcp", serving})
+	wantSourceError(t, err, "accepted a connection")
+	if printed != "" {
+		t.Fatalf("open explicit address printed %q, want empty", printed)
+	}
+
+	_, err = parsePortClosedTarget("tcp", "192.0.2.10:0")
+	wantSourceError(t, err, "port 0 names no port")
+}
