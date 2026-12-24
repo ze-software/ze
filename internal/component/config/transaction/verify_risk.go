@@ -153,7 +153,7 @@ func (o *TxCoordinator) checkRiskGate() error {
 
 func riskGateRefusal(risks []recordedWarning) error {
 	var problem textbuf.Buffer
-	problem.Str("commit refused due to ").Int(len(risks)).Str(" management-path risk ")
+	problem.Str("commit refused due to ").Int(int64(len(risks))).Str(" management-path risk ")
 	if len(risks) == 1 {
 		problem.Str("warning")
 	} else {
