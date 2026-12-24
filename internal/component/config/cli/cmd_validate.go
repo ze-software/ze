@@ -340,6 +340,7 @@ func cmdValidate(args []string) int {
 	verbose := fs.Bool("v", false, "verbose output")
 	quiet := fs.Bool("q", false, "quiet mode (exit code only)")
 	pending := fs.Bool("pending", false, "validate pending draft config")
+	local := fs.Bool("local", false, "validate locally without asking the running ze")
 	limit := fs.String("limit", "", "limit validation to section (environment)")
 	user := fs.String("user", "", "account that asks the running ze about a config that declares an external plugin")
 
@@ -353,6 +354,7 @@ func cmdValidate(args []string) int {
 					{Name: "-v", Desc: "Verbose output"},
 					{Name: "-q", Desc: "Quiet mode (exit code only)"},
 					{Name: "--pending", Desc: "Validate pending draft config"},
+					{Name: "--local", Desc: "Validate locally without asking the running ze"},
 					{Name: "--limit <section>", Desc: "Limit validation to section (environment)"},
 					accountOptionHelp(),
 				}},
@@ -406,7 +408,7 @@ func cmdValidate(args []string) int {
 			fmt.Fprintf(os.Stderr, "error: --pending cannot read from stdin\n")
 			return 1
 		}
-		return validatePending(configPath, *user, *verbose, *quiet)
+		return validatePending(configPath, *user, *verbose, *quiet, *local)
 	}
 
 	// Read file (or stdin if "-").
@@ -418,10 +420,10 @@ func cmdValidate(args []string) int {
 		return 2
 	}
 
-	// The running ze judges a config that declares an external plugin, and
-	// this process judges every other config and any config no ze answered
-	// for (judgeConfig).
-	result := judgeConfigWithContext(string(data), configPath, *user, askOverSSH, localSourceValidationContext(configPath))
+	// The running ze judges a config that declares an external plugin unless
+	// --local is set, and this process judges every other config and any config
+	// no ze answered for (judgeConfig).
+	result := judgeConfigWithLocal(string(data), configPath, *user, askOverSSH, localSourceValidationContext(configPath), *local)
 
 	return outputValidateText(result, *verbose, *quiet)
 }
@@ -445,7 +447,7 @@ func validateEnvironment(quiet bool) int {
 	})
 }
 
-func validatePending(configPath, user string, verbose, quiet bool) int {
+func validatePending(configPath, user string, verbose, quiet, local bool) int {
 	data, selected, err := readValidationSource(command.RouteLocal, nil, configPath, true)
 	if err != nil {
 		if !quiet {
@@ -454,7 +456,7 @@ func validatePending(configPath, user string, verbose, quiet bool) int {
 		return 2
 	}
 
-	result := judgeConfigWithContext(string(data), selected, user, askOverSSH, config.LocalFileValidationContext())
+	result := judgeConfigWithLocal(string(data), selected, user, askOverSSH, config.LocalFileValidationContext(), local)
 	return outputValidateText(result, verbose, quiet)
 }
 

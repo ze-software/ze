@@ -42,6 +42,7 @@ const (
 	selfUpdateRunningOld           = "26.01.41"
 	selfUpdateRunningMid           = "26.18.51"
 	selfUpdateResultFailedSig      = "failed-signature"
+	selfUpdateResultConfigIncompat = "failed-config-incompatible"
 	selfUpdateCmdShow              = "show system update"
 	selfUpdateCmdShowHistory       = "show system update history"
 	selfUpdateCmdShowDoctor        = "show doctor"
@@ -52,6 +53,7 @@ const (
 	selfUpdateSignBinaryHint       = "ze appliance sign binary"
 	selfUpdateTrustedKeyHint       = "trusted-key"
 	selfUpdateDoctorSigInvalid     = "doctor-update-signature-invalid"
+	selfUpdateDoctorConfigIncompat = "doctor-update-config-incompatible"
 	selfUpdateURLHTTPPrefix        = "http://"
 	selfUpdateLoopbackColon        = "127.0.0.1:"
 	selfUpdateJSONKeyStatement     = "statement"
@@ -286,7 +288,7 @@ func startZEDaemonWithBinary(
 // runSelfUpdateScenario dispatches the plugin/self-update-scenario modes.
 func runSelfUpdateScenario(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("self-update-scenario requires one mode: signed-download, install-version-directory, unsigned-refused, wrong-key-refused, or downgrade-refused")
+		return fmt.Errorf("self-update-scenario requires one mode: signed-download, install-version-directory, unsigned-refused, wrong-key-refused, downgrade-refused, or config-incompatible")
 	}
 	modes := map[string]func(context.Context, string) error{
 		"signed-download":           selfUpdateSignedDownload,
@@ -294,6 +296,7 @@ func runSelfUpdateScenario(ctx context.Context, args []string) error {
 		"unsigned-refused":          selfUpdateUnsignedRefused,
 		"wrong-key-refused":         selfUpdateWrongKeyRefused,
 		"downgrade-refused":         selfUpdateDowngradeRefused,
+		"config-incompatible":       selfUpdateConfigIncompatible,
 	}
 	fn, ok := modes[args[0]]
 	if !ok {
@@ -1195,6 +1198,186 @@ func selfUpdateDowngradeRefused(ctx context.Context, dir string) error {
 	var tb textbuf.Buffer
 	return tb.Str("OK: self-update downgrade-refused rejected ").Str(selfUpdateRunningOld).
 		Str(" on running ").Str(selfUpdateRunningMid).Str(" (binary_requests=0)\n").StdErr()
+}
+
+// selfUpdateConfigIncompatible proves AC-2 and AC-5 end-to-end: a signed
+// release archive whose `ze config validate --local` exits non-zero is refused
+// before publishing or restarting, removes staging directories, records
+// failed-config-incompatible in history, and raises
+// doctor-update-config-incompatible in `show doctor`.
+func selfUpdateConfigIncompatible(ctx context.Context, dir string) error {
+	zeBin, err := uiZEBinary()
+	if err != nil {
+		return err
+	}
+
+	prefix := filepath.Join(dir, "prefix")
+	launcherPath := installlayout.LauncherPath(prefix)
+	runningBin := filepath.Join(installlayout.VersionDir(prefix, selfUpdateRunningOld), installlayout.BinaryName)
+
+	if err := writeFixtureFileAtomic(launcherPath, installlayout.LauncherScript, 0o755); err != nil {
+		return err
+	}
+	if _, _, err := copyExecutableAndHash(zeBin, runningBin); err != nil {
+		return err
+	}
+
+	refusingZe := []byte("#!/bin/sh\n" +
+		"if [ \"${1:-}\" = \"version\" ]; then\n" +
+		"  printf 'ze " + selfUpdateSignedVersion + " (built fixture)\\n'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"case \" $* \" in\n" +
+		"  *\" config validate --local \"*)\n" +
+		"    printf 'line 31: unknown field in md5: ip\\n' >&2\n" +
+		"    exit 1\n" +
+		"    ;;\n" +
+		"esac\n" +
+		"printf 'missing --local flag: %s\\n' \"$*\" >&2\n" +
+		"exit 2\n")
+
+	archivePath := filepath.Join(dir, "ze_"+selfUpdateSignedVersion+"_"+runtime.GOOS+"_"+runtime.GOARCH+".tar.gz")
+	archiveDigest, archiveSize, err := buildFixtureReleaseArchive(
+		archivePath,
+		selfUpdateSignedVersion,
+		installlayout.LauncherScript,
+		refusingZe,
+	)
+	if err != nil {
+		return err
+	}
+	archiveBytes, err := os.ReadFile(archivePath) //nolint:gosec // fixture-owned release archive
+	if err != nil {
+		return err
+	}
+
+	pub, priv, err := updatesig.GenerateKey()
+	if err != nil {
+		return fmt.Errorf("generate signing key: %w", err)
+	}
+	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
+		Format:  updatesig.FormatBinary,
+		Version: selfUpdateSignedVersion,
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
+		Flavor:  updatesig.FlavorDistro,
+		SHA256:  archiveDigest,
+		Size:    archiveSize,
+		Issued:  time.Now().UTC(),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal statement: %w", err)
+	}
+	sigBytes, err := updatesig.Sign(stmtBytes, updatesig.NamespaceBinary, priv)
+	if err != nil {
+		return fmt.Errorf("sign statement: %w", err)
+	}
+	manifestBytes, err := json.Marshal(updatesig.BinaryManifest{
+		Statement: base64.StdEncoding.EncodeToString(stmtBytes),
+		Signature: string(sigBytes),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	archPath := "/" + runtime.GOOS + "/" + runtime.GOARCH
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", selfUpdateLoopbackColon+"0")
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == selfUpdatePathVersionJSON {
+				w.Header().Set(headerContentType, mediaTypeJSON)
+				_, _ = w.Write(manifestBytes)
+				return
+			}
+			if r.URL.Path == archPath {
+				w.Header().Set(headerContentType, "application/gzip")
+				_, _ = w.Write(archiveBytes)
+				return
+			}
+			http.NotFound(w, r)
+		}),
+	}
+	go serveDelegationFiles(server, listener)
+	defer server.Close() //nolint:errcheck // fixture server
+
+	manifestURL := selfUpdateURLHTTPPrefix + listener.Addr().String() + selfUpdatePathVersionJSON
+	clientConf := selfUpdateDaemonConfig(manifestURL, pub.AuthorizedKey(), true)
+	clientDaemon, clientSSHPort, err := startZEDaemonWithBinary(
+		ctx, runningBin, filepath.Join(dir, "daemon"), "daemon.conf", "daemon.log",
+		clientConf, map[string]string{
+			selfUpdateEnvRunningVersion: selfUpdateRunningOld,
+			envZeVersion:                selfUpdateRunningOld,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("start client daemon: %w", err)
+	}
+	defer clientDaemon.stop()
+
+	var history selfUpdateHistoryJSON
+	var histErr error
+	if !Poll(ctx, 120, 100*time.Millisecond, func() bool {
+		histErr = selfUpdateQueryJSON(clientSSHPort, selfUpdateCmdShowHistory, &history)
+		if histErr != nil {
+			return false
+		}
+		for _, ev := range history.History {
+			if ev.To == selfUpdateSignedVersion && ev.Result == selfUpdateResultConfigIncompat {
+				return true
+			}
+		}
+		return false
+	}) {
+		return fmt.Errorf("update history never recorded %s for %s: %+v err=%w\n%s",
+			selfUpdateResultConfigIncompat, selfUpdateSignedVersion, history.History, histErr, clientDaemon.contents())
+	}
+
+	var doc selfUpdateDoctorJSON
+	var docErr error
+	var docMsg string
+	if !Poll(ctx, 40, 100*time.Millisecond, func() bool {
+		docErr = selfUpdateQueryJSON(clientSSHPort, selfUpdateCmdShowDoctor, &doc)
+		if docErr != nil {
+			return false
+		}
+		for _, d := range doc.Diagnostics {
+			if d.Code == selfUpdateDoctorConfigIncompat {
+				docMsg = d.Message
+				return true
+			}
+		}
+		return false
+	}) {
+		return fmt.Errorf("show doctor never reported %s: %+v err=%w",
+			selfUpdateDoctorConfigIncompat, doc.Diagnostics, docErr)
+	}
+	if strings.Contains(docMsg, "missing --local") {
+		return fmt.Errorf("staged validator was invoked without --local: %q", docMsg)
+	}
+
+	newDir := installlayout.VersionDir(prefix, selfUpdateSignedVersion)
+	if _, statErr := os.Lstat(newDir); statErr == nil {
+		return fmt.Errorf("incompatible version directory %s was unexpectedly published", newDir)
+	}
+
+	entries, err := os.ReadDir(installlayout.ZeHome(prefix))
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".staging-") {
+			return fmt.Errorf("staging directory %s was not removed after refusal", entry.Name())
+		}
+	}
+
+	var tb textbuf.Buffer
+	return tb.Str("OK: self-update config-incompatible blocked ").Str(selfUpdateSignedVersion).
+		Str(" (history=").Str(selfUpdateResultConfigIncompat).
+		Str(", doctor=").Str(selfUpdateDoctorConfigIncompat).Str(")\n").StdErr()
 }
 
 // runUIUpdateServeDaemonSigned prepares a private signed copy of ze, runs

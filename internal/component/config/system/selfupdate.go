@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,13 +60,23 @@ const (
 	statusWaitingMaintenance = "waiting for maintenance window"
 	statusChecksumMismatch   = "error: checksum mismatch"
 
-	updateResultSuccess           = "success"
-	updateResultFail              = "failed-signature"
-	updateResultFailedDownload    = "failed-download"
-	updateResultFailedChecksum    = "failed-checksum"
-	updateResultFailedStage       = "failed-stage"
-	updateResultBlockedMinVersion = "blocked-minimum-version"
+	updateResultSuccess            = "success"
+	updateResultFail               = "failed-signature"
+	updateResultFailedDownload     = "failed-download"
+	updateResultFailedChecksum     = "failed-checksum"
+	updateResultFailedStage        = "failed-stage"
+	updateResultConfigIncompatible = "failed-config-incompatible"
+	updateResultBlockedMinVersion  = "blocked-minimum-version"
 )
+
+// updateConfigAuthority holds the daemon's active configuration authority for
+// pre-upgrade validation of a staged release binary.
+type updateConfigAuthority struct {
+	configFilePath  string
+	readConfigBytes func() ([]byte, error)
+	configDir       string
+	cliPlugins      []string
+}
 
 // selfUpdater extends UpdateChecker with signed download/verify/stage/restart logic.
 type selfUpdater struct {
@@ -101,30 +112,38 @@ type selfUpdater struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	store             identity.Storage
-	restartFunc       func(launcherPath string, environ []string) error
-	verifyBinaryFunc  func(ctx context.Context, binPath, expectedRelease string) error
-	nowFunc           func() time.Time
-	identityFunc      func() string
-	restartDrainDelay time.Duration
+	store              identity.Storage
+	configAuthority    updateConfigAuthority
+	restartFunc        func(launcherPath string, environ []string) error
+	verifyBinaryFunc   func(ctx context.Context, binPath, expectedRelease string) error
+	validateConfigFunc func(ctx context.Context, stagedBin, expectedRelease string) error
+	nowFunc            func() time.Time
+	identityFunc       func() string
+	restartDrainDelay  time.Duration
 }
 
 // newSelfUpdater creates a self-updater. Call Start to begin.
-// The store parameter is used for persisting machine identity in zefs;
-// nil is safe (falls back to filesystem sources).
-func newSelfUpdater(url string, intervalSecs uint32, cfg SelfUpdateConfig, store identity.Storage) *selfUpdater {
+// The opts parameter supplies optional identity storage and active
+// configuration authority for pre-upgrade validation.
+func newSelfUpdater(url string, intervalSecs uint32, cfg SelfUpdateConfig, opts BackendOptions) *selfUpdater {
 	return &selfUpdater{
-		url:               url,
-		interval:          time.Duration(intervalSecs) * time.Second,
-		client:            newUpdateClient(),
-		cfg:               cfg,
-		done:              make(chan struct{}),
-		spreadDelay:       make(map[string]time.Duration),
-		spreadFirstSeen:   make(map[string]time.Time),
-		restartFunc:       defaultRestart,
-		verifyBinaryFunc:  defaultVerifyStagedBinary,
-		nowFunc:           time.Now,
-		store:             store,
+		url:              url,
+		interval:         time.Duration(intervalSecs) * time.Second,
+		client:           newUpdateClient(),
+		cfg:              cfg,
+		done:             make(chan struct{}),
+		spreadDelay:      make(map[string]time.Duration),
+		spreadFirstSeen:  make(map[string]time.Time),
+		restartFunc:      defaultRestart,
+		verifyBinaryFunc: defaultVerifyStagedBinary,
+		nowFunc:          time.Now,
+		store:            opts.IdentityStore,
+		configAuthority: updateConfigAuthority{
+			configFilePath:  opts.ConfigFilePath,
+			readConfigBytes: opts.ReadConfigBytes,
+			configDir:       opts.ConfigDir,
+			cliPlugins:      slices.Clone(opts.CLIPlugins),
+		},
 		restartDrainDelay: drainDelay,
 	}
 }
@@ -492,9 +511,14 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 	installedDir, err := su.stageVersionDirectory(ctx, tempPath, stmt.Version)
 	if err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of rejected held archive
-		if isUnwritableError(err) {
+		result := updateResultFailedStage
+		switch {
+		case errors.Is(err, errConfigIncompatible):
+			result = updateResultConfigIncompatible
+			slogutil.Logger("self-update").Warn("stage blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
+		case isUnwritableError(err):
 			slogutil.Logger("self-update").Warn("stage failed", "code", codeZeHomeNotWritable, "error", err)
-		} else {
+		default:
 			slogutil.Logger("self-update").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
 		}
 		su.mu.Lock()
@@ -503,7 +527,7 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 		su.heldVersion = ""
 		su.verifiedTempPath = ""
 		su.mu.Unlock()
-		su.recordEvent(running, stmt.Version, updateResultFailedStage)
+		su.recordEvent(running, stmt.Version, result)
 		return
 	}
 
@@ -688,11 +712,16 @@ func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
 	installedDir, err := su.stageVersionDirectory(ctx, tempPath, stmt.Version)
 	if err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on stage failure
+		result := updateResultFailedStage
+		if errors.Is(err, errConfigIncompatible) {
+			result = updateResultConfigIncompatible
+			slogutil.Logger("self-update").Warn("manual apply blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
+		}
 		su.mu.Lock()
 		su.heldVersion = ""
 		su.verifiedTempPath = ""
 		su.mu.Unlock()
-		su.recordEvent(running, stmt.Version, updateResultFailedStage)
+		su.recordEvent(running, stmt.Version, result)
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
 			return "", opErr
 		}

@@ -7,6 +7,7 @@ package system
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -18,9 +19,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/version"
 )
@@ -29,17 +33,26 @@ const (
 	archiveTempPrefix = ".update-archive-"
 	stagingDirPrefix  = ".staging-"
 
-	maxArchiveEntries       = 4096
-	maxArchiveUnpackedBytes = downloadMaxBytes * 2
-	verifyBinaryTimeout     = 10 * time.Second
+	maxArchiveEntries               = 4096
+	maxArchiveUnpackedBytes         = downloadMaxBytes * 2
+	verifyBinaryTimeout             = 10 * time.Second
+	validateConfigTimeout           = 15 * time.Second
+	configIncompatibleMaxSummaryLen = 512
 
 	envPrefixZeVersion = "ZE_VERSION="
 
 	tarSetuidBit = 0o4000
 	tarSetgidBit = 0o2000
 
-	archiveFixRebuilt = "verify the release archive on the update server and re-sign it with ze appliance sign binary <archive> version <v>"
+	archiveFixRebuilt           = "verify the release archive on the update server and re-sign it with ze appliance sign binary <archive> version <v>"
+	configIncompatibleWhy       = "running version unchanged; staging directory removed and no restart performed"
+	fixUpdateConfigIncompatible = "correct the reported line (or run ze config migrate), then retry update system firmware apply"
+	configValidateTimeoutMsg    = "validation timed out after 15s"
 )
+
+// errConfigIncompatible marks a staging refusal caused by the staged release
+// rejecting the daemon's active configuration.
+var errConfigIncompatible = errors.New("staged release refused active configuration")
 
 type archiveMemberKind uint8
 
@@ -141,6 +154,14 @@ func (su *selfUpdater) stageVersionDirectory(ctx context.Context, archivePath, e
 		verifyFn = defaultVerifyStagedBinary
 	}
 	if err := verifyFn(ctx, stagedBin, expectedRelease); err != nil {
+		return "", err
+	}
+
+	validateFn := su.validateConfigFunc
+	if validateFn == nil {
+		validateFn = su.defaultValidateStagedConfig
+	}
+	if err := validateFn(ctx, stagedBin, expectedRelease); err != nil {
 		return "", err
 	}
 
@@ -524,6 +545,266 @@ func validateStagedBinaryFile(stagedBin, expectedRelease string) error {
 		)
 	}
 	return nil
+}
+
+// defaultValidateStagedConfig runs `<binPath> [--plugin ...] config validate
+// --local <file|->` against the daemon's active configuration authority before
+// publishing the staged release directory.
+func (su *selfUpdater) defaultValidateStagedConfig(ctx context.Context, binPath, expectedRelease string) error {
+	if su.configAuthority.configFilePath == "" {
+		if su.configAuthority.readConfigBytes == nil {
+			return nil
+		}
+	}
+
+	args := make([]string, 0, len(su.configAuthority.cliPlugins)*2+4)
+	for _, pluginName := range su.configAuthority.cliPlugins {
+		if pluginName == "" {
+			continue
+		}
+		args = append(args, "--plugin", pluginName)
+	}
+	args = append(args, "config", "validate", "--local")
+
+	var configLabel string
+	var stdinData []byte
+	if su.configAuthority.configFilePath != "" {
+		configLabel = su.configAuthority.configFilePath
+		args = append(args, su.configAuthority.configFilePath)
+	} else {
+		data, err := su.configAuthority.readConfigBytes()
+		if err != nil {
+			summary := summarizeConfigRefusal(err.Error(), err, nil)
+			return configIncompatibleError(expectedRelease, "stored configuration", summary)
+		}
+		stdinData = data
+		configLabel = "stored configuration"
+		args = append(args, "-")
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, validateConfigTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, binPath, args...) //nolint:gosec // G204: binPath is the verified staged binary inside stagingDir
+	cmd.Env = envWithoutVersion(os.Environ())
+	if su.configAuthority.configDir != "" {
+		cmd.Dir = su.configAuthority.configDir
+	}
+	if stdinData != nil {
+		cmd.Stdin = bytes.NewReader(stdinData)
+	}
+
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		report.ClearWarning(selfUpdateSource, codeUpdateConfigIncompatible, selfUpdateSubject)
+		return nil
+	}
+
+	summary := summarizeConfigRefusal(string(out), err, runCtx.Err())
+	return configIncompatibleError(expectedRelease, configLabel, summary)
+}
+
+func configIncompatibleError(expectedRelease, configLabel, summary string) *opererr.Error {
+	var problem textbuf.Buffer
+	problem.Str("update to ").Str(expectedRelease).
+		Str(" blocked: the new release refused ").Str(configLabel).
+		Str(": ").Str(summary)
+	msg := problem.String()
+
+	report.RaiseWarningFix(
+		selfUpdateSource,
+		codeUpdateConfigIncompatible,
+		selfUpdateSubject,
+		report.FitMessage(msg),
+		fixUpdateConfigIncompatible,
+	)
+
+	return opererr.Wrap(
+		errConfigIncompatible,
+		msg,
+		configIncompatibleWhy,
+		fixUpdateConfigIncompatible,
+	)
+}
+
+// summarizeConfigRefusal builds a single-line, secret-redacted, bounded
+// summary of staged `ze config validate --local` failure output.
+// Redaction always runs before truncation so a secret cannot half-leak across
+// the truncation boundary.
+func summarizeConfigRefusal(rawOutput string, runErr, ctxErr error) string {
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		return configValidateTimeoutMsg
+	}
+
+	redacted := redact.PrivateKeyPEM(rawOutput)
+	lines := strings.Split(redacted, "\n")
+	parts := make([]string, 0, len(lines))
+	for _, line := range lines {
+		cleaned := stripControlChars(strings.TrimSpace(line))
+		if cleaned == "" {
+			continue
+		}
+		parts = append(parts, redactConfigRefusalLine(cleaned))
+	}
+
+	summary := strings.Join(parts, "; ")
+	if summary == "" {
+		if runErr != nil {
+			summary = redactConfigRefusalLine(stripControlChars(strings.TrimSpace(runErr.Error())))
+		}
+	}
+	if summary == "" {
+		summary = "configuration validation failed"
+	}
+	return truncateUTF8(summary, configIncompatibleMaxSummaryLen)
+}
+
+func isControlChar(r rune) bool {
+	if r < 0x20 {
+		return true
+	}
+	return r == 0x7f
+}
+
+func stripControlChars(s string) string {
+	var b strings.Builder
+	changed := false
+	for i, r := range s {
+		if isControlChar(r) {
+			if !changed {
+				b.Grow(len(s))
+				b.WriteString(s[:i])
+				changed = true
+			}
+			continue
+		}
+		if changed {
+			b.WriteRune(r)
+		}
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
+
+func redactConfigRefusalLine(line string) string {
+	noQuotes := replaceQuotedSegments(line)
+	fields := strings.Fields(noQuotes)
+	prevKey := false
+	for i, tok := range fields {
+		if prevKey {
+			fields[i] = preserveTrailingPunct(tok, redact.Placeholder)
+			prevKey = false
+			continue
+		}
+		if redact.IsPasswordHash(trimTrailingPunct(tok)) {
+			fields[i] = preserveTrailingPunct(tok, redact.Placeholder)
+			continue
+		}
+		if eqIdx := strings.IndexByte(tok, '='); eqIdx > 0 {
+			key := strings.TrimLeft(tok[:eqIdx], "([")
+			val := tok[eqIdx+1:]
+			if redact.IsCredentialKeyword(key) {
+				fields[i] = preserveTrailingPunct(tok, tok[:eqIdx+1]+redact.Placeholder)
+				continue
+			}
+			if strings.Contains(val, "://") {
+				fields[i] = tok[:eqIdx+1] + redactURLToken(val)
+				continue
+			}
+		}
+		if strings.Contains(tok, "://") {
+			fields[i] = redactURLToken(tok)
+			continue
+		}
+		candidate := strings.TrimRight(strings.TrimLeft(tok, "([{"), ":;,)]}")
+		prevKey = redact.IsCredentialKeyword(candidate)
+	}
+	return strings.Join(fields, " ")
+}
+
+func isASCIIAlnum(b byte) bool {
+	if b >= 'a' && b <= 'z' {
+		return true
+	}
+	if b >= 'A' && b <= 'Z' {
+		return true
+	}
+	return b >= '0' && b <= '9'
+}
+
+func replaceQuotedSegments(s string) string {
+	var b strings.Builder
+	changed := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isQuote := c == '"'
+		if c == '\'' {
+			// Skip apostrophes inside contractions or possessives (e.g. "can't").
+			if i == 0 || !isASCIIAlnum(s[i-1]) {
+				isQuote = true
+			}
+		}
+		if !isQuote {
+			if changed {
+				b.WriteByte(c)
+			}
+			continue
+		}
+		if !changed {
+			b.Grow(len(s))
+			b.WriteString(s[:i])
+			changed = true
+		}
+		b.WriteString(redact.Placeholder)
+		quote := c
+		i++
+		for i < len(s) {
+			if s[i] == '\\' && i+1 < len(s) {
+				i += 2
+				continue
+			}
+			if s[i] == quote {
+				break
+			}
+			i++
+		}
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
+
+func redactURLToken(tok string) string {
+	trimmed := trimTrailingPunct(tok)
+	suffix := tok[len(trimmed):]
+	return redact.URL(trimmed) + suffix
+}
+
+func trimTrailingPunct(tok string) string {
+	return strings.TrimRight(tok, ",;)")
+}
+
+func preserveTrailingPunct(orig, replacement string) string {
+	trimmed := trimTrailingPunct(orig)
+	return replacement + orig[len(trimmed):]
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	const ellipsis = "..."
+	if maxBytes <= len(ellipsis) {
+		return ellipsis[:maxBytes]
+	}
+	cut := maxBytes - len(ellipsis)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + ellipsis
 }
 
 // defaultVerifyStagedBinary runs `<stagingDir>/ze version` and checks that the

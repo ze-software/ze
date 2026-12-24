@@ -6621,6 +6621,20 @@ of its own, and it starts nothing:
 ze config validate /etc/ze/ze.conf
 ```
 
+When validating with a newly installed or staged release while an older daemon
+is still running, add `--local` so the invoked binary never forwards the check
+to the running daemon over SSH:
+
+```
+ZE_VERSION=<release> ze config validate --local /etc/ze/ze.conf
+```
+
+`--local` forces validation inside the invoked binary using its own compiled
+schema and local external-plugin declare mode. Self-update passes `--local`
+automatically before publishing a staged release. Omitting `--local` keeps the
+default behavior of asking the running daemon first for configurations that
+declare external plugins.
+
 `ze doctor` loads the config the same way the daemon does, so a config a
 validator refuses now stops doctor at `doctor-config-parse` with that same
 message, and doctor's other checks do not run. That tells you the daemon will
@@ -6628,6 +6642,8 @@ not start. It does not tell you what else is wrong with the machine, so run
 `ze config validate` first and `ze doctor` after the config is clean.
 
 <!-- source: internal/component/config/validate_sections.go -- ValidateCustomSections, the one walk -->
+<!-- source: internal/component/config/cli/register_inspection_flags.go -- --local flag on config validate -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
 <!-- source: internal/component/config/loader.go -- LoadConfig refusal -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReload keeps the running config on a load error -->
 <!-- source: internal/component/doctor/doctor.go -- runChecks reports a load failure as doctor-config-parse and returns -->

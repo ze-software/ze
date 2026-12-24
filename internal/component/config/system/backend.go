@@ -34,6 +34,18 @@ type BackendOptions struct {
 	GokrazySocketPath string
 	IdentityStore     identity.Storage
 
+	// ConfigFilePath is the explicit configuration file authority when the
+	// daemon started from a file path; empty for stored or stdin starts.
+	ConfigFilePath string
+	// ReadConfigBytes reads the authoritative stored configuration bytes
+	// read-only; nil for explicit file or stdin starts.
+	ReadConfigBytes func() ([]byte, error)
+	// ConfigDir is the directory passed as cmd.Dir when invoking the staged
+	// binary to validate the active configuration.
+	ConfigDir string
+	// CLIPlugins holds the recorded --plugin names from the daemon command line.
+	CLIPlugins []string
+
 	installMethod     string
 	installMethodPath string
 	installMethodErr  error

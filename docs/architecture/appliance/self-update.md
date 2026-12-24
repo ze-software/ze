@@ -9,8 +9,10 @@ through the prefix launcher (`<prefix>/bin/ze`). It targets direct `/usr/local`
 Linux deployments; package-managed installs refuse self-update, and a gokrazy
 appliance has its own update mechanism.
 
-<!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, downloadArchive, attemptStage, restart, Rollback -->
-<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, extractReleaseArchive, defaultVerifyStagedBinary -->
+<!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, downloadArchive, attemptStage, restart, Rollback, updateResultConfigIncompatible -->
+<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, extractReleaseArchive, defaultVerifyStagedBinary, defaultValidateStagedConfig, errConfigIncompatible -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdateConfigIncompatible -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
 <!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse, resolveTrustedKeys -->
 <!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the signed manifest and release archive; it answers each path itself and sends no redirect to another origin -->
 <!-- source: internal/plugins/update-cmd/cmd/firmware.go -- update system firmware CLI handlers -->
@@ -43,8 +45,29 @@ appliance has its own update mechanism.
   node or FIFO, any setuid (`04000`) or setgid (`02000`) mode bit, or a missing
   or version-mismatched `ze` binary (verified by running `<staging>/ze version`)
   is refused before any directory takes a version name, removing the staging
-  directory and recording `failed-stage` in history. Valid archives are
-  published atomically via `os.Rename` from the staging directory to
+  directory and recording `failed-stage` in history. Immediately after the
+  version check and before `os.Rename`, `defaultValidateStagedConfig` validates
+  the daemon's active configuration using the staged binary so breaking syntax
+  or validator refusals cannot take down the router on restart. It runs
+  `<staging>/ze [--plugin <name>...] config validate --local <file|->` with
+  `ZE_VERSION` removed, `cmd.Dir` set to the daemon's `ConfigDir`, and a
+  15-second timeout (`validateConfigTimeout`). `--local` forces the staged
+  binary to evaluate with its own schema and local external-plugin declare mode
+  instead of forwarding over SSH to the running old daemon. Explicit-file
+  daemons pass the file path; stored-config daemons read active configuration
+  bytes read-only through the hub-supplied `ReadConfigBytes` callback and pipe
+  them via stdin (`-`), taking no store write lock. Stdin-launched daemons with
+  no persistent configuration source skip this check. If validation fails or
+  times out, `summarizeConfigRefusal` strips control characters and redacts
+  secrets (private-key PEMs, quoted values, password hashes, credential-key
+  values, and URL userinfo) before bounding the summary length;
+  `stageVersionDirectory` removes the staging directory without renaming,
+  records `failed-config-incompatible` in history (in both `attemptStage` and
+  `manualApply`), raises `doctor-update-config-incompatible` on the report bus
+  with its fix, and returns an `*opererr.Error` wrapping
+  `errConfigIncompatible`. When validation passes, it clears any prior
+  `doctor-update-config-incompatible` warning and publishes the archive
+  atomically via `os.Rename` from the staging directory to
   `<prefix>/lib/ze/<release>`, leaving every file of the running version
   untouched. An unwritable Ze home stops after manifest verification, records
   the failure in history, and returns an operator error naming the Ze home, its

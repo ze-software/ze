@@ -187,6 +187,31 @@ func TestInstallReleaseRefusesADistributionPrefix(t *testing.T) {
 	})
 }
 
+// VALIDATES: AC-7 -- `ze install release` prints the pre-restart validation
+// command naming the installed release after placing the version directory.
+// PREVENTS: manual installs silently omitting the config validation step before
+// restarting into a new release.
+func TestLauncherPrintsPreRestartValidate(t *testing.T) {
+	prefix := filepath.Join(realTempDir(t), "opt", "ze")
+	launcherPath, zeHome := placeLauncher(t, prefix)
+	writeStubVersion(t, zeHome, "26.48.61", "#!/bin/sh\nexit 0\n")
+
+	tarball := filepath.Join(realTempDir(t), "ze.tar.gz")
+	writeReleaseTarball(t, tarball, "26.49.41", "NEW=26.49.41")
+
+	res := runLauncher(t, launcherPath, nil, []string{"install", "release", tarball})
+	if res.exitCode != 0 {
+		t.Fatalf("install release exit = %d: %s", res.exitCode, res.stderr)
+	}
+	wantLine := "ZE_VERSION=26.49.41 ze config validate --local <config-file>"
+	if !strings.Contains(res.stdout, "To validate your configuration before restarting:") {
+		t.Errorf("stdout missing pre-restart validation header:\n%s", res.stdout)
+	}
+	if !strings.Contains(res.stdout, wantLine) {
+		t.Errorf("stdout missing %q:\n%s", wantLine, res.stdout)
+	}
+}
+
 // VALIDATES: a release is chosen only once it is complete. An archive that is
 // cut short, holds no version, or whose extraction is killed leaves the
 // installed version chosen, and the next run removes what the killed one left.

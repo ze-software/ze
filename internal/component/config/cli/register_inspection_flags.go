@@ -46,6 +46,7 @@ func init() {
 		{Name: "-v", Description: "verbose output", ValueHint: registry.FlagValueNone},
 		{Name: "-q", Description: "quiet mode (exit code only)", ValueHint: registry.FlagValueNone},
 		{Name: "--pending", Description: "validate pending draft config", ValueHint: registry.FlagValueNone},
+		{Name: "--local", Description: "validate locally without asking the running ze", ValueHint: registry.FlagValueNone},
 		{Name: "--limit", Description: "limit validation to section (environment)", ValueHint: registry.FlagValueText},
 		inspectionAccountFlag,
 	})

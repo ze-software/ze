@@ -1563,6 +1563,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	applyKernelHostname(loadResult.Tree)
 	applyConntrack(&sc, apiServer)
 	setIdentityStore(store)
+	setUpdateConfigAuthority(store, configPath, loadResult.ConfigDir, plugins)
 	startUpdateChecker(&sc)
 	defer stopBackend()
 	startArchiveGeneration(loadResult.Tree, configPath, store, apiServer, data, loadResult.ExcludedBlocks)

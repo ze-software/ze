@@ -38,10 +38,17 @@ create a second boot partition. A device whose persistent partition was grown
 persistent partition larger than the pushed image; both survive every OTA push
 unchanged because push writes only the inactive root slot, the shared boot
 filesystem, and the first 440 MBR bytes. Keep a known-good installer image and a
-backup of the appliance's configuration and secrets.
+backup of the appliance's configuration and secrets. Because gokrazy appliances
+are immutable and do not run `ze-self-update`, pre-upgrade configuration
+validation runs on the bastion before `ze appliance push` (alongside
+`--testboot`): run `ZE_VERSION=<release> ze config validate --local
+<config-file>` with the target release's `ze` binary so breaking syntax or
+validator refusals are caught before rebooting the inactive root slot.
 <!-- source: internal/appliance/push_image.go -- readPushImage, readPushPartitions, readPushBoot, readPushRoot -->
 <!-- source: internal/appliance/cmd_push.go -- doPushUpdater, refusePushRedirect -->
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
+<!-- source: internal/component/config/system/backend_gokrazy.go -- gokrazyBackend -->
 
 ## Trap
 

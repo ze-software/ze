@@ -176,7 +176,7 @@ func newRawTestServer(t *testing.T, rawManifest, binaryContent []byte) (*httptes
 
 func newTestUpdater(t *testing.T, serverURL, target string, cfg SelfUpdateConfig) *selfUpdater {
 	t.Helper()
-	su := newSelfUpdater(serverURL+"/version.json", 86400, cfg, nil)
+	su := newSelfUpdater(serverURL+"/version.json", 86400, cfg, BackendOptions{})
 	su.running = "26.01.41"
 	su.flavor = updatesig.FlavorDistro
 	su.targetPath = target
@@ -317,13 +317,13 @@ func TestSelfUpdateServerPaused(t *testing.T) {
 }
 
 func TestSelfUpdateSpreadDeterministic(t *testing.T) {
-	su1 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, nil)
+	su1 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, BackendOptions{})
 	su1.identityFunc = func() string { return "device-A" }
 
-	su2 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, nil)
+	su2 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, BackendOptions{})
 	su2.identityFunc = func() string { return "device-A" }
 
-	su3 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, nil)
+	su3 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{Spread: 3600}, BackendOptions{})
 	su3.identityFunc = func() string { return "device-B" }
 
 	d1 := su1.computeSpreadDelay("26.21.31")
@@ -394,7 +394,7 @@ func TestSelfUpdateMaintenanceWindowMidnight(t *testing.T) {
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{
 		MaintenanceStart: "22:00",
 		MaintenanceEnd:   "06:00",
-	}, nil)
+	}, BackendOptions{})
 
 	// 23:00 should be in window
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 23, 0, 0, 0, time.UTC) }
@@ -457,7 +457,7 @@ func TestSelfUpdateMinimumVersion(t *testing.T) {
 func TestSelfUpdateDiskSpaceCheck(t *testing.T) {
 	prefix, target := newTestPrefix(t)
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = target
 	su.setPrefix(prefix)
 
@@ -475,7 +475,7 @@ func TestSelfUpdateAtomicRename(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = target
 	su.setPrefix(prefix)
 
@@ -521,7 +521,7 @@ func TestSelfUpdateRollback(t *testing.T) {
 	prefix, target := newTestPrefix(t)
 
 	restarted := false
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.running = "26.21.31"
 	su.targetPath = target
 	su.setPrefix(prefix)
@@ -552,7 +552,7 @@ func TestSelfUpdateRollback(t *testing.T) {
 func TestSelfUpdateRollbackNoPrev(t *testing.T) {
 	prefix, target := newTestPrefix(t)
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.running = "26.01.41"
 	su.targetPath = target
 	su.setPrefix(prefix)
@@ -573,7 +573,7 @@ func TestSelfUpdateRollbackNoPrev(t *testing.T) {
 
 func TestSelfUpdateHistory(t *testing.T) {
 	dir := t.TempDir()
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = filepath.Join(dir, "ze-test")
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
@@ -676,7 +676,7 @@ func TestSelfUpdateManualBypassesPause(t *testing.T) {
 }
 
 func TestSelfUpdateDownloadURLValidation(t *testing.T) {
-	su := newSelfUpdater("https://update.example.com/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("https://update.example.com/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 
 	// HTTPS download URL should be accepted
 	_, err := su.resolveDownloadURL("https://cdn.example.com/ze")
@@ -1350,7 +1350,7 @@ func TestSelfUpdateStaleCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = target
 	su.setPrefix(prefix)
 	su.cleanStaleTempFiles()
@@ -1388,7 +1388,7 @@ func TestSelfUpdateHistoryPersist(t *testing.T) {
 	newHistoryStore(t)
 	target := filepath.Join(t.TempDir(), "ze-test")
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = target
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
@@ -1396,7 +1396,7 @@ func TestSelfUpdateHistoryPersist(t *testing.T) {
 	su.recordEvent("26.21.31", "26.21.41", "failed-checksum")
 
 	// New updater loads from the persisted zefs store.
-	su2 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su2 := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su2.targetPath = target
 	su2.loadHistory()
 
@@ -1423,7 +1423,7 @@ func TestSelfUpdateHistoryPersistCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.targetPath = target
 	su.loadHistory()
 
@@ -1747,7 +1747,7 @@ func TestSelfUpdateSaveHistoryFailureWarnsAndRaisesEvent(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	su := newSelfUpdater(withUserinfo("https://"+wantHost+"/version.json"), 86400, SelfUpdateConfig{}, nil)
+	su := newSelfUpdater(withUserinfo("https://"+wantHost+"/version.json"), 86400, SelfUpdateConfig{}, BackendOptions{})
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 
 	logged := captureStderr(t, func() {

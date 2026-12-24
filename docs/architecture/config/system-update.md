@@ -31,9 +31,22 @@ directly in JSON output.
 `ze_distro`) wraps `UpdateChecker` and `selfUpdater`. `backend_ze_appliance.go`
 (tag `!ze_distro`) is a stub that answers "unsupported in minimal build". A
 minimal build then compiles without the self-update dependency chain and still
-registers the `ze-self-update` name.
+registers the `ze-self-update` name. `BackendOptions` carries optional
+config-authority fields (`ConfigFilePath`, `ReadConfigBytes`, `ConfigDir`, and
+`CLIPlugins`) populated by `cmd/ze/hub/main_system.go`
+(`setUpdateConfigAuthority`, `startBackend`) so `internal/component/config/system`
+can validate the active configuration with a staged binary before publishing it,
+without importing `cmd/ze/hub` or `config/storage`. When a staged release
+refuses the configuration, `attemptStage` and `manualApply` record
+`failed-config-incompatible` in update history and raise
+`doctor-update-config-incompatible` (registered in both `doctorDiagnosticCodes`
+and `doctorEventCodes` in `register_doctor_codes.go`), clearing the warning
+when a later validation passes.
+<!-- source: internal/component/config/system/backend.go -- BackendOptions -->
 <!-- source: internal/component/config/system/backend_ze_distro.go -- newZeBackend -->
 <!-- source: internal/component/config/system/backend_ze_appliance.go -- minimal-build stub -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdateConfigIncompatible -->
+<!-- source: cmd/ze/hub/main_system.go -- setUpdateConfigAuthority, startBackend -->
 
 **The gokrazy backend probes the management socket over HTTP rather than
 importing the gokrazy management library.** The socket path and the auth header
@@ -41,6 +54,12 @@ live in `internal/core/gokrazyutil/`, so the backend does not couple to the
 gokrazy web proxy.
 <!-- source: internal/component/config/system/backend_gokrazy.go -- gokrazyBackend -->
 <!-- source: internal/core/gokrazyutil/gokrazyutil.go -- socket path and auth header -->
+
+It refuses the firmware check, download, apply, restart and rollback commands
+as unsupported, because gokrazy manages the image. The help of
+`update system firmware` says so.
+<!-- source: internal/component/config/system/backend_gokrazy.go -- gokrazyBackend.Check, gokrazyBackend.Apply -->
+<!-- source: internal/plugins/update-cmd/yang/ze-update-firmware-cmd.yang -- the firmware container -->
 
 **Platform detection runs once, through `sync.OnceValues`.** The platform does
 not change at runtime.

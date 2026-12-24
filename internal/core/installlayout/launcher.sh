@@ -711,6 +711,8 @@ handle_install_release() {
 		printf '%s\n' "compare it with the signed checksums of its release before you start Ze." >&2
 	fi
 	place_release
+	printf '%s\n' "To validate your configuration before restarting:"
+	printf '%s\n' "  ZE_VERSION=$ze_new ze config validate --local <config-file>"
 	exit 0
 }
 

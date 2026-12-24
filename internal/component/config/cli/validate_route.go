@@ -83,6 +83,16 @@ func judgeConfigWithContext(input, path, user string, ask daemonAsk, vctx config
 	return runValidationUnansweredWithContext(input, path, &unanswered, vctx)
 }
 
+// judgeConfigWithLocal is judgeConfigWithContext with an opt-in local mode.
+// When local is true, it bypasses askDaemonValidation and validates in this
+// process directly using its own schema and local external-plugin declare mode.
+func judgeConfigWithLocal(input, path, user string, ask daemonAsk, vctx config.ValidationContext, local bool) *validationResult {
+	if local {
+		return runValidationWithContext(input, path, vctx)
+	}
+	return judgeConfigWithContext(input, path, user, ask, vctx)
+}
+
 // askDaemonValidation sends question to the running ze and answers its
 // verdict, named for path as the local verdict is.
 func askDaemonValidation(question suppliedQuestion, path, user string, ask daemonAsk) (*validationResult, error) {

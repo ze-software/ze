@@ -39,6 +39,10 @@ const (
 	codeDoctorConntrackNATHelperUnknown     = "doctor-conntrack-nat-helper-unknown"
 )
 
+// codeUpdateConfigIncompatible names a pre-upgrade configuration validation
+// refusal by a staged release binary before publishing or restarting.
+const codeUpdateConfigIncompatible = "doctor-update-config-incompatible"
+
 // codeUpdateHistoryPersistFailed names a failure to persist the self-update
 // history ring to the daemon's zefs store under meta/config/update-history.
 const codeUpdateHistoryPersistFailed = "doctor-update-history-persist-failed"
@@ -148,6 +152,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-update-check-unreachable"},
 	},
 	{
+		Code:        codeUpdateConfigIncompatible,
+		Title:       "Staged release refused the active configuration",
+		Description: "Before publishing and restarting into a newly downloaded release, self-update validates the active configuration with the staged binary using ze config validate --local. The staged release refused the configuration, so staging was aborted, the staging directory was removed, and the running release continues serving unchanged. Correct the reported line (or run ze config migrate), then retry update system firmware apply.",
+		Examples:    []string{exampleShowDoctor, "ze show system update history", "ze show diagnostic doctor-update-config-incompatible"},
+	},
+	{
 		Code:        codeUpdateHistoryPersistFailed,
 		Title:       "Update history failed to persist",
 		Description: "The self-updater could not write the update event history to the daemon store under meta/config/update-history, so recent update events stay in memory and will not survive a daemon restart. Check store health and disk space with ze show data check.",
@@ -212,6 +222,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 }
 
 var doctorEventCodes = []diagnostic.EventCode{
+	{Code: codeUpdateConfigIncompatible},
 	{Code: codeUpdateHistoryPersistFailed},
 	{Code: codeUpdateSignatureInvalid},
 	{Code: selfUpdateCode},

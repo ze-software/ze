@@ -726,7 +726,15 @@ Versions with other numbers stay under `/usr/local/lib/ze/`, and the launcher
 runs the newest. For a signed release, `sudo ze install release <tarball>` checks the
 signature and extracts the archive into the prefix of that launcher in one step.
 It checks and extracts a private copy of the archive, which it deletes afterwards,
-so the disk needs room for that copy and for the new version.
+so the disk needs room for that copy and for the new version. After placing the
+new release, the launcher prints the command to validate your configuration
+with that release before restarting: `ZE_VERSION=<release> ze config validate
+--local <config-file>`. Automatic and manual self-update run that same
+`--local` check before publishing a staged release; if refused, the staging
+directory is removed, the old release keeps running, and
+`doctor-update-config-incompatible` is raised in `ze show doctor`.
+<!-- source: internal/core/installlayout/launcher.sh -- handle_install_release -->
+<!-- source: internal/component/config/system/selfupdate_archive.go -- defaultValidateStagedConfig -->
 An interrupted run leaves the versions with other numbers as they were. When it
 was replacing a version of the same number, that version can stay hidden. The
 next `ze` command run by an account that can write to `/usr/local/lib/ze` puts it
@@ -983,6 +991,15 @@ journalctl -u ze.service -b -n 100 --no-pager
     correct and import that version or stop Ze for an offline rollback.
   For a stored configuration, run [`ze doctor`](health-checks.md) as the service
   account with the same configuration directory.
+- **Blocked self-update (`doctor-update-config-incompatible`).** The staged
+  release refused the active configuration before publishing or restarting, so
+  the running release stayed up. Inspect `ze show doctor` and
+  `show system update history` (`failed-config-incompatible`), fix the reported
+  line (or run `ze config migrate`), and retry `update system firmware apply`.
+  Before restarting after a manual `ze install release`, run
+  `ZE_VERSION=<release> ze config validate --local <config-file>` so the new
+  release validates with its own schema rather than asking the running daemon
+  over SSH.
 - **Address in use.** Run `ss -ltnp` on Linux. Compare the listening
   addresses and ports with the BGP or SSH endpoint in the error.
 - **Missing credentials.** Check the account and configuration directory

@@ -12,8 +12,10 @@ availability) to a full signed update cycle:
 1. **Check & verify manifest:** fetch the signed JSON manifest from a configured URL, verify the OpenSSH SSHSIG signature against trusted keys under namespace `ze-update@ze-software.net`, and verify OS, arch, build flavor, and strictly newer release order (`YY.WW.DR`: ISO week-year, ISO week, ISO weekday, release within the day)
 2. **Download:** fetch the signed release `.tar.gz` archive into a dot-prefixed temporary file in the Ze home (`<prefix>/lib/ze/`), stopping immediately if the body exceeds the signed statement size (capped at 500 MB)
 3. **Verify:** compute streaming SHA-256 during download and compare against the signed statement digest (and re-hash the held archive again right before unpacking after any maintenance-window wait)
-4. **Stage:** unpack only the members under `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify `<staging>/ze version`, and atomically rename the staging directory to `<prefix>/lib/ze/<release>/` beside the running version
+4. **Stage:** unpack only the members under `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed staging directory inside the Ze home — skipping the archive's launcher member and refusing path traversal, links, devices, FIFOs, or setuid/setgid bits — verify `<staging>/ze version`, validate the active configuration with `<staging>/ze [--plugin <name>...] config validate --local <file|->` (with `ZE_VERSION` removed and a 15-second timeout; stored configs are piped read-only over stdin `-`), and atomically rename the staging directory to `<prefix>/lib/ze/<release>/` beside the running version. If the staged release refuses the configuration, Ze deletes the staging directory without renaming or restarting, records `failed-config-incompatible` in update history, and raises `doctor-update-config-incompatible` with a redacted diagnostic and fix; when a later validation passes, that warning is cleared
 5. **Restart:** optionally re-execute the prefix launcher (`<prefix>/bin/ze`) with `ZE_VERSION` removed so the daemon starts the newest installed version
+<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, defaultValidateStagedConfig -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeUpdateConfigIncompatible -->
 
 Each step can fail independently. No file of the running version is ever modified,
 and the root-owned launcher at `<prefix>/bin/ze` is never overwritten by the
@@ -243,6 +245,21 @@ update system firmware rollback    # Print the rollback commands; changes nothin
 Manual commands bypass spread and maintenance window. `apply` and `download`
 also bypass server-side pause.
 
+When installing a release manually with `ze install release <tarball>`, the
+launcher prints the command to validate your configuration with the new release
+before restarting:
+
+```
+To validate your configuration before restarting:
+  ZE_VERSION=<release> ze config validate --local <config-file>
+```
+
+Passing `--local` tells the new release to validate with its own schema and
+local external-plugin declare mode instead of forwarding the check to the
+running daemon over SSH.
+<!-- source: internal/core/installlayout/launcher.sh -- handle_install_release -->
+<!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
+
 ## Rollback
 
 Versioned installs keep previous releases intact under `<prefix>/lib/ze/<release>/`
@@ -311,6 +328,7 @@ can reach the target release.
 | "insufficient disk space" | Need 2x archive size free on the Ze home filesystem |
 | "Ze home ... is not writable" | `<prefix>/lib/ze` is root-owned or read-only; run `sudo ze install systemd` (or `sudo chown -R ze:ze <prefix>/lib/ze`) and verify with `ze doctor` |
 | "disallowed member / link / special file / setuid / setgid" | Release archive failed safety validation before staging; verify and re-sign the archive on the update server |
+| "update to ... blocked: the new release refused" (`failed-config-incompatible` / `doctor-update-config-incompatible`) | The staged release rejected the active configuration before rename; inspect `show system update history` and `ze show doctor`, fix the reported line (or run `ze config migrate`), then retry `update system firmware apply` |
 | "staging directory and Ze home are on different filesystems" | Staging directories and release directories must live on the same filesystem for atomic rename |
 | "upgrade requires intermediate version" | Running version too old for direct upgrade; update to the intermediate version first |
 | "in-place firmware rollback is not supported" | Run the three commands printed by the refusal: `sudo systemctl stop ze.service`, `ze uninstall version <release>`, `sudo systemctl start ze.service` |

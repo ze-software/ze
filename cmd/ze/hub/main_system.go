@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,12 +276,57 @@ func applyConntrackConfig(cc *system.ConntrackConfig, eb ze.EventBus) {
 var (
 	hubIdentityOnce  sync.Once
 	hubIdentityStore identity.Storage
+
+	hubUpdateConfigMu        sync.RWMutex
+	hubUpdateConfigAuthority updateConfigAuthority
 )
+
+type updateConfigAuthority struct {
+	configFilePath  string
+	readConfigBytes func() ([]byte, error)
+	configDir       string
+	cliPlugins      []string
+}
 
 // setIdentityStore sets the storage backend used for machine identity
 // resolution. Called once at hub startup before startUpdateChecker.
 func setIdentityStore(s identity.Storage) {
 	hubIdentityOnce.Do(func() { hubIdentityStore = s })
+}
+
+// setUpdateConfigAuthority records the daemon's active configuration authority
+// for pre-upgrade validation in startBackend. Called at hub startup before
+// startUpdateChecker.
+func setUpdateConfigAuthority(store configstorage.Storage, configPath, configDir string, cliPlugins []string) {
+	authority := updateConfigAuthority{
+		configDir:  configDir,
+		cliPlugins: slices.Clone(cliPlugins),
+	}
+	if store == nil {
+		if configPath != archiveStdinPath {
+			authority.configFilePath = configPath
+		}
+	} else {
+		switch configstorage.SourceMode(store) {
+		case configstorage.ConfigSourceStored:
+			authority.readConfigBytes = func() ([]byte, error) {
+				return configstorage.ReadAuthorityConfig(store, configPath)
+			}
+		case configstorage.ConfigSourceFile:
+			authority.configFilePath = configPath
+		case configstorage.ConfigSourceStdin:
+			// Stdin starts have no persistent configuration authority.
+		case configstorage.ConfigSourceUnspecified:
+			if configPath != archiveStdinPath {
+				authority.configFilePath = configPath
+			}
+		default:
+			panic("BUG: hub update config authority: unknown configuration source mode")
+		}
+	}
+	hubUpdateConfigMu.Lock()
+	hubUpdateConfigAuthority = authority
+	hubUpdateConfigMu.Unlock()
 }
 
 func startUpdateChecker(sc *system.SystemConfig) system.UpdateBackend {
@@ -298,7 +344,10 @@ func applyUpdateCheckerFromMap(tree map[string]any) {
 	startBackend(cfg, "reloaded")
 }
 
-var detectPlatform = sync.OnceValues(host.DetectPlatform)
+var (
+	detectPlatform   = sync.OnceValues(host.DetectPlatform)
+	newUpdateBackend = system.NewBackend
+)
 
 func startBackend(cfg system.UpdateCheckConfig, action string) system.UpdateBackend {
 	platform, err := detectPlatform()
@@ -307,9 +356,18 @@ func startBackend(cfg system.UpdateCheckConfig, action string) system.UpdateBack
 		platform = &host.PlatformInfo{Type: host.PlatformUnknown}
 	}
 	platformType := platform.Type
-	backend, err := system.NewBackend(platformType, cfg, system.BackendOptions{
+
+	hubUpdateConfigMu.RLock()
+	authority := hubUpdateConfigAuthority
+	hubUpdateConfigMu.RUnlock()
+
+	backend, err := newUpdateBackend(platformType, cfg, system.BackendOptions{
 		GokrazySocketPath: coreenv.Get("ze.gokrazy.socket"),
 		IdentityStore:     hubIdentityStore,
+		ConfigFilePath:    authority.configFilePath,
+		ReadConfigBytes:   authority.readConfigBytes,
+		ConfigDir:         authority.configDir,
+		CLIPlugins:        slices.Clone(authority.cliPlugins),
 	})
 	if err != nil {
 		slogutil.Logger("update-check").Warn("invalid config", "error", err)
