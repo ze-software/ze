@@ -16,23 +16,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// VerifyConfig runs the live verify-only pipeline against newTree without
-// applying changes or mutating daemon state.
+// VerifyConfig runs the live verify-only pipeline against newTree using the
+// currently running plugins, returning all structured warnings collected and
+// any verification error. It acquires txLock so verify-only never interleaves
+// with an active reload, emits EventVerifyAbort directly via
+// TxCoordinator.VerifyOnly, and never applies changes, installs staged OPEN
+// capabilities, or mutates running state.
 func (s *Server) VerifyConfig(ctx context.Context, newTree map[string]any) ([]rpc.VerifyWarning, error) {
-	return s.verifyConfig(ctx, newTree, nil, false)
-}
-
-// VerifyConfigWithSelection runs the live verify-only pipeline against newTree
-// using the caller's judged candidate plugin selection, returning all
-// structured warnings collected from running plugins and any verification error.
-// It acquires txLock so verify-only never interleaves with an active reload,
-// emits EventVerifyAbort directly via TxCoordinator.VerifyOnly, and never
-// applies changes, installs staged OPEN capabilities, or mutates running state.
-func (s *Server) VerifyConfigWithSelection(ctx context.Context, newTree map[string]any, selection []plugin.PluginConfig) ([]rpc.VerifyWarning, error) {
-	return s.verifyConfig(ctx, newTree, selection, true)
-}
-
-func (s *Server) verifyConfig(ctx context.Context, newTree map[string]any, _ []plugin.PluginConfig, _ bool) ([]rpc.VerifyWarning, error) {
 	if s.drainBegan.Load() {
 		return nil, transaction.ErrShutdown
 	}

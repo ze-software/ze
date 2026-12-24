@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/transaction-protocol.md -- hub SessionRoute resolution and verify-only hook
 // Related: main_reload.go -- attaches verify origin before plugin reload transactions
+// Related: verify_hook.go -- calls VerifyCandidateConfig for live commit verify
 
 package hub
 
@@ -8,7 +9,6 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/iface"
-	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -64,11 +64,10 @@ func VerifyCandidateConfig(
 	ctx context.Context,
 	s *pluginserver.Server,
 	candidate map[string]any,
-	selection []zePlugin.PluginConfig,
 ) ([]rpc.VerifyWarning, error) {
 	if s == nil {
 		return nil, nil
 	}
 	verifyCtx := attachVerifyOrigin(ctx)
-	return s.VerifyConfigWithSelection(verifyCtx, candidate, selection)
+	return s.VerifyConfig(verifyCtx, candidate)
 }

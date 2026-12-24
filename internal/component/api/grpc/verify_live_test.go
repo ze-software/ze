@@ -8,7 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	zepb "github.com/ze-software/ze/api/proto"
 	"github.com/ze-software/ze/internal/component/api"
@@ -54,16 +56,19 @@ func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestSurfaceCommitOriginPlumbing verifies gRPC CommitSession plumbs Confirmed
-// and Force and ignores spoofed client IP metadata headers.
+// TestSurfaceCommitOriginPlumbing verifies gRPC CommitSession refuses
+// confirmed=true (no rollback window), plumbs Force, and ignores spoofed
+// client IP metadata headers.
 //
-// VALIDATES: AC-9 -- gRPC commit plumbs Confirmed/Force using socket peer addr only.
-// PREVENTS: gRPC trusting x-forwarded-for or dropping Force/Confirmed.
+// VALIDATES: AC-9 -- gRPC commit refuses confirmed=true and plumbs Force using socket peer addr only.
+// PREVENTS: gRPC bypassing lockout guards via confirmed=true without rollback, trusting x-forwarded-for, or dropping Force.
 func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	ed := &grpcLockoutEditor{}
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) { return ed, nil })
+	var called bool
 	var got sourceaccess.CommitOrigin
 	sessions.SetCommitOriginHook(func(origin sourceaccess.CommitOrigin) error {
+		called = true
 		got = origin
 		return nil
 	})
@@ -80,9 +85,20 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 		Confirmed: true,
 		Force:     true,
 	})
+	require.Error(t, err)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	assert.Contains(t, err.Error(), "confirmed commit is not supported over gRPC")
+	assert.False(t, called, "refused confirmed commit must not invoke commit hook")
+
+	_, err = svc.CommitSession(ctx, &zepb.CommitRequest{
+		SessionId: entered.GetSessionId(),
+		Force:     true,
+	})
 	require.NoError(t, err)
+	assert.True(t, called)
 	assert.Equal(t, sourceaccess.SurfaceGRPC, got.Surface)
 	assert.Equal(t, "198.51.100.7", got.RemoteAddr.String())
-	assert.True(t, got.Confirmed)
+	assert.False(t, got.Confirmed)
+	assert.False(t, got.SupportsConfirm)
 	assert.True(t, got.Force)
 }

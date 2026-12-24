@@ -92,19 +92,21 @@ func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 	require.Equal(t, http.StatusOK, diffRes.Status)
 }
 
-// TestSurfaceCommitOriginPlumbing verifies REST commit decodes confirmed/force
-// and ignores spoofed client IP headers.
+// TestSurfaceCommitOriginPlumbing verifies REST commit refuses confirmed=true
+// (no rollback window), plumbs force=true, and ignores spoofed client IP headers.
 //
-// VALIDATES: AC-9 -- REST commit plumbs Confirmed/Force using socket peer addr only.
-// PREVENTS: REST trusting X-Forwarded-For or dropping Force/Confirmed.
+// VALIDATES: AC-9 -- REST commit refuses confirmed=true and plumbs Force using socket peer addr only.
+// PREVENTS: REST bypassing lockout guards via confirmed=true without rollback, trusting X-Forwarded-For, or dropping Force.
 func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	ed := &mapLockoutEditor{}
 	engine := testEngine()
 	openAPI, err := api.OpenAPISchema(listCommandsForTest(t, engine))
 	require.NoError(t, err)
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) { return ed, nil })
+	var called bool
 	var got sourceaccess.CommitOrigin
 	sessions.SetCommitOriginHook(func(origin sourceaccess.CommitOrigin) error {
+		called = true
 		got = origin
 		return nil
 	})
@@ -115,13 +117,23 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	require.NoError(t, err)
 
 	id := enterRESTSession(t, srv, "198.51.100.7:50001")
-	res := doRESTBodyFrom(t, srv, http.MethodPost, "/api/v1/config/sessions/"+id+"/commit", `{"confirmed":true,"force":true}`, "198.51.100.7:50001", map[string]string{
+	refused := doRESTBodyFrom(t, srv, http.MethodPost, "/api/v1/config/sessions/"+id+"/commit", `{"confirmed":true,"force":true}`, "198.51.100.7:50001", map[string]string{
+		"X-Forwarded-For": "203.0.113.99",
+		"X-Real-IP":       "203.0.113.100",
+	})
+	require.Equal(t, http.StatusBadRequest, refused.Status)
+	assert.Contains(t, refused.Body, "confirmed commit is not supported over REST")
+	assert.False(t, called, "refused confirmed commit must not invoke commit hook")
+
+	res := doRESTBodyFrom(t, srv, http.MethodPost, "/api/v1/config/sessions/"+id+"/commit", `{"force":true}`, "198.51.100.7:50001", map[string]string{
 		"X-Forwarded-For": "203.0.113.99",
 		"X-Real-IP":       "203.0.113.100",
 	})
 	require.Equal(t, http.StatusOK, res.Status)
+	assert.True(t, called)
 	assert.Equal(t, sourceaccess.SurfaceREST, got.Surface)
 	assert.Equal(t, "198.51.100.7", got.RemoteAddr.String())
-	assert.True(t, got.Confirmed)
+	assert.False(t, got.Confirmed)
+	assert.False(t, got.SupportsConfirm)
 	assert.True(t, got.Force)
 }

@@ -294,7 +294,7 @@ route](#a-path-that-is-not-a-route)).
 | `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path, one URL segment per word (`%2F` keeps `/` inside a key) |
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes |
 | `POST` | `/api/v1/config/sessions/{id}/verify` | Run static and live verify-only checks without applying or closing the session; returns `{"valid": true, "warnings": [...]}` |
-| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes; accepts optional JSON body `{"confirmed": bool, "force": bool}` (empty body remains valid; client IP headers are ignored) |
+| `POST` | `/api/v1/config/sessions/{id}/commit` | Apply changes; accepts optional JSON body `{"force": bool}` to override non-lockout plugin `"risk"` warnings (empty body remains valid; client IP headers are ignored). Setting `confirmed: true` is refused with HTTP 400 because REST config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor for confirmed commits and direct ACL/VRF lockout changes |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard session |
 
 Sessions are owned by the authenticated user. Another user cannot access a
@@ -471,7 +471,7 @@ Typed config session management (same semantics as REST config sessions).
 | `SetConfig` / `DeleteConfig` | Modify the candidate; `path` is `repeated string` (one word per element, keeping keys with dots intact) |
 | `DiffSession` | Preview pending changes |
 | `VerifySession` | Run static and live verify-only checks without applying or closing the session; returns `VerifyResponse` (`valid`, `warnings`) |
-| `CommitSession` | Apply changes; optional `confirmed` and `force` fields plumb into `CommitOrigin` (peer socket address only) |
+| `CommitSession` | Apply changes; optional `force` plumbs into `CommitOrigin` to override non-lockout plugin `"risk"` warnings (peer socket address only). `confirmed = true` is refused with `INVALID_ARGUMENT` because gRPC config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor instead |
 | `DiscardSession` | Throw away changes |
 
 ### gRPC authentication

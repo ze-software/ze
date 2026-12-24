@@ -1090,9 +1090,17 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if body.Confirmed {
+		writeError(w, http.StatusBadRequest, opererr.New(
+			"confirmed commit is not supported over REST",
+			"REST config sessions do not open an automatic rollback window; setting confirmed=true without rollback could lock out management access",
+			"run 'commit confirmed <seconds>' over SSH or the web editor, or pass force=true for non-lockout risk warnings",
+		).Error())
+		return
+	}
 	detail, _ := s.sessions.Diff(fromRESTConfigDiffRequest(caller.Username, id))
 	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, body.Confirmed, false).
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
 		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
 		WithForce(body.Force)
 	if err := s.sessions.Commit(commitReq); err != nil {

@@ -53,7 +53,7 @@ func newLiveVerifyHook(
 			return nil, err
 		}
 		verifyCtx := sourceaccess.WithCommitOrigin(ctx, origin)
-		return VerifyCandidateConfig(verifyCtx, s, result.Tree.ToRunningMap(), result.CandidateSelection)
+		return VerifyCandidateConfig(verifyCtx, s, result.Tree.ToRunningMap())
 	}
 }
 

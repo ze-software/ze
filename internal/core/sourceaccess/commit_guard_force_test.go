@@ -64,4 +64,13 @@ func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
 	// Mutating the caller's route after projection must not affect vo.
 	route.NextHop = "192.0.2.99"
 	assert.Equal(t, "192.0.2.254", vo.SessionRoute.NextHop)
+
+	// Confirmed without SupportsConfirm (no automatic rollback window) MUST NOT
+	// bypass CheckCommitLockout and MUST project Confirmed=false to plugins.
+	unsupportedConfirm := RemoteCommitOrigin(SurfaceREST, "198.51.100.7:44000", true, false)
+	err = CheckCommitLockout(unsupportedConfirm, nil, cand)
+	require.Error(t, err, "confirmed without SupportsConfirm MUST NOT bypass CheckCommitLockout")
+	assert.Contains(t, err.Error(), "198.51.100.7")
+	assert.Contains(t, err.Error(), "commit confirmed")
+	assert.False(t, unsupportedConfirm.ToVerifyOrigin().Confirmed)
 }

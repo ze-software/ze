@@ -328,7 +328,8 @@ service ACL and interface-VRF lockouts remain hard-gated on `commit confirmed`.
 Local console commits proceed and still report the warnings.
 <!-- source: internal/component/cli/verify_live.go -- FormatVerifyWarning, FormatVerifyWarnings -->
 <!-- source: cmd/ze/hub/verify_hook.go -- newLiveVerifyHook, newReloadWithOriginFunc -->
-<!-- source: cmd/ze/hub/verify_origin.go -- VerifyCandidateConfig, resolveVerifyOrigin --> They judge the configuration the daemon loads, without its
+<!-- source: cmd/ze/hub/verify_origin.go -- VerifyCandidateConfig, resolveVerifyOrigin -->
+They judge the configuration the daemon loads, without its
 deactivated entries: a deactivated peer beside an active one at the same
 remote address is no duplicate, and a list entry written beside a deactivated
 one under the same key is judged under that key. The editor's own messages

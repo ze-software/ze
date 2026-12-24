@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/transaction-protocol.md -- verify origin context plumbing
 // Related: reload_tx.go -- reads verify origin from context and attaches it to TxCoordinator
+// Related: verify_only.go -- reads verify origin from context for verify-only transactions
 
 package server
 

@@ -194,11 +194,20 @@ func TestExecuteGatesRiskWarnings(t *testing.T) {
 		},
 		{
 			name:         "remote confirmed proceeds",
-			origin:       &rpc.VerifyOrigin{Surface: "ssh", RemoteAddr: "198.51.100.7", Confirmed: true},
+			origin:       &rpc.VerifyOrigin{Surface: "ssh", RemoteAddr: "198.51.100.7", Confirmed: true, SupportsConfirm: true},
 			warnings:     riskWarnings,
 			wantState:    StateCommitted,
 			wantApply:    true,
 			wantErr:      false,
+			wantSeverity: rpc.VerifyWarningSeverityRisk,
+		},
+		{
+			name:         "remote confirmed without rollback window aborts",
+			origin:       &rpc.VerifyOrigin{Surface: "rest", RemoteAddr: "198.51.100.7", Confirmed: true, SupportsConfirm: false},
+			warnings:     riskWarnings,
+			wantState:    StateAborted,
+			wantApply:    false,
+			wantErr:      true,
 			wantSeverity: rpc.VerifyWarningSeverityRisk,
 		},
 		{

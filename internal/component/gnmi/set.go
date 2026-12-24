@@ -89,6 +89,16 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		return nil, status.Error(codes.InvalidArgument, "no operations in set request")
 	}
 
+	confirmed, force := gnmiCommitFlags(ctx)
+	if confirmed {
+		s.recordError("Set", codes.InvalidArgument)
+		return nil, status.Error(codes.InvalidArgument, opererr.New(
+			"confirmed commit is not supported over gNMI",
+			"gNMI Set does not open an automatic rollback window; setting ze-commit-confirmed=true without rollback could lock out management access",
+			"run 'commit confirmed <seconds>' over SSH or the web editor, or pass ze-commit-force=true for non-lockout risk warnings",
+		).Error())
+	}
+
 	schema, err := s.configSchema()
 	if err != nil {
 		s.recordError("Set", codes.Unavailable)
@@ -181,11 +191,10 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	if remoteAddr == "" {
 		remoteAddr = caller.RemoteAddr
 	}
-	confirmed, force := gnmiCommitFlags(ctx)
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
 		Username:  caller.Username,
 		SessionID: sessionID,
-		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, confirmed, false).
+		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false).
 			WithLocalAddr(peerLocalAddr(ctx)).
 			WithForce(force),
 	})

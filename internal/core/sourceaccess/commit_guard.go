@@ -164,7 +164,7 @@ func (o CommitOrigin) WithSessionRoute(route *rpc.SessionRoute) CommitOrigin {
 func (o CommitOrigin) ToVerifyOrigin() *rpc.VerifyOrigin {
 	vo := &rpc.VerifyOrigin{
 		LocalVerified:   o.LocalVerified,
-		Confirmed:       o.Confirmed,
+		Confirmed:       o.Confirmed && o.SupportsConfirm,
 		SupportsConfirm: o.SupportsConfirm,
 		Force:           o.Force,
 	}
@@ -275,7 +275,7 @@ func CheckCommitLockout(origin CommitOrigin, previous, candidate map[string]any)
 	if origin.LocalVerified {
 		return nil
 	}
-	if origin.Confirmed {
+	if origin.Confirmed && origin.SupportsConfirm {
 		return nil
 	}
 	if err := checkSourceLists(origin, previous, candidate); err != nil {

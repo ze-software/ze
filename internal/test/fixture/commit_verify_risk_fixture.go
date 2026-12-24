@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/transaction-protocol.md -- end-to-end risk-warning fixture
 // Related: plugin_fixture_04_cli.go -- shared PTY and SSH driver helpers
+// Related: register_commit_verify_risk.go -- registers this fixture's plugin and driver
 
 package fixture
 

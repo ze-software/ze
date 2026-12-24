@@ -128,7 +128,7 @@ func (o *TxCoordinator) shouldGateRiskWarnings() bool {
 	if origin.LocalVerified {
 		return false
 	}
-	if origin.Confirmed {
+	if origin.Confirmed && origin.SupportsConfirm {
 		return false
 	}
 	if origin.Force {

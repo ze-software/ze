@@ -1278,11 +1278,18 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 	if err := s.requireWriteAccess(ctx, plugin.ConfigAuthCommit); err != nil {
 		return nil, err
 	}
+	if req.GetConfirmed() {
+		return nil, status.Error(codes.InvalidArgument, opererr.New(
+			"confirmed commit is not supported over gRPC",
+			"gRPC config sessions do not open an automatic rollback window; setting confirmed=true without rollback could lock out management access",
+			"run 'commit confirmed <seconds>' over SSH or the web editor, or set force=true for non-lockout risk warnings",
+		).Error())
+	}
 	caller := callerIdentityFromContext(ctx)
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	detail, _ := s.sessions.Diff(fromProtoSessionRequest(&zepb.SessionRequest{SessionId: req.GetSessionId()}, caller.Username))
 	commitReq := fromProtoCommitRequest(req, caller.Username)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, req.GetConfirmed(), false).
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
 		WithLocalAddr(grpcLocalAddr(ctx)).
 		WithForce(req.GetForce())
 	if err := s.sessions.Commit(commitReq); err != nil {
