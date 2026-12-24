@@ -1,0 +1,18 @@
+# Test: signed self-update whose staged release refuses the active config blocks publication
+# Question: When a running `ze` daemon in a versioned prefix receives a validly signed release
+#   archive whose `ze config validate --local` exits non-zero, does self-update delete the staging
+#   directory without creating `<prefix>/lib/ze/99.53.41`, keep the running daemon serving, record
+#   `failed-config-incompatible` in update history, and report `doctor-update-config-incompatible`
+#   in `show doctor`?
+# Why not a unit test: proves real hub `startBackend` config-authority wiring, live signed archive
+#   download and staging, `--local` subprocess invocation, history event persistence, and live
+#   `show doctor` reporting over SSH.
+# VALIDATES: AC-2, AC-5 of spec-pre-upgrade-config-validation.
+# PREVENTS: publishing and restarting into a release that refuses the router's active config.
+
+option=timeout:value=60s
+cmd=foreground:seq=1:exec=le test fixture plugin/self-update-scenario config-incompatible:timeout=55s
+expect=exit:code=0
+expect=stderr:contains=OK: self-update config-incompatible
+expect=stderr:contains=failed-config-incompatible
+expect=stderr:contains=doctor-update-config-incompatible
