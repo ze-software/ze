@@ -291,6 +291,9 @@ func TestRouterRoutesFollowTheKernel(t *testing.T) {
 	advertise(1800)
 	awaitRouterEvents(t, bus, "a router again", 2, 1)
 
+	// The solicitation comes first, while the monitor has seen the Router flag. The advertisement
+	// makes the kernel delete its route, and with the next route the kernel sets the flag again
+	// without a message (Linux 7.4). A loss of a flag that was not seen does not count.
 	for _, step := range []struct {
 		when    string
 		message []byte
@@ -298,8 +301,8 @@ func TestRouterRoutesFollowTheKernel(t *testing.T) {
 		// neighbor entry alone shows the loss and the return.
 		keeps bool
 	}{
-		{"a Neighbor Advertisement without the Router flag", hostAdvertisement(t, sender), false},
 		{"a Router Solicitation of the router", routerSolicitation(sender.Attrs().HardwareAddr), true},
+		{"a Neighbor Advertisement without the Router flag", hostAdvertisement(t, sender), false},
 	} {
 		told := len(routerStory(t, bus))
 		sendRA(t, sock, router, step.message)
