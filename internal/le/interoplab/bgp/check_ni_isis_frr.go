@@ -146,18 +146,26 @@ func checkNIISISFRR(ctx context.Context, check *interoplab.CheckContext) error {
 	}
 
 	// Assertion 5. Neither FRR prefix leaks into Ze's Linux kernel `main` routing table.
-	mainV4, err := check.Lab.Query(ctx, "ze", []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
+	// Use Exec rather than Query because an empty `main` table (when every
+	// interface belongs to VRF `red`) legitimately exits 0 with empty stdout.
+	mainV4, err := check.Lab.Exec(ctx, "ze", []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
 	if err != nil {
 		return fail(5, fmt.Errorf("read ze kernel main IPv4 table: %w", err))
 	}
-	if err := requireKernelMainExcludes(mainV4, niISISFRRHostV4); err != nil {
+	if mainV4.ExitCode != 0 {
+		return fail(5, fmt.Errorf("read ze kernel main IPv4 table exited %d: %s", mainV4.ExitCode, strings.TrimSpace(mainV4.Stderr)))
+	}
+	if err := requireKernelMainExcludes(mainV4.Stdout, niISISFRRHostV4); err != nil {
 		return fail(5, err)
 	}
-	mainV6, err := check.Lab.Query(ctx, "ze", []string{"ip", "-N", "-6", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
+	mainV6, err := check.Lab.Exec(ctx, "ze", []string{"ip", "-N", "-6", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain}, nil)
 	if err != nil {
 		return fail(5, fmt.Errorf("read ze kernel main IPv6 table: %w", err))
 	}
-	if err := requireKernelMainExcludes(mainV6, niISISFRRHostV6); err != nil {
+	if mainV6.ExitCode != 0 {
+		return fail(5, fmt.Errorf("read ze kernel main IPv6 table exited %d: %s", mainV6.ExitCode, strings.TrimSpace(mainV6.Stderr)))
+	}
+	if err := requireKernelMainExcludes(mainV6.Stdout, niISISFRRHostV6); err != nil {
 		return fail(5, err)
 	}
 	return nil

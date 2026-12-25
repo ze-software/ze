@@ -84,6 +84,8 @@ func niISISFRRCheckerBranches(t *testing.T) {
 		{"Ze RIB missing IPv6 prefix", requireZeNIISISRIBHasFRRPrefixes(`{"routes":[{"prefix":"203.0.113.1/32","table":"red","attributes":{"table-id":1001}}]}`), false},
 		{"Ze RIB missing IPv4 prefix", requireZeNIISISRIBHasFRRPrefixes(`{"routes":[{"prefix":"2001:db8:113::1/128","table":"red","attributes":{"table-id":1001}}]}`), false},
 
+		{"main table empty", requireKernelMainExcludes("", niISISFRRHostV4), true},
+		{"main table empty IPv6", requireKernelMainExcludes("", niISISFRRHostV6), true},
 		{"main table clean", requireKernelMainExcludes("172.30.0.0/24 dev eth0", niISISFRRHostV4), true},
 		{"main table leaked IPv4", requireKernelMainExcludes("203.0.113.1 via 172.30.0.3 dev eth0 proto 250", niISISFRRHostV4), false},
 		{"main table leaked IPv6", requireKernelMainExcludes("2001:db8:113::1 via fe80::1 dev eth0 proto 250", niISISFRRHostV6), false},
