@@ -25,7 +25,6 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
@@ -139,7 +138,7 @@ func ConnectedPrefixInfosV6(prefixes []netip.Prefix, metric uint32) []lsdb.Prefi
 func (s *Source) OnSPFChangeV6(delta spf.RouteDelta) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	emitDeltaFamily(delta, isisProtocolIDV6(), family.AFIIPv6, s.recordAndSend)
+	emitDeltaFamily(delta, isisProtocolIDV6(), family.AFIIPv6, s.table, s.recordAndSend)
 }
 
 // isisProtocolIDV6 returns the IS-IS redistevents identity. IS-IS uses a SINGLE
@@ -148,10 +147,11 @@ func (s *Source) OnSPFChangeV6(delta spf.RouteDelta) {
 // This accessor exists so the IPv6 emit reads the same identity explicitly.
 func isisProtocolIDV6() redistevents.ProtocolID { return spf.ProtocolID() }
 
-// emitDeltaFamily is emitDelta generalized over the address family (isis-12). It
-// converts an SPF RouteDelta into one redistevents.RouteChangeBatch with the
-// given AFI (unicast SAFI) and hands it to sink. Both IPv4 and IPv6 use it.
-func emitDeltaFamily(delta spf.RouteDelta, protocol redistevents.ProtocolID, afi family.AFI, sink func(*redistevents.RouteChangeBatch)) {
+// emitDeltaFamily is emitDelta generalized over the address family and routing
+// table (isis-12 / vrf-4g). It converts an SPF RouteDelta into one
+// redistevents.RouteChangeBatch with the given AFI (unicast SAFI) and table
+// stamped on every entry, and hands it to sink. Both IPv4 and IPv6 use it.
+func emitDeltaFamily(delta spf.RouteDelta, protocol redistevents.ProtocolID, afi family.AFI, table uint32, sink func(*redistevents.RouteChangeBatch)) {
 	if delta.Empty() {
 		return
 	}
@@ -162,17 +162,17 @@ func emitDeltaFamily(delta spf.RouteDelta, protocol redistevents.ProtocolID, afi
 	b.SAFI = uint8(family.SAFIUnicast)
 
 	for i := range delta.Added {
-		b.Entries = append(b.Entries, addEntry(&delta.Added[i]))
+		b.Entries = append(b.Entries, addEntry(&delta.Added[i], table))
 	}
 	for i := range delta.Changed {
-		b.Entries = append(b.Entries, addEntry(&delta.Changed[i]))
+		b.Entries = append(b.Entries, addEntry(&delta.Changed[i], table))
 	}
 	for _, pfx := range delta.Removed {
 		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{
 			SourceInstance: 0,
 			Action:         redistevents.ActionRemove,
 			Prefix:         pfx,
-			Table:          networkinstance.DefaultTableID,
+			Table:          table,
 		})
 	}
 	if len(b.Entries) == 0 {

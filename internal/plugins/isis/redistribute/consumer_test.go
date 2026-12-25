@@ -36,11 +36,9 @@ func exportEntry(prefix string) configredist.RouteEntry {
 // chain now rejects is withdrawn from the LSP. Method: a fake LSP injector
 // records the TLV 135 and TLV 236 entries the consumer writes.
 func TestISISExportChain(t *testing.T) {
-	SetExportChain(loopbackChain{metric: 10})
-	t.Cleanup(func() { SetExportChain(nil) })
-
 	inj := newFakeInjector(lsdb.Level2)
 	c := NewConsumer(inj)
+	c.SetExportChain(loopbackChain{metric: 10})
 	ctx := context.Background()
 	v4 := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast}
 	v6 := family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIUnicast}
@@ -69,7 +67,7 @@ func TestISISExportChain(t *testing.T) {
 	}
 
 	// The chain narrows: the loopback it advertised is now rejected and leaves the LSP.
-	SetExportChain(rejectAll{})
+	c.SetExportChain(rejectAll{})
 	c.InjectRoute(ctx, v4, exportEntry("192.0.2.1/32"))
 	if got := inj.snapshot(lsdb.Level2); len(got) != 0 {
 		t.Fatalf("TLV 135 entries after the chain rejected the loopback = %v, want none", got)
@@ -86,9 +84,9 @@ func (rejectAll) Evaluate(ribpolicy.Route) ribpolicy.Verdict {
 // TestISISExportNoChainDefaultMetric proves the guard on the other side: with
 // no export chain every route enters the LSP at DefaultRedistMetric.
 func TestISISExportNoChainDefaultMetric(t *testing.T) {
-	SetExportChain(nil)
 	inj := newFakeInjector(lsdb.Level2)
 	c := NewConsumer(inj)
+	c.SetExportChain(nil)
 	c.InjectRoute(context.Background(), family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast}, exportEntry("198.51.100.0/24"))
 	got := inj.snapshot(lsdb.Level2)
 	if len(got) != 1 {
@@ -113,11 +111,9 @@ func (c acceptAll) Evaluate(ribpolicy.Route) ribpolicy.Verdict {
 // Method: install a chain, inject, install another and call Rejudge, as the
 // config apply does, then read the fake LSP injector.
 func TestISISExportReloadRejudges(t *testing.T) {
-	SetExportChain(loopbackChain{metric: 10})
-	t.Cleanup(func() { SetExportChain(nil) })
-
 	inj := newFakeInjector(lsdb.Level2)
 	c := NewConsumer(inj)
+	c.SetExportChain(loopbackChain{metric: 10})
 	ctx := context.Background()
 	v4 := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast}
 	v6 := family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIUnicast}
@@ -130,7 +126,7 @@ func TestISISExportReloadRejudges(t *testing.T) {
 		t.Fatalf("withdrawal answered %v; this consumer confirms every removal with nil", err)
 	}
 
-	SetExportChain(acceptAll{metric: 30})
+	c.SetExportChain(acceptAll{metric: 30})
 	c.Rejudge(ctx)
 	got := inj.snapshot(lsdb.Level2)
 	if len(got) != 2 {
@@ -149,7 +145,7 @@ func TestISISExportReloadRejudges(t *testing.T) {
 		t.Fatalf("TLV 236 entries after the chain widened = %v, want 2001:db8::1/128 at metric 30", gotV6)
 	}
 
-	SetExportChain(rejectAll{})
+	c.SetExportChain(rejectAll{})
 	c.Rejudge(ctx)
 	if got := inj.snapshot(lsdb.Level2); len(got) != 0 {
 		t.Fatalf("TLV 135 entries after the chain narrowed = %v, want none", got)
@@ -160,7 +156,7 @@ func TestISISExportReloadRejudges(t *testing.T) {
 
 	// The routes the narrowed chain withdrew are still offered: widening again
 	// advertises them, so a reject is never a forgotten route.
-	SetExportChain(nil)
+	c.SetExportChain(nil)
 	c.Rejudge(ctx)
 	if got := inj.snapshot(lsdb.Level2); len(got) != 2 {
 		t.Fatalf("TLV 135 entries after the chain was removed = %v, want both offered routes", got)
@@ -181,7 +177,6 @@ func (acceptKeep) Evaluate(ribpolicy.Route) ribpolicy.Verdict {
 // inject one entry carrying an import metric under each chain shape and read
 // the TLV 135 and TLV 236 metrics the fake LSP injector holds.
 func TestISISExportKeepsImportMetric(t *testing.T) {
-	t.Cleanup(func() { SetExportChain(nil) })
 	v4 := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast}
 	v6 := family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIUnicast}
 	cases := []struct {
@@ -195,9 +190,9 @@ func TestISISExportKeepsImportMetric(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			SetExportChain(tc.chain)
 			inj := newFakeInjector(lsdb.Level2)
 			c := NewConsumer(inj)
+			c.SetExportChain(tc.chain)
 			ctx := context.Background()
 
 			entry := exportEntry("198.51.100.0/24")

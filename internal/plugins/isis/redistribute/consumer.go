@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -53,6 +54,11 @@ const ConsumerName = "isis"
 // the engine's own LSPs via the LSPInjector seam.
 type Consumer struct {
 	inj LSPInjector
+
+	// exportChain holds the compiled `isis filter export` chain for this
+	// network instance's consumer. Written on config apply, read on every
+	// inject/rejudge. Nil means no export chain is configured.
+	exportChain atomic.Pointer[exportPolicy]
 
 	// metrics owned by this spec (umbrella canonical Metrics table, owner isis-11).
 	// no-ops until SetMetrics wires a registry.
@@ -204,7 +210,7 @@ func (c *Consumer) InjectRoute(ctx context.Context, fam family.Family, entry con
 // export chain installed now, and writes each new verdict into the LSP: a
 // route the chain now rejects is withdrawn, one it now accepts is advertised,
 // and a changed set metric replaces the advertised one. The config apply MUST
-// call it after SetExportChain, because a reload delivers no route again.
+// call it after c.SetExportChain, because a reload delivers no route again.
 // Safe for concurrent use with InjectRoute and WithdrawRoute.
 func (c *Consumer) Rejudge(ctx context.Context) {
 	c.offerMu.Lock()
@@ -214,7 +220,7 @@ func (c *Consumer) Rejudge(ctx context.Context) {
 	c.rejudgeChanged = false
 	for prefix := range c.offered {
 		o := c.offered[prefix]
-		metric, accepted := exportVerdict(&o.entry)
+		metric, accepted := c.exportVerdict(&o.entry)
 		if accepted == o.advertised && metric == o.metric {
 			continue // the verdict did not change: the LSP already holds it
 		}
@@ -254,7 +260,7 @@ func (c *Consumer) judgeRoute(ctx context.Context, fam family.Family, entry conf
 	src := sourceLabel(entry.Source)
 	// The export chain judges every route before it enters the LSP: a rejected
 	// route is not advertised, and one this prefix advertised before is withdrawn.
-	metric, accepted := exportVerdict(&entry)
+	metric, accepted := c.exportVerdict(&entry)
 	if !accepted {
 		slog.Debug("isis redist consumer: export chain rejected route",
 			"family", fam.String(), "prefix", entry.Prefix, "source", src)

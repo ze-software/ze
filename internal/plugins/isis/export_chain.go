@@ -1,7 +1,7 @@
 // Design: docs/guide/redistribution.md -- the IS-IS export chain over redistributed routes
-// Related: redistribute/export.go -- SetExportChain and the consumer's judgment
+// Related: redistribute/export.go -- Consumer.SetExportChain and the consumer's judgment
 // Related: config_tx.go -- parses the chain as part of the runtime config.
-// Related: register.go -- installs and restores the composite config through sdk.ConfigTx.
+// Related: instance.go -- installs and restores per-instance chains through sdk.ConfigTx.
 
 package isis
 
@@ -23,13 +23,18 @@ type exportChainConfig struct {
 	chain *policy.RouteChain
 }
 
-// install makes c the chain the redistribution consumer judges routes with.
-func (c exportChainConfig) install() {
-	if c.chain == nil {
-		isisredistribute.SetExportChain(nil)
+// installOn makes c the chain consumer judges redistributed routes with. A nil
+// consumer is a no-op (for example, during Stage 2 configure before OnStarted
+// creates the redistribution consumer).
+func (c exportChainConfig) installOn(consumer *isisredistribute.Consumer) {
+	if consumer == nil {
 		return
 	}
-	isisredistribute.SetExportChain(c.chain)
+	if c.chain == nil {
+		consumer.SetExportChain(nil)
+		return
+	}
+	consumer.SetExportChain(c.chain)
 }
 
 // parseExportChain compiles the export chain from the default-instance isis

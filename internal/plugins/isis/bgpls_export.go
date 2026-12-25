@@ -38,7 +38,11 @@ type bgplsSource struct {
 
 // startBGPLS subscribes before publishing. The engine MUST call stopBGPLS before
 // teardown so neither a late replay nor an LSDB callback can resurrect its state.
+// Named network instances never export BGP-LS (spec-vrf-4g P-11).
 func (e *engine) startBGPLS() {
+	if e.isNamedInstance() {
+		return
+	}
 	e.bgpls.mu.Lock()
 	defer e.bgpls.mu.Unlock()
 	if e.bgpls.live || e.sink == nil || e.sink.bus == nil {
@@ -68,6 +72,9 @@ func (e *engine) stopBGPLS() {
 }
 
 func (e *engine) publishBGPLS() {
+	if e.isNamedInstance() {
+		return
+	}
 	e.bgpls.mu.Lock()
 	defer e.bgpls.mu.Unlock()
 	if !e.bgpls.live {

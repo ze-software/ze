@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
-	isisredistribute "github.com/ze-software/ze/internal/plugins/isis/redistribute"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
 	"github.com/ze-software/ze/internal/plugins/isis/transport"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
@@ -391,7 +390,6 @@ func startISISLevelPlugin(t *testing.T) (*isisRollbackEngine, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	previousClient := routeInstallPtr.Load()
-	previousExport := isisredistribute.ExportChain()
 	pluginEnd, engineEnd := net.Pipe()
 	eng := &isisRollbackEngine{mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64)}
 	serveDone := make(chan struct{})
@@ -423,7 +421,6 @@ func startISISLevelPlugin(t *testing.T) (*isisRollbackEngine, context.Context) {
 			}
 		}
 		routeInstallPtr.Store(previousClient)
-		isisredistribute.SetExportChain(previousExport)
 	})
 	eng.waitFor(t, ctx, rpc.MethodDeclareRegistration)
 	return eng, ctx

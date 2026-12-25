@@ -29,6 +29,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/circuit"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
@@ -174,11 +176,21 @@ func (d *dispatcher) dropped() uint64 {
 // engine is the running IS-IS instance: config, transport, dispatcher, the
 // adjacency circuits, and the per-circuit goroutine lifecycle.
 type engine struct {
+	networkInstance string // "" for default instance; VRF name for named network instances
+	table           uint32 // 254 for default instance; 1000..1999 for named network instances
+
 	transport     *transport.Transport
 	dispatch      *dispatcher
 	log           *slog.Logger
 	bgpls         bgplsSource
 	locatorOrigin locatorOriginSource
+
+	// lifecycleMu serializes whole-engine circuit transitions (openCircuits,
+	// reconcile, reopenCircuits, closeRunningCircuits) with shutdown's closed
+	// flag so a vrffollow device event cannot race a ConfigTx reconcile or
+	// reopen sockets after shutdown begins.
+	lifecycleMu sync.Mutex
+	closed      atomic.Bool
 
 	mu      sync.Mutex
 	cfg     Config
@@ -386,12 +398,55 @@ type engine struct {
 	runtimeOnce sync.Once
 }
 
-// newEngine constructs an engine over the given transport. The transport's
-// backend is the only platform dependency (a fake in tests, AF_PACKET in
-// production).
+// newEngine constructs a default-instance engine over the given transport. The
+// transport's backend is the only platform dependency (a fake in tests,
+// AF_PACKET in production).
 func newEngine(t *transport.Transport) *engine {
+	e, err := newEngineForTableSet(t, "", ni.DefaultTableID, locrib.DefaultTables())
+	if err != nil {
+		panic("BUG: isis: constructing default-instance engine: " + err.Error())
+	}
+	return e
+}
+
+// newEngineForInstance constructs an IS-IS engine for the given network
+// instance and routing table ID, binding its SPF installers to that table's
+// Loc-RIB (in-process) or routeinstall.NewForTable (forked). Empty or "default"
+// instance selects the default instance on table 254; a named instance requires
+// a valid instance table ID (1000..1999).
+func newEngineForInstance(t *transport.Transport, instance string, table uint32) (*engine, error) {
+	return newEngineForTableSet(t, instance, table, locrib.DefaultTables())
+}
+
+// newEngineForTableSet is newEngineForInstance against an explicit Loc-RIB
+// TableSet (nil in a forked subprocess, where SPF binds routeinstall.NewForTable).
+func newEngineForTableSet(t *transport.Transport, instance string, table uint32, tables *locrib.TableSet) (*engine, error) {
+	if isNamedInstanceName(instance) {
+		if err := ni.ValidateTableID(instance, table); err != nil {
+			return nil, err
+		}
+	} else {
+		instance = ""
+		table = ni.DefaultTableID
+	}
+
+	var loc *locrib.RIB
+	if tables != nil {
+		if table == ni.DefaultTableID {
+			loc = tables.Main()
+		} else {
+			var err error
+			loc, err = tables.Table(table)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &engine{
+		networkInstance:   instance,
+		table:             table,
 		transport:         t,
 		dispatch:          newDispatcher(),
 		log:               logger(),
@@ -417,11 +472,26 @@ func newEngine(t *transport.Transport) *engine {
 	}
 	e.initLSDB()
 	e.initFlooding()
-	e.initSPF()
+	e.initSPFWithLocRIB(loc)
 	e.installStubHandlers()
 	e.installFloodHandlers()
 	t.OnCircuitDown(e.onCircuitDown)
-	return e
+	return e, nil
+}
+
+// isNamedInstance reports whether e runs inside a named network instance rather
+// than the default instance.
+func (e *engine) isNamedInstance() bool {
+	return isNamedInstanceName(e.networkInstance)
+}
+
+// routeTable returns the routing table ID e installs SPF routes into (254 for
+// default, 1000..1999 for named network instances).
+func (e *engine) routeTable() uint32 {
+	if e.table != 0 {
+		return e.table
+	}
+	return ni.DefaultTableID
 }
 
 // setMetrics registers the adjacency-owned Prometheus series on reg. This spec
@@ -641,6 +711,15 @@ func (e *engine) startRuntime() {
 // transport, marking each interface enabled so a later link-up event reopens it.
 // It launches the receive-fan goroutine that feeds the dispatcher.
 func (e *engine) openCircuits() error {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.closed.Load() {
+		return nil
+	}
+	return e.openCircuitsLocked()
+}
+
+func (e *engine) openCircuitsLocked() error {
 	e.mu.Lock()
 	circuits := e.cfg.EnabledCircuits()
 	e.mu.Unlock()
@@ -663,6 +742,96 @@ func (e *engine) openCircuits() error {
 	// transitions re-originate as neighbors come up (the Wiring Test).
 	e.originate()
 	return nil
+}
+
+// hasAllEnabledCircuitsOpen reports whether every enabled non-passive circuit
+// configured on e currently has an open raw socket in e.transport. Acquires
+// lifecycleMu so vrffollow never observes a half-completed openCircuits or
+// reconcile pass (where e.cfg already lists a circuit before openCircuit opens
+// it).
+func (e *engine) hasAllEnabledCircuitsOpen() bool {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.closed.Load() {
+		return true
+	}
+	e.mu.Lock()
+	cfg := e.cfg
+	e.mu.Unlock()
+	if !cfg.Present() {
+		return true
+	}
+	for _, ic := range cfg.EnabledCircuits() {
+		if !e.transport.CircuitOpen(ic.Name) {
+			return false
+		}
+	}
+	return true
+}
+
+// closeRunningCircuits closes every currently open circuit on e without
+// clearing e.cfg. Called by vrffollow when a named instance's VRF device is
+// deleted externally so IS-IS tears down adjacencies over the un-enslaved links
+// until the VRF device returns (spec-vrf-4g AC-4 / AC-10).
+func (e *engine) closeRunningCircuits() {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.closed.Load() {
+		return
+	}
+	e.mu.Lock()
+	names := make([]string, 0, len(e.running))
+	for name := range e.running {
+		names = append(names, name)
+	}
+	e.mu.Unlock()
+	if len(names) == 0 {
+		return
+	}
+	for _, name := range names {
+		e.closeCircuit(name)
+	}
+	e.originate()
+	e.triggerSPF()
+}
+
+// reopenCircuits closes every currently running circuit on e and reopens all
+// enabled non-passive circuits from e.cfg, then refreshes connected prefixes,
+// re-originates, and triggers SPF. Called by vrffollow when a named instance's
+// VRF device is recreated under a new ifindex (spec-vrf-4g AC-4 / AC-10).
+// Returns any joined open error so vrffollow retries with backoff.
+func (e *engine) reopenCircuits() error {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.closed.Load() {
+		return nil
+	}
+	e.mu.Lock()
+	cfg := e.cfg
+	names := make([]string, 0, len(e.running))
+	for name := range e.running {
+		names = append(names, name)
+	}
+	e.mu.Unlock()
+
+	for _, name := range names {
+		e.closeCircuit(name)
+	}
+	if !cfg.Present() {
+		return nil
+	}
+
+	e.startRuntime()
+	var openErr error
+	for _, ic := range cfg.EnabledCircuits() {
+		if err := e.openCircuit(ic); err != nil {
+			openErr = errors.Join(openErr, circuitOpenError(ic.Name, err))
+		}
+	}
+	e.refreshConnectedPrefixes()
+	e.originate()
+	e.triggerSPF()
+	return openErr
 }
 
 // openCircuit enables the interface at its level and opens the raw circuit. The
@@ -738,6 +907,11 @@ type reconcileResult struct {
 // R-2), not restart-everything, and the journal it returns says which circuit
 // took which of those four paths.
 func (e *engine) reconcile(newCfg Config) reconcileResult {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+	if e.closed.Load() {
+		return reconcileResult{changed: make(map[string]bool)}
+	}
 	res := reconcileResult{changed: make(map[string]bool)}
 	e.mu.Lock()
 	oldCfg := e.cfg
@@ -910,6 +1084,10 @@ func circuitNeedsRebuild(have, want InterfaceConfig) bool {
 // shutdown stops all circuit goroutines, the receive loop, and the transport,
 // then waits for the goroutines to exit (no leak on reload or stop).
 func (e *engine) shutdown() {
+	e.lifecycleMu.Lock()
+	e.closed.Store(true)
+	e.lifecycleMu.Unlock()
+
 	e.stopLocatorOrigin()
 	e.stopBGPLS()
 	e.cancel()

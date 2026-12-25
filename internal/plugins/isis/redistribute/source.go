@@ -56,8 +56,9 @@ func RegisterISISSources() {
 			Protocol: ConsumerName,
 			// A rule importing isis with no isis block moves nothing, so it is
 			// refused at load and commit (config.RefuseRedistributeRules).
-			ConfigRoot:  ConsumerName,
-			Description: "IS-IS SPF routes",
+			ConfigRoot:     ConsumerName,
+			InstanceRoutes: true,
+			Description:    "IS-IS SPF routes",
 		})
 	})
 }
@@ -79,7 +80,8 @@ func mustRegister(src configredist.RouteSource) {
 //
 // Safe for concurrent use: OnSPFChange, OnSPFChangeV6 and Replay serialize on mu.
 type Source struct {
-	bus ze.EventBus
+	bus   ze.EventBus
+	table uint32
 	// mu orders every emit. A delta (either family) and a replay each record and
 	// emit while holding it, so a replay can never revive a route a later delta
 	// removed, nor miss one an earlier delta added.
@@ -92,14 +94,30 @@ type Source struct {
 // replayFamilies is the order Replay emits its per-family batches in.
 var replayFamilies = [...]family.AFI{family.AFIIPv4, family.AFIIPv6}
 
-// NewSource constructs a producer Source emitting on bus (may be nil).
+// NewSource constructs a producer Source for the main routing table (254)
+// emitting on bus (may be nil).
 func NewSource(bus ze.EventBus) *Source {
+	return NewSourceForTable(bus, networkinstance.DefaultTableID)
+}
+
+// NewSourceForTable constructs a producer Source for routing table emitting on
+// bus (may be nil). Every emitted IPv4 and IPv6 delta and replay entry carries
+// Table: table. table MUST be non-zero (254 for default, 1000..1999 for named
+// network instances); table 0 panics as a Ze defect.
+func NewSourceForTable(bus ze.EventBus, table uint32) *Source {
+	if table == 0 {
+		panic("BUG: isis redist source constructed with no routing table")
+	}
 	current := make(map[family.AFI]map[netip.Prefix]redistevents.RouteChangeEntry, len(replayFamilies))
 	for _, afi := range replayFamilies {
 		current[afi] = make(map[netip.Prefix]redistevents.RouteChangeEntry)
 	}
-	return &Source{bus: bus, current: current}
+	return &Source{bus: bus, table: table, current: current}
 }
+
+// Table returns the routing table number stamped on every route-change entry
+// this Source emits.
+func (s *Source) Table() uint32 { return s.table }
 
 // OnSPFChange is the SPF Computer OnChange callback: it turns the route delta into
 // a single redistevents batch and emits it (both levels, single source). It is the
@@ -108,7 +126,7 @@ func NewSource(bus ze.EventBus) *Source {
 func (s *Source) OnSPFChange(delta spf.RouteDelta) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	emitDelta(delta, isisredistevents.ProtocolID, s.recordAndSend)
+	emitDeltaFamily(delta, isisredistevents.ProtocolID, family.AFIIPv4, s.table, s.recordAndSend)
 }
 
 // SubscribeReplay subscribes the Source to the shared redistribute ReplayRequest
@@ -209,18 +227,19 @@ func (s *Source) send(b *redistevents.RouteChangeBatch) {
 // delta emits nothing. Both L1 and L2 routes go in the one batch (single source,
 // no per-level selector -- AC-2).
 func emitDelta(delta spf.RouteDelta, protocol redistevents.ProtocolID, sink func(*redistevents.RouteChangeBatch)) {
-	emitDeltaFamily(delta, protocol, family.AFIIPv4, sink)
+	emitDeltaFamily(delta, protocol, family.AFIIPv4, networkinstance.DefaultTableID, sink)
 }
 
-// addEntry maps a forwarding route to an ActionAdd entry. A protocol-suite
-// rejection withdraws any previous export: an invalid gateway otherwise means
-// "next-hop self" to the consumer, which would advertise unreachable traffic.
-// The first resolved equal-cost next hop supplies the export's single gateway.
-func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
+// addEntry maps a forwarding route to an ActionAdd entry stamped with table. A
+// protocol-suite rejection withdraws any previous export: an invalid gateway
+// otherwise means "next-hop self" to the consumer, which would advertise
+// unreachable traffic. The first resolved equal-cost next hop supplies the
+// export's single gateway.
+func addEntry(r *spf.RouteEntry, table uint32) redistevents.RouteChangeEntry {
 	var nh netip.Addr
 	if len(r.NextHops) > 0 {
 		if r.NextHops[0].Unsupported {
-			return redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: r.Prefix, Table: networkinstance.DefaultTableID}
+			return redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: r.Prefix, Table: table}
 		}
 		nh = r.NextHops[0].Addr
 	}
@@ -230,7 +249,7 @@ func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
 		Prefix:         r.Prefix,
 		NextHop:        nh,
 		Metric:         metricToUint32(r.Metric),
-		Table:          networkinstance.DefaultTableID,
+		Table:          table,
 	}
 }
 

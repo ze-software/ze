@@ -87,8 +87,12 @@ type locatorOriginSource struct {
 
 // startLocatorOrigin binds the SDK emitter so every LSDB mutation, config
 // reconcile, and locator-origin:snapshot-request replay publishes snapshots over
-// the EventBus identically across DirectBridge and TLS RPC.
+// the EventBus identically across DirectBridge and TLS RPC. Named network
+// instances never publish SRv6 locator-origin snapshots (spec-vrf-4g P-11).
 func (e *engine) startLocatorOrigin(p *sdk.Plugin) {
+	if e.isNamedInstance() {
+		return
+	}
 	if p == nil {
 		return
 	}
@@ -96,8 +100,12 @@ func (e *engine) startLocatorOrigin(p *sdk.Plugin) {
 }
 
 // startLocatorOriginWithEmit installs a custom emitter. Used by startLocatorOrigin
-// and unit tests driving snapshot publication directly.
+// and unit tests driving snapshot publication directly. Named network instances
+// never start locator-origin publication (spec-vrf-4g P-11).
 func (e *engine) startLocatorOriginWithEmit(emit locatorOriginEmitFunc) {
+	if e.isNamedInstance() {
+		return
+	}
 	if emit == nil {
 		return
 	}
@@ -108,8 +116,12 @@ func (e *engine) startLocatorOriginWithEmit(emit locatorOriginEmitFunc) {
 }
 
 // publishLocatorOrigin builds and emits the current two-level locator-originator
-// snapshot. No-op before startLocatorOrigin or after stopLocatorOrigin.
+// snapshot. No-op before startLocatorOrigin, after stopLocatorOrigin, or on a
+// named network instance (spec-vrf-4g P-11).
 func (e *engine) publishLocatorOrigin() {
+	if e.isNamedInstance() {
+		return
+	}
 	e.locatorOrigin.mu.Lock()
 	defer e.locatorOrigin.mu.Unlock()
 	if !e.locatorOrigin.live {
@@ -136,6 +148,9 @@ func (e *engine) stopLocatorOrigin() {
 // the current locator-originator snapshot when it is a
 // locator-origin:snapshot-request signal. Returns true when handled.
 func (e *engine) handleLocatorOriginEvent(text string) bool {
+	if e.isNamedInstance() {
+		return false
+	}
 	if text == "" {
 		return false
 	}

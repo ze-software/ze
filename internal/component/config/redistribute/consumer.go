@@ -216,6 +216,37 @@ func ReregisterConsumer(table uint32, c RedistConsumer) (replaced bool) {
 	return replaced
 }
 
+// UnregisterConsumer removes c from the routing table's consumer registry only
+// when c is the exact consumer instance currently registered under (table,
+// c.Name()). A closing or stale VRF consumer therefore never drops a newer
+// replacement already installed under the same key. Returns true when c was
+// removed, and false when c is nil, table is 0, or another consumer (or none)
+// is registered under that key.
+func UnregisterConsumer(table uint32, c RedistConsumer) bool {
+	if c == nil {
+		return false
+	}
+	if table == 0 {
+		return false
+	}
+	key := ConsumerKey{Table: table, Name: c.Name()}
+	consumerMu.Lock()
+	existing, ok := consumers[key]
+	if !ok {
+		consumerMu.Unlock()
+		return false
+	}
+	if existing != c {
+		consumerMu.Unlock()
+		return false
+	}
+	delete(consumers, key)
+	consumerMu.Unlock()
+
+	slog.Debug("redistribute consumer unregistered", "name", key.Name, "table", key.Table)
+	return true
+}
+
 // LookupConsumer returns the consumer of the given destination protocol name in
 // the routing table.
 func LookupConsumer(table uint32, name string) (RedistConsumer, bool) {

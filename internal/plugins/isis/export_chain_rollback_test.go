@@ -161,7 +161,6 @@ func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t.Cleanup(func() { isisredistribute.SetExportChain(nil) })
 	previous, hadPrevious := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
@@ -226,7 +225,11 @@ func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	}
 
 	eng.callback(t, ctx, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-b"})
-	chain := isisredistribute.ExportChain()
+	isisConsumer, ok := consumer.(*isisredistribute.Consumer)
+	if !ok {
+		t.Fatalf("registered consumer has type %T, want *isisredistribute.Consumer", consumer)
+	}
+	chain := isisConsumer.ExportChain()
 	if chain == nil {
 		t.Fatal("after rollback no export chain is installed, want chain X")
 	}

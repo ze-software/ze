@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -99,4 +100,25 @@ func drainWaitDuration(configured time.Duration, deadline, now time.Time) time.D
 		return 0
 	}
 	return min(configured, remaining)
+}
+
+// drainEngines fans out stop/restart drain concurrently across every active
+// IS-IS engine so all network instances set their overload bit and drain
+// metrics in parallel and share the single RPC deadline.
+func drainEngines(ctx context.Context, engines []*engine, input rpc.DrainInput) error {
+	if len(engines) == 0 {
+		return nil
+	}
+	if len(engines) == 1 {
+		return engines[0].drain(ctx, input)
+	}
+	errs := make([]error, len(engines))
+	var wg sync.WaitGroup
+	for i, eng := range engines {
+		wg.Go(func() {
+			errs[i] = eng.drain(ctx, input)
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }

@@ -241,7 +241,6 @@ func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initi
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	previousClient := routeInstallPtr.Load()
-	previousExport := isisredistribute.ExportChain()
 	previousConsumer, hadConsumer := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName)
 	pluginEnd, engineEnd := net.Pipe()
 	control := &isisRollbackEngine{mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64)}
@@ -296,7 +295,6 @@ func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initi
 			}
 		}
 		routeInstallPtr.Store(previousClient)
-		isisredistribute.SetExportChain(previousExport)
 		if hadConsumer {
 			configredist.ReregisterConsumer(redistTable, previousConsumer)
 		}

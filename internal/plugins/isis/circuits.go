@@ -103,7 +103,7 @@ func (e *engine) launchCircuitGoroutine(ic InterfaceConfig) {
 	schedules := c.HelloSchedules()
 	// Only the goroutine below sends Hellos for this circuit, so it alone owns
 	// the warner (helloSendWarn is not safe for concurrent use).
-	helloWarn := newHelloSendWarn(e.log, name)
+	helloWarn := newHelloSendWarn(e.log, name, e.networkInstance)
 	sendHello := func(level adjacency.Level, when string) {
 		helloWarn.observe(level, when, c.SendHello(level))
 	}
@@ -195,8 +195,9 @@ const showInterfacesCommand = "ze show isis interface"
 // the refusal each run's raises record. The map holds at most one entry per
 // level, so two.
 type helloSendWarn struct {
-	log     *slog.Logger
-	circuit string
+	log      *slog.Logger
+	circuit  string
+	instance string
 	// now is the clock the raise retry window reads: time.Now, which a test
 	// replaces.
 	now func() time.Time
@@ -214,9 +215,16 @@ type helloSendRun struct {
 	raises issuequeue.RunRaises
 }
 
-// newHelloSendWarn constructs the warner of the circuit on interface circuit.
-func newHelloSendWarn(log *slog.Logger, circuit string) *helloSendWarn {
-	return &helloSendWarn{log: log, circuit: circuit, now: time.Now, runs: make(map[adjacency.Level]*helloSendRun, 2)}
+// newHelloSendWarn constructs the warner of the circuit on interface circuit
+// for network instance instance (empty for the default instance).
+func newHelloSendWarn(log *slog.Logger, circuit, instance string) *helloSendWarn {
+	return &helloSendWarn{
+		log:      log,
+		circuit:  circuit,
+		instance: instance,
+		now:      time.Now,
+		runs:     make(map[adjacency.Level]*helloSendRun, 2),
+	}
 }
 
 // subject is the report bus subject of the warning at level: one per interface
@@ -271,7 +279,7 @@ func (w *helloSendWarn) problem(level adjacency.Level, err error) *opererr.Error
 		"IS-IS cannot send the "+level.String()+" Hello on interface "+w.circuit,
 		"Without Hellos the neighbors on this interface drop their adjacency when the hold time expires; "+
 			"the later failures are counted and not logged, and the next Hello that goes out clears this warning",
-		showInterfacesCommand)
+		showInterfacesCommandFor(w.instance))
 }
 
 // raiseWarning queues the run's warning at level and records the raise in the
@@ -297,7 +305,7 @@ func (w *helloSendWarn) warnUnlisted(level adjacency.Level, err error) {
 	w.log.Warn("isis: the Hello send warning could not be raised, so show warnings does not list it; "+
 		"it is raised again while the Hellos keep failing",
 		"code", codeHelloSendFailed, "interface", w.circuit, "level", level.String(),
-		"error", err, "fix", showInterfacesCommand)
+		"error", err, "fix", showInterfacesCommandFor(w.instance))
 }
 
 // recovered ends the failure run at level, if one is open, with an Info line

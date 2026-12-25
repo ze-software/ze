@@ -118,3 +118,51 @@ func TestReregisterConsumerRewires(t *testing.T) {
 	assert.Len(t, second.injected, 1, "new consumer should receive the route")
 	assert.Empty(t, first.injected, "stale consumer must not receive routes after rewire")
 }
+
+// TestUnregisterConsumerMatchesInstanceOnly proves UnregisterConsumer removes
+// a consumer only when it is the exact instance currently registered under
+// (table, name), never dropping a newer replacement or another table's consumer.
+//
+// VALIDATES: spec-vrf-4g R-3 -- UnregisterConsumer(table, c) removes c on exact
+// instance match, returns false on nil/table-0/absent/mismatched replacement,
+// and leaves other tables untouched.
+// PREVENTS: a closing VRF teardown dropping a newer replacement consumer
+// installed under the same (table, name) key, or cross-table unregistration.
+func TestUnregisterConsumerMatchesInstanceOnly(t *testing.T) {
+	const (
+		name     = "test-unregister-match"
+		redTable = uint32(1001)
+	)
+	first := &stubConsumer{name: name}
+	second := &stubConsumer{name: name}
+	inMain := &stubConsumer{name: name}
+
+	assert.False(t, UnregisterConsumer(redTable, nil), "nil consumer must return false")
+	assert.False(t, UnregisterConsumer(0, first), "table 0 must return false")
+	assert.False(t, UnregisterConsumer(redTable, first), "absent key must return false")
+
+	ReregisterConsumer(mainTable, inMain)
+	t.Cleanup(func() { UnregisterConsumer(mainTable, inMain) })
+	ReregisterConsumer(redTable, first)
+	t.Cleanup(func() {
+		UnregisterConsumer(redTable, first)
+		UnregisterConsumer(redTable, second)
+	})
+
+	// Replacing first with second: unregistering the stale first must NOT drop second.
+	require.True(t, ReregisterConsumer(redTable, second))
+	assert.False(t, UnregisterConsumer(redTable, first), "stale consumer must not unregister its replacement")
+	got, ok := LookupConsumer(redTable, name)
+	require.True(t, ok, "replacement consumer must remain registered")
+	require.Same(t, second, got)
+
+	// Unregistering second removes redTable only and leaves mainTable intact.
+	assert.True(t, UnregisterConsumer(redTable, second), "exact registered consumer must unregister")
+	assert.False(t, UnregisterConsumer(redTable, second), "second unregister must return false")
+	_, ok = LookupConsumer(redTable, name)
+	assert.False(t, ok, "redTable consumer must be absent after unregister")
+
+	gotMain, ok := LookupConsumer(mainTable, name)
+	require.True(t, ok, "mainTable consumer must remain unaffected")
+	require.Same(t, inMain, gotMain)
+}

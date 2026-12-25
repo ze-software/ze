@@ -31,17 +31,13 @@ import (
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
 
-// initSPF constructs the engine's SPF Computer, wiring the LSDB as the link-state
-// Source, the engine itself as the NextHopResolver, and the shared process-wide
-// Loc-RIB as the install target (locrib.Default(); nil in a forked subprocess, in
-// which case install ships routes over RPC via the plugin's run context). Called
-// from newEngine after initLSDB so the LSDB exists. The configured levels are set
+// initSPFWithLocRIB constructs the engine's SPF Computer, wiring the LSDB as
+// the link-state Source, the engine itself as the NextHopResolver, and loc as
+// the install target (nil in a forked subprocess, in which case install ships
+// routes over RPC via the plugin's run context). Called from engine
+// construction after initLSDB so the LSDB exists. The configured levels are set
 // in setConfig once the level is known; here both levels are wired and SPF
 // computes the ones present in the graph.
-func (e *engine) initSPF() {
-	e.initSPFWithLocRIB(locrib.Default())
-}
-
 func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 	inst := spf.NewInstaller(loc)
 	instV6 := spf.NewInstallerV6(loc)
@@ -49,9 +45,10 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 		// Forked subprocess: no local Loc-RIB (default.go returns nil under
 		// ze.plugin.hub.token). Ship SPF routes to the engine over RPC via the
 		// route-install client and plugin run context set at engine start; one
-		// sink serves both families. (spec-forked-route-install)
+		// table-scoped sink serves both families. (spec-forked-route-install,
+		// spec-vrf-4g K-9)
 		if runCtx, client := routeInstallClient(); client != nil {
-			sink := routeinstall.New(runCtx, client)
+			sink := routeinstall.NewForTable(runCtx, client, e.routeTable())
 			inst.SetRemoteSink(sink)
 			instV6.SetRemoteSink(sink)
 		}
@@ -77,9 +74,12 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 	// prefixes, the re-origination's SPF run recomputes the same set and the loop
 	// terminates. On a single-level node the leak is always empty (no-op).
 	e.spf.SetOnLeak(e.applyLeak)
-	// RFC 9552 section 5.9: a native SPF reachability change must update the
-	// link-state feed even if the disconnected originator's LSP is unchanged.
-	e.spf.SetOnComplete(e.publishBGPLS)
+	if !e.isNamedInstance() {
+		// RFC 9552 section 5.9: a native SPF reachability change must update the
+		// link-state feed even if the disconnected originator's LSP is unchanged.
+		// Default instance only (spec-vrf-4g P-11).
+		e.spf.SetOnComplete(e.publishBGPLS)
+	}
 }
 
 // triggerSPF arms a debounced SPF run (spec AC-9: a burst of LSDB changes

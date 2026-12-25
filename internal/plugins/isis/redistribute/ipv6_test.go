@@ -14,6 +14,7 @@ import (
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
@@ -94,7 +95,7 @@ func TestISISRedistSourceIPv6(t *testing.T) {
 	}
 
 	var captured []captureBatch
-	emitDeltaFamily(delta, testProtocolID(), family.AFIIPv6, func(b *redistevents.RouteChangeBatch) {
+	emitDeltaFamily(delta, testProtocolID(), family.AFIIPv6, networkinstance.DefaultTableID, func(b *redistevents.RouteChangeBatch) {
 		cb := captureBatch{protocol: b.Protocol, afi: b.AFI, safi: b.SAFI}
 		cb.entries = append(cb.entries, b.Entries...)
 		captured = append(captured, cb)

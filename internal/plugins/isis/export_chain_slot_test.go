@@ -23,11 +23,19 @@ func TestExportChainSlotRestoresOnRollback(t *testing.T) {
 	for _, bridged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bridge=%t", bridged), func(t *testing.T) {
 			_, call := startISISRuntimeRollbackPlugin(t, bridged, cfgA)
+			registered, ok := configredist.LookupConsumer(redistTable, isisredistribute.ConsumerName)
+			if !ok {
+				t.Fatal("default IS-IS redistribution consumer not registered after startup")
+			}
+			consumer, ok := registered.(*isisredistribute.Consumer)
+			if !ok {
+				t.Fatalf("registered consumer has type %T, want *isisredistribute.Consumer", registered)
+			}
 			entry := configredist.RouteEntry{}
 			entry.Route.Prefix = netip.MustParsePrefix("192.0.2.1/32")
 			assertChain := func(stage string, want ribpolicy.Chain, accept bool) {
 				t.Helper()
-				got := isisredistribute.ExportChain()
+				got := consumer.ExportChain()
 				if got == nil || got != want {
 					t.Fatalf("%s: installed chain = %p, want exact chain %p", stage, got, want)
 				}
@@ -44,10 +52,10 @@ func TestExportChainSlotRestoresOnRollback(t *testing.T) {
 				call("ze-plugin-callback:config-verify", rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{Root: configRoot, Data: data}}})
 				call("ze-plugin-callback:config-apply", rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: configRoot, Changed: data}}})
 			}
-			running := isisredistribute.ExportChain()
+			running := consumer.ExportChain()
 			assertChain("startup", running, true)
 			verifyApply(cfgB)
-			next := isisredistribute.ExportChain()
+			next := consumer.ExportChain()
 			if next == running {
 				t.Fatal("candidate apply retained the old chain")
 			}
@@ -68,7 +76,7 @@ func TestExportChainSlotRestoresOnRollback(t *testing.T) {
 			assertChain("absent candidate rollback", running, true)
 
 			verifyApply(cfgB)
-			next = isisredistribute.ExportChain()
+			next = consumer.ExportChain()
 			assertChain("candidate reapplied", next, false)
 			call("ze-plugin-callback:config-committed", map[string]string{"transaction-id": "accepted"})
 			call("ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "foreign"})

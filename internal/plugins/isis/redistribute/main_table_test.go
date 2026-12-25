@@ -35,7 +35,7 @@ func TestISISStatesMainTable(t *testing.T) {
 			Removed: []netip.Prefix{netip.MustParsePrefix(prefixes[2])},
 		}
 		var entries []redistevents.RouteChangeEntry
-		emitDeltaFamily(delta, testProtocolID(), afi, func(b *redistevents.RouteChangeBatch) {
+		emitDeltaFamily(delta, testProtocolID(), afi, networkinstance.DefaultTableID, func(b *redistevents.RouteChangeBatch) {
 			entries = append(entries, b.Entries...)
 		})
 		if len(entries) != 3 {

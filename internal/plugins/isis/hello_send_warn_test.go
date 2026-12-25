@@ -147,7 +147,7 @@ func infoLines(log string) []string {
 func TestISISHelloSendFailureWarnsOncePerRun(t *testing.T) {
 	publisher := useRecordingPublisher(t)
 	logged := &lockedBuffer{}
-	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0")
+	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0", "")
 	refused := errors.New("sendto: network is down")
 
 	warner.observe(adjacency.Level1, "hello send", refused)
@@ -227,7 +227,7 @@ func TestISISHelloSendClearRefusalIsWarned(t *testing.T) {
 	publisher := useRecordingPublisher(t)
 	publisher.clearErr = errors.New("report-issue: connection closed")
 	logged := &lockedBuffer{}
-	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0")
+	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0", "")
 
 	warner.observe(adjacency.Level2, "hello send", errors.New("sendto: network is down"))
 	warner.observe(adjacency.Level2, "hello send", nil)
@@ -259,7 +259,7 @@ func TestISISHelloSendClearRefusalIsWarned(t *testing.T) {
 func TestISISHelloSendOnClosedCircuitIsQuiet(t *testing.T) {
 	publisher := useRecordingPublisher(t)
 	logged := &lockedBuffer{}
-	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0")
+	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0", "")
 
 	warner.observe(adjacency.Level1, "hello send", fmt.Errorf("send: %w", transport.ErrCircuitNotOpen))
 	warner.observe(adjacency.Level1, "hello send", nil)
@@ -286,7 +286,7 @@ func TestISISHelloSendRetriesARefusedRaiseOncePerWindow(t *testing.T) {
 	publisher := useRecordingPublisher(t)
 	publisher.raiseErrs = []error{errors.New("report-issue: daemon busy")}
 	logged := &lockedBuffer{}
-	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0")
+	warner := newHelloSendWarn(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelInfo})), "eth0", "")
 	start := time.Unix(1_700_000_000, 0)
 	clock := start
 	warner.now = func() time.Time { return clock }
