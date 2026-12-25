@@ -4,7 +4,7 @@ topic: BGP
 feature: system-readiness
 pages: docs/guide/health-checks.md, docs/guide/bmp.md
 compare: none: neither comparison page describes the health checks of the BGP plugins
-checked: docs/guide/production-diagnostics.md, website/use-cases/transit-edge-rpki/index.md, website/use-cases/route-server/index.md
+checked: docs/guide/production-diagnostics.md, website/use-cases/flowspec-injection/index.md, website/use-cases/transit-edge-rpki/index.md, website/use-cases/route-server/index.md
 ---
 
 ## Before
