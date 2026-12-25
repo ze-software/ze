@@ -134,8 +134,8 @@ protocols included. A command no owner opened completes as before.
 
 ### A command typed for one network instance
 
-After a verb that has a command answering in a network instance, Tab offers `network`,
-then `instance`, then the names of the instances of the running configuration, `default`
+After a verb with a command in the tree of the session that answers in a network instance,
+Tab offers `network`, then `instance`, then the names of the instances of the running configuration, `default`
 included. After the name it offers only a word that leads to a command that answers in an
 instance. It offers a protocol, typed as a word or after `| limit protocol`, only when its
 provider does.

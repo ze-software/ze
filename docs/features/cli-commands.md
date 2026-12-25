@@ -4,12 +4,16 @@
 
 Registered operational commands start with a verb. For example, `show`
 reads state, `create` adds a runtime resource, and `send` transmits a message.
-The words after the verb follow the command's declared path. A bare form with no verb is not in the
+The words after the verb follow the command's declared path. Some commands also
+take `network instance <name>` right after the verb, and then answer for that
+[network instance](../guide/network-instances.md#run-a-command-in-one-instance)
+alone: `show network instance red rib`. Ze refuses the others. A bare form with no verb is not in the
 command tree, and the dispatcher answers `unknown command` for it. `daemon
 reload` is now `request reload`, `daemon status` is `show status`, `daemon quit`
 is `request halt`, `daemon shutdown` is `request shutdown`, and `bgp summary` is
 `show bgp peer`.
 <!-- source: internal/component/command/verbs.go -- Verbs -->
+<!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
 
 `stop`, `restart`, and `reboot` retain their bare SSH exec spelling as controls.
 The adapter sends their canonical `request shutdown`, `request restart` and

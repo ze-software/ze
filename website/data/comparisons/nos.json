@@ -103,7 +103,7 @@
     "ze-route-installation-md-l19-l21": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/features/route-installation.md#L19-L21",
     "vyos-staticd-frr-j2-l4": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/staticd.frr.j2#L4",
     "free-ipfwd-java-l222": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/ip/ipFwd.java#L222",
-    "ze-ze-iface-conf-yang-l428-l434": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/yang/ze-iface-conf.yang#L428-L434",
+    "ze-ze-network-instance-conf-yang-l43-l90": "https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/networkinstance/yang/ze-network-instance-conf.yang#L43-L90",
     "vyos-vrf-xml-in-l3": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/vrf.xml.in#L3",
     "free-cfgifc-java-l6731": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgIfc.java#L6731",
     "vyos-bgpd-frr-j2-l372": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/bgpd.frr.j2#L372",
@@ -1163,18 +1163,18 @@
         },
         {
           "feature": "VRF / routing instances",
-          "notes": "Ze has named routing tables and some per-feature VRF fields, but no full product VRF/interface binding yet. It refuses a configuration that sets `vrf` on an interface unit.",
+          "notes": "Ze calls a VRF a network instance. It works on Linux with the kernel data plane. It holds connected and static routes, policy routing and BFD sessions. Routing protocols and the services of the router run in the default instance only.",
           "cells": {
-            "ze": {"status": "No", "source": "ze-ze-iface-conf-yang-l428-l434", "reviewed": "2026-12-21"},
+            "ze": {"status": "Partial", "source": "ze-ze-network-instance-conf-yang-l43-l90", "reviewed": "2026-12-24", "version": "698ed2bd7c", "qualification": "(Linux only, no routing protocol)"},
             "vyos": {"status": "Yes", "source": "vyos-vrf-xml-in-l3", "reviewed": "2026-12-21"},
             "free": {"status": "Yes", "source": "free-cfgifc-java-l6731", "reviewed": "2026-12-21"}
           }
         },
         {
           "feature": "Cross-VRF route leaking",
-          "notes": "Ze does not have VRF yet, so cross-VRF route leaking is not present.",
+          "notes": "Ze cannot copy a route from one VRF to another. A cross-connect joins two VRFs with a link inside the router, and static routes send packets over it.",
           "cells": {
-            "ze": {"status": "No", "reviewed": "2026-12-21", "source": "ze-ze-iface-conf-yang-l428-l434"},
+            "ze": {"status": "No", "reviewed": "2026-12-24", "version": "698ed2bd7c", "source": "ze-ze-network-instance-conf-yang-l43-l90"},
             "vyos": {"status": "Yes", "source": "vyos-bgpd-frr-j2-l372", "reviewed": "2026-12-21"},
             "free": {"status": "Yes", "source": "free-rtrbgpvrfrtr-java-l356", "reviewed": "2026-12-21"}
           }
@@ -1392,9 +1392,9 @@
         },
         {
           "feature": "Interface VRF binding",
-          "notes": "Ze refuses a configuration that sets `vrf` on an interface unit. It has routing tables elsewhere.",
+          "notes": "In Ze a network instance lists its interfaces and VLAN units. An interface belongs to one instance.",
           "cells": {
-            "ze": {"status": "No", "reviewed": "2026-12-21", "source": "ze-ze-iface-conf-yang-l428-l434"},
+            "ze": {"status": "Yes", "reviewed": "2026-12-24", "version": "698ed2bd7c", "source": "ze-ze-network-instance-conf-yang-l43-l90", "qualification": "(Linux only)"},
             "vyos": {"status": "Yes", "reviewed": "2026-12-21", "source": "vyos-interfaces-ethernet-xml-in-l541"},
             "free": {"status": "Yes", "reviewed": "2026-12-21", "source": "free-cfgifc-java-l6731"}
           }
@@ -3347,9 +3347,9 @@
         {
           "area": "VRF",
           "feature": "VRF/routing instances",
-          "notes": "Ze named tables and protocol-local VRF fields are not counted as full VRF.",
+          "notes": "Ze has a VRF with its own interfaces and routing table, and no routing protocol in it.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "Ze has no full VRF feature yet. Ze has named routing-table config and some per-feature VRF fields, including BFD loop/session VRF strings, but the comparison treats those as not equivalent to product VRF/interface binding: [internal/plugins/routingtable/yang/ze-routing-table-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/routingtable/yang/ze-routing-table-conf.yang); [internal/component/bfd/yang/ze-bfd-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/bfd/yang/ze-bfd-conf.yang). The `vrf` leaf of an interface unit is refused: [internal/component/iface/yang/ze-iface-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/iface/yang/ze-iface-conf.yang) `leaf vrf`, [internal/component/config/validators_register.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/config/validators_register.go) `unimplemented-vrf`.", "source": "ze-ze-iface-conf-yang-l428-l434", "reviewed": "2026-12-21"},
+            "ze": {"status": "Evidence", "qualification": "`network instance <name>` binds interfaces to a routing table of 1000 to 1999, on Linux with the kernel data plane: [internal/plugins/networkinstance/yang/ze-network-instance-conf.yang](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/networkinstance/yang/ze-network-instance-conf.yang). It accepts static routes: [internal/plugins/static/instance.go](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/static/instance.go). Routing protocols and the services of the router run in the default instance only.", "source": "ze-ze-network-instance-conf-yang-l43-l90", "reviewed": "2026-12-24", "version": "698ed2bd7c"},
             "vyos": {"status": "Evidence", "qualification": "VyOS dependencies and BGP include tree support VRF import/export and route leaking: [data/config-mode-dependencies/vyos-1x.json](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/config-mode-dependencies/vyos-1x.json); [include/bgp/afi-export-import.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-export-import.xml.i); [include/bgp/afi-route-map-vrf.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-route-map-vrf.xml.i); [include/bgp/afi-label.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-label.xml.i); [include/bgp/afi-rd.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-rd.xml.i).", "source": "vyos-vrf-xml-in-l3", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "freeRtr has global list of VRFs: [src/org/freertr/cfg/cfgAll.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java), VRF creation in config parser: [src/org/freertr/cfg](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg); `cfgVrf` class: [src/org/freertr/cfg/cfgVrf.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgVrf.java); forwarding core has VRF name/number/RD/RTs: [src/org/freertr/ip/ipFwd.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/ip/ipFwd.java).", "source": "free-cfgifc-java-l6731", "reviewed": "2026-12-21"}
           }
@@ -3357,9 +3357,9 @@
         {
           "area": "Route leaking",
           "feature": "VRF route leaking",
-          "notes": "Cross-VRF leaking is No for Ze until a full VRF feature exists.",
+          "notes": "Ze has VRFs and cannot leak a route from one to another.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "Not present for Ze because full VRF is not present yet. IS-IS inter-level route leaking is tracked separately above and should not be conflated with cross-VRF route leaking.", "reviewed": "2026-12-21", "source": "ze-ze-iface-conf-yang-l428-l434"},
+            "ze": {"status": "Evidence", "qualification": "Not present. No setting copies a route from one network instance to another. IS-IS inter-level route leaking is another feature, and it has a row of its own above.", "reviewed": "2026-12-24", "version": "698ed2bd7c", "source": "ze-ze-network-instance-conf-yang-l43-l90"},
             "vyos": {"status": "Evidence", "qualification": "Present in BGP VPN/VRF includes: export/import VRF: [include/bgp/afi-export-import.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-export-import.xml.i); route-map between current AF and VRF: [include/bgp/afi-route-map-vrf.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-route-map-vrf.xml.i); labels/RD/RT for leaked VPN routes: [include/bgp/afi-label.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-label.xml.i), [afi-rd.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-rd.xml.i), [afi-route-target-vpn.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-route-target-vpn.xml.i).", "source": "vyos-bgpd-frr-j2-l372", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "Present. freeRtr route-map/route-policy can set VRF: [src/org/freertr/cfg/cfgRoump.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRoump.java), [cfgRouplc.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRouplc.java), and [cfgRouplc.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRouplc.java); BGP VRF classes [rtrBgpVrf.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpVrf.java), [rtrBgpVrfRtr.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpVrfRtr.java).", "source": "free-rtrbgpvrfrtr-java-l356", "reviewed": "2026-12-21"}
           }

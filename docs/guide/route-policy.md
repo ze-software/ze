@@ -429,7 +429,8 @@ OSPF event and no SPF run. Tighten it and the path is withdrawn.
 `show rib` lists every path each protocol offered in the main route table, hidden
 ones included, one row per path. `other-tables-total` in the answer counts the
 other tables that hold a route, and `show rib | limit table-id <number>` lists
-one of them. `show rib | best` keeps only the selected rows, so a hidden path
+one of them. For a [network instance](network-instances.md), write its name:
+`show rib | limit table red`, or `show network instance red rib`. `show rib | best` keeps only the selected rows, so a hidden path
 never appears there, and `show rib | hidden` keeps only the hidden ones. Type
 a prefix after `show rib` to see that prefix alone (it runs as
 `show rib | limit exact 192.0.2.0/24`):

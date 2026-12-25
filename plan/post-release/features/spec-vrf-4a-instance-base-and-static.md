@@ -944,3 +944,200 @@ Step 2, step 4 and step 9 depend on no other step. Step 5 needs 1, 3 and 4. Step
 
 ### Closure
 - [ ] `/ze-close` run
+
+## Implementation Summary
+
+### What Was Implemented
+- A block inside `network { instance <name> }` reaches the plugin that owns it, at a start, a commit, a reload and an undo (3f5120be9e, 086b253e0f).
+- The data plane check judges each entry of the instance list and names it (0295e5252b).
+- Redistribution is judged by table. The main table is 254, and a change with table 0 is dropped and reported (cdba315287).
+- A commit makes a lost instance device again (4c90cebb21).
+- Static routes run in an instance, through the Loc-RIB of its table (cdba315287).
+- `redistribute` is accepted in an instance, and its rules are judged there (2ee37d0995).
+- The command form `<verb> network instance <name> <rest>`, with its authorization, accounting, audit and completion (55651a420d), and `| limit table <name>` (7e2ba19fcc).
+- The route list, route lookup, path MTU, support archive, web route page, offline route list and DDoS direction answer for an instance (ab6c975b8a).
+- One worker, `internal/core/vrffollow`, opens the BFD loops of an instance again, with and without an event bus (cf2dce502b, 5a1296929f).
+
+### Bugs Found/Fixed
+- A VPP route kept its MPLS label after the label went away: ab22bb3971, seen red with the fix taken out.
+- The FIB writer did not load when `static` in an instance or in a named table was the only producer: `TestInstanceProducerGetsFIBWriter`, and `ni-static.ci`, whose config has no `fib` block.
+- `ni-static.ci` deleted the connected routes too before a restart, and failed once under load: a fault of the test, fixed in b23561d0a4. A second fault of the same test, a packet that joined an unanswered neighbour lookup, was fixed in 338937cafc.
+
+### Documentation Updates
+- 6367fc5ddb and the commit of each step changed the pages of the Documentation Update Checklist (finding doc-1: writing the generated command catalogue again changes nothing for this spec).
+- Closing commit: `website/data/comparisons/nos.json` and `website/compare/nos.md` said that Ze has no VRF; `features/network-instance.md` said that no functional test creates an instance.
+- Read and still right: `website/guides/index.md`, `docs/guide/policy-routing.md`, the static route line of `website/use-cases/site-to-site-vpn/index.md`. `website/compare/bgp.md` names no VRF but MAC-VRF (search for `vrf`).
+- `./le doc pages list spec vrf-4a-instance-base-and-static` lists 56 pages that this closure answers for. The work changed 15 of them. An independent reader judged the other 41: 38 are right, and `docs/guide/route-policy.md`, `docs/features/cli-commands.md` and `docs/plugin-development/schema.md` were incomplete and are corrected in the closing commit.
+- `./le doc consistency check` exits 1 with 1298 errors in the whole tree on 2026-12-25. None of them names this spec. Seven are decision rows with a Source that does not resolve, on four pages of the checklist of this spec, and this work wrote none of the seven rows.
+- Wiki pages behind until the next sync: the pages of `../wiki/` that name a VRF or a network instance, among them bfd, cli, command-reference, comparison, configuration-reference, fib-kernel, health-checks, plugins, policy-routing, show-commands, tacacs and vpp.
+
+### Deviations from Plan
+- The follower is in the new package `vrffollow` and not in `vrfnet`, because the logger opens its sockets through `vrfnet`.
+- AC-36 is proven by `test/parse/ni-redistribute-refused.ci`, which the plan did not name. The plan gave it to `ni-cli.ci`.
+- The step 9 line "`ni-static.ci` gets the BFD loop of AC-10" was done in `ni-bfd-session.ci` seq 13-19 instead, which already has both ends of a session (c77ef4303c, finding test-1).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `ni-static.ci` left the BFD loop out: "no config can ask for one yet" | A BFD session takes `vrf red` since Phase 3, and `ni-bfd-session.ci` uses it | Closing review | c77ef4303c, `ni-bfd-session.ci` seq 13-19 |
+| approach | The comparison data still said that Ze has no VRF, two phases after it had one | Phase 3 planned the edit "after the commit" and nobody made it | Closing review | Corrected in the closing commit |
+| approach | `docs/guide/command-catalogue.md` was not generated again in steps 7 and 8 | The checklist row 15 asks for it | Closing review | Checked: the generated page has no line that this spec changes |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| The block reaches its owner only | Done | `internal/component/config/declared_root.go`, `internal/component/plugin/server` | K-1 to K-3 |
+| Data plane check for each entry | Done | `internal/component/config/dataplane_entries.go` | K-14 |
+| Redistribution by table | Done | `internal/plugins/redistribute`, `internal/component/config/redistribute` | K-9 |
+| A commit makes a lost device again | Done | `internal/component/iface/operation.go`, `instance_validate.go` | K-10 (4) |
+| Static routes in an instance | Done | `internal/plugins/static/instance.go` | |
+| `redistribute` in an instance | Done | `internal/component/config/loader_redistribute.go`, `internal/plugins/redistribute/instance.go` | No rule can be committed before 4e-2 |
+| The instance form of a command | Done | `internal/component/command/instance_line.go`, `internal/component/plugin/server/instance_command.go` | K-7, K-8 |
+| Views of the table of an instance | Done | `internal/component/iface/cmd/route_instance.go`, `internal/component/mtu/cmd/instance.go`, `internal/core/probe/instance_linux.go` | |
+| One worker follows the devices | Done | `internal/core/vrffollow/follower.go` | `ni-bfd-session.ci` seq 13-19 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-2 | Done | `TestInstanceFormForEachVerb`, `ni-cli.ci` seq 5-14 | |
+| AC-4 | Done | `TestDataPlaneVerdictListNestedWiring`, `TestDataPlaneStartRefusesInstanceBlock` | |
+| AC-7 | Done | `TestShowRIBRPFAnswersInstanceTable`, internal and forked; the instance form through SSH by `ni-cli.ci` | No daemon test asks `rib rpf` in an instance |
+| AC-8 | Done | `ni-static.ci` seq 25-36, forked seq 80-90 | |
+| AC-9 | Done | `ni-static.ci` seq 40-47 | |
+| AC-10 | Done | Routes: `ni-static.ci` seq 25-36 (a), 50-59 (b), 21-24 (c). Loop: `TestInstanceLoopReopensOnANewDevice`, `TestVRFDeviceEventWakesTheReopener`; `ni-bfd-session.ci` seq 9-12 after a commit, seq 13-19 with no commit | |
+| AC-11 | Done | `ni-static.ci` seq 25-36 | |
+| AC-12 | Done | `ni-cli.ci` seq 24-37, `TestReadersAnswerInstanceTable`, `TestDDoSLocalAddressOfInstance` | See "What the evidence does not show" |
+| AC-13 | Done | `ni-cli.ci` seq 17-23 and 39-44, `TestInstanceCommandUsesBareAuthorization`, `TestInstanceDenyThroughEachAuthorizer` | |
+| AC-14 | Done | `ni-cli.ci` seq 16, `TestInstanceCommandRefusedWithoutSupport`, `TestCompletionAfterInstance` | |
+| AC-21 | Done | `TestRedistributionStaysInTable`, `TestRedistributionConsumerPerTable`, `TestLocalOriginASPerTable` | |
+| AC-30 | Done | `ni-static.ci` seq 60-77, `TestBlockCommitMakesLostDevice` | |
+| AC-31 | Done | `TestLostDevicePlansPlaceInterfaces`, `TestInstanceEngineAppliesAfterInterfaces` | |
+| AC-36 | Done | `ni-redistribute-refused.ci`, `TestRedistributeSourceWithoutInstanceRouteRefused` | |
+| AC-39 | Done | `TestInstanceFormForEachVerb` | |
+| AC-101 | Done | `ni-static-refused.ci`, `TestStaticInstanceBFDProfileRefused` | |
+| AC-102 | Done | `TestRedistributionMainTableIsOneTable`, `TestOriginAdmissionTableIsMainTable`, the `redistribut*` tests | |
+| AC-103 | Done | `TestFollowerOpensOnReturnedDevice`, `TestOwnProcessFollowsTheDevice` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| The 8 tests of `internal/component/plugin/server` | Done | `instance_delivery_test.go`, `instance_autoload_test.go`, `reload_instance_device_test.go`, `instance_redistribute_test.go`, `instance_command_test.go` | Exact names found |
+| The 5 tests of `internal/component/config` | Done | `declared_root_tools_test.go`, `declared_root_test.go`, `dataplane_entries_test.go`, `loader_redistribute_instance_test.go` | Exact names found |
+| `TestRedistributionConsumerPerTable`, `TestRedistributionRulesPerTable`, `TestRedistributionMainTableIsOneTable`, `TestRedistributionStaysInTable` | Done | the two `table_scope_test.go` | |
+| `TestInstanceNeedIndependentOfInitOrder`, `TestOriginAdmissionTableIsMainTable`, `TestLocalOriginASPerTable` | Done | `config_need_order_test.go`, `bgp/redistribute/main_table_test.go`, `rpki_table_test.go` | |
+| `TestLostDevicePlansPlaceInterfaces`, `TestBlockCommitMakesLostDevice`, `TestReadersAnswerInstanceTable` | Done | `internal/component/iface/instance_lost_test.go`, `readers_instance_test.go` | |
+| The 3 `TestStaticInstance*` tests, `TestConnectedEmitsInstanceTables` | Done | `internal/plugins/static/instance_test.go`, `internal/plugins/connected/instance_redistribute_test.go` | |
+| `TestInstanceDenyThroughEachAuthorizer`, `TestShowRIBRPFAnswersInstanceTable`, `TestDDoSLocalAddressOfInstance`, `TestFollowerOpensOnReturnedDevice` | Done | `cmd/ze/hub/aaa_full_line_test.go`, `show_rib_instance_test.go`, `direction_instance_test.go`, `internal/core/vrffollow/follower_test.go` | |
+| `ni-static` | Done | `test/plugin/ni-static.ci` | The BFD loop is in `ni-bfd-session.ci` |
+| `ni-cli`, `ni-static-refused` | Done | `test/plugin/ni-cli.ci`, `test/parse/ni-static-refused.ci` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The subsystems of `## Subsystems changed` | Done | 438 paths in 18 commits. Each planned test file and `.ci` exists |
+| Pages of the Documentation Update Checklist | Done | |
+
+### Audit Summary
+- **Total items:** 9 requirements, 18 criteria, 31 unit tests, 3 functional tests
+- **Done:** 9 requirements, 18 criteria, 31 unit tests, 3 functional tests
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** 3, recorded in Deviations
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A customer VRF gets a default route, and traffic follows it | functional, Linux 7.4 | `ni-static.ci` seq 19: the host gets no answer before Ze starts. Seq 25-36: it gets an answer after. 12 of 12 with the fixed test (run 33) |
+| A command answers for one instance, and rights hold | functional, Linux 7.4 | `ni-cli.ci`, PASS in runs 28 to 32, under load in run 29 (12 rounds, 4 parallel) |
+| A deleted device comes back by a commit | functional, Linux 7.4 | `ni-static.ci` seq 60-67 |
+| Nothing changes without an instance | functional | `redistribut*` at 2ee37d0995: 31 of 31 in `test/plugin` (3 skipped, as before), 11 of 11 in `test/parse` |
+| The whole family at the last code commit | functional, Linux 7.4 | Run 36 at 14b494bc6b: 77 results, `ni-cli` and `ni-bfd-session` among the green ones. Two tests were red, both by a fault of the test: `ni-static` sent into an unanswered neighbour lookup of its own (corrected in 338937cafc), and `redistribute-as112-announce` had no IPv6 address in its namespace (corrected in the test runner, 35fec4f0fe). Run 37 at e47ed84c8d: `ni-static` and `ni-bfd-session` pass once, and 12 times with 4 at a time |
+
+### What the evidence does not show
+Three Linux-only parts of step 8 passed their integration tests in run 32, but nobody has seen those tests fail with the code broken, because the shell guard refuses a test build from substituted source files. The other evidence for each:
+- The readers of a VRF table: `ni-cli.ci` seq 32-37 (a route and a lookup that only `red` has), and `TestReadersAnswerInstanceTable` for the callers.
+- The probe sockets in a VRF: `ni-cli.ci` seq 24-30 (1300 in `red` and 1200 in `blue`, for one address).
+- The local-address lookup without a path, and `openHostBackend`: the passing integration tests of run 32 only. `TestDDoSLocalAddressOfInstance` covers the caller, with a test backend.
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| A BFD session for a static route in an instance | AC-101 refuses it here, and child 4d lifts the refusal | `plan/post-release/features/spec-vrf-4d-bfd.md` |
+| A redistribution rule that an operator can commit in an instance | It needs a destination in the instance, which child 4e-2 brings | `plan/post-release/features/spec-vrf-4-protocols-and-services.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | The record that `./le spec review record` writes, made just before the closing commit |
+| `./le spec review check` | Run just before the closing commit, on the files it holds |
+| Rounds | 2. Round 2 found no fault left in the code, and its three ISSUEs are fixed |
+| Reviewer lenses used | logic and wiring, authorization, tables, reload with undo and start, operator messages, documentation, tests |
+
+Round 1 read the production diff of the 18 commits. It read the bodies of a sample of the unit tests, and of the four `.ci` files, and not every test. It did not read the README and the design page of every subsystem. `./le repo check` gave 23 lines, one of them of this work (code-1). `./le test weakened check` named 5 units, none of this work.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | A new number parse is not in the allow list, so `./le repo check` is red | `internal/component/config/loader_redistribute.go`, `redistributeBlocks`; `internal/le/repo/numberparse-allowlist.txt` | Fixed in c77ef4303c |
+| test-1 | ISSUE | No daemon test shows that a BFD loop comes back on a device made by hand, with no commit (AC-10 (b)) | `test/plugin/ni-static.ci` | Test written in c77ef4303c, green in runs 35, 36 and 37 |
+| doc-1 | ISSUE | The generated command catalogue was not written again | `docs/guide/command-catalogue.md` | No fault: writing it again changes nothing for this spec |
+| r2-1 | ISSUE | The page as another session left it would undo a correction | `docs/guide/command-catalogue.md` | Left out of the closure |
+| r2-2 | ISSUE | The Linux run was older than the last code commit | this section | Runs 36 and 37 |
+| r2-3 | ISSUE | `network` was offered in a session with no command to follow it, `TestInterfaceUsesCoverSchemaLeaves` was red since 2ee37d0995, and the L2TP overflow fixture lacked the table number | `internal/component/command/instance_line.go`; two tests | Fixed in 49dc573108, which has the trailer of vrf-4d-bfd |
+| r2-4 to r2-6 | NOTE | Three texts said too much or too little | `ni-bfd-session.ci`, `command-completion.md`, the news fragment | Reworded |
+| doc-2 | ISSUE | The comparison said that Ze has no VRF | `website/data/comparisons/nos.json`, `website/compare/nos.md` | The closing commit |
+| doc-3 | NOTE | The declaration said that no functional test creates an instance | `features/network-instance.md` | The closing commit |
+| doc-4 | ISSUE | Three public pages were incomplete about instances | `docs/guide/route-policy.md`, `docs/features/cli-commands.md`, `docs/plugin-development/schema.md` | The closing commit |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/ni-static.ci`, `test/plugin/ni-cli.ci`, `test/parse/ni-static-refused.ci`, `test/parse/ni-redistribute-refused.ci` | Yes | `ls`: 17K, 16K, 2.0K, 2.6K |
+| The other 97 files that the commits add | 95 of 97 | A loop over the 101 added paths names two as gone: `internal/core/vrfnet/follower.go` and `follower_test.go`, which moved to `internal/core/vrffollow/` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-8, AC-9, AC-11, AC-30 | Static routes in the table of `red` on a kernel | `ni-static` once and 12 of 12 at e47ed84c8d (run 37) |
+| AC-10 | Routes and loop come back | Routes: as above. Loop: `ni-bfd-session` once and 12 of 12 at e47ed84c8d (run 37) |
+| AC-2, AC-12, AC-13, AC-14 | The command form over SSH | `ni-cli` PASS at 14b494bc6b (run 36), 12 of 12 in run 34 |
+| AC-101 | `bfd-profile` is refused with its fix | `ni-static-refused` passes |
+| AC-36, AC-102 | Rules in an instance, and no change without one | parse `redistribut` 11 of 11, plugin `redistribut*` 31 of 31 at 2ee37d0995 |
+| AC-4, AC-7, AC-21, AC-31, AC-39, AC-103 | Unit tests of the table above | Each name found at 698ed2bd7c. The packages were green when their commits landed, but for two tests that the review found red later: see r2-3 |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `network { instance red { static { ... } } }` in a file | `test/plugin/ni-static.ci` | Read: the route has protocol 250 in table 1001, and a packet follows it |
+| `show network instance red rib static` over SSH | `test/plugin/ni-cli.ci` | Read: the rows of `red`, a refused user, and the accounting record |
+| `network { instance red { redistribute { ... } } }` | `test/parse/ni-redistribute-refused.ci` | Read: the refusal and its fix |
+| A block of a test plugin inside an instance | none, `TestNestedInstanceConfigDelivery` | The plan names a unit test. `ni-static.ci` takes the same way with a real plugin |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | validated | `ni-static.ci` seq 34-35, 42, 46-47: traffic crosses `red` with no new setting |
+| A-2 | validated | `feature-gates.txt` has no row for either plugin, and the seal refuses a need with no owner |
+| A-3 | validated | `ni-static.ci` seq 50-59: the routes come back with no commit |
+| A-4 | validated | `ni-cli.ci` seq 24-30: 1300 in `red`, 1200 in `blue` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| The bare command decides, and a deny entry can refuse one instance (`authorization.md`, `tacacs.md`) | `internal/component/authz/full_line.go`, `internal/component/tacacs/full_line.go` | Yes |
+| The commands that answer in an instance (`network-instances.md`) | the declarations of static, connected, the system RIB, `route`, `route lookup` and `mtu` | Yes |
+| A lost device comes back with the next commit under `network` or `interface` | `internal/component/iface/instance_validate.go`, `lostInstance` | Yes |
+| Comparison with other routers | `ze-network-instance-conf.yang`, `internal/plugins/static/instance.go` | Yes, corrected |
+| Wire format, RFC, metrics, route metadata: no | The diff changes no protocol packet, no RFC summary and no counter. It renews one proof record, `RFC8893-3-1`, for the origin AS of each table | Yes |
+
+## Core Insight
+
+A right belongs to a command and not to the place where it runs. So the plain command decides, and the full line can only take a right away. A new instance then opens nothing that a profile or a TACACS+ server did not open already.
