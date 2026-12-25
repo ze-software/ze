@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -73,6 +74,11 @@ type Consumer struct {
 	// route the old chain rejected is still offered, so a chain that widens
 	// originates it.
 	offered map[netip.Prefix]offer
+
+	// exportChain holds the compiled `ospf filter export` chain of this
+	// consumer's network instance. Written on config apply, read on every
+	// inject/rejudge. Nil means no export chain is configured.
+	exportChain atomic.Pointer[exportPolicy]
 }
 
 // offer is one route the orchestrator handed the consumer: its family and
@@ -224,7 +230,7 @@ func (c *Consumer) Rejudge(ctx context.Context) {
 
 	for prefix := range c.offered {
 		o := c.offered[prefix]
-		ext, accepted := exportVerdict(&o.entry)
+		ext, accepted := c.exportVerdict(&o.entry)
 		if accepted == o.originated && ext == o.ext {
 			continue // the verdict did not change: the LSDB already holds it
 		}
@@ -257,7 +263,7 @@ func (c *Consumer) judgeRoute(ctx context.Context, fam family.Family, entry conf
 
 	// The export chain judges every route before it reaches the LSDB: a rejected
 	// route is not originated, and one this prefix originated before is withdrawn.
-	ext, accepted := exportVerdict(&entry)
+	ext, accepted := c.exportVerdict(&entry)
 	if !accepted {
 		slog.Debug("ospf redist consumer: export chain rejected route",
 			"family", fam.String(), "prefix", entry.Prefix, "source", src)

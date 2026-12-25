@@ -193,7 +193,7 @@ func (e *engine) applyDefaultInformation() {
 
 	di := cfg.DefaultInformation
 	prefix, af := e.defaultRoute()
-	want := di.Originate && (di.Always || hasNonOSPFDefault(prefix, af))
+	want := di.Originate && (di.Always || hasNonOSPFDefaultIn(e.defaultLocRIB(), prefix, af))
 
 	switch {
 	case want:
@@ -305,17 +305,45 @@ func (e *engine) withdrawRedistDefault(router types.RouterID) bool {
 	return wasInjected
 }
 
-// hasNonOSPFDefault reports whether the Loc-RIB holds a valid default route for prefix in
-// af, contributed by a protocol OTHER than OSPF and not hidden by a Loc-RIB import filter. The caller passes the pair its address
-// family owns (defaultRoute), because an OSPFv3 engine asking the IPv4 unicast table would
-// answer about a route it can never advertise. The self-exclusion is essential: OSPF's own
-// originated or learned default must not satisfy its own `default-information originate`
-// condition, which would otherwise self-sustain. The scan runs under the Loc-RIB shard lock
-// via Inspect, because a Lookup result's Paths slice shares the stored backing array and
-// ranging it off-lock races writers.
+// defaultLocRIB returns the Loc-RIB store of this engine's routing table
+// (locrib.Default() for the default instance, locrib.DefaultTables().Table(table)
+// for a named instance), or nil in a forked plugin subprocess.
+func (e *engine) defaultLocRIB() *locrib.RIB {
+	e.mu.Lock()
+	loc := e.loc
+	e.mu.Unlock()
+	if loc != nil {
+		return loc
+	}
+	if e.isNamedInstance() {
+		return nil
+	}
+	return locrib.Default()
+}
+
+// hasNonOSPFDefault reports whether the default-instance Loc-RIB holds a valid
+// default route for prefix in af, contributed by a protocol OTHER than OSPF and
+// not hidden by a Loc-RIB import filter.
 func hasNonOSPFDefault(prefix netip.Prefix, af family.Family) bool {
+	return hasNonOSPFDefaultIn(locrib.Default(), prefix, af)
+}
+
+// hasNonOSPFDefaultIn reports whether loc holds a valid default route for prefix
+// in af, contributed by a protocol OTHER than OSPF and not hidden by a Loc-RIB
+// import filter. The caller passes the Loc-RIB of its own routing table and the
+// (prefix, af) pair its address family owns (defaultRoute), so a named instance
+// never reacts to a default route in the default table or another VRF. The
+// self-exclusion is essential: OSPF's own originated or learned default must not
+// satisfy its own `default-information originate` condition, which would
+// otherwise self-sustain. The scan runs under the Loc-RIB shard lock via Inspect,
+// because a Lookup result's Paths slice shares the stored backing array and
+// ranging it off-lock races writers.
+func hasNonOSPFDefaultIn(loc *locrib.RIB, prefix netip.Prefix, af family.Family) bool {
+	if loc == nil {
+		return false
+	}
 	found := false
-	locrib.Default().Inspect(af, prefix, func(g locrib.PathGroup) {
+	loc.Inspect(af, prefix, func(g locrib.PathGroup) {
 		for i := range g.Paths {
 			p := &g.Paths[i]
 			// A hidden path is one a Loc-RIB import filter rejected: it is
@@ -332,17 +360,18 @@ func hasNonOSPFDefault(prefix netip.Prefix, af family.Family) bool {
 	return found
 }
 
-// watchDefaultRoute subscribes to Loc-RIB best-path changes for this engine's own default
-// route (0.0.0.0/0 in IPv4 unicast, ::/0 in IPv6 unicast)
-// so a conditional `default-information originate` reacts when a non-OSPF default
-// appears or disappears, independently of OSPF topology changes. The OnChange handler
-// runs under the Loc-RIB shard write lock and MUST NOT re-enter the RIB, so it only
-// enqueues a coalesced re-evaluation token; a long-lived worker drains it and calls
+// watchDefaultRoute subscribes to Loc-RIB best-path changes in this engine's own
+// routing table for its default route (0.0.0.0/0 in IPv4 unicast, ::/0 in IPv6
+// unicast) so a conditional `default-information originate` reacts when a
+// non-OSPF default appears or disappears in that table alone, independently of
+// OSPF topology changes and other VRFs. The OnChange handler runs under the
+// Loc-RIB shard write lock and MUST NOT re-enter the RIB, so it only enqueues a
+// coalesced re-evaluation token; a long-lived worker drains it and calls
 // applyDefaultInformation outside the lock (mirrors the sysrib subscriber shape).
 // Started once; the worker exits and unsubscribes on engine shutdown.
 func (e *engine) watchDefaultRoute() {
 	e.defaultWatchOnce.Do(func() {
-		loc := locrib.Default()
+		loc := e.defaultLocRIB()
 		if loc == nil {
 			return
 		}

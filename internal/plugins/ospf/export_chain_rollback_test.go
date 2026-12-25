@@ -159,7 +159,6 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
 	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
@@ -225,7 +224,11 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 
 	time.Sleep(2 * minLSInterval)
 	eng.callback(t, ctx, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-b"})
-	chain := ospfredistribute.ExportChain()
+	ospfConsumer, ok := consumer.(*ospfredistribute.Consumer)
+	if !ok {
+		t.Fatalf("registered consumer has type %T, want *ospfredistribute.Consumer", consumer)
+	}
+	chain := ospfConsumer.ExportChain()
 	if chain == nil {
 		t.Fatal("after rollback no export chain is installed, want chain X")
 	}

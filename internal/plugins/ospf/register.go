@@ -1,6 +1,7 @@
 // Design: docs/architecture/ospf/ospf-4-component-config.md -- OSPFv2 plugin registration
 // Related: config.go -- typed config resolution
 // Related: instance.go -- engine orchestration and packet dispatcher
+// Related: vrf_runtime.go -- multi-VRF ospfRuntime container
 package ospf
 
 import (
@@ -570,6 +571,10 @@ func verifyOSPFConfigSections(sections []rpc.ConfigSection) error {
 }
 
 func runOSPFEngine(conn net.Conn) int {
+	return runOSPFEngineWithOptions(conn, ospfRuntimeOptions{})
+}
+
+func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 	log := logger()
 	log.Debug("ospf engine starting")
 
@@ -579,92 +584,26 @@ func runOSPFEngine(conn net.Conn) int {
 	p := sdk.NewWithConn(Namespace, conn)
 	defer func() { _ = p.Close() }()
 
-	// wireV4Engine builds a fresh OSPFv2 engine over its own raw transport and applies the
-	// shared metrics/event-bus and opaque-consumer wiring. RFC 6549 multi-instance stands up
-	// one such engine per configured Instance ID; each demuxes its own Instance ID on its own
-	// socket, so a multicast datagram reaches every instance and only the matching one
-	// processes it.
-	wireV4Engine := func() *engine {
-		e := newEngine(transport.New(transport.NewBackend()))
-		e.state = p
-		// Register the RFC 3630 / RFC 5392 TE opaque consumers (Opaque type 1 + 6) for the IPv4
-		// engine (spec-ospf-ext-2). OSPFv3 TE is out of scope, so only the v4 engine registers.
-		if err := registerTEConsumer(e); err != nil {
-			log.Warn("ospf: TE opaque consumer registration", "error", err)
-		}
-		// Register the RFC 7770 Router Information opaque consumer (Opaque type 4) for the IPv4
-		// engine (spec-ospf-ext-3). The OSPFv3 RI LSA is native (function code 12) and originated
-		// by the v6 engine's self-LSA pass, so only the v4 engine registers the opaque consumer.
-		if err := registerRIConsumer(e); err != nil {
-			log.Warn("ospf: Router Information opaque consumer registration", "error", err)
-		}
-		// Register the RFC 7684 Extended Prefix (Opaque type 7) and Extended Link (Opaque type
-		// 8) opaque consumers for the IPv4 engine (spec-ospf-ext-4). OSPFv3 uses RFC 8362
-		// TLV-based LSAs, not opaque LSAs, so only the v4 engine registers.
-		if err := registerExtConsumers(e); err != nil {
-			log.Warn("ospf: Extended Prefix/Link opaque consumer registration", "error", err)
-		}
-		// Register the RFC 3623 Grace-LSA opaque consumer (Opaque type 3, link scope) for the
-		// IPv4 engine (spec-ospf-ext-9). The OSPFv3 Grace-LSA is a native link-scope LSA (LS
-		// Type 0x000B) delivered via the v6 LSUpdate scan, so only the v4 engine registers the
-		// opaque consumer; the shared helper reacts in graceOnReceive.
-		if err := registerGraceConsumer(e); err != nil {
-			log.Warn("ospf: Graceful Restart opaque consumer registration", "error", err)
-		}
-		// Register the RFC 8665 Segment Routing TLV builders into the RI (Opaque type
-		// 4) and Extended Prefix/Link (Opaque types 7/8) carriers (spec-ospf-ext-5).
-		// The builders are process-global and shared with the OSPFv3 RI LSA, so
-		// registration is idempotent-tolerant across the per-instance engine factory.
-		if err := registerSRConsumer(e); err != nil {
-			log.Warn("ospf: Segment Routing TLV registration", "error", err)
-		}
-		if reg := getMetricsRegistry(); reg != nil {
-			e.transport.SetMetrics(reg)
-			e.setMetrics(reg)
-			e.setBFDMetrics(reg)
-			// spec-ospf-ext-5: the ze_ospf_sr_* series are process-global (af-labeled),
-			// registered once across all engine instances.
-			setSRMetrics(reg)
-			// spec-ospf-ext-14: the six ze_ospf_debug_* / ze_ospfv3_debug_* series are
-			// process-global, registered once (NOT via setMetrics: the v6 series would trip
-			// the ze_ospf_-only naming guard on setMetrics/setBFDMetrics).
-			setDebugMetrics(reg)
-		}
-		if eb := getEventBus(); eb != nil {
-			e.setEventSink(newEventSink(eb))
-		}
-		return e
-	}
-
 	var (
 		initMu            sync.Mutex
 		initialized       bool
 		issues            *issuequeue.Queue
 		clearRouteInstall func()
-		eng               *engine
-		instances         *instanceManager
-		v6set             *v6EngineSet
+		rt                *ospfRuntime
 
 		cfgMu  sync.Mutex
 		active ospfTransactionConfig
-		// redistConsumer is the redistribution consumer OnStarted registered,
-		// nil before it. A config apply that installs a new export chain
-		// re-judges the routes it already holds.
-		redistConsumer *ospfredistribute.Consumer
-		// redistReplayUnsub drops the replay subscription of the producer
-		// Source OnStarted wired last, nil before it. OnStarted re-fires on an
-		// SDK reconnect with a fresh Source, which replaces the old one.
-		redistReplayUnsub func()
 	)
 
 	// ensureInitialized performs one-time runtime setup after Stage 1 succeeds
 	// (guarded against Stage 2 configure redelivery). Preserves relative order:
-	// issuequeue.Start and setRouteInstallClient run before wireV4Engine().
-	ensureInitialized := func() (*engine, *instanceManager, *v6EngineSet) {
+	// issuequeue.Start and setRouteInstallClient run before any engine is built.
+	ensureInitialized := func() *ospfRuntime {
 		initMu.Lock()
-		defer initMu.Unlock()
 		if initialized {
-			return eng, instances, v6set
+			got := rt
+			initMu.Unlock()
+			return got
 		}
 		initialized = true
 
@@ -676,69 +615,44 @@ func runOSPFEngine(conn net.Conn) int {
 
 		// Ship SPF routes to the engine over RPC when OSPF runs FORKED
 		// (locrib.Default() is nil in a subprocess). No-op in-process, where
-		// the installer writes the local Loc-RIB directly. Set before
-		// wireV4Engine builds the SPF installer. (spec-forked-route-install)
+		// the installer writes the local Loc-RIB directly. Set before any
+		// engine builds its SPF installer. (spec-forked-route-install)
 		clearRouteInstall = setRouteInstallClient(ctx, p)
 
-		eng = wireV4Engine()
-		var mInstances metrics.Gauge
-		if reg := getMetricsRegistry(); reg != nil {
-			mInstances = reg.Gauge("ze_ospf_instances", "Number of configured OSPFv2 instances (RFC 6549), one full engine each.")
+		rt = newOSPFRuntime(p)
+		got := rt
+		initMu.Unlock()
+		if opts.onRuntime != nil {
+			opts.onRuntime(got)
 		}
-		// The base (Instance 0) engine additionally owns redistribution,
-		// default-origination, and the show/clear surface; the manager stands up
-		// one more engine per non-zero Instance ID configured on an interface
-		// (RFC 6549). newEngine ignores the Instance ID argument -- setConfig
-		// adopts it -- so the builder just constructs a standard engine.
-		instances = newInstanceManager(eng, func(uint8) *engine { return wireV4Engine() }, mInstances)
-
-		// The OSPFv3 (IPv6-transport) address families run as additional engine
-		// instances over the v6 codec and the ospfv3 transport (RFC 5340/5838).
-		// Each configured `ospf { address-family { <af> { ... } } }` maps to
-		// one v6 engine keyed by its Instance-ID range; v6set spawns,
-		// reconciles, and stops them per config. Engines stay idle (no sockets,
-		// no goroutines) until openInterfaces, so an unconfigured AF costs
-		// nothing. Each spawned engine wires the shared metric registry
-		// (setMetrics), so its RFC 7770 ze_ospf_ri_* series publish under the
-		// af=v3 label (spec-ospf-ext-3), deduped by name.
-		v6set = newV6EngineSet()
-		v6set.state = p
-		return eng, instances, v6set
+		return got
 	}
 
 	currentRuntime := func() (*engine, *instanceManager, *v6EngineSet) {
 		initMu.Lock()
-		e, inst, v6 := eng, instances, v6set
+		got := rt
 		initMu.Unlock()
-		return e, inst, v6
+		if got == nil {
+			return nil, nil, nil
+		}
+		return got.defaultRuntime()
 	}
 
 	// Deferred after p.Close so engines shut down and issues drains before p
 	// closes: reports the engines' teardown queued are still sent.
 	defer func() {
-		cfgMu.Lock()
-		unsub := redistReplayUnsub
-		redistReplayUnsub = nil
-		cfgMu.Unlock()
-		if unsub != nil {
-			unsub()
-		}
 		initMu.Lock()
 		if !initialized {
 			initMu.Unlock()
 			return
 		}
-		inst := instances
-		v6 := v6set
+		got := rt
 		q := issues
 		clearRoute := clearRouteInstall
 		initMu.Unlock()
 
-		if inst != nil {
-			inst.shutdownAll()
-		}
-		if v6 != nil {
-			v6.shutdownAll()
+		if got != nil {
+			got.shutdownAll()
 		}
 		if clearRoute != nil {
 			clearRoute()
@@ -749,64 +663,12 @@ func runOSPFEngine(conn net.Conn) int {
 		}
 	}()
 
-	// applyEngines reconciles the OSPFv2 instances and the OSPFv3 address
-	// families to cfg live.
-	applyEngines := func(inst *instanceManager, v6 *v6EngineSet, cfg ospfConfig) error {
-		if err := inst.reconcile(cfg); err != nil {
-			return err
-		}
-		return v6.apply(cfg.v6Families(), cfg.multiAF())
-	}
-
 	// ConfigTx retains one complete prior value for an accepted apply. The
 	// installer MUST undo its own partial failure before returning; ConfigTx's
 	// rollback installs the retained value after another participant fails.
 	tx := sdk.NewConfigTx(ospfTransactionConfig{}, parseOSPFTransactionSections, func(next ospfTransactionConfig) error {
-		_, inst, v6 := ensureInitialized()
-		cfgMu.Lock()
-		previous := active
-		active = next
-		consumer := redistConsumer
-		cfgMu.Unlock()
-		next.export.install()
-		installSegmentRouting(&previous, &next)
-		inst.mu.Lock()
-		started := inst.started
-		inst.mu.Unlock()
-		if !started {
-			inst.setConfig(next.cfg)
-			v6.configure(next.cfg.v6Families(), next.cfg.multiAF())
-			return nil
-		}
-		// Offered routes must be judged under the same config as the engines,
-		// including both a rollback and the self-undo of a failed install.
-		if consumer != nil {
-			consumer.Rejudge(context.Background())
-		}
-		applyErr := applyEngines(inst, v6, next.cfg)
-		if applyErr == nil {
-			return nil
-		}
-		// A failing apply MUST undo its own partial work before it answers:
-		// the transaction's rollback does not reach a plugin whose own apply
-		// failed (pkg/plugin/sdk/config_tx_gate.go). Put the running config,
-		// its export chain and the engines back.
-		cfgMu.Lock()
-		active = previous
-		consumer = redistConsumer
-		cfgMu.Unlock()
-		previous.export.install()
-		installSegmentRouting(&next, &previous)
-		if consumer != nil {
-			consumer.Rejudge(context.Background())
-		}
-		if undoErr := applyEngines(inst, v6, previous.cfg); undoErr != nil {
-			// The engines could not be put back either: say so, which opens
-			// the rollback gate so OnConfigRollback tries again, and answers
-			// the error that restarts the plugin when that fails too.
-			return runningEnginesLost(applyErr, undoErr)
-		}
-		return applyErr
+		runtime := ensureInitialized()
+		return runtime.applyConfig(&cfgMu, &active, &next)
 	})
 	tx.Register(p)
 	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
@@ -864,94 +726,22 @@ func runOSPFEngine(conn net.Conn) int {
 	})
 
 	p.OnStarted(func(_ context.Context) error {
-		e, _, v6 := ensureInitialized()
+		runtime := ensureInitialized()
 		cfgMu.Lock()
-		cfg := active.cfg
+		cfg := active
 		cfgMu.Unlock()
-		if cfg.Present() {
-			// The base engine runs Instance 0 only, so it asks for what those interfaces need.
-			if err := e.initializeState(cfg.forInstance(0)); err != nil {
-				return err
-			}
-		}
-		// Wire redistribution before the idle check so a `redistribute { destination
-		// ospf { import <source> } }` rule has a consumer even when OSPF is idle.
-		// ReregisterConsumer (not RegisterConsumer) because OnStarted re-fires on SDK
-		// reconnect with a fresh engine instance.
-		consumer := ospfredistribute.NewConsumer(e)
-		// IPv6 redistributed routes originate OSPFv3 AS-External-LSAs through the default
-		// IPv6-unicast engine; IPv4 routes divert to the IPv4-over-OSPFv3 engine ONLY when
-		// that AF is actually running (RFC 5838 §2.7, AC-13). The injectors resolve the live
-		// engine from v6, and the IPv4-over-v3 injector reports itself inactive when its
-		// AF engine is absent, so injectorFor falls back to the OSPFv2 engine and IPv4
-		// redistribution still originates a Type 5 (regression guard, ext-15 review fix 1).
-		consumer.SetV6Injector(v6InjectorAF{set: v6, af: afIPv6Unicast})
-		consumer.SetV4OverV3Injector(v6InjectorAF{set: v6, af: afIPv4Unicast})
-		if reg := getMetricsRegistry(); reg != nil {
-			consumer.SetMetrics(reg)
-		}
-		if replaced := configredist.ReregisterConsumer(redistTable, consumer); replaced {
-			log.Info("ospf: rewired redistribution consumer for new engine instance")
-		}
-		cfgMu.Lock()
-		redistConsumer = consumer
-		cfgMu.Unlock()
-		source := ospfredistribute.NewSource(getEventBus())
-		e.wireRedistProducer(source)
-		// The Source answers the orchestrator's ReplayRequest with its current
-		// route set, so a reload, a rollback or a late-joining peer gets the
-		// SPF routes without waiting for the next SPF delta.
-		cfgMu.Lock()
-		if redistReplayUnsub != nil {
-			redistReplayUnsub()
-		}
-		redistReplayUnsub = source.SubscribeReplay()
-		cfgMu.Unlock()
-
-		// Watch the Loc-RIB default route so a conditional `default-information
-		// originate` reacts live when a non-OSPF default appears or disappears, even
-		// while OSPF is otherwise idle. Started before the idle check; the worker stops
-		// on engine shutdown.
-		e.watchDefaultRoute()
-		return nil
+		return runtime.startAll(&cfg)
 	})
 
 	// OnRoutingActivate starts the OSPFv2 instance engines and OSPFv3 address
-	// family engines (opening raw sockets and neighbor state machines) in
-	// ascending configured rib/distance order.
+	// family engines (opening raw sockets and neighbor state machines) across
+	// every configured network instance in ascending configured rib/distance order.
 	p.OnRoutingActivate(func(_ context.Context) error {
-		e, inst, v6 := ensureInitialized()
+		runtime := ensureInitialized()
 		cfgMu.Lock()
-		cfg := active.cfg
+		cfg := active
 		cfgMu.Unlock()
-
-		if !cfg.Present() {
-			// Config-apply remains a live startup path even when this handshake
-			// had no OSPF configuration. The base subscription sees no enrolled
-			// interfaces until reconcile has initialized its durable state.
-			inst.mu.Lock()
-			inst.started = true
-			inst.mu.Unlock()
-			v6.mu.Lock()
-			v6.started = true
-			v6.mu.Unlock()
-			e.subscribeIfaceEvents(getEventBus())
-			log.Warn("ospf: no config present, engine idle")
-			return nil
-		}
-		// Stand up the base (Instance 0) engine and one engine per configured non-zero
-		// Instance ID (RFC 6549), each subscribing to interface events and opening its own
-		// transport. The base engine keeps the redistribution consumer and default-route
-		// watcher wired in OnStarted.
-		if err := inst.start(cfg); err != nil {
-			return err
-		}
-		log.Info("ospf: engine started", "router-id", cfg.RouterID.String(), "interfaces", e.transport.OpenInterfaceCount())
-		// Bring up every configured OSPFv3 address family (RFC 5838): one engine per AF.
-		if err := v6.start(cfg.v6Families(), cfg.multiAF()); err != nil {
-			return fmt.Errorf("ospf: opening ipv6 interfaces: %w", err)
-		}
-		return nil
+		return runtime.activateAll(&cfg)
 	})
 
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
@@ -967,14 +757,17 @@ func runOSPFEngine(conn net.Conn) int {
 	})
 
 	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
-		_, inst, v6 := currentRuntime()
-		if inst == nil {
+		initMu.Lock()
+		ready := initialized
+		got := rt
+		initMu.Unlock()
+		if !ready {
 			return nil
 		}
 		cfgMu.Lock()
-		waitSec := active.cfg.DrainOnShutdownSec
+		cfg := active
 		cfgMu.Unlock()
-		return drainOSPF(drainCtx, input, collectDrainEngines(inst, v6), waitSec)
+		return drainVRFs(drainCtx, input, got.drainTargets(&cfg))
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
@@ -992,20 +785,26 @@ func runOSPFEngine(conn net.Conn) int {
 		}, srLabelEntriesCheckDecl, interfaceAddressCheckDecl},
 	})
 	if err != nil {
-		log.Error("ospf engine failed", "error", err)
+		log.Error("ospf engine failed", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		return 1
 	}
 	return 0
+}
+
+// isNamedInstanceName reports whether name identifies a non-default network
+// instance. Empty and ni.DefaultName both refer to the default instance.
+func isNamedInstanceName(name string) bool {
+	if name == "" {
+		return false
+	}
+	return name != ni.DefaultName
 }
 
 // isNamedInstance reports whether instance selects a non-default network
 // instance. Bare commands carry an empty Name, and explicit default-instance
 // commands carry ni.DefaultName; both act on the default engine.
 func isNamedInstance(instance sdk.CommandInstance) bool {
-	if instance.Name == "" {
-		return false
-	}
-	return instance.Name != ni.DefaultName
+	return isNamedInstanceName(instance.Name)
 }
 
 // defaultInstanceCommandFix answers the executable default-instance command

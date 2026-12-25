@@ -31,7 +31,6 @@ func TestOSPFDeferredExternalOriginatesWithNoInterface(t *testing.T) {
 	const cfg = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval":100},"filter":{"export":{"final":"accept"}}}}`
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
 	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {

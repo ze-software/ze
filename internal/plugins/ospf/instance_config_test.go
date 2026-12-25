@@ -244,10 +244,14 @@ func TestOSPFInstanceRefusesSegmentRoutingAndOpaque(t *testing.T) {
 			name: "OSPFv3 interface ipsec",
 			mutate: func(t *testing.T, body map[string]any) {
 				af := baseOSPFv3AFMap()
-				mustInterfaceMap(t, af, "eth1")["ipsec"] = validTestIPsecBlock()
+				mustMap(t, mustMap(t, af, "interfaces"), "interface")["eth2"] = map[string]any{
+					"area":    "0.0.0.0",
+					"passive": "true",
+				}
+				mustInterfaceMap(t, af, "eth2")["ipsec"] = validTestIPsecBlock()
 				body["address-family"] = map[string]any{"ipv6": af}
 			},
-			wantPath: "network instance red ospf address-family ipv6 interfaces interface eth1 ipsec",
+			wantPath: "network instance red ospf address-family ipv6 interfaces interface eth2 ipsec",
 		},
 		{
 			name: "filter import defense in depth",

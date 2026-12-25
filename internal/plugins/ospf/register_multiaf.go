@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
@@ -32,29 +33,56 @@ import (
 // callbacks (verify/configure/apply/started) are serialized by the SDK, but the show and
 // redistribution paths read the set concurrently.
 type v6EngineSet struct {
-	mu      sync.Mutex
-	engines map[addressFamily]*engine
-	started bool
-	afGauge metrics.GaugeVec
-	state   stateClient
-	ipsec   *sharedIPsecDataplane
+	mu              sync.Mutex
+	networkInstance string
+	table           uint32
+	engines         map[addressFamily]*engine
+	started         bool
+	afGauge         metrics.GaugeVec
+	state           stateClient
+	ipsec           *sharedIPsecDataplane
 }
 
-// newV6EngineSet builds an empty set and registers the ze_ospf_af_instances gauge.
+// newV6EngineSet builds an empty default-instance set and registers the
+// ze_ospf_af_instances gauge.
 func newV6EngineSet() *v6EngineSet {
-	m := &v6EngineSet{
-		ipsec:   newSharedIPsecDataplane(defaultDataplaneSource),
-		engines: make(map[addressFamily]*engine),
-		afGauge: metrics.NopRegistry{}.GaugeVec("", "", nil),
-	}
-	if reg := getMetricsRegistry(); reg != nil {
-		m.afGauge = reg.GaugeVec(
-			"ze_ospf_af_instances",
-			"Current number of running OSPFv3 (RFC 5838) address-family engine instances, by address family.",
-			[]string{"af"},
-		)
+	m, err := newV6EngineSetForInstance(ni.DefaultName, ni.DefaultTableID)
+	if err != nil {
+		panic("BUG: ospf: default v6EngineSet init: " + err.Error())
 	}
 	return m
+}
+
+// newV6EngineSetForInstance builds an empty OSPFv3 address-family set bound to
+// a network instance and routing table ID. Named instances omit the IPsec
+// installer and MUST NEVER construct a sharedIPsecDataplane or run
+// removeLeftovers(), so starting OSPFv3 in a named VRF can never sweep active
+// default-instance XFRM SAs or policies (spec-vrf-4f AC-5).
+func newV6EngineSetForInstance(instance string, table uint32) (*v6EngineSet, error) {
+	named := isNamedInstanceName(instance)
+	if !named {
+		instance = ni.DefaultName
+		table = ni.DefaultTableID
+	} else if err := ni.ValidateTableID(instance, table); err != nil {
+		return nil, err
+	}
+	m := &v6EngineSet{
+		networkInstance: instance,
+		table:           table,
+		engines:         make(map[addressFamily]*engine),
+		afGauge:         metrics.NopRegistry{}.GaugeVec("", "", nil),
+	}
+	if !named {
+		m.ipsec = newSharedIPsecDataplane(defaultDataplaneSource)
+		if reg := getMetricsRegistry(); reg != nil {
+			m.afGauge = reg.GaugeVec(
+				"ze_ospf_af_instances",
+				"Current number of running OSPFv3 (RFC 5838) address-family engine instances, by address family.",
+				[]string{"af"},
+			)
+		}
+	}
+	return m, nil
 }
 
 // spawn constructs a v6-codec engine for af over the ospfv3 transport and wires the shared
@@ -62,7 +90,10 @@ func newV6EngineSet() *v6EngineSet {
 // engine. The engine stays idle (no sockets, no goroutines) until openInterfaces.
 func (m *v6EngineSet) spawn(af addressFamily) *engine {
 	v6transport := ospfv3transport.New(ospfv3transport.NewBackend())
-	e := newEngineWithCodecAF(v6transport, v6Codec{}, af)
+	e, err := newEngineForInstance(v6transport, v6Codec{}, af, m.networkInstance, m.table)
+	if err != nil {
+		panic("BUG: ospf: v6EngineSet validated table rejected: " + err.Error())
+	}
 	e.state = m.state
 	if reg := getMetricsRegistry(); reg != nil {
 		e.transport.SetMetrics(reg)
@@ -75,19 +106,19 @@ func (m *v6EngineSet) spawn(af addressFamily) *engine {
 	if eb := getEventBus(); eb != nil {
 		e.setEventSink(newEventSink(eb))
 	}
-	// RFC 4552 (spec-ospf-ext-16): attach this AF engine's kernel IPsec installer. Each AF
-	// has its own transport, so each has its own OSPF socket on an interface, and its own
-	// installer to protect that socket before the engine reads it. The kernel entries are
-	// one set for all of them (RFC 5838 Section 4), which m.ipsec counts. The
-	// ze_ospfv3_ipsec_* series are registration-idempotent, so sharing the registry across
-	// AF engines is safe.
-	ipsecInstaller := newIPsecInstaller(getMetricsRegistry(), logger())
-	ipsecInstaller.dpSource = m.ipsec.open
-	ipsecInstaller.reqIDs = m.ipsec
-	ipsecInstaller.xfrmDevice = ipsecXFRMDevice
-	ipsecInstaller.setTransportSource(v6transport.InterfaceSource)
-	ipsecInstaller.setSocketProtector(transportSocketProtector(v6transport))
-	e.installIPsecHooks(ipsecInstaller)
+	// RFC 4552 (spec-ospf-ext-16): attach this AF engine's kernel IPsec installer
+	// for default-instance engines only. Named-instance sets leave m.ipsec nil so
+	// no sharedIPsecDataplane or removeLeftovers() sweep can disturb default-instance
+	// XFRM entries (spec-vrf-4f AC-5).
+	if m.ipsec != nil {
+		ipsecInstaller := newIPsecInstaller(getMetricsRegistry(), logger())
+		ipsecInstaller.dpSource = m.ipsec.open
+		ipsecInstaller.reqIDs = m.ipsec
+		ipsecInstaller.xfrmDevice = ipsecXFRMDevice
+		ipsecInstaller.setTransportSource(v6transport.InterfaceSource)
+		ipsecInstaller.setSocketProtector(transportSocketProtector(v6transport))
+		e.installIPsecHooks(ipsecInstaller)
+	}
 	return e
 }
 
@@ -189,22 +220,39 @@ func (m *v6EngineSet) bringUpLocked(e *engine, cfg ospfConfig) error {
 		return err
 	}
 	e.subscribeIfaceEvents(getEventBus())
-	// RFC 5443/6138 LDP-IGP sync: the OSPFv3 (IPv6) family reuses the AF-neutral LDP-sync
-	// machine on the shared interface model; subscribe this AF engine to LDP session events
-	// (unsubscribed on shutdown). No-op when LDP is absent.
-	e.subscribeLDPSyncEvents(getEventBus())
+	// RFC 5443/6138 LDP-IGP sync runs in the default instance only (P-11).
+	if !e.isNamedInstance() {
+		e.subscribeLDPSyncEvents(getEventBus())
+	}
+	e.watchDefaultRoute()
 	return e.openInterfaces()
 }
 
-// shutdownAll stops every engine (plugin exit).
+// shutdownAll stops every engine on plugin exit, preserving any graceful-restart
+// FIB retention.
 func (m *v6EngineSet) shutdownAll() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for af, e := range m.engines {
+	engines := m.engines
+	m.engines = make(map[addressFamily]*engine)
+	m.mu.Unlock()
+	for af, e := range engines {
 		e.shutdown()
 		m.afGauge.With(af.String()).Set(0)
 	}
+}
+
+// retireAll retires every engine when a config reload or rollback removes this
+// network instance, discarding any prepared or active graceful restart so routes
+// are withdrawn cleanly.
+func (m *v6EngineSet) retireAll() {
+	m.mu.Lock()
+	engines := m.engines
 	m.engines = make(map[addressFamily]*engine)
+	m.mu.Unlock()
+	for af, e := range engines {
+		e.retire()
+		m.afGauge.With(af.String()).Set(0)
+	}
 }
 
 // engineFor returns the engine handling af, if running.

@@ -240,9 +240,10 @@ func (m *instanceManager) reconcile(cfg ospfConfig) error {
 		}
 		if started {
 			eng.subscribeIfaceEvents(getEventBus())
-			// RFC 5443/6138 LDP-IGP sync: subscribe each v4 instance engine to LDP
-			// SessionUp/SessionDown (unsubscribed on shutdown); no-op when LDP is absent.
-			eng.subscribeLDPSyncEvents(getEventBus())
+			// RFC 5443/6138 LDP-IGP sync runs in the default instance only (P-11).
+			if !eng.isNamedInstance() {
+				eng.subscribeLDPSyncEvents(getEventBus())
+			}
 			if err := eng.openInterfaces(); err != nil {
 				return err
 			}
@@ -270,9 +271,10 @@ func (m *instanceManager) start(cfg ospfConfig) error {
 			return err
 		}
 		eng.subscribeIfaceEvents(eb)
-		// RFC 5443/6138 LDP-IGP sync: subscribe each v4 instance engine to LDP
-		// SessionUp/SessionDown (unsubscribed on shutdown); no-op when LDP is absent.
-		eng.subscribeLDPSyncEvents(eb)
+		// RFC 5443/6138 LDP-IGP sync runs in the default instance only (P-11).
+		if !eng.isNamedInstance() {
+			eng.subscribeLDPSyncEvents(eb)
+		}
 		if err := eng.openInterfaces(); err != nil {
 			return fmt.Errorf("ospf: opening interfaces (instance %d): %w", id, err)
 		}
@@ -280,7 +282,8 @@ func (m *instanceManager) start(cfg ospfConfig) error {
 	return nil
 }
 
-// shutdownAll tears down every instance engine.
+// shutdownAll tears down every instance engine on plugin exit, preserving any
+// graceful-restart FIB retention.
 func (m *instanceManager) shutdownAll() {
 	engines := m.snapshot()
 	for id, eng := range engines {
@@ -291,7 +294,25 @@ func (m *instanceManager) shutdownAll() {
 	}
 	// Instance zero owns the sole warning publisher for this SDK connection.
 	// Join every producer before its final bounded clears and connection exit.
-	engines[0].shutdown()
+	if base := engines[0]; base != nil {
+		base.shutdown()
+	}
+}
+
+// retireAll retires every instance engine when a config reload or rollback
+// removes this network instance, discarding any prepared or active graceful
+// restart so routes are withdrawn cleanly.
+func (m *instanceManager) retireAll() {
+	engines := m.snapshot()
+	for id, eng := range engines {
+		if id == 0 {
+			continue
+		}
+		eng.retire()
+	}
+	if base := engines[0]; base != nil {
+		base.retire()
+	}
 }
 
 // instanceSnapshot returns one instanceSummaryView per configured instance, sorted by

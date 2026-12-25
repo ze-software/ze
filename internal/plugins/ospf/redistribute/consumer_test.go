@@ -203,11 +203,9 @@ func (staticTagChain) Evaluate(r ribpolicy.Route) ribpolicy.Verdict {
 // route it originated before and now rejects is withdrawn. Method: a fake
 // injector records the External the consumer hands the engine.
 func TestOSPFExportSetMetric(t *testing.T) {
-	SetExportChain(staticTagChain{})
-	t.Cleanup(func() { SetExportChain(nil) })
-
 	f := newFakeInjector()
 	c := NewConsumer(f)
+	c.SetExportChain(staticTagChain{})
 	ctx := context.Background()
 	tagged := netip.MustParsePrefix("192.0.2.0/24")
 	untagged := netip.MustParsePrefix("198.51.100.0/24")
@@ -226,7 +224,7 @@ func TestOSPFExportSetMetric(t *testing.T) {
 	assert.NotContains(t, f.externals, untagged, "the rejected route is not originated")
 
 	// The chain narrows to reject everything: the originated route is withdrawn.
-	SetExportChain(rejectAllChain{})
+	c.SetExportChain(rejectAllChain{})
 	c.InjectRoute(ctx, family.IPv4Unicast, configredist.RouteEntry{
 		Prefix: tagged.String(), Source: "static", Tag: 7,
 		Route: ribpolicy.Route{Prefix: tagged, Tag: 7, HasTag: true},
@@ -245,9 +243,9 @@ func (rejectAllChain) Evaluate(ribpolicy.Route) ribpolicy.Verdict {
 // TestOSPFExportNoChainDefaults proves the guard on the other side: with no
 // export chain every route is originated at metric 20, type 2, with its own tag.
 func TestOSPFExportNoChainDefaults(t *testing.T) {
-	SetExportChain(nil)
 	f := newFakeInjector()
 	c := NewConsumer(f)
+	c.SetExportChain(nil)
 	p := netip.MustParsePrefix("203.0.113.0/24")
 	c.InjectRoute(context.Background(), family.IPv4Unicast, configredist.RouteEntry{Prefix: p.String(), Source: "static", Tag: 5})
 	assert.Equal(t, External{Metric: DefaultExternalMetric, Type2: true, Tag: 5}, f.externals[p])
@@ -260,11 +258,9 @@ func TestOSPFExportNoChainDefaults(t *testing.T) {
 // reject-all chain, then swap the chain and call Rejudge, checking the
 // AS-external fields after each swap, and that a withdrawn route stays gone.
 func TestOSPFExportReloadRejudges(t *testing.T) {
-	SetExportChain(rejectAllChain{})
-	t.Cleanup(func() { SetExportChain(nil) })
-
 	f := newFakeInjector()
 	c := NewConsumer(f)
+	c.SetExportChain(rejectAllChain{})
 	ctx := context.Background()
 	tagged := netip.MustParsePrefix("192.0.2.0/24")
 	untagged := netip.MustParsePrefix("198.51.100.0/24")
@@ -279,7 +275,7 @@ func TestOSPFExportReloadRejudges(t *testing.T) {
 	require.Empty(t, f.injected, "the reject-all chain originates nothing")
 
 	// The chain widens to accept the tagged route: the reload originates it.
-	SetExportChain(staticTagChain{})
+	c.SetExportChain(staticTagChain{})
 	c.Rejudge(ctx)
 	require.Contains(t, f.externals, tagged, "a route the new chain accepts is originated on reload")
 	assert.Equal(t, External{Metric: 50, Type2: false, Tag: 900}, f.externals[tagged])
@@ -287,7 +283,7 @@ func TestOSPFExportReloadRejudges(t *testing.T) {
 
 	// No chain: both routes are originated at the defaults, the tagged one's
 	// set metric, type and tag replaced by metric 20, type 2 and its own tag.
-	SetExportChain(nil)
+	c.SetExportChain(nil)
 	c.Rejudge(ctx)
 	assert.Equal(t, External{Metric: DefaultExternalMetric, Type2: true, Tag: 7}, f.externals[tagged],
 		"a changed set replaces the originated AS-external fields")
@@ -298,10 +294,10 @@ func TestOSPFExportReloadRejudges(t *testing.T) {
 	// would accept it does not bring it back.
 	require.NoError(t, c.WithdrawRoute(ctx, family.IPv4Unicast, configredist.RouteRemoval{Prefix: untagged.String()}))
 	require.NotContains(t, f.injected, untagged)
-	SetExportChain(rejectAllChain{})
+	c.SetExportChain(rejectAllChain{})
 	c.Rejudge(ctx)
 	assert.NotContains(t, f.injected, tagged, "a route the new chain rejects is withdrawn on reload")
-	SetExportChain(nil)
+	c.SetExportChain(nil)
 	c.Rejudge(ctx)
 	assert.Contains(t, f.injected, tagged, "a route rejected by the previous chain is still offered")
 	assert.NotContains(t, f.injected, untagged, "a withdrawn route is never re-originated by a reload")
@@ -322,7 +318,6 @@ func (c setsChain) Evaluate(ribpolicy.Route) ribpolicy.Verdict {
 // import metric and tag under each chain shape and read the External the fake
 // injector holds.
 func TestOSPFExportKeepsImportMetric(t *testing.T) {
-	t.Cleanup(func() { SetExportChain(nil) })
 	p := netip.MustParsePrefix("203.0.113.0/24")
 	cases := []struct {
 		name  string
@@ -337,9 +332,9 @@ func TestOSPFExportKeepsImportMetric(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			SetExportChain(tc.chain)
 			f := newFakeInjector()
 			c := NewConsumer(f)
+			c.SetExportChain(tc.chain)
 			c.InjectRoute(context.Background(), family.IPv4Unicast, configredist.RouteEntry{
 				Prefix: p.String(), Source: "static", Tag: 7, Metric: 30, HasMetric: true,
 				Route: ribpolicy.Route{Prefix: p, Tag: 7, HasTag: true, Metric: 30},
@@ -355,7 +350,6 @@ func TestOSPFExportKeepsImportMetric(t *testing.T) {
 // Method: hand the consumer an import metric and, separately, an export set
 // metric of 0x1000000 and read the External the fake injector holds.
 func TestOSPFExportSaturatesMetric(t *testing.T) {
-	t.Cleanup(func() { SetExportChain(nil) })
 	p := netip.MustParsePrefix("203.0.113.0/24")
 	cases := []struct {
 		name     string
@@ -367,9 +361,9 @@ func TestOSPFExportSaturatesMetric(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			SetExportChain(tc.chain)
 			f := newFakeInjector()
 			c := NewConsumer(f)
+			c.SetExportChain(tc.chain)
 			c.InjectRoute(context.Background(), family.IPv4Unicast, configredist.RouteEntry{
 				Prefix: p.String(), Source: "static", Metric: tc.imported, HasMetric: true,
 				Route: ribpolicy.Route{Prefix: p, HasTag: true, Metric: tc.imported},

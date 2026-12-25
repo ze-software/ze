@@ -66,11 +66,10 @@ func TestExportChainKeepsRouteTagPrecedence(t *testing.T) {
 	staticID := redistevents.RegisterProtocol("static")
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			installExportChain(t, "policy { "+tc.statements+"} "+
-				"ospf { router-id 10.0.0.1; redistribute static { } filter { export { filters [ "+tc.filters+" ]; final accept; } } }")
-
 			inj := &externalsInjector{externals: map[netip.Prefix]ospfredistribute.External{}}
 			consumer := ospfredistribute.NewConsumer(inj)
+			installExportChain(t, consumer, "policy { "+tc.statements+"} "+
+				"ospf { router-id 10.0.0.1; redistribute static { } filter { export { filters [ "+tc.filters+" ]; final accept; } } }")
 			routes := []struct {
 				prefix string
 				tag    uint32
@@ -105,8 +104,8 @@ func TestExportChainKeepsRouteTagPrecedence(t *testing.T) {
 }
 
 // installExportChain parses text, compiles the export chain it names, and
-// installs it until the test ends.
-func installExportChain(t *testing.T, text string) {
+// installs it onto consumer.
+func installExportChain(t *testing.T, consumer *ospfredistribute.Consumer, text string) {
 	t.Helper()
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
@@ -124,6 +123,5 @@ func installExportChain(t *testing.T, text string) {
 	cfg, err := parseExportChain(sections)
 	require.NoError(t, err)
 	require.NotNil(t, cfg.chain, "the config names ospf filter export")
-	cfg.install()
-	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
+	cfg.installOn(consumer)
 }

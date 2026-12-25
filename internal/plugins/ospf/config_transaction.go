@@ -29,10 +29,11 @@ type ospfInstanceTxConfig struct {
 // sections is the validated delivery applySRConfig reads default-instance
 // Segment Routing blocks from.
 type ospfTransactionConfig struct {
-	cfg       ospfConfig
-	export    exportChainConfig
-	sections  []configSection
-	instances map[string]ospfInstanceTxConfig
+	hasDefault bool
+	cfg        ospfConfig
+	export     exportChainConfig
+	sections   []configSection
+	instances  map[string]ospfInstanceTxConfig
 }
 
 // installSegmentRouting makes next the Segment Routing config the engines read, in
@@ -74,7 +75,7 @@ func parseOSPFTransactionSections(sections []sdk.ConfigSection) (ospfTransaction
 		return ospfTransactionConfig{}, true, err
 	}
 
-	result := ospfTransactionConfig{sections: delivered}
+	result := ospfTransactionConfig{hasDefault: hasDefault, sections: delivered}
 	if hasDefault {
 		cfg, err := parseOSPFConfig(delivered, systemRouterIDSource{})
 		if err != nil {

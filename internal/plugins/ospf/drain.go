@@ -9,8 +9,10 @@ package ospf
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
@@ -137,6 +139,34 @@ func collectDrainEngines(instances *instanceManager, v6set *v6EngineSet) []*engi
 		}
 	}
 	return out
+}
+
+// vrfDrainTarget pairs one network instance's running OSPF engines with that
+// instance's configured `drain-on-shutdown` wait duration.
+type vrfDrainTarget struct {
+	engines []*engine
+	waitSec uint32
+}
+
+// drainVRFs fans out OSPF stop/restart drain concurrently across every active
+// network instance so all VRFs drain in parallel within the single RPC deadline.
+func drainVRFs(ctx context.Context, input rpc.DrainInput, targets []vrfDrainTarget) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	if len(targets) == 1 {
+		return drainOSPF(ctx, input, targets[0].engines, targets[0].waitSec)
+	}
+	errs := make([]error, len(targets))
+	var wg sync.WaitGroup
+	for i := range targets {
+		target := targets[i]
+		wg.Go(func() {
+			errs[i] = drainOSPF(ctx, input, target.engines, target.waitSec)
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 // drainOSPF executes the OSPF stop or restart drain across engines.

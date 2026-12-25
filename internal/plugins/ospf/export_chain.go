@@ -1,7 +1,7 @@
 // Design: docs/guide/redistribution.md -- the OSPF export chain over redistributed routes
-// Related: redistribute/export.go -- SetExportChain and the consumer's judgment
+// Related: redistribute/export.go -- Consumer.SetExportChain and the consumer's judgment
 // Related: config_transaction.go -- parses the chain with the runtime config for sdk.ConfigTx.
-// Related: register.go -- one installer applies and restores the complete configuration.
+// Related: vrf_runtime.go -- installs and restores per-instance chains through sdk.ConfigTx.
 
 package ospf
 
@@ -22,13 +22,18 @@ type exportChainConfig struct {
 	chain *policy.RouteChain
 }
 
-// install makes c the chain the redistribution consumer judges routes with.
-func (c exportChainConfig) install() {
-	if c.chain == nil {
-		ospfredistribute.SetExportChain(nil)
+// installOn makes c the chain consumer judges redistributed routes with. A nil
+// consumer is a no-op (for example, during Stage 2 configure before OnStarted
+// creates the redistribution consumer).
+func (c exportChainConfig) installOn(consumer *ospfredistribute.Consumer) {
+	if consumer == nil {
 		return
 	}
-	ospfredistribute.SetExportChain(c.chain)
+	if c.chain == nil {
+		consumer.SetExportChain(nil)
+		return
+	}
+	consumer.SetExportChain(c.chain)
 }
 
 // extractPolicyConfig decodes the delivered policy root map, or returns nil

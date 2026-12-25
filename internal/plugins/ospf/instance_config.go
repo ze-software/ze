@@ -8,14 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -85,34 +83,7 @@ type instanceRouterIDSource struct {
 
 // Interfaces lists the interfaces belonging to s.instance.
 func (s instanceRouterIDSource) Interfaces() ([]iface.InterfaceInfo, error) {
-	infos, err := iface.ListInterfaces()
-	if err != nil {
-		return nil, err
-	}
-	vrfIndex := -1
-	for i := range infos {
-		if infos[i].Name != s.instance {
-			continue
-		}
-		if infos[i].Type != vrfnet.LinkKindVRF {
-			continue
-		}
-		if !strings.HasPrefix(infos[i].Alias, vrfnet.OwnedAliasPrefix) {
-			continue
-		}
-		vrfIndex = infos[i].Index
-		break
-	}
-	if vrfIndex < 0 {
-		return nil, nil
-	}
-	out := make([]iface.InterfaceInfo, 0, len(infos))
-	for i := range infos {
-		if infos[i].Index == vrfIndex || infos[i].MasterIndex == vrfIndex {
-			out = append(out, infos[i])
-		}
-	}
-	return out, nil
+	return iface.ListInstanceInterfaces(s.instance)
 }
 
 // parseInstanceOSPFSection parses and validates one `network/instance/*/ospf`

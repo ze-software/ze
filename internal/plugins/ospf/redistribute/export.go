@@ -1,63 +1,55 @@
 // Design: docs/guide/redistribution.md -- the OSPF export chain over redistributed routes
-// Related: consumer.go -- InjectRoute, which judges every route with exportVerdict
-// Related: ../export_chain.go -- compiles `ospf filter export` and calls SetExportChain
+// Related: consumer.go -- InjectRoute, which judges every route with c.exportVerdict
+// Related: ../export_chain.go -- compiles `ospf filter export` and calls c.SetExportChain
 
 package ospfredistribute
 
 import (
-	"sync/atomic"
-
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 )
 
-// exportPolicy is the compiled `ospf filter export` chain.
+// exportPolicy is the compiled `ospf filter export` chain of one Consumer.
 type exportPolicy struct {
 	chain ribpolicy.Chain
 }
 
-// exportChain holds the export chain the OSPF config applies. Written on every
-// config apply, read on every inject. Nil means no export chain is configured:
-// every redistributed route is originated at the metric the import chain set
-// (else DefaultExternalMetric), type 2, with its own tag.
-var exportChain atomic.Pointer[exportPolicy]
-
-// SetExportChain installs chain as the OSPF export chain. A nil chain clears
-// it. Safe for concurrent use with InjectRoute. An AS-external LSA already
-// originated is not judged again by this call: the config apply then calls
-// Consumer.Rejudge.
-func SetExportChain(chain ribpolicy.Chain) {
+// SetExportChain installs chain as this consumer's OSPF export chain. A nil
+// chain clears it. Safe for concurrent use with InjectRoute. An AS-external LSA
+// already originated is not judged again by this call: the config apply MUST
+// call c.Rejudge after.
+func (c *Consumer) SetExportChain(chain ribpolicy.Chain) {
 	if chain == nil {
-		exportChain.Store(nil)
+		c.exportChain.Store(nil)
 		return
 	}
-	exportChain.Store(&exportPolicy{chain: chain})
+	c.exportChain.Store(&exportPolicy{chain: chain})
 }
 
-// ExportChain answers the export chain SetExportChain installed last, nil when
-// none is. Safe for concurrent use.
-func ExportChain() ribpolicy.Chain {
-	policy := exportChain.Load()
+// ExportChain answers the export chain SetExportChain installed last on this
+// consumer, nil when none is. Safe for concurrent use.
+func (c *Consumer) ExportChain() ribpolicy.Chain {
+	policy := c.exportChain.Load()
 	if policy == nil {
 		return nil
 	}
 	return policy.chain
 }
 
-// exportVerdict judges entry against the export chain, answering the
-// AS-external fields to originate and whether the chain accepts the route.
+// exportVerdict judges entry against this consumer's export chain, answering
+// the AS-external fields to originate and whether the chain accepts the route.
 // The fields start from what the redistribute import chain gave the route: its
 // set metric (entry.HasMetric), else DefaultExternalMetric, type 2, and its tag,
 // which already carries an import `set tag`. An accepting export chain's sets
 // replace them. FRR's one route-map at `redistribute` does the same: its
 // ROUTEMAP_METRIC, when set, wins over metric_value (ospf_external_lsa_body_set).
-func exportVerdict(entry *configredist.RouteEntry) (External, bool) {
+func (c *Consumer) exportVerdict(entry *configredist.RouteEntry) (External, bool) {
 	ext := External{Metric: DefaultExternalMetric, Type2: true, Tag: entry.Tag}
 	if entry.HasMetric {
 		ext.Metric = entry.Metric
 	}
-	policy := exportChain.Load()
+	policy := c.exportChain.Load()
 	if policy == nil {
 		return saturateExternalMetric(ext), true
 	}

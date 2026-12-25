@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ospfiface "github.com/ze-software/ze/internal/plugins/ospf/iface"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	ospfneighbor "github.com/ze-software/ze/internal/plugins/ospf/neighbor"
@@ -27,8 +29,16 @@ type engine struct {
 	transport Transport
 	dispatch  *dispatcher
 	log       *slog.Logger
+	// networkInstance is the network instance this engine serves: "" or
+	// ni.DefaultName for the default instance, or the named VRF.
+	networkInstance string
+	// table is the kernel routing table ID this engine installs SPF routes into
+	// and watches for conditional default-information originate (254 for default,
+	// 1000..1999 for named instances).
+	table uint32
 	// ipsec installs RFC 4552 kernel IPsec for the IPv6 (OSPFv3) family; nil for the
-	// IPv4 family and when no interface configures IPsec. Set via installIPsecHooks.
+	// IPv4 family, for named network instances, and when no interface configures IPsec.
+	// Set via installIPsecHooks.
 	ipsec *ipsecInstaller
 
 	// af is this engine's OSPFv3 address family (RFC 5838), derived once from its
@@ -71,6 +81,12 @@ type engine struct {
 	neighbors *ospfneighbor.Table
 	lsdb      *ospflsdb.LSDB
 	spf       *ospfspf.Computer
+	// loc is the Loc-RIB table this engine's SPF installer and default-route
+	// watcher operate on; nil in a forked subprocess. Guarded by mu.
+	loc *locrib.RIB
+	// remoteSinkCancel cancels the child context of this engine's forked
+	// routeinstall.Sink after e.spf.Stop() flushes final withdrawals. Guarded by mu.
+	remoteSinkCancel context.CancelFunc
 	// srInstaller attaches primary Segment Routing Prefix-SID labels onto SPF
 	// routes for Loc-RIB installation and programs transit AF_MPLS swap/pop
 	// entries on the shared mpls-fib bus from the post-SPF hook; nil until
@@ -244,11 +260,31 @@ type engine struct {
 
 func newEngine(t Transport) *engine { return newEngineWithCodecAF(t, v4Codec{}, afIPv4Unicast) }
 
-// newEngineWithCodecAF builds an engine driven by a specific wire codec and OSPFv3 address
-// family (RFC 5838). newEngine is the OSPFv2 convenience wrapper (v4Codec, family fixed to
-// IPv4-unicast); the IPv6 family supplies v6Codec together with an ospfv3 transport and the
-// AF derived from its Instance ID, so one engine implementation drives every address family.
+// newEngineWithCodecAF builds a default-instance engine driven by a specific wire codec
+// and OSPFv3 address family (RFC 5838). newEngine is the OSPFv2 convenience wrapper
+// (v4Codec, family fixed to IPv4-unicast); the IPv6 family supplies v6Codec together with
+// an ospfv3 transport and the AF derived from its Instance ID, so one engine
+// implementation drives every address family.
 func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
+	e, err := newEngineForInstance(t, codec, af, ni.DefaultName, ni.DefaultTableID)
+	if err != nil {
+		panic("BUG: ospf: default instance engine init: " + err.Error())
+	}
+	return e
+}
+
+// newEngineForInstance builds an OSPF engine bound to a network instance and its kernel
+// routing table ID. For the default instance ("" or ni.DefaultName) table defaults to
+// ni.DefaultTableID (254). For a named instance table MUST pass ni.ValidateTableID
+// (1000..1999). Named-instance engines isolate their Loc-RIB / forked sink to table and
+// disable default-only features (Segment Routing, TI-LFA, BGP-LS).
+func newEngineForInstance(t Transport, codec Codec, af addressFamily, instance string, table uint32) (*engine, error) {
+	if !isNamedInstanceName(instance) {
+		instance = ni.DefaultName
+		table = ni.DefaultTableID
+	} else if err := ni.ValidateTableID(instance, table); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	neighborMetric := ospfneighbor.NopMetrics()
 	db := ospflsdb.New(time.Now)
@@ -256,6 +292,8 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 		transport:         t,
 		dispatch:          newDispatcher(codec),
 		log:               logger(),
+		networkInstance:   instance,
+		table:             table,
 		af:                af,
 		mAFBitMismatch:    metrics.NopRegistry{}.CounterVec("", "", nil),
 		areas:             make(map[types.AreaID]*area),
@@ -298,7 +336,10 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 	db.SetSelfFlushSuppress(e.gr.suppressSelfFlush)
 	db.SetContentChangeObserver(e.gr.onContentChange)
 	db.SetInjectedObserver(e.countInjectedLSA)
-	e.initSPF()
+	if err := e.initSPF(); err != nil {
+		cancel()
+		return nil, err
+	}
 	e.dispatch.areaOK = e.acceptsArea
 	e.dispatch.onInstanceMismatch = e.recordInstanceMismatch
 	e.installStubHandlers()
@@ -346,7 +387,22 @@ func newEngineWithCodecAF(t Transport, codec Codec, af addressFamily) *engine {
 		t.OnInterfaceDown(e.onInterfaceDown)
 		t.OnInterfaceUp(e.onInterfaceUp)
 	}
-	return e
+	return e, nil
+}
+
+// isNamedInstance reports whether this engine belongs to a named network
+// instance rather than the default instance.
+func (e *engine) isNamedInstance() bool {
+	return isNamedInstanceName(e.networkInstance)
+}
+
+// routingTable returns the kernel routing table ID this engine owns (254 for
+// default, 1000..1999 for named instances).
+func (e *engine) routingTable() uint32 {
+	if e.table == 0 {
+		return ni.DefaultTableID
+	}
+	return e.table
 }
 
 func (e *engine) installStubHandlers() {
@@ -888,7 +944,9 @@ func (e *engine) startNeighborRetransmitLoop() {
 }
 
 func (e *engine) subscribeIfaceEvents(eb ze.EventBus) {
-	e.startBGPLS(eb)
+	if !e.isNamedInstance() {
+		e.startBGPLS(eb)
+	}
 	if eb == nil || e.transport == nil {
 		return
 	}
@@ -1726,6 +1784,13 @@ func (e *engine) shutdown() {
 	}
 	if e.spf != nil {
 		e.spf.Stop()
+	}
+	e.mu.Lock()
+	sinkCancel := e.remoteSinkCancel
+	e.remoteSinkCancel = nil
+	e.mu.Unlock()
+	if sinkCancel != nil {
+		sinkCancel()
 	}
 	// Registration holds spawnMu through wg.Go. Cancel under the same lock so
 	// maintenance cannot register after the Wait below starts. Release spawnMu

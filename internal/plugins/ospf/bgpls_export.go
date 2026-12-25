@@ -46,7 +46,11 @@ type bgplsWorker struct {
 
 // requestBGPLS is safe while holding engine.mu or LSDB locks. The one-slot
 // queue coalesces mutations; the worker always captures the current full DB.
+// Named network instances never export BGP-LS snapshots (P-11).
 func (e *engine) requestBGPLS() {
+	if e.isNamedInstance() {
+		return
+	}
 	worker := e.bgpls.worker.Load()
 	if worker == nil {
 		return
@@ -71,6 +75,9 @@ func (e *engine) runBGPLS(worker *bgplsWorker) {
 }
 
 func (e *engine) startBGPLS(bus ze.EventBus) {
+	if e.isNamedInstance() {
+		return
+	}
 	if bus == nil {
 		return
 	}

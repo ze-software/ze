@@ -14,10 +14,10 @@ import (
 // parse real accept/deny OSPF deliveries, install them through ConfigTx, count
 // installs and read the chain the redistribution consumer actually uses.
 func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
-	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
+	consumer := ospfredistribute.NewConsumer(nil)
 	installs := 0
 	tx := sdk.NewConfigTx(ospfTransactionConfig{}, parseOSPFTransactionSections, func(cfg ospfTransactionConfig) error {
-		cfg.export.install()
+		cfg.export.installOn(consumer)
 		installs++
 		return nil
 	})
@@ -27,7 +27,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	if err := tx.Configure(sections("accept")); err != nil {
 		t.Fatal(err)
 	}
-	running := ospfredistribute.ExportChain()
+	running := consumer.ExportChain()
 	if running == nil {
 		t.Fatal("running config installed no export chain")
 	}
@@ -37,7 +37,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	if err := tx.Apply(); err != nil {
 		t.Fatal(err)
 	}
-	next := ospfredistribute.ExportChain()
+	next := consumer.ExportChain()
 	if next == nil {
 		t.Fatal("applied config installed no export chain")
 	}
@@ -50,7 +50,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if got := ospfredistribute.ExportChain(); got != running {
+	if got := consumer.ExportChain(); got != running {
 		t.Fatalf("after rollback the installed chain = %p, want running %p", got, running)
 	}
 	if installs != 3 {
@@ -74,7 +74,7 @@ func TestOSPFConfigTransactionRestoresExportOnce(t *testing.T) {
 	if installs != 3 {
 		t.Fatalf("absent delivery or its rollback installed again: %d installs", installs)
 	}
-	if got := ospfredistribute.ExportChain(); got != running {
+	if got := consumer.ExportChain(); got != running {
 		t.Fatalf("absent delivery left chain = %p, want running %p", got, running)
 	}
 }

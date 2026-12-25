@@ -704,7 +704,6 @@ func TestPluginStartsAndReloadsWhileNoBootCountIsSaved(t *testing.T) {
 	added := strings.Replace(base, `"interface":{`, `"interface":{"ze-test-absent1":{"area":"0","instance-id":"5"},`, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t.Cleanup(func() { ospfredistribute.SetExportChain(nil) })
 	previous, hadPrevious := configredist.LookupConsumer(redistTable, ospfredistribute.ConsumerName)
 	t.Cleanup(func() {
 		if hadPrevious {
