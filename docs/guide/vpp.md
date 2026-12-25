@@ -185,8 +185,8 @@ table. `ip address` then shows the device with the addresses of the interface.
 | Tunnel, WireGuard | the name of the interface |
 | Dummy, bond | the name of the interface |
 
-BGP over a GRE or an IPIP tunnel comes up on VPP v26.06. BGP over VXLAN and over
-WireGuard has the same Linux device, and is not proven yet.
+BGP over GRE, IPIP, VXLAN, and WireGuard tunnels comes up on VPP v26.06 with TTL 1,
+proven by `bgp-over-tunnel` in `./le test deployment vpp-iface`.
 <!-- source: internal/le/test/deployment/vppifacebgptunnel.go -- proveOverTunnel -->
 
 BGP needs nothing else for a neighbor on the subnet of the port:

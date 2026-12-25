@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); Phase 4 runs routing protocols, static routes and the services of the router inside named instances, after Phase 3 made the devices, the tables and `vrfnet`. |
 | RFC gaps | - |
-| Depends | spec-vrf-3-linux-instances.md, `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (child 4b: the variables made from a configuration path, and their form for a list entry; child 4c: the syslog hosts under `system { log }`), `spec-outbound-source-address-explicit` (child 4c: the source address of each client), `spec-bgp-local-address-lifecycle` (in-progress; default-instance `verifyLocalAddressKept`, `awaitLocalAddress`, and `addressWaitFinding` are already in `main`; blocks child 4e-2 only for any remaining default-instance pieces before 4e-2 extends them to named instances, K-19 (6) to (8)) |
+| Depends | spec-vrf-3-linux-instances.md, `spec-env-cli-layering-and-system-log` (child 4b: the variables made from a configuration path, and their form for a list entry; child 4c: the syslog hosts under `system { log }`), `spec-outbound-source-address-explicit` (child 4c: the source address of each client), `spec-bgp-local-address-lifecycle` (in-progress; default-instance `verifyLocalAddressKept`, `awaitLocalAddress`, and `addressWaitFinding` are already in `main`; blocks child 4e-2 only for any remaining default-instance pieces before 4e-2 extends them to named instances, K-19 (6) to (8)) |
 | Phase | 4 |
 | Handoff | - |
 | Updated | 2026-12-25 |
@@ -914,7 +914,7 @@ Under Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), plugin-
 |----------|--------|
 | What breaks if this is wrong? | Routes of a customer reach another customer, or a management service answers outside its instance. A mistake in 4e-1 or 4e-2 can also stop the BGP of the default instance |
 | How is it reverted? | Each child reverts alone. A configuration that uses the new blocks is then refused with the path of each block |
-| Who else touches this path? | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `spec-outbound-source-address-explicit` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
+| Who else touches this path? | `spec-env-cli-layering-and-system-log` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `spec-outbound-source-address-explicit` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -1645,7 +1645,7 @@ Recommendation: (b). BGP has the largest risk: about 40 files read the top-level
 
 ## Implementation Steps
 
-Each step is a child spec with its own design check. The VPP half of each child waits for `spec-vrf.md` and `spec-bgp-netns.md`, and VPP refuses the block until then.
+Each step is a child spec with its own design check. The VPP half of each child waits for `spec-vrf.md` and `spec-bgp-netns`, and VPP refuses the block until then.
 
 | Child | Content | Needs | Criteria | The operator gets |
 |-------|---------|-------|----------|-------------------|

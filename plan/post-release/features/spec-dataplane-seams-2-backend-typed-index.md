@@ -77,7 +77,7 @@ evidence rather than assuming it.
 
 ### Moved in on 2026-12-22: an index VPP gave to another interface
 
-This part came from `plan/post-release/features/spec-bgp-netns.md`. It asks the
+This part came from `spec-bgp-netns`. It asks the
 same question one step later: the index is for the right dataplane, but does it
 still belong to the interface Ze means? It was read from source, not run.
 

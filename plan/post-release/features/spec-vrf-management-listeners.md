@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a `network-instance` needs them first |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vrf-3-linux-instances.md`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (contracts K-10, K-12, K-13 and K-20). Phase 7 alone: `plan/release/fixes/spec-env-cli-layering-and-system-log.md` |
+| Depends | `plan/post-release/features/spec-vrf-3-linux-instances.md`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (contracts K-10, K-12, K-13 and K-20). Phase 7 alone: `spec-env-cli-layering-and-system-log` |
 | Phase | 4 |
 | Handoff | - |
 | Updated | 2026-12-25 |
@@ -31,7 +31,7 @@ This is child 4b of `spec-vrf-4-protocols-and-services.md`. The parent holds the
 - A commit cannot take away the listener that its own session needs, except as a confirmed commit.
 - What cannot work is refused by name, with the fix.
 
-**On VPP** the scope is frozen. This spec refuses an instance on a listener. `plan/post-release/features/spec-vrf.md` and `plan/post-release/features/spec-bgp-netns.md` own what makes it work.
+**On VPP** the scope is frozen. This spec refuses an instance on a listener. `plan/post-release/features/spec-vrf.md` and `spec-bgp-netns` own what makes it work.
 
 VyOS had two defects here, T9559, corrected on 2026-11-05. Both are pitfalls for Ze:
 
@@ -568,7 +568,7 @@ A web or looking-glass listener on a wildcard address with no named certificate 
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every Ze patch is ported to VPP version 26" | agrees | VPP is not touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Every appliance image carries Ze's VPP, test images included" | agrees | VPP is not touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "nFPM stays the tool that assembles the package" | agrees | VPP is not touched |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | The VPP part of this child waits for `spec-vrf.md` and `spec-bgp-netns.md` |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | The VPP part of this child waits for `spec-vrf.md` and `spec-bgp-netns` |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Ze starts VPP only in a way that it controls" | agrees | VPP is not touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "Who starts VPP and which VPP runs are two questions." | agrees | VPP is not touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/component/iface` | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files" | agrees | VPP is not touched |
@@ -666,7 +666,7 @@ A web or looking-glass listener on a wildcard address with no named certificate 
 |----------|--------|
 | What breaks if this is wrong? | An operator can lose access to the router, or a service answers where it must not. Routing is not touched |
 | How is it reverted? | Each phase is one commit that can be reverted. A configuration that has the leaf must lose it first |
-| Who else touches this path? | `spec-env-cli-layering-and-system-log.md` (listen variables), child 4c (clients of the same services), child 4e-1 (the hub), `spec-vrf.md` and `spec-bgp-netns.md` (VPP) |
+| Who else touches this path? | `spec-env-cli-layering-and-system-log.md` (listen variables), child 4c (clients of the same services), child 4e-1 (the hub), `spec-vrf.md` and `spec-bgp-netns` (VPP) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -692,7 +692,7 @@ AC-1 to AC-10 keep their numbers. "Parent" is `spec-vrf-4-protocols-and-services
 | AC-5c | The same commit also changes something under `network` (parent AC-31) | Ze makes the device again, and then SSH answers in `mgmt`. When a device of another type has the name, the commit is refused and SSH stays where it was | None |
 | AC-6 | A reload changes only the instance of `0.0.0.0:2222`, from `default` to `mgmt` and back | After each commit SSH answers in the new instance and gives "connection refused" in the old one | The SSH sessions that are open stay, as after each move today |
 | AC-7 | `show gnmi`, the start output, the log and `ze show doctor`, with a listener in `mgmt` | Each names the instance of the listener beside its address | For the main router the address stands alone, so today's text stays |
-| AC-8 | `interface backend vpp`, the Linux control plane of VPP enabled, an entry in `mgmt` | Refused as in AC-9 | None in this spec. `spec-vrf.md` and `spec-bgp-netns.md` make it work, and change this row |
+| AC-8 | `interface backend vpp`, the Linux control plane of VPP enabled, an entry in `mgmt` | Refused as in AC-9 | None in this spec. `spec-vrf.md` and `spec-bgp-netns` make it work, and change this row |
 | AC-9 | `interface backend vpp`, an entry in `mgmt` | The commit, the reload and `ze config validate` refuse it. The message names the entry, the instance and the line that deletes the leaf. A start refuses the instance itself (K-14), so no listener opens in the main router in its place | None |
 | AC-10 | `interface backend vpp`, an entry with `default` or no leaf | The listener opens as today | None |
 | AC-11 | An entry of `bus hub`, `as112`, `geodns`, `dns-resolver`, `l2tp`, the BMP receiver or REST names `mgmt` | The commit, the reload and `ze config validate` refuse it. The message names the entry, says why this service cannot answer in an instance, and gives the line that deletes the leaf. At a start that entry stays down, the others serve, and the log and `ze doctor` name it with the same fix | `network-instance default` is accepted, because it changes nothing |

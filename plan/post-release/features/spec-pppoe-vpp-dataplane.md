@@ -1117,7 +1117,7 @@ own repair and native proof. None of these open items is marked complete.
   → Constraint: readiness is only the `vpp/connected` and `vpp/reconnected` EventBus events (`internal/core/vpp/events/events.go`); `vpp/disconnected` exists
   → Constraint: `startup.conf` is written once; a plugin load or section change needs a VPP restart
 - [ ] `docs/guide/vpp.md` - operator view, LCP TAP namespace limitation
-  → Constraint: LCP TAPs land in `vpp.lcp.netns`. It is empty by default since `spec-bgp-netns.md` (it was `dataplane`), and VPP then makes them in the namespace it runs in. Ze's discovery socket must open in the namespace the cp TAP lives in
+  → Constraint: LCP TAPs land in `vpp.lcp.netns`. It is empty by default since `spec-bgp-netns` (it was `dataplane`), and VPP then makes them in the namespace it runs in. Ze's discovery socket must open in the namespace the cp TAP lives in
 - [ ] `docs/architecture/core-design.md` sections 14, 14a, 14b, 19 - backend split, `ze:backend` commit gate, allowed imports
   → Decision: a backend that cannot implement config exactly refuses it at verify
 - [ ] `docs/architecture/traffic/fw-7-traffic-vpp.md` - "Exact or reject"
@@ -1254,7 +1254,7 @@ remains open.
 | A-2 | The source-built Phase 0 artifact contains and loads `pppoe_plugin.so` | `third_party/vpp-patches/Dockerfile` pins VPP 25.10, applies the retained patches and includes `pppoe` in the CMake plugin selection (OD-1 B) | Repair the source-build or startup recipe before taking mechanism evidence | Complete proof required running `show plugins`, 31 parser cases, four receive paths and ten binding cases, and passed on 2026-11-16 | confirmed |
 | A-3 | VLAN-tagged access (subinterfaces) reaches the cp TAP with the tag intact | `pppoe_cp_node.c` resets the buffer to the Ethernet header | VLAN access needs an LCP pair per subinterface and per-subinterface cp map | Native capture showed untagged frames at the Linux VLAN socket; explicit child LCP creation and child-to-child mapping made the complete VLAN mechanism pass | broken; stated fallback proven |
 | A-4 | VPP's pppoe encap honours the session interface MTU | upstream `pppoe.c` | MRU/MTU enforcement must be a VPP feature or a refusal | Complete proof passed all three native topologies at 1492/1493 and the independent VPP-only 1400/1401 boundary with client MTU above 1400, 2026-11-16 | confirmed |
-| A-5 | Discovery and session sockets opened in the LCP netns work while Ze runs in another namespace | `vpp.lcp.netns` had the default `dataplane` when this was written, and is empty since `spec-bgp-netns.md`; an operator can still name one. Ze has netns helpers for other features | Restrict to empty netns and say so in docs | Complete native namespace topology passed socket restoration, reciprocal control and forwarded traffic, 2026-11-16 | confirmed |
+| A-5 | Discovery and session sockets opened in the LCP netns work while Ze runs in another namespace | `vpp.lcp.netns` had the default `dataplane` when this was written, and is empty since `spec-bgp-netns`; an operator can still name one. Ze has netns helpers for other features | Restrict to empty netns and say so in docs | Complete native namespace topology passed socket restoration, reciprocal control and forwarded traffic, 2026-11-16 | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |

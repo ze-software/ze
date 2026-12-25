@@ -724,7 +724,7 @@ No protocol message, RPC envelope or VPP API message changes its format. The con
 | A-3 | `lcp lcp-sync on` copies the addresses an interface already has, and does no harm to a pair that is in step | Facts: `lcp_set_sync` | A new dummy's address, and an upgrade beside a running VPP, need another way to copy | probe, 2026-12-24: a new pair does not hold the older address, the command copies it, and the other two pairs keep theirs. Then `bgp-pair-late` (AC-11) | confirmed |
 | A-4 | TCP works both ways between Linux and a neighbor over a port and over a VLAN, in IPv4 and IPv6, and every TCP packet leaves with a valid checksum | Facts: VPP makes the TAP with no checksum offload, and hands ARP and neighbor answers to the TAP | The session does not establish | probe, 2026-12-24: TCP works both ways on both, in both families, and over the port with TTL or hop limit 1. 1374 packets of the port and 666 of the VLAN have a valid checksum. Then `bgp-session` | confirmed |
 | A-5 | A source registered at `0x10` by an API client is behind SRv6 steering, VPP's interface routes and the Linux routes typed by hand, and ahead of every other Linux copy | Facts: `foreach_fib_source`, `fib_source_reg_init` | Ze's route stays hidden, or hides steering or a connected route | probe, 2026-12-24: that order in each case, for a Linux route of protocol 186 as the learned one. Steering stays ahead of a route added after it, and the hidden route forwards again when the one ahead goes. Then `bgp-route-wins` (AC-15, AC-22) | confirmed |
-| A-6 | Moving `ze-fib-vpp` ahead of the API source changes the order of no static route against a learned one. In the main table the system RIB gives `fib-vpp` one best route for a prefix, static or learned. The static routes of a named table are the only ones the static plugin writes to VPP itself, and `fib-vpp` writes no learned route into that table | `docs/architecture/static-routes.md`, "A main-table route needs a FIB plugin", and `internal/plugins/static/vpp/backend.go` | A BGP route would win over a better static one in VPP | unit test `TestStaticWinnerLeavesNoFibVPPRoute`, and a static route of each kind in `bgp-route-wins` | unvalidated |
+| A-6 | Moving `ze-fib-vpp` ahead of the API source changes the order of no static route against a learned one. In the main table the system RIB gives `fib-vpp` one best route for a prefix, static or learned. The static routes of a named table are the only ones the static plugin writes to VPP itself, and `fib-vpp` writes no learned route into that table | `docs/architecture/static-routes.md`, "A main-table route needs a FIB plugin", and `internal/plugins/static/vpp/backend.go` | A BGP route would win over a better static one in VPP | unit test `TestStaticWinnerLeavesNoFibVPPRoute` (`internal/component/sysrib/sysrib_test.go`), and a static route of each kind in `bgp-route-wins` (`internal/le/test/deployment/vppifacebgpproofs.go`, passed at `75159bd33a`) | confirmed |
 | A-7 | VPP refuses a TAP on an IPIP tunnel, and a TUN on it holds the tunnel's address and carries TCP both ways | Facts: `lcp_itf_pair_create` | Tunnels leave this spec's table or need a change to VPP, and Phase 6 is designed again | probe, 2026-12-24: all of it, over IPv4. Then `bgp-over-tunnel` (AC-17) | confirmed |
 | A-8 | VPP answers `INVALID_SW_IF_INDEX` when an interface has no pair | Facts: `lcp_itf_pair_delete` | A delete of a missing pair would fail a commit | probe, 2026-12-24: the delete answers -2, which is that error. Then `TestRemoveLCPPairKeepsRecordUntilGone` and `bgp-bond-move` | confirmed |
 | A-9 | A TTL 1 packet to the router's address on an IPIP tunnel reaches Linux beside an existing port pair, with no request of Ze's for it | Facts: the row on the node `linux-cp-punt-l3` | An external BGP session over a tunnel needs a TTL above 1 | probe, 2026-12-24: TCP with TTL 1 over IPv4 works beside the pair of a port, and the probe did not enable the node. Then `bgp-over-tunnel` | confirmed |
@@ -1201,12 +1201,241 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-bgp-netns.md` only, in the same `./le commit create` script
 
+## Implementation Summary
+
+### What Was Implemented
+- **Default LCP namespace (`internal/component/vpp`, `internal/plugins/iface/vpp`):** Changed `vpp/lcp/netns` default from `"dataplane"` to `""` in `internal/component/vpp/yang/ze-vpp-conf.yang`, `ParseSettings` (`internal/component/vpp/config.go`), and `checkVPPLCPNetns` (`internal/plugins/iface/vpp/doctor.go`). `GetLCPPair` (`internal/plugins/iface/vpp/lcp_query.go`) returns the namespace VPP reports under an empty setting. `peerNetnsMatch` (`internal/component/vpp/process_peer_netns_linux.go`) determines VPP's network namespace via `PIDFD_GET_NET_NAMESPACE` with `/proc/<pid>/ns/net` fallback verified by `w.descriptor.Exited()`. `ExecuteLCPSync` (`internal/component/vpp/lcp_sync.go`) runs fixed `"lcp lcp-sync on"` when newly paired interfaces already hold addresses and `vpp.lcp.sync` is true.
+- **Linux side for ports, VLANs, tunnels, dummies and bonds (`internal/component/iface`, `internal/plugins/iface/vpp`, `internal/core/sysctl`, `internal/component/sysctl`):** Added the host-side apply/removal/undo steps (`internal/component/iface/host_side.go`, `host_side_apply.go`, `host_side_settings.go`) and VPP pair planning/state/readback (`internal/plugins/iface/vpp/host_side.go`, `host_side_state.go`, `host_netns.go`, `host_netns_linux.go`, `lcp.go`, `lcp_netns.go`, `lcp_taps.go`, `kept.go`). Ethernet ports, VLANs, dummies, bonds and VXLAN tunnels get TAPs; GRE, IPIP and WireGuard get TUNs. VXLAN tunnels resolve and pass VPP's `ethernet-input` node index. Before creating any pair Ze checks name legality (1..15 chars, allowed charset) and existing Linux devices; collisions leave the existing Linux device untouched and record `doctor-vpp-lcp-pair`. Added synchronous `sysctl.SetDefaultNow` (`internal/core/sysctl/default_now.go`, `internal/component/sysctl/default_now.go`) and namespace worker (`internal/plugins/iface/vpp/host_netns_linux.go`) to enforce `accept_ra=0` and `autoconf=0` with readback.
+- **BGP listener wait (`internal/core/network`, `internal/component/iface`, `internal/component/bgp/reactor`):** Added core registry `network.RegisterOwedAddressCheck` / `network.AddressOwed` (`internal/core/network/address_owed.go`) and IPv6 DAD tentative detection (`internal/core/network/address_detection_linux.go`). Interface component tracks owed addresses (`internal/component/iface/address_owed.go`) from config acceptance through apply (and across boot until plugins are ready). `startListenerForAddressPort` (`internal/component/bgp/reactor/listen_wait.go`) waits on owed or tentative addresses, reports `doctor-bgp-listener-down`, and clears the address from seen-addresses so `handleAddressAdded` opens the listener as soon as it becomes usable.
+- **VPP FIB route priority and doctor checks (`internal/plugins/fib/vpp`, `internal/plugins/iface/vpp`):** Raised `fibSourcePriority` (`internal/plugins/fib/vpp/routesource.go`) to `0x10` (behind VPP interface routes `0x03`, SRv6 steering `0x10`, and static `lcp-rt` `0x10`; ahead of `lcp-rt-dynamic` `0x11`). Added `doctor-fib-vpp-source-priority` and `doctor-fib-vpp-linux-route` (`internal/plugins/fib/vpp/doctor_source_order.go`), plus `doctor-vpp-lcp-pair`, `doctor-vpp-host-routes`, observed/remote-netns `doctor-vpp-lcp-netns`, and updated `doctor-vpp-lcp-plugin` (`internal/plugins/iface/vpp/doctor_lcp_config.go`, `doctor_lcp_netns.go`, `doctor_lcp_pair.go`, `register_doctor_codes.go`).
+- **WireGuard peer routes and VPP `source-address` (`internal/plugins/iface/vpp`, `internal/plugins/iface/vpp/yang`, `internal/component/iface`):** Added `ze_vpp`-gated `source-address` augment in `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang` (registered via `internal/component/plugin/all/all_ze_vpp.go`), validator `verifyWireguardSourceTree` (`internal/plugins/iface/vpp/verify_wireguard_source.go`), VPP creation/recreation handling (`internal/plugins/iface/vpp/wireguard.go`), and peer-route programming under `ze-wireguard` at priority `0x90` (`internal/plugins/iface/vpp/wireguard_routes.go`).
+- **Real-VPP deployment proofs (`internal/le/test/deployment`):** Added 11 real-VPP + FRR interop scenarios (`bgp-route-wins`, `bgp-session`, `bgp-port-without-pair`, `bgp-pair-late`, `bgp-bond-move`, `bgp-vpp-elsewhere`, `bgp-setting-refused`, `bgp-named-netns`, `bgp-over-tunnel`, `bgp-far-neighbor`, `bgp-srv6-change`) in `vppifacebgp*.go`.
+
+### Bugs Found/Fixed
+- **Live VPP backend tracking across restarts (`54c4f387be`):** Active VPP backend reference could outlive a closed backend instance. Fixed in `internal/component/iface` and `internal/plugins/iface/vpp`, covered by `TestActiveVPPBackendTracksLiveLifecycle`.
+- **Port LCP pair replacement when configured name changes (`a85281edb3`):** Changing an Ethernet port's configured name left the earlier LCP pair in place. Fixed in `internal/component/iface/host_side_apply.go` (`TestApplyRenamesPortHostSide`).
+- **Doctor `vpp.lcp` default when block is omitted (`647c151368`):** Omitting the `vpp.lcp` container skipped the `doctor-vpp-lcp-plugin` check instead of honoring the YANG default `enabled true`. Fixed in `internal/plugins/iface/vpp/doctor.go` (`TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted`).
+- **VPP bond member `MasterIndex` and Ze bond name preservation (`9bd659135a`, `c57506d16e`):** `GetLink` and `GetInterface` omitted `MasterIndex` on adopted bond members, and `fillBondInfos` overwrote the Ze bond name needed for `GetLink` lookups. Fixed in `internal/plugins/iface/vpp` (`TestVPPGetLinkReportsAdoptedBondMemberMaster`).
+- **GTSM TTL leaf classification (`35025453da`):** `gtsm` treated any `ttl set 1..254` (such as eBGP over tunnel `ttl set 1`) as kernel GTSM rather than only `ttl set 255`. Fixed in `internal/component/gtsm` (`TestGTSMInUseFollowsTTLLeaves`).
+- **Lab harness sequencing bugs (`6a0f0f5260`, `5bc67ca591`, `75159bd33a`):** Reset VPP between fresh-start sub-steps in `bgp-port-without-pair`, and ordered WireGuard IPv6 address + `fe80::9/64` link-local assignment on the FRR peer container in `bgp-over-tunnel`.
+- **Stale VXLAN/WireGuard sentence in `docs/guide/vpp.md` (Commit A):** Replaced "BGP over VXLAN and over WireGuard has the same Linux device, and is not proven yet." with the verified `bgp-over-tunnel` proof statement.
+
+### Documentation Updates
+- **Architecture & reference docs updated:** `docs/research/vpp-deployment-reference.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/iface/README.md`, `docs/architecture/iface/management.md`, `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/core-design.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/gtsm.md`, `docs/architecture/testing/interop.md`.
+- **Public pages updated (matching `### Public Pages`):**
+  - `docs/guide/vpp.md` — updated in earlier `spec-bgp-netns` commits and finalized in Commit A (repaired stale VXLAN/WireGuard sentence).
+  - `docs/features/interfaces.md` — updated in earlier `spec-bgp-netns` commits; `features/interfaces.md` `Doc review` renewed on 2026-12-25 in Commit A.
+  - `docs/guide/health-checks.md` — updated in earlier `spec-bgp-netns` commits (`doctor-vpp-lcp-pair`, `doctor-vpp-host-routes`, `doctor-fib-vpp-source-priority`, `doctor-fib-vpp-linux-route`, `doctor-bgp-listener-down`).
+  - `docs/guide/dataplane-features.md` — updated in `54c4f387be` (dataplane feature matrix refreshed).
+  - `website/use-cases/site-to-site-vpn/index.md` — updated in earlier `spec-bgp-netns` commits (`source-address` constraint on VPP WireGuard).
+- **News fragment:** `website/changes/fragments/bgp-netns.md` (Commit A), listing all 7 changed public/reference pages under `pages:` and confirming `checked:` for unchanged owed pages (`docs/guide/pppoe.md`, `website/compare/nos.md`, `website/use-cases/fttp-cpe/index.md`) after reading each in full.
+- **`./le doc check all` result:** Zero findings in any `spec-bgp-netns` page, anchor, YANG description, coverage, or digest (unrelated foreign working-tree findings from other sessions: `show log levels` catalog drift, `docs/functional-tests.md`, `docs/guide/configuration.md`, `internal/exabgp`).
+- **Wiki pages behind (`./le doc pages list spec bgp-netns`):** 8 pages owed to the next `/ze-doc-update` wiki sync: `architecture.md`, `configuration-interfaces.md`, `dataplane-features.md`, `health-checks.md`, `iface-dhcp.md`, `iface-netlink.md`, `interface.md`, `vpp.md`.
+
+### Deviations from Plan
+- **`ze-iface-vpp-conf.yang` augment (`1ba09a5a97`, `8d8b7f5643`):** The initial draft considered placing `source-address` in `ze-iface-conf.yang`. Aligned with `docs/architecture/config/yang-config-design.md` (client settings live in the feature's gated module) by declaring `source-address` in `ze_vpp`-gated `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang` augmenting `/iface:interface/iface:wireguard`, verified by `TestIfaceVPPConfOwnsWireguardSourceAddress`.
+- **Additional lab-discovered fixes:** Fixed `gtsm` TTL-255 classification (`35025453da`), adopted bond `MasterIndex` / name preservation (`9bd659135a`, `c57506d16e`), omitted `vpp.lcp` block doctor check (`647c151368`), and port rename LCP replacement (`a85281edb3`), each discovered while bringing the 11 real-VPP BGP deployment scenarios to 19/19 green.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-11 initially assumed WireGuard on VPP routes tunnel traffic like point-to-point GRE/IPIP without per-peer FIB routes | VPP WireGuard treats the interface prefix as a LAN and drops peer traffic unless a FIB route points to each peer's `allowed-ips` next hop | Phase 1 `lcpprobe2.sh` probe on real VPP v26.06 (2026-12-24) | Added `ze-wireguard` FIB source (`0x90`) and `wireguard_routes.go` (AC-26), verified by A-13 and `bgp-over-tunnel` |
+| approach | Initial `source-address` leaf was considered on always-on `ze-iface-conf.yang` | `docs/architecture/config/yang-config-design.md` requires VPP-only leaves to live in `ze_vpp`-gated `ze-iface-vpp-conf.yang` so non-VPP builds never carry them | Design review alignment (`1ba09a5a97`, `8d8b7f5643`) | Moved leaf into `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang` with `TestIfaceVPPConfOwnsWireguardSourceAddress` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Default LCP namespace changed from `"dataplane"` to `""` | Done | `internal/component/vpp/yang/ze-vpp-conf.yang`, `internal/component/vpp/config.go` (`ParseSettings`), `internal/plugins/iface/vpp/doctor.go` (`checkVPPLCPNetns`) | Verified by `TestLCPNetnsDefaultsAgree` and `doctor-vpp-lcp-netns-default.ci` |
+| 2. Linux side (TAP/TUN) for ports, VLANs, tunnels, dummies and bonds | Done | `internal/component/iface/host_side_apply.go`, `internal/plugins/iface/vpp/host_side.go`, `internal/plugins/iface/vpp/lcp.go` | Verified by unit tests and `bgp-session`, `bgp-over-tunnel`, `bgp-bond-move`, `bgp-port-without-pair` |
+| 3. BGP waits for owed and tentative addresses instead of failing start | Done | `internal/core/network/address_owed.go`, `internal/component/iface/address_owed.go`, `internal/component/bgp/reactor/listen_wait.go` | Verified by `TestListenerWaitsForOwedAddress`, `TestListenerOpensAfterDuplicateAddressDetection`, `bgp-session` |
+| 4. Ze's routes win over Linux dynamic copies in VPP while staying behind SRv6 steering | Done | `internal/plugins/fib/vpp/routesource.go` (`fibSourcePriority = 0x10`), `internal/plugins/fib/vpp/doctor_source_order.go` | Verified by `TestFibSourcePriorityBehindSteering`, `bgp-route-wins`, `bgp-srv6-change` |
+| 5. WireGuard peer routes in VPP (`ze-wireguard` at `0x90`) | Done | `internal/plugins/iface/vpp/wireguard_routes.go` | Verified by `TestWireguardPeerRoutesWanted`, `TestWireguardPeerRoutesAfterRestart`, `bgp-over-tunnel` |
+| 6. WireGuard VPP `source-address` (`ze_vpp` YANG augment + validator + VPP creation) | Done | `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang`, `internal/plugins/iface/vpp/verify_wireguard_source.go`, `internal/plugins/iface/vpp/wireguard.go` | Verified by `TestIfaceVPPConfOwnsWireguardSourceAddress`, `TestVerifyWireguardSource`, `iface-vpp-wireguard-source-address.ci`, `bgp-over-tunnel` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestParseSettings`, `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput`, `TestLCPNetnsDefaultsAgree` | Empty default in YANG, parser, doctor |
+| AC-2 | Done | `TestDoctorLCPNetnsDefaultSilent`, `TestDoctorLCPNetnsOwnNamespaceSilent`, `doctor-vpp-lcp-netns-default.ci`, `doctor-vpp-lcp-netns.ci` | Own namespace silent; foreign/absent keeps warning |
+| AC-3 | Done | `TestGetLCPPairEmptySettingReturnsReportedNamespace`, `TestVPPPrepareUsesReportedNamespace` | PPPoE opens device in reported namespace |
+| AC-4 | Done | `TestDoctorLCPNetnsObserved` | Runtime finding for observed foreign TAP namespace |
+| AC-5 | Done | `TestApplyPairsPortsBeforeAddresses`, `bgp-session` | Port + VLAN paired before addresses; idempotent reapply |
+| AC-6 | Done | `TestApplySkipsPairForMembersAndMirrors` | Bond members and mirror destinations get no pair |
+| AC-7 | Done | `TestApplyMovesPairWithBondMembership`, `bgp-bond-move` | Pair removed before enslaving, restored on release |
+| AC-8 | Done | `TestApplyRemovesPairOfDroppedPort`, `TestSetupLCPPairKeepsForeignPairOnPort`, `bgp-bond-move` | Dropped port pair removed; foreign pair preserved |
+| AC-9 | Done | `TestApplyUndoKeepsEarlierPairs` | Failed commit undoes only pairs created/removed by that apply |
+| AC-10 | Done | `TestConnectRestoresPairRecord`, `bgp-session` | Ze restart adopts pair records on running VPP |
+| AC-11 | Done | `TestLatePairAsksForSync`, `bgp-pair-late` | Fixed `lcp lcp-sync on` copies pre-existing addresses |
+| AC-12 | Done | `TestListenerWaitsForOwedAddress`, `TestListenerRefusesUnownedAddress`, `TestOwedAddressRegistry`, `TestOwedAddressesFollowTheApply`, `bgp-session` | Owed address waits; unowned refused |
+| AC-13 | Done | `TestListenerOpensAfterDuplicateAddressDetection`, `bgp-session` | Tentative IPv6 address cleared from seen map and opened after DAD |
+| AC-14 | Done | `TestLCPNameLimit`, `doctor-vpp-lcp-name.ci`, `bgp-port-without-pair` | 15-char succeeds, 16-char / illegal char skipped with `doctor-vpp-lcp-pair` |
+| AC-15 | Done | `TestFibSourcePriorityBehindSteering`, `TestFibSourceOlderPriorityReported`, `TestFibLinuxStaticRouteReported`, `bgp-route-wins` | Priority `0x10`, multicast preserved, static/discard Linux routes reported |
+| AC-16 | Done | `bgp-session` (real VPP v26.06 + FRR, pass 1m50s at `75159bd33a`) | IPv4+IPv6 BGP over port + VLAN, traffic, Ze restart + VPP restart |
+| AC-17 | Done | `TestSetupLCPPairHostType`, `bgp-over-tunnel` (real VPP v26.06 + FRR, pass 6m20s at `75159bd33a`) | GRE, IPIP, WireGuard (TUN) and VXLAN (TAP) with TTL 1 |
+| AC-18 | Done | `TestApplyStopsRouterAdvertisementsOnPair`, `TestDefaultNowReturnsTheWriteError`, `TestDefaultNowKeepsOperatorValue`, `TestPairSettingsInNamedNamespace`, `TestApplyRemovesPairWhenSettingFails`, `bgp-named-netns`, `bgp-setting-refused` | `accept_ra=0`/`autoconf=0` in Ze's and named namespaces; refusal rollback |
+| AC-19 | Done | `TestRemoveLCPPairKeepsRecordUntilGone` | Failed delete retains pair record; `INVALID_SW_IF_INDEX` clears it |
+| AC-20 | Done | `TestDoctorVPPHostRoutes`, `doctor-vpp-host-routes.ci`, `bgp-far-neighbor` | Distant peer warned without `fib kernel`, establishes with both |
+| AC-21 | Done | Documentation Verified table below + `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/guide/health-checks.md`, `website/use-cases/site-to-site-vpn/index.md` | Every required statement verified against published page + section |
+| AC-22 | Done | `TestVPPSRv6SteeringStaysAheadOfIPRoute`, `bgp-route-wins`, `bgp-srv6-change` (pass 1m50s at `75159bd33a`) | SRv6 steering stays ahead at rest, across IP/SRv6 transitions, and after Ze restart |
+| AC-23 | Done | `TestPortPairRefusalKeepsForwarding`, `TestStartWithholdsWhatACommitWithdraws`, `bgp-port-without-pair` (pass 2m39s at `75159bd33a`) | Port forwards without pair; doctor reports cause and clears on recovery |
+| AC-24 | Done | `TestPairNameInUse`, `bgp-port-without-pair` | Existing Linux device untouched for ports, VLANs, tunnels, dummies, bonds |
+| AC-25 | Done | `TestPeerNetworkNamespace`, `TestNoPortPairOutsideReach`, `TestPairInOtherNamespaceOfSameNameRemoved`, `TestDoctorLCPNetnsVPPElsewhere`, `bgp-vpp-elsewhere` (pass 35s at `75159bd33a`) | VPP in foreign netns skips port pairs, keeps dummy/bond pairs, warns clearly |
+| AC-26 | Done | `TestWireguardPeerRoutesWanted`, `TestWireguardPeerRoutesFollowPeersAndAddresses`, `TestWireguardPeerRoutesAfterRestart`, `bgp-over-tunnel` | Forwarded + router traffic reaches WireGuard peers with LCP on and off |
+| AC-27 | Done | `TestIfaceVPPConfOwnsWireguardSourceAddress`, `TestVerifyWireguardSource`, `TestWireguardSourceOnVPP`, `iface-vpp-wireguard-source-address.ci`, `bgp-over-tunnel` | `ze_vpp`-gated `source-address` required on VPP, refused on kernel, handshake completes |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 48 planned unit tests | Done | `internal/component/vpp/`, `internal/plugins/iface/vpp/`, `internal/plugins/iface/vpp/yang/`, `internal/component/iface/`, `internal/component/bgp/reactor/`, `internal/core/network/`, `internal/plugins/fib/vpp/`, `internal/component/sysctl/`, `internal/component/sysrib/`, `internal/component/l2tp/pppoe/dataplane/vpp/` | Verified present by `git grep`; Linux unit suites passed (`5bc67ca591`, `647c151368`) |
+| 5 regression unit tests added during lab verification | Done | `TestActiveVPPBackendTracksLiveLifecycle`, `TestApplyRenamesPortHostSide`, `TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted`, `TestVPPGetLinkReportsAdoptedBondMemberMaster`, `TestGTSMInUseFollowsTTLLeaves` | Cover every real bug found during lab runs |
+| All 5 functional `.ci` tests | Done | `test/ui/doctor-vpp-lcp-netns-default.ci`, `test/ui/doctor-vpp-lcp-netns.ci`, `test/ui/doctor-vpp-host-routes.ci`, `test/ui/doctor-vpp-lcp-name.ci`, `test/parse/iface-vpp-wireguard-source-address.ci` | All 5 read and verified; 8 WireGuard `.ci` tests passed on Linux (`a85281edb3`) |
+| All 11 real-VPP deployment interop scenarios | Done | `internal/le/test/deployment/vppifacebgp*.go` | `./le test deployment vpp-iface` passed 19/19 (8 shared + 11 BGP) on Linux VPP v26.06 at `75159bd33a` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/vpp/` (`yang/ze-vpp-conf.yang`, `config.go`, `lcp_sync.go`, `process_peer_netns*.go`) | Done | Default, sync command, peer netns identity |
+| `internal/component/sysctl/default_now.go`, `internal/core/sysctl/default_now.go` | Done | Synchronous default writer registry |
+| `internal/core/network/` (`address_owed.go`, `address_detection_*.go`) | Done | Owed-address registry and IPv6 DAD detection |
+| `internal/component/iface/` (`host_side*.go`, `address_owed.go`, `config_apply.go`, `resolve_kernel.go`) | Done | Pair steps, undo, owed tracking, WireGuard source-address spec |
+| `internal/plugins/iface/vpp/` (`host_side*.go`, `host_netns*.go`, `lcp*.go`, `kept.go`, `wireguard*.go`, `verify_wireguard_source.go`, `doctor*.go`, `yang/ze-iface-vpp-conf.yang`) | Done | VPP LCP, name/netns safety, WireGuard routes & source-address, doctor checks |
+| `internal/plugins/fib/vpp/` (`routesource.go`, `doctor_source_order.go`) | Done | Priority `0x10`, older-priority and Linux-route doctor checks |
+| `internal/component/bgp/reactor/listen_wait.go` | Done | Waiting listener for owed and tentative addresses |
+| `internal/le/test/deployment/vppifacebgp*.go` | Done | 11 real-VPP + FRR interop proofs |
+| `test/ui/doctor-vpp-*.ci`, `test/parse/iface-vpp-wireguard-source-address.ci` | Done | 5 functional `.ci` proofs |
+| Docs & news fragment (`docs/guide/vpp.md`, `docs/features/interfaces.md`, `features/interfaces.md`, `website/changes/fragments/bgp-netns.md`, architecture/guide/website pages) | Done | All updated and verified |
+
+### Audit Summary
+- **Total items:** 27 ACs + 6 task requirements + 48 planned unit tests (+5 regression unit tests) + 5 functional `.ci` tests + 11 real-VPP interop scenarios + 18 documentation checklist items
+- **Done:** All
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 recorded in Deviations (`ze-iface-vpp-conf.yang` augment; 5 lab-discovered bug fixes)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Default VPP config brings up BGP over Ethernet ports and VLANs, installs learned routes into VPP, forwards traffic, and survives Ze and VPP restarts | real-VPP interop (`./le test deployment vpp-iface` at `75159bd33a`) | `bgp-session`: pass (1m50s) against FRR on real VPP v26.06 with default `vpp` block and omitted `lcp.netns` |
+| Ze's routes win over Linux dynamic copies in VPP while staying behind SRv6 steering and preserving local multicast; doctor names manual/discard Linux routes | real-VPP interop (`./le test deployment vpp-iface` at `75159bd33a`) | `bgp-route-wins`: pass (3m17s), verbatim: `traffic through a VPP with 300000 more routes. Alone: 5000 answers to 5000 packets, the slowest after 13.060 ms. While show doctor ran 18 times: 5000 answers to 5000 packets, the slowest after 116.281 ms`; `bgp-srv6-change`: pass (1m50s) |
+| BGP works over GRE, IPIP, VXLAN, and WireGuard tunnels on VPP with TTL 1, WireGuard handshake completes from configured `source-address`, and WireGuard peers are reachable with no manual static route before and after Ze restart | real-VPP interop (`./le test deployment vpp-iface` at `75159bd33a`) + functional `.ci` | `bgp-over-tunnel`: pass (6m20s), verbatim: `a restart of Ze kept the WireGuard peer in VPP`; `test/parse/iface-vpp-wireguard-source-address.ci` |
+| Distant BGP neighbors get actionable `doctor-vpp-host-routes` warning without `fib kernel` and establish with `fib vpp` + `fib kernel` | real-VPP interop (`./le test deployment vpp-iface` at `75159bd33a`) + functional `.ci` | `bgp-far-neighbor`: pass (24s); `test/ui/doctor-vpp-host-routes.ci` |
+| Ports without a Linux side (16-char VLAN, missing netns, missing plugin, Linux name collision, VPP in foreign netns, read-only sysctl) keep forwarding with clear doctor diagnostics and recover when fixed | real-VPP interop (`./le test deployment vpp-iface` at `75159bd33a`) + functional `.ci` | `bgp-port-without-pair` (2m39s), `bgp-vpp-elsewhere` (35s), `bgp-setting-refused` (53s), `bgp-named-netns` (32s), `bgp-pair-late` (26s), `bgp-bond-move` (1m23s) — all pass (19/19 total including 8/8 shared VPP interface proofs); `test/ui/doctor-vpp-lcp-name.ci`, `test/ui/doctor-vpp-lcp-netns-default.ci`, `test/ui/doctor-vpp-lcp-netns.ci` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| OSPF, IS-IS, and VRRP socket binding over VPP ports | Explicitly out of scope in Task: those protocols pass VPP's `sw_if_index` as a Linux ifindex and need backend-typed interface indexes | `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` |
+| Network instances (VRFs) on VPP (placing TAPs into Linux VRF devices and per-table proofs) | Explicitly out of scope in Task: builds on this spec's three fixed points | `plan/post-release/features/spec-vrf.md` |
+
 ## Review Gate
 
-### Run 1 (initial)
-| # | Severity | Finding | Location | Action |
-|---|----------|---------|----------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-netns-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | `ze-close-inline(logic+wiring,security+edge-cases,design-docs+go-style+spec-audit)` |
 
-### Final status
-- [ ] `/ze-review` re-run shows 0 BLOCKER, 0 ISSUE
-- [ ] All NOTEs recorded above (or explicitly "none")
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Stale sentence stated "BGP over VXLAN and over WireGuard has the same Linux device, and is not proven yet." despite `bgp-over-tunnel` passing on VPP v26.06 | `docs/guide/vpp.md` (`### Which interfaces get a Linux side`) | Updated sentence in Commit A to state BGP over GRE, IPIP, VXLAN, and WireGuard is proven by `bgp-over-tunnel` (`internal/le/test/deployment/vppifacebgptunnel.go`, `proveOverTunnel`) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/reactor/listen_wait.go`, `reactor_listener_owed_test.go` | Yes | `ls -la`: 6112 bytes, 10758 bytes |
+| `internal/component/iface/address_owed.go`, `address_owed_test.go`, `host_side.go`, `host_side_apply.go`, `host_side_apply_test.go`, `host_side_fake_test.go`, `host_side_settings.go`, `resolve_kernel.go`, `resolve_kernel_test.go` | Yes | `ls -la`: 5174, 9002, 6320, 17092, 27261, 9492, 5317, 1629, 2078 bytes |
+| `internal/component/sysctl/default_now.go`, `internal/core/sysctl/default_now.go`, `default_now_test.go` | Yes | `ls -la`: 2765, 2897, 2021 bytes |
+| `internal/component/vpp/lcp_sync.go`, `lcp_sync_test.go`, `process_peer_netns.go`, `process_peer_netns_linux.go`, `process_peer_netns_test.go` | Yes | `ls -la`: 1438, 2249, 3674, 4046, 4586 bytes |
+| `internal/core/network/address_owed.go`, `address_detection_linux.go`, `address_detection_linux_test.go`, `address_detection_other.go` | Yes | `ls -la`: 1868, 2609, 1974, 421 bytes |
+| `internal/plugins/fib/vpp/doctor_source_order.go`, `internal/plugins/fib/kernel/nexthop_index_linux_test.go` | Yes | `ls -la`: 11715, 2030 bytes |
+| `internal/plugins/iface/vpp/doctor_lcp_config.go`, `doctor_lcp_netns.go`, `doctor_lcp_netns_test.go`, `doctor_lcp_pair.go`, `host_netns.go`, `host_netns_linux.go`, `host_netns_other.go`, `host_side.go`, `host_side_state.go`, `lcp_integration_linux_test.go`, `lcp_netns.go`, `lcp_pair_test.go`, `lcp_test.go`, `linux_index_test.go`, `verify_wireguard_source.go`, `verify_wireguard_source_test.go`, `wireguard_routes.go`, `wireguard_routes_test.go` | Yes | `ls -la`: 13649, 6294, 11771, 2163, 7172, 3415, 544, 27912, 8491, 3967, 2621, 1392, 31842, 1735, 5940, 3871, 24984, 23087 bytes |
+| `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang`, `self_containment_test.go` | Yes | `ls -la`: 1224, 1452 bytes |
+| `internal/le/test/deployment/vppifacebgp*.go` (10 files) | Yes | `ls -la`: `vppifacebgp.go` (11266), `vppifacebgp_test.go` (13728), `vppifacebgpcheck.go` (16380), `vppifacebgpconfig.go` (9739), `vppifacebgplab.go` (15117), `vppifacebgpnetns.go` (5483), `vppifacebgpproofs.go` (25649), `vppifacebgpread.go` (5319), `vppifacebgpsrv6.go` (12238), `vppifacebgptunnel.go` (23894) |
+| `test/ui/doctor-vpp-lcp-netns-default.ci`, `test/ui/doctor-vpp-lcp-netns.ci`, `test/ui/doctor-vpp-host-routes.ci`, `test/ui/doctor-vpp-lcp-name.ci`, `test/parse/iface-vpp-wireguard-source-address.ci` | Yes | `ls -la`: 989, 3254, 1883, 1452, 2104 bytes |
+| `website/changes/fragments/bgp-netns.md` | Yes | `ls -la`: 2795 bytes |
+| `vendor/go.fd.io/govpp/binapi/vlib/vlib.ba.go`, `vlib_rpc.ba.go` | Yes | `ls -la`: 24530, 3438 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Empty `vpp.lcp.netns` default in YANG, parser, doctor | `git grep` verified `TestLCPNetnsDefaultsAgree` (`internal/plugins/iface/vpp/doctor_lcp_netns_test.go`), `TestParseSettings` (`internal/component/vpp/config_test.go`), `TestManagedStartupDefaultsAndExplicitHugepagesPreserveOutput` (`internal/component/vpp/managed_startup_test.go`); passed on Linux |
+| AC-2 | Doctor silent on omitted and own namespace, warns on foreign/absent | `TestDoctorLCPNetnsDefaultSilent`, `TestDoctorLCPNetnsOwnNamespaceSilent` (`internal/plugins/iface/vpp/doctor_lcp_netns_test.go`); read `test/ui/doctor-vpp-lcp-netns-default.ci` and `doctor-vpp-lcp-netns.ci` |
+| AC-3 | Empty setting returns reported namespace to PPPoE | `TestGetLCPPairEmptySettingReturnsReportedNamespace` (`internal/plugins/iface/vpp/lcp_query_test.go`), `TestVPPPrepareUsesReportedNamespace` (`internal/component/l2tp/pppoe/dataplane/vpp/prepare_test.go`) |
+| AC-4 | Runtime doctor warns on observed foreign TAP namespace | `TestDoctorLCPNetnsObserved` (`internal/plugins/iface/vpp/doctor_lcp_netns_test.go`) |
+| AC-5 | Port and VLAN paired before addresses; idempotent reapply | `TestApplyPairsPortsBeforeAddresses` (`internal/component/iface/host_side_apply_test.go`); real-VPP `bgp-session` pass (1m50s) |
+| AC-6 | Bond member and mirror destination get no pair | `TestApplySkipsPairForMembersAndMirrors` (`internal/component/iface/host_side_apply_test.go`) |
+| AC-7 | Moving port into and out of bond removes and recreates pair | `TestApplyMovesPairWithBondMembership` (`internal/component/iface/host_side_apply_test.go`); real-VPP `bgp-bond-move` pass (1m23s) |
+| AC-8 | Dropping/disabling port removes its pairs; foreign pair kept | `TestApplyRemovesPairOfDroppedPort`, `TestSetupLCPPairKeepsForeignPairOnPort`; real-VPP `bgp-bond-move` pass (1m23s) |
+| AC-9 | Failed commit undoes only pairs added/removed by that apply | `TestApplyUndoKeepsEarlierPairs` (`internal/component/iface/host_side_apply_test.go`) |
+| AC-10 | Ze restart restores pair records on running VPP | `TestConnectRestoresPairRecord` (`internal/plugins/iface/vpp/kept_test.go`); real-VPP `bgp-session` pass (1m50s) |
+| AC-11 | Late pair on addressed interface triggers fixed `lcp lcp-sync on` | `TestLatePairAsksForSync` (`internal/plugins/iface/vpp/lcp_test.go`), `lcpSyncCommand` (`internal/component/vpp/lcp_sync.go`); real-VPP `bgp-pair-late` pass (26s) |
+| AC-12 | BGP waits for owed address, refuses unowned | `TestListenerWaitsForOwedAddress`, `TestListenerRefusesUnownedAddress`, `TestOwedAddressRegistry`, `TestOwedAddressesFollowTheApply`; real-VPP `bgp-session` pass (1m50s) |
+| AC-13 | BGP waits for tentative IPv6 DAD address and opens when usable | `TestListenerOpensAfterDuplicateAddressDetection` (`internal/component/bgp/reactor/reactor_listener_owed_test.go`); real-VPP `bgp-session` pass (1m50s) |
+| AC-14 | 15-char name paired; 16-char / illegal name skipped with `doctor-vpp-lcp-pair` | `TestLCPNameLimit` (`internal/plugins/iface/vpp/doctor_lcp_netns_test.go`), `test/ui/doctor-vpp-lcp-name.ci`, real-VPP `bgp-port-without-pair` pass (2m39s) |
+| AC-15 | `ze-fib-vpp` at `0x10` beats dynamic Linux routes, keeps multicast, reports manual/discard Linux routes | `fibSourcePriority = 0x10` (`internal/plugins/fib/vpp/routesource.go`), `TestFibSourcePriorityBehindSteering`, `TestFibSourceOlderPriorityReported`, `TestFibLinuxStaticRouteReported`; real-VPP `bgp-route-wins` pass (3m17s) |
+| AC-16 | Real VPP v26.06 + FRR IPv4/IPv6 BGP over port and VLAN with restarts | `./le test deployment vpp-iface` `bgp-session` pass (1m50s) at `75159bd33a` |
+| AC-17 | GRE, IPIP, WireGuard (TUN) and VXLAN (TAP) BGP with TTL 1 | `TestSetupLCPPairHostType`, `TestGTSMInUseFollowsTTLLeaves`; real-VPP `bgp-over-tunnel` pass (6m20s) at `75159bd33a` |
+| AC-18 | `accept_ra=0` and `autoconf=0` in both namespaces with readback and refusal rollback | `TestApplyStopsRouterAdvertisementsOnPair`, `TestDefaultNowReturnsTheWriteError`, `TestDefaultNowKeepsOperatorValue`, `TestPairSettingsInNamedNamespace`, `TestApplyRemovesPairWhenSettingFails`; real-VPP `bgp-named-netns` (32s) and `bgp-setting-refused` (53s) pass |
+| AC-19 | Refused delete retains pair record; `INVALID_SW_IF_INDEX` clears it | `TestRemoveLCPPairKeepsRecordUntilGone` (`internal/plugins/iface/vpp/lcp_test.go`) |
+| AC-20 | Distant neighbor warned without `fib kernel`, establishes with both | `TestDoctorVPPHostRoutes`, `test/ui/doctor-vpp-host-routes.ci`; real-VPP `bgp-far-neighbor` pass (24s) |
+| AC-21 | All required operator statements present in published docs | Verified page+section by reading each file in Documentation Verified table below |
+| AC-22 | SRv6 steering stays ahead of IP/Linux routes across transitions and restarts | `TestVPPSRv6SteeringStaysAheadOfIPRoute`; real-VPP `bgp-route-wins` (3m17s) and `bgp-srv6-change` (1m50s) pass |
+| AC-23 | Missing netns / missing plugin / refused pair keeps port forwarding with doctor finding and recovery | `TestPortPairRefusalKeepsForwarding`, `TestStartWithholdsWhatACommitWithdraws`, `TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted`; real-VPP `bgp-port-without-pair` pass (2m39s) |
+| AC-24 | Existing Linux device name untouched for all kinds; finding recorded | `TestPairNameInUse` (`internal/plugins/iface/vpp/lcp_test.go`); real-VPP `bgp-port-without-pair` pass (2m39s) |
+| AC-25 | VPP in foreign netns skips port pairs, keeps dummy/bond pairs, reports `doctor-vpp-lcp-netns` | `TestPeerNetworkNamespace`, `TestNoPortPairOutsideReach`, `TestPairInOtherNamespaceOfSameNameRemoved`, `TestDoctorLCPNetnsVPPElsewhere`; real-VPP `bgp-vpp-elsewhere` pass (35s) |
+| AC-26 | WireGuard peer routes under `ze-wireguard` (`0x90`) work with LCP on/off and survive restart | `TestWireguardPeerRoutesWanted`, `TestWireguardPeerRoutesFollowPeersAndAddresses`, `TestWireguardPeerRoutesAfterRestart`; real-VPP `bgp-over-tunnel` pass (6m20s, verbatim: `a restart of Ze kept the WireGuard peer in VPP`) |
+| AC-27 | `ze_vpp`-gated `source-address` required on VPP, refused on kernel, handshake completes | `TestIfaceVPPConfOwnsWireguardSourceAddress`, `TestVerifyWireguardSource`, `TestWireguardSourceOnVPP`, `test/parse/iface-vpp-wireguard-source-address.ci`; real-VPP `bgp-over-tunnel` pass (6m20s) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` with Ethernet port on VPP, address, and BGP neighbor | lab scenario `bgp-session` (`internal/le/test/deployment/vppifacebgpproofs.go`) | Yes — read scenario and verified pass (1m50s) at `75159bd33a` |
+| `ze doctor config <file>` with `bgp` and `vpp { lcp { enabled true } }`, `netns` omitted | `test/ui/doctor-vpp-lcp-netns-default.ci` | Yes — read file; asserts `doctor-vpp-lcp-netns` absent and check passes |
+| `ze doctor config <file>` with explicit `vpp { lcp { netns dataplane } }` | `test/ui/doctor-vpp-lcp-netns.ci` | Yes — read file; asserts explicit `dataplane` still raises `doctor-vpp-lcp-netns` |
+| `ze doctor config <file>` with distant BGP neighbor and no `fib kernel` | `test/ui/doctor-vpp-host-routes.ci` | Yes — read file; asserts `doctor-vpp-host-routes` warning and fix, silent with `fib kernel` |
+| `ze doctor config <file>` with 16-char VLAN Linux name | `test/ui/doctor-vpp-lcp-name.ci` | Yes — read file; asserts 16-char warns/errors (`doctor-vpp-lcp-pair`) and 15-char is clean |
+| `ze start` with port on VPP and missing netns / collision / plugin | lab scenario `bgp-port-without-pair` (`internal/le/test/deployment/vppifacebgpproofs.go`) | Yes — read scenario and verified pass (2m39s) at `75159bd33a` |
+| `ze start` with WireGuard interface and peer on VPP, no manual route | lab scenario `bgp-over-tunnel` (`internal/le/test/deployment/vppifacebgptunnel.go`) | Yes — read scenario and verified pass (6m20s) at `75159bd33a` |
+| Config with WireGuard on VPP missing `source-address` / mismatched family / on kernel backend | `test/parse/iface-vpp-wireguard-source-address.ci` | Yes — read file; asserts all refusal cases and valid VPP `source-address` acceptance |
+| Start of BGP while interfaces owe its address | `TestListenerWaitsForOwedAddress` (`internal/component/bgp/reactor/reactor_listener_owed_test.go`) | Yes — verified test exercises `startListenerForAddressPort` and `handleAddressAdded` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-session` pass (1m50s) at `75159bd33a` |
+| A-2 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-session` pass (1m50s) at `75159bd33a` |
+| A-3 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-pair-late` pass (26s) at `75159bd33a` |
+| A-4 | confirmed | 2026-12-24 VPP v26.06 probe (1374 port + 666 VLAN valid checksums) + `bgp-session` pass (1m50s) |
+| A-5 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-route-wins` pass (3m17s) + `bgp-srv6-change` pass (1m50s) |
+| A-6 | confirmed | `TestStaticWinnerLeavesNoFibVPPRoute` (`internal/component/sysrib/sysrib_test.go`) + `bgp-route-wins` static routes of both kinds pass (3m17s) at `75159bd33a` |
+| A-7 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-over-tunnel` pass (6m20s) at `75159bd33a` |
+| A-8 | confirmed | 2026-12-24 VPP v26.06 probe (`-2`) + `TestRemoveLCPPairKeepsRecordUntilGone` + `bgp-bond-move` pass (1m23s) |
+| A-9 | confirmed | 2026-12-24 VPP v26.06 probe + `bgp-over-tunnel` pass (6m20s) at `75159bd33a` |
+| A-10 | confirmed | 2026-12-24 VPP v26.06 probe (`-12`, `-73`) + `bgp-port-without-pair` pass (2m39s) |
+| A-11 | confirmed (with `ze-wireguard` routes) | 2026-12-24 `lcpprobe2.sh` probe + `bgp-over-tunnel` pass (6m20s) at `75159bd33a` (GRE, IPIP IPv6, WireGuard) |
+| A-12 | confirmed | 2026-12-24 `lcpprobe2.sh` probe + `TestPeerNetworkNamespace` + `bgp-vpp-elsewhere` pass (35s) at `75159bd33a` |
+| A-13 | confirmed | 2026-12-24 `lcpprobe2.sh` probe + `bgp-over-tunnel` pass (6m20s) at `75159bd33a` (both halves, forwarded traffic, `ze-wireguard` at `0x90`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| AC-21: Empty `vpp.lcp.netns` default | `docs/guide/vpp.md` ("How the two halves fit together", "Every leaf, what it does, what it defaults to", "Implementation status"); `docs/research/vpp-deployment-reference.md` ("Network Namespace") | Yes |
+| AC-21: Which interfaces get a Linux side and when one gets none | `docs/guide/vpp.md` ("Which interfaces get a Linux side", "When an interface gets no Linux side"); `docs/features/interfaces.md` ("VPP (opt-in, via GoVPP)"); `docs/research/vpp-deployment-reference.md` ("Architecture", "TAP Interface Naming") | Yes |
+| AC-21: When a BGP neighbor needs `fib kernel` | `docs/guide/vpp.md` ("BGP over VPP ports", "When a BGP neighbor is further away"); `docs/guide/health-checks.md` (`doctor-vpp-host-routes`) | Yes |
+| AC-21: Which services the ports now reach & VPP firewall chain terms | `docs/guide/vpp.md` ("What VPP ports expose to the network", "Firewall rules for BGP and SSH on VPP") | Yes |
+| AC-21: What works with a VPP in another network namespace | `docs/guide/vpp.md` ("Ze and VPP in different network namespaces") | Yes |
+| AC-21: WireGuard `source-address` and peer routes on VPP | `docs/guide/vpp.md` ("WireGuard peers"); `docs/features/interfaces.md` ("Source address on VPP", "Routes to the peers on VPP"); `website/use-cases/site-to-site-vpn/index.md` ("WireGuard constraints") | Yes |
+| AC-21: Operator upgrade steps (doctor before/after, `ip link show`, VPP restart for `0x10`) | `docs/guide/vpp.md` ("Before and after upgrading", "After VPP restarts", "Linux routes and VPP route priority") | Yes |
+| Security Review Checklist (6/6 rows) | Verified in source: `process_peer_netns_linux.go` (`PIDFD_GET_NET_NAMESPACE` + `/proc` + post-read `w.descriptor.Exited()`), `lcp_sync.go` (fixed `const lcpSyncCommand = "lcp lcp-sync on"`), `lcp_netns.go` + `host_netns.go` (`ValidateLCPNetns` before path join, locked worker thread discarded), `host_side.go` (`checkHostName` + `checkSettingLeaf`), `host_side_settings.go` (`accept_ra=0`/`autoconf=0` with readback), `docs/guide/vpp.md` exposure + firewall terms | Yes |
+| Unchanged owed pages checked (`docs/guide/pppoe.md`, `website/compare/nos.md`, `website/use-cases/fttp-cpe/index.md`) | Read all 3 in full; no stale LCP netns, TAP, or VPP WireGuard statements; listed under `checked:` in `website/changes/fragments/bgp-netns.md` | Yes |
+| No-rows (CLI/API/Plugin/SDK/RFC/Route-metadata/Prometheus) | Confirmed via `git log --grep='Spec-work: bgp-netns' --stat`: zero new CLI verbs, RPCs, plugins, SDK types, RFC behaviors, route-metadata keys, or Prometheus counters | Yes |
+| `features/interfaces.md` `Doc review` renewed + `./le doc check all` clean | `features/interfaces.md` renewed 2026-12-25; `./le doc check all` reported 0 issues in all `spec-bgp-netns` files | Yes |
