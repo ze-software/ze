@@ -186,3 +186,199 @@ func TestListenAndDialInInstance(t *testing.T) {
 		}
 	}
 }
+
+// addRed makes the instance red as Ze leaves one in the kernel: the VRF device, the rule
+// of the local table behind the l3mdev rule, and an unreachable default route for each
+// family. Without that route a lookup in red goes on to the local table of the default
+// instance, and finds the loopback addresses there.
+func addRed(t *testing.T) netlink.Link {
+	t.Helper()
+	const table = 1000
+	red := vrftest.AddDevice(t, "red", table, OwnedAliasPrefix+"test")
+	for family, everywhere := range map[int]string{unix.AF_INET: "0.0.0.0/0", unix.AF_INET6: "::/0"} {
+		if err := (iprule.Local{Family: family, WithInstance: true}).Add(); err != nil {
+			t.Fatal(err)
+		}
+		if err := (iprule.Local{Family: family}).Delete(); err != nil {
+			t.Fatal(err)
+		}
+		_, destination, err := net.ParseCIDR(everywhere)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// It is the only default route of the table, so any metric will do.
+		if err := netlink.RouteAdd(&netlink.Route{
+			Dst: destination, Type: unix.RTN_UNREACHABLE, Protocol: unix.RTPROT_STATIC, Priority: 4096, Table: table,
+		}); err != nil {
+			t.Fatalf("unreachable default route %s: %v", everywhere, err)
+		}
+	}
+	return red
+}
+
+// answerWith makes listener answer each connection with word until the test ends. One
+// goroutine serves the listener, and the cleanup closes the listener and waits for it.
+func answerWith(t *testing.T, listener net.Listener, word string) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for { // Ends when the cleanup closes the listener.
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(conn, word)
+			_ = conn.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("close the listener %q: %v", word, err)
+		}
+		<-done
+	})
+}
+
+// wordFrom dials address in the instance with this device, and answers the word that the
+// listener there sent.
+func wordFrom(t *testing.T, device, network, address string) (string, error) {
+	t.Helper()
+	const wait = 5 * time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	conn, err := Dial(ctx, device, network, address)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(wait)); err != nil {
+		return "", err
+	}
+	word, err := io.ReadAll(conn)
+	return string(word), err
+}
+
+// VALIDATES: a listener on every address of the default instance and one with the same port
+// on every address of a named instance are open together, whichever is opened first, and
+// each gets the connections of its own instance only. Both instances hold the same
+// addresses, so only the instance can tell the two apart. The third form is the socket
+// that takes IPv4 and IPv6, which Go opens for the network "tcp".
+// PREVENTS: a management service that cannot be opened in a VRF beside the one of the
+// default instance, or that answers there in its place.
+//
+// MUTATION: take the Control of the device out of Listen, and the second listener of each
+// case is refused because the address is in use.
+func TestWildcardInBothInstances(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	const address4, address6 = "192.0.2.1", "2001:db8::1"
+	addresses := []string{address4 + "/24", address6 + "/64"}
+	vrftest.AddDummy(t, "member", addRed(t), addresses...)
+	vrftest.AddDummy(t, "outside", nil, addresses...)
+
+	for _, order := range []struct {
+		name    string
+		devices []string
+	}{
+		{"main first", []string{"", "red"}},
+		{"red first", []string{"red", ""}},
+	} {
+		t.Run(order.name, func(t *testing.T) {
+			for _, form := range []struct {
+				network, wildcard string
+				dialed            []string
+			}{
+				{"tcp4", "0.0.0.0", []string{address4}},
+				{"tcp6", "::", []string{address6}},
+				{"tcp", "::", []string{address4, address6}},
+			} {
+				t.Run(form.network+" "+form.wildcard, func(t *testing.T) {
+					port := "0" // The kernel chooses for the first, and the second takes the same.
+					for _, device := range order.devices {
+						listener, err := Listen(t.Context(), device, form.network, net.JoinHostPort(form.wildcard, port))
+						if err != nil {
+							t.Fatalf("listen in %q on port %s: %v", device, port, err)
+						}
+						answerWith(t, listener, "from "+device)
+						if _, port, err = net.SplitHostPort(listener.Addr().String()); err != nil {
+							t.Fatal(err)
+						}
+					}
+					for _, device := range order.devices {
+						for _, address := range form.dialed {
+							got, err := wordFrom(t, device, "tcp", net.JoinHostPort(address, port))
+							if err != nil || got != "from "+device {
+								t.Errorf("dial %s in %q reached %q, error %v", address, device, got, err)
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// VALIDATES: nobody reaches a listener on a loopback address in an instance to which Ze gave
+// none: the kernel refuses the listener, or the dial of it in that instance. The log says
+// which of the two, with the error. The default instance reaches its own loopback address,
+// and red opens a listener on every address, so neither a missing family nor a missing
+// device can pass for the answer.
+// PREVENTS: a design that refuses loopback listeners in an instance while they work there.
+//
+// MUTATION: give the device 127.0.0.1/8 and ::1/128 with vrftest.AddAddress after addRed, and
+// both the listen and the dial succeed.
+func TestNoLoopbackInInstance(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	addRed(t)
+
+	for _, tc := range []struct{ network, loopback, wildcard string }{
+		{"tcp4", "127.0.0.1", "0.0.0.0"},
+		{"tcp6", "::1", "::"},
+	} {
+		t.Run(tc.loopback, func(t *testing.T) {
+			outside, err := Listen(t.Context(), "", tc.network, net.JoinHostPort(tc.loopback, "0"))
+			if err != nil {
+				t.Fatalf("listen in the default instance: %v", err)
+			}
+			answerWith(t, outside, "from main")
+			if got, err := wordFrom(t, "", tc.network, outside.Addr().String()); err != nil || got != "from main" {
+				t.Fatalf("dial in the default instance reached %q, error %v", got, err)
+			}
+			everywhere, err := Listen(t.Context(), "red", tc.network, net.JoinHostPort(tc.wildcard, "0"))
+			if err != nil {
+				t.Fatalf("listen in red on every address: %v", err)
+			}
+			if err := everywhere.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			inside, err := Listen(t.Context(), "red", tc.network, net.JoinHostPort(tc.loopback, "0"))
+			if err != nil {
+				t.Logf("ANSWER: the LISTEN on %s in red is refused: %v", tc.loopback, err)
+				return
+			}
+			t.Cleanup(func() {
+				if err := inside.Close(); err != nil {
+					t.Errorf("close: %v", err)
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			// The kernel completes a connection before anybody accepts it, so a dial that
+			// succeeds is the whole answer.
+			conn, err := Dial(ctx, "red", tc.network, inside.Addr().String())
+			if err != nil {
+				t.Logf("ANSWER: the listen on %s in red succeeds, and the DIAL is refused: %v", tc.loopback, err)
+				return
+			}
+			t.Errorf("red has no loopback address, and a dial in it reached the listener on %s", inside.Addr())
+			if err := conn.Close(); err != nil {
+				t.Errorf("close: %v", err)
+			}
+		})
+	}
+}
