@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -21,12 +22,12 @@ import (
 // no declared external plugin must never reach the plugin manager early.
 type untouchedSpawner struct{ t *testing.T }
 
-func (u untouchedSpawner) StartDeclared(context.Context, []zePlugin.PluginConfig, []string) (map[string]error, error) {
+func (u untouchedSpawner) StartDeclared(context.Context, []zePlugin.PluginConfig, []string) (map[instancekey.Key]error, error) {
 	u.t.Fatal("a boot with no declared external plugin started plugins before the full parse")
-	return map[string]error{}, nil
+	return map[instancekey.Key]error{}, nil
 }
 
-func (u untouchedSpawner) FailDeclared(context.Context, string, error) {
+func (u untouchedSpawner) FailDeclared(context.Context, instancekey.Key, error) {
 	u.t.Fatal("a boot with no declared external plugin failed a plugin before the full parse")
 }
 
@@ -39,11 +40,11 @@ func (u untouchedSpawner) GetProcessManager() any {
 // a manager with no listener does.
 type refusingSpawner struct{ cause error }
 
-func (r refusingSpawner) StartDeclared(context.Context, []zePlugin.PluginConfig, []string) (map[string]error, error) {
+func (r refusingSpawner) StartDeclared(context.Context, []zePlugin.PluginConfig, []string) (map[instancekey.Key]error, error) {
 	return nil, r.cause
 }
 
-func (refusingSpawner) FailDeclared(context.Context, string, error) {}
+func (refusingSpawner) FailDeclared(context.Context, instancekey.Key, error) {}
 
 func (refusingSpawner) GetProcessManager() any { return nil }
 
@@ -55,13 +56,13 @@ type recordingSpawner struct {
 	starts      int
 }
 
-func (r *recordingSpawner) StartDeclared(_ context.Context, _ []zePlugin.PluginConfig, environment []string) (map[string]error, error) {
+func (r *recordingSpawner) StartDeclared(_ context.Context, _ []zePlugin.PluginConfig, environment []string) (map[instancekey.Key]error, error) {
 	r.starts++
 	r.environment = environment
 	return nil, r.cause
 }
 
-func (*recordingSpawner) FailDeclared(context.Context, string, error) {}
+func (*recordingSpawner) FailDeclared(context.Context, instancekey.Key, error) {}
 
 func (*recordingSpawner) GetProcessManager() any { return nil }
 

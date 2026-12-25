@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -86,11 +87,12 @@ type Manager struct {
 	acceptor *pluginipc.PluginAcceptor
 
 	// declared holds the outcome of each external plugin StartDeclared ran
-	// before the full config was parsed, by plugin name: nil while its process
-	// is held with its Stage 1 declaration unanswered, and the reason when it
-	// is not running. SpawnMore takes an entry once, so a later start of the
-	// same name (a reload, a restart) forks as it always did.
-	declared map[string]error
+	// before the full config was parsed, by network instance and name: nil
+	// while its process is held with its Stage 1 declaration unanswered, and
+	// the reason when it is not running. SpawnMore takes an entry once, so a
+	// later start of the same copy (a reload, a restart) forks as it always
+	// did.
+	declared map[instancekey.Key]error
 
 	// Context for process management.
 	ctx    context.Context
@@ -258,8 +260,9 @@ func (m *Manager) SpawnMore(configs []parent.PluginConfig) error {
 // StartDeclared forks the external plugins the config declares, before the
 // full config can be parsed and so before StartAll: running a declared plugin
 // is what lets it send the Stage 1 declaration that carries its YANG module.
-// It answers, by plugin name, the error of each plugin that did not start; a
-// plugin absent from the answer is running, connected and held.
+// It answers, by the key of the plugin (parent.ConfigKey), the error of each
+// one that did not start; a plugin absent from the answer is running,
+// connected and held.
 //
 // Each plugin it ran is recorded, and the SpawnMore that later names it takes
 // the held process and forks nothing, or answers the kept failure. The caller
@@ -277,7 +280,7 @@ func (m *Manager) SpawnMore(configs []parent.PluginConfig) error {
 // before StartAll. The processes live until StopAll, under ctx. An error
 // (no listener for the plugins to connect back to) means nothing was forked
 // and nothing recorded, so the startup phase reports it as it always did.
-func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConfig, environment []string) (map[string]error, error) {
+func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConfig, environment []string) (map[instancekey.Key]error, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.processAdmissionError(); err != nil {
@@ -291,7 +294,7 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 		return nil, errDeclaredAlreadyStarted
 	}
 	if len(configs) == 0 {
-		return map[string]error{}, nil
+		return map[instancekey.Key]error{}, nil
 	}
 	if err := m.ensureAcceptor(configs); err != nil {
 		return nil, err
@@ -301,17 +304,12 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 		return nil, err
 	}
 
-	// The records of this step and the answer to the server are by name, for the
-	// default instance, until the copies start (spec-vrf-4e-1, Phase 9).
-	started := pm.StartAll(ctx, configs, environment)
-	failures := make(map[string]error, len(started))
-	for key, failure := range started {
-		failures[key.Name()] = failure
-	}
-	m.declared = make(map[string]error, len(configs))
+	failures := pm.StartAll(ctx, configs, environment)
+	m.declared = make(map[instancekey.Key]error, len(configs))
 	for _, cfg := range configs {
-		failure := failures[cfg.Name]
-		m.declared[cfg.Name] = failure
+		key := parent.ConfigKey(&cfg)
+		failure := failures[key]
+		m.declared[key] = failure
 		if failure != nil {
 			continue
 		}
@@ -328,21 +326,21 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 // reason it is not running, so the SpawnMore that names it answers cause and
 // forks nothing. The caller uses it for a held plugin that sent no Stage 1
 // declaration within its bound. cause MUST say what is wrong, why, and the
-// command that fixes it: it is the text the operator reads. A name that is
-// not held is left alone.
-func (m *Manager) FailDeclared(ctx context.Context, name string, cause error) {
+// command that fixes it: it is the text the operator reads. A key that is
+// not held is left alone, and so is every other copy of the plugin's name.
+func (m *Manager) FailDeclared(ctx context.Context, key instancekey.Key, cause error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	outcome, recorded := m.declared[name]
+	outcome, recorded := m.declared[key]
 	if !recorded {
 		return
 	}
 	if outcome != nil {
 		return
 	}
-	m.declared[name] = cause
-	m.stopHeldLocked(ctx, name)
+	m.declared[key] = cause
+	m.stopHeldLocked(ctx, key)
 }
 
 // DropDeclaredExcept stops every plugin StartDeclared ran that keep does not
@@ -350,17 +348,17 @@ func (m *Manager) FailDeclared(ctx context.Context, name string, cause error) {
 // parsed: a config recovered from history can declare other plugins than the
 // text the first pass read, and a held plugin nothing will start again would
 // wait on its Stage 1 answer for the life of the daemon.
-func (m *Manager) DropDeclaredExcept(ctx context.Context, keep []string) {
+func (m *Manager) DropDeclaredExcept(ctx context.Context, keep []instancekey.Key) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for name, outcome := range m.declared {
-		if slices.Contains(keep, name) {
+	for key, outcome := range m.declared {
+		if slices.Contains(keep, key) {
 			continue
 		}
-		delete(m.declared, name)
+		delete(m.declared, key)
 		if outcome == nil {
-			m.stopHeldLocked(ctx, name)
+			m.stopHeldLocked(ctx, key)
 		}
 	}
 }
@@ -378,36 +376,37 @@ func (m *Manager) takeDeclared(configs []parent.PluginConfig) ([]parent.PluginCo
 	}
 
 	remaining := make([]parent.PluginConfig, 0, len(configs))
-	var held []string
-	var failed []string
+	var held []instancekey.Key
+	var failed []instancekey.Key
 	var failures []error
 	for _, cfg := range configs {
-		outcome, recorded := m.declared[cfg.Name]
+		key := parent.ConfigKey(&cfg)
+		outcome, recorded := m.declared[key]
 		if !recorded {
 			remaining = append(remaining, cfg)
 			continue
 		}
-		delete(m.declared, cfg.Name)
+		delete(m.declared, key)
 		if outcome != nil {
-			failed = append(failed, cfg.Name)
+			failed = append(failed, key)
 			failures = append(failures, outcome)
 			continue
 		}
-		held = append(held, cfg.Name)
+		held = append(held, key)
 	}
 	if len(failures) == 0 {
 		return remaining, nil
 	}
-	for _, name := range held {
-		m.stopHeldLocked(m.ctx, name)
+	for _, key := range held {
+		m.stopHeldLocked(m.ctx, key)
 	}
 	// Recorded after the stops, because a stop removes the process and a
 	// removal clears the record (ProcessManager.Remove).
-	for i, name := range failed {
-		m.recordDeclaredDownLocked(name, failures[i].Error())
+	for i, key := range failed {
+		m.recordDeclaredDownLocked(key, failures[i].Error())
 	}
-	for _, name := range held {
-		m.recordDeclaredDownLocked(name, declaredPhaseRefusedDetail)
+	for _, key := range held {
+		m.recordDeclaredDownLocked(key, declaredPhaseRefusedDetail)
 	}
 	return nil, errors.Join(failures...)
 }
@@ -417,13 +416,13 @@ func (m *Manager) takeDeclared(configs []parent.PluginConfig) ([]parent.PluginCo
 const declaredPhaseRefusedDetail = "its startup phase was refused because another external plugin " +
 	"sent no declaration before the config was parsed; the log names that plugin"
 
-// recordDeclaredDownLocked records that the declared plugin name is not
+// recordDeclaredDownLocked records that the declared plugin of key is not
 // running and why, as the startup phase records a handshake that failed
 // (process.StopHandshakeFailed). It is the only record of a plugin that was
 // refused before its phase could run: the doctor-plugin-stopped check reads
 // it and names the plugin, detail and the command that starts it again.
 // Must be called with m.mu held.
-func (m *Manager) recordDeclaredDownLocked(name, detail string) {
+func (m *Manager) recordDeclaredDownLocked(key instancekey.Key, detail string) {
 	if m.procManager == nil {
 		// StartDeclared creates the process manager before it writes the
 		// record this plugin was taken from, and StopAll clears both, so only
@@ -431,33 +430,32 @@ func (m *Manager) recordDeclaredDownLocked(name, detail string) {
 		// process manager there is no record for doctor to read.
 		logger().Error("a declared external plugin is not running and ze holds no process manager to record it in, "+
 			"so ze doctor does not name it. This is a Ze defect: report it",
-			"plugin", name, "detail", detail, "code", diagnostic.CodeDoctorInternalDefect)
+			"plugin", key.Name(), "detail", detail, "code", diagnostic.CodeDoctorInternalDefect)
 		return
 	}
-	// The default instance, until a config states its own (spec-vrf-4e-1, Phase 9).
-	key := parent.DefaultKey(name)
 	stop := process.PluginStop{Cause: process.StopHandshakeFailed, Detail: detail}
 	if err := m.procManager.RecordStop(key, stop); err != nil {
 		logger().Error("ze did not record that a declared external plugin is not running, "+
 			"so ze doctor does not name it. This is a Ze defect: report it",
-			"plugin", name, "detail", detail, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+			"plugin", key.Name(), "detail", detail, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 }
 
-// stopHeldLocked stops the held process of name, waits for its goroutines
+// stopHeldLocked stops the held process of key, waits for its goroutines
 // within the process's own stop bound, and removes it from the process
 // manager. A wait that expires is raised as doctor-plugin-stop-unfinished
 // (process.RecordStopUnfinished) before the removal, which is the last point
 // the manager knows the process. Must be called with m.mu held.
-func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
-	if ps, ok := m.plugins[name]; ok {
+func (m *Manager) stopHeldLocked(ctx context.Context, key instancekey.Key) {
+	// m.plugins is by name and so says what the default copy does: the stop of
+	// a named instance's copy changes nothing there (spec-vrf-4e-1, Phase 9).
+	if ps, ok := m.plugins[key.Name()]; ok && key.Scope().IsDefault() {
 		ps.running = false
 	}
 	if m.procManager == nil {
 		return
 	}
-	// The default instance, until a config states its own (spec-vrf-4e-1, Phase 9).
-	proc := m.procManager.Get(parent.DefaultKey(name))
+	proc := m.procManager.Get(key)
 	if proc == nil {
 		return
 	}
@@ -468,9 +466,9 @@ func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
 	if err := proc.Wait(waitCtx); err != nil {
 		process.RecordStopUnfinished(proc, bound, err)
 	}
-	if err := m.procManager.Remove(proc.Key()); err != nil {
+	if err := m.procManager.Remove(key); err != nil {
 		logger().Error("ze did not remove a stopped external plugin from its records. This is a Ze defect: report it",
-			"plugin", name, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+			"plugin", key.Name(), "error", err, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 }
 

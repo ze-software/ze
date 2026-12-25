@@ -792,7 +792,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// history can name other plugins than the text the first pass read, so a
 	// held plugin the list does not name is stopped rather than left waiting.
 	if len(declarations) > 0 {
-		pm.DropDeclaredExcept(context.Background(), declaredPluginNames(loadResult.Plugins))
+		pm.DropDeclaredExcept(context.Background(), declaredPluginKeys(loadResult.Plugins))
 	}
 
 	// An invalid explicit hub must not become absent transport configuration.

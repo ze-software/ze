@@ -168,7 +168,7 @@ func isDeclaredBusEndpoint(ctx *pluginserver.CommandContext, name string) bool {
 	}
 	if pm := ctx.Server.ProcessManager(); pm != nil {
 		// The default instance, until the bus names endpoints by pair (spec-vrf-4e-1,
-		// Phase 4). An issuer that names itself states its own instance.
+		// Phase 9). An issuer that names itself states its own instance.
 		key := plugin.DefaultKey(name)
 		if issuer, isProcess := ctx.Sender.Issuer(); isProcess && issuer.Name() == name {
 			key = issuer

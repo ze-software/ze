@@ -112,7 +112,7 @@ func (s *Server) processRegistryNames(process string) []string {
 	if pm == nil {
 		return nil
 	}
-	// The default instance, until the registry asks by pair (spec-vrf-4e-1, Phase 4).
+	// The default instance, until the registry asks by pair (spec-vrf-4e-1, Phase 8).
 	proc := pm.Get(plugin.DefaultKey(process))
 	if proc == nil {
 		return nil

@@ -2485,7 +2485,7 @@ for any plugin a rollback left configured and down with a stop record.
 |  ProcessManager starts ALL processes             |
 |         |                                        |
 |         v                                        |
-|  TopologicalTiers(names) -> [[rib], [rs]]        |
+|  pluginTiers(graph) -> [[rib], [rs]]             |
 |         |                                        |
 |         v                                        |
 |  TIER 0: [bgp-adj-rib-in]                       |

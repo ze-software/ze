@@ -29,6 +29,7 @@ const (
 	untilDeclared = "Phase 6: what a plugin declares is held under its name"
 	untilReplay   = "Phase 8: the replay fence holds names"
 	untilOperator = "Phase 9: an operator command names no instance yet"
+	untilCopies   = "Phase 9: no plugin starts in a named instance yet"
 	untilBGP      = "Phase 13: the configured owners of a BGP peer are names"
 	definition    = "defines the helper that the other files call"
 	testPlugin    = "a test plugin that runs in the default instance only"
@@ -56,15 +57,14 @@ var defaultScopeCallers = map[string]defaultScopeCaller{
 	"internal/component/bgp/server/export_policy_event.go":        {1, untilBGP},
 	"internal/component/plugin/instance_key.go":                   {2, definition},
 	"internal/component/plugin/ipc/tls.go":                        {1, "a connection with the hub secret proves no copy, so it is the default one"},
-	"internal/component/plugin/manager/manager.go":                {2, untilOperator},
-	"internal/component/plugin/process/instance_key.go":           {1, untilOperator},
+	"internal/component/plugin/process/instance_key.go":           {1, untilCopies},
 	"internal/component/plugin/server/adhoc.go":                   {1, untilDeclared},
 	"internal/component/plugin/server/autoload_required.go":       {3, untilCommit},
 	"internal/component/plugin/server/bus_op_gate.go":             {1, untilDeclared},
 	"internal/component/plugin/server/config_tx_bridge.go":        {1, untilCommit},
 	"internal/component/plugin/server/doctor_worker.go":           {1, untilOperator},
 	"internal/component/plugin/server/events.go":                  {3, untilDeclared},
-	"internal/component/plugin/server/grant_key.go":               {1, untilBGP},
+	"internal/component/plugin/server/grant_key.go":               {1, untilCopies},
 	"internal/component/plugin/server/instance_record.go":         {1, definition},
 	"internal/component/plugin/server/interactive_plugin.go":      {1, untilOperator},
 	"internal/component/plugin/server/plugin_command_failure.go":  {1, untilOperator},

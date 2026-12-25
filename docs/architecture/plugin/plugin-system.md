@@ -792,7 +792,8 @@ and participant declarations while keeping the Stage 1 request unanswered on
 constructs the plugin server. When the plugin's startup tier runs later,
 `Manager.SpawnMore` hands back the held process and replays its kept Stage 1
 request so every Stage 1 check runs against the published schema and the
-process is never forked twice. External plugin declarations and their modules
+process is never forked twice. The manager records each early start by network
+instance and plugin name. External plugin declarations and their modules
 are fixed for the life of the daemon: a reload that changes `external`
 declarations is refused (`RefuseChangedDeclarations`), and a restarted plugin
 that declares a different module set is failed at Stage 1 (`refuseChangedSchema`,

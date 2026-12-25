@@ -14,7 +14,7 @@ import (
 // key that states no instance: the graph holds no grant for them.
 //
 // The graph names an endpoint by its name alone, so a name in it means the
-// default instance until the graph holds pairs (spec-vrf-4e-1, Phase 4). A
+// default instance until the graph holds pairs (spec-vrf-4e-1, Phase 9). A
 // caller that passed only the name would let one copy use the grant of the
 // other. It allocates nothing.
 func grantName(key instancekey.Key) (string, bool) {

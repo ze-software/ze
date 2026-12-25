@@ -13,6 +13,7 @@ import (
 	parent "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -20,7 +21,7 @@ import (
 // startedManagerHolding answers a manager past StartAll whose record of the
 // plugins started before the full parse is declared. No process exists: the
 // tests below judge which configs SpawnMore still forks, which needs none.
-func startedManagerHolding(t *testing.T, declared map[string]error) *Manager {
+func startedManagerHolding(t *testing.T, declared map[instancekey.Key]error) *Manager {
 	t.Helper()
 
 	manager := NewManager()
@@ -34,7 +35,7 @@ func startedManagerHolding(t *testing.T, declared map[string]error) *Manager {
 // config left to fork for it, and the record is spent, so a later start of
 // the same name (a reload, a restart) forks as it always did.
 func TestSpawnMoreTakesADeclaredPluginOnce(t *testing.T) {
-	manager := startedManagerHolding(t, map[string]error{"acme-monitor": nil})
+	manager := startedManagerHolding(t, map[instancekey.Key]error{keytest.Default("acme-monitor"): nil})
 	held := parent.PluginConfig{Name: "acme-monitor", Run: "acme-monitor-plugin"}
 	other := parent.PluginConfig{Name: "bgp-rib", Internal: true}
 
@@ -54,7 +55,7 @@ func TestSpawnMoreTakesADeclaredPluginOnce(t *testing.T) {
 // plugin succeeds with nothing to fork: SpawnMore answers nil without a
 // process manager to start anything in.
 func TestSpawnMoreOfOnlyHeldPluginsForksNothing(t *testing.T) {
-	manager := startedManagerHolding(t, map[string]error{"acme-monitor": nil})
+	manager := startedManagerHolding(t, map[instancekey.Key]error{keytest.Default("acme-monitor"): nil})
 
 	err := manager.SpawnMore([]parent.PluginConfig{{Name: "acme-monitor", Run: "acme-monitor-plugin"}})
 
@@ -67,7 +68,7 @@ func TestSpawnMoreOfOnlyHeldPluginsForksNothing(t *testing.T) {
 // is refused with the reason kept from that attempt, and forks nothing.
 func TestSpawnMoreRefusesAPluginThatDidNotDeclare(t *testing.T) {
 	cause := errors.New(`external plugin "silent" connected and sent no declaration within 5s, so it was stopped`)
-	manager := startedManagerHolding(t, map[string]error{"silent": cause, "acme-monitor": nil})
+	manager := startedManagerHolding(t, map[instancekey.Key]error{keytest.Default("silent"): cause, keytest.Default("acme-monitor"): nil})
 
 	err := manager.SpawnMore([]parent.PluginConfig{
 		{Name: "silent", Run: "silent-plugin"},
@@ -125,7 +126,7 @@ func TestStartDeclaredWithoutAuthorityForksNothing(t *testing.T) {
 // manager StartDeclared would have created; nothing is forked.
 func TestSpawnMoreRecordsTheRefusedPluginsDown(t *testing.T) {
 	cause := errors.New(`external plugin "silent" connected and sent no declaration within 5s, so it was stopped`)
-	manager := startedManagerHolding(t, map[string]error{"silent": cause, "acme-monitor": nil})
+	manager := startedManagerHolding(t, map[instancekey.Key]error{keytest.Default("silent"): cause, keytest.Default("acme-monitor"): nil})
 	pm := process.NewProcessManager(nil)
 	manager.procManager = pm
 	// A stop record raises a warning on the process-wide report bus, and a
@@ -192,9 +193,9 @@ func TestFailDeclaredRaisesAStopThatOutlivedItsBound(t *testing.T) {
 	})
 	manager := NewManager()
 	manager.procManager = pm
-	manager.declared = map[string]error{name: nil}
+	manager.declared = map[instancekey.Key]error{keytest.Default(name): nil}
 
-	manager.FailDeclared(context.Background(), name, errors.New("sent no declaration"))
+	manager.FailDeclared(context.Background(), keytest.Default(name), errors.New("sent no declaration"))
 
 	var events []report.Issue
 	for _, issue := range report.Errors(0) {

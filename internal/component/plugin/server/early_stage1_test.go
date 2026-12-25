@@ -13,6 +13,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -21,22 +22,22 @@ import (
 // answers the processes and the start failures a test gave it.
 type fakeDeclaredSpawner struct {
 	manager  *process.ProcessManager
-	failures map[string]error
+	failures map[instancekey.Key]error
 	startErr error
 	starts   int
-	failed   map[string]error
+	failed   map[instancekey.Key]error
 }
 
-func (f *fakeDeclaredSpawner) StartDeclared(context.Context, []plugin.PluginConfig, []string) (map[string]error, error) {
+func (f *fakeDeclaredSpawner) StartDeclared(context.Context, []plugin.PluginConfig, []string) (map[instancekey.Key]error, error) {
 	f.starts++
 	return f.failures, f.startErr
 }
 
-func (f *fakeDeclaredSpawner) FailDeclared(_ context.Context, name string, cause error) {
+func (f *fakeDeclaredSpawner) FailDeclared(_ context.Context, key instancekey.Key, cause error) {
 	if f.failed == nil {
-		f.failed = make(map[string]error)
+		f.failed = make(map[instancekey.Key]error)
 	}
-	f.failed[name] = cause
+	f.failed[key] = cause
 }
 
 func (f *fakeDeclaredSpawner) GetProcessManager() any { return f.manager }
@@ -156,7 +157,7 @@ func TestEarlyStage1KeepsFailureOutcome(t *testing.T) {
 		cause := errors.New("plugin absent-plugin: start: no such file")
 		spawner := &fakeDeclaredSpawner{
 			manager:  process.NewProcessManager(nil),
-			failures: map[string]error{"absent-plugin": cause},
+			failures: map[instancekey.Key]error{keytest.Default("absent-plugin"): cause},
 		}
 
 		declarations := HoldDeclaredPlugins(context.Background(), spawner, []plugin.PluginConfig{cfg}, nil)
@@ -183,7 +184,7 @@ func TestEarlyStage1KeepsFailureOutcome(t *testing.T) {
 		assert.ErrorContains(t, declarations[0].Err, `external plugin "silent" connected and sent no declaration within 50ms`)
 		assert.ErrorContains(t, declarations[0].Err, "ze.plugin.stage.timeout")
 		assert.Less(t, time.Since(begun), 5*time.Second, "the wait is the plugin's stage timeout")
-		assert.Same(t, declarations[0].Err, spawner.failed["silent"], "the stopped plugin keeps the reason the load reports")
+		assert.Same(t, declarations[0].Err, spawner.failed[keytest.Default("silent")], "the stopped plugin keeps the reason the load reports")
 	})
 
 	t.Run("connection ended", func(t *testing.T) {
@@ -198,7 +199,7 @@ func TestEarlyStage1KeepsFailureOutcome(t *testing.T) {
 		require.Len(t, declarations, 1)
 		require.Error(t, declarations[0].Err)
 		assert.ErrorContains(t, declarations[0].Err, `external plugin "gone" sent no declaration: its connection ended`)
-		assert.Contains(t, spawner.failed, "gone")
+		assert.Contains(t, spawner.failed, keytest.Default("gone"))
 	})
 
 	t.Run("first request is not a declaration", func(t *testing.T) {
