@@ -1,0 +1,131 @@
+# Test: a BGP peer waits for its local address, rejects inbound connections on
+#       another local address while dormant, and starts when the host has it
+#
+# QUESTION: the host loses 192.0.2.1 before Ze starts, with no commit. Does
+# customer-a report `state: idle`, `peer-state: idle-hold`, `state-reason:
+# address-wait` naming 192.0.2.1? While customer-a is dormant, if its neighbor
+# (127.0.0.1) connects to another local address where Ze listens (127.0.0.2),
+# does Ze send NOTIFICATION Cease / Connection Rejected (6/5), close the
+# connection, warn under doctor-bgp-inbound-refused, and keep customer-a in
+# address-wait? And does customer-a establish once 192.0.2.1 is added back?
+# WHY NOT A UNIT TEST: the kernel answers for the address, its notice wakes the
+# peer, and the refused inbound connection crosses the daemon's real listener
+# and report bus.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-9, AC-10, AC-16, and User
+#            Stories 4 and 5 (`show bgp peer`, `show errors`).
+# PREVENTS:  a peer that tries again and again from an address the host does not
+#            have, one that accepts a connection on another local address while
+#            dormant, and one that stays down after the address is back.
+#
+# CONTROL: customer-c uses 198.51.100.1, which eth0 keeps, and never waits.
+#          other-first and other-second share the listener on 127.0.0.2:$PORT3
+#          so incoming connections there look up the neighbor by remote IP.
+#
+# MUTATION: answer AddressPresent from askLocalAddress in
+# internal/component/bgp/reactor/peer_local_address.go. Step 6 finds no
+# address-wait. Remove rejectInboundConnection in refuseInbound, and step 8
+# never reads Cease 6/5.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:address=192.0.2.1/24
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=asn:value=65001
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=refused-peer:terminator=EOF_REFUSED_PEER
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=inspect-open-message
+option=remote_close:value=true
+# NOTIFICATION Cease (6) / Connection Rejected (5) with no data.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030605
+EOF_REFUSED_PEER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bgp {
+	router-id 198.51.100.1;
+	session { asn { local 65000; } }
+	peer customer-a {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 127.0.0.1; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+	peer customer-c {
+		connection { local { ip 198.51.100.1; accept false; } remote { ip 198.51.100.2; port $PORT; } }
+		session { asn { remote 65002; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+	peer other-first {
+		connection { local { ip 127.0.0.2; port $PORT3; accept true; } remote { ip 127.0.0.3; connect false; } }
+		session { asn { remote 65003; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+	peer other-second {
+		connection { local { ip 127.0.0.2; port $PORT3; accept true; } remote { ip 127.0.0.4; connect false; } }
+		session { asn { remote 65004; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ip addr add 198.51.100.1/24 dev eth0:exit=0
+cmd=foreground:seq=2:exec=ip addr del 192.0.2.1/24 dev eth0:exit=0
+cmd=background:seq=3:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:pattern=level=WARN msg="a connection from a configured BGP peer was closed before its session started".*peer=127\.0\.0\.1 remote=127\.0\.0\.1:[0-9]+ reason="the connection arrived on another local address or port than the one configured for this peer".*code=doctor-bgp-inbound-refused fix="ze show bgp peer \| limit ip 127\.0\.0\.1"
+
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name customer-a | json compact" '"state":"idle"' '"peer-state":"idle-hold"' '"state-reason":"address-wait"' "no interface has the local address 192.0.2.1":exit=0
+cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout customer-c.json run ze cli -c "show bgp peer | limit name customer-c | json compact":exit=0
+expect=file:path=customer-c.json:contains=customer-c
+expect=file:path=customer-c.json:not-contains=address-wait
+
+# AC-16: while customer-a is dormant, its neighbor (127.0.0.1) connects to
+# another local address where Ze listens (127.0.0.2:$PORT3). Ze sends Cease 6/5,
+# closes the connection, warns with doctor-bgp-inbound-refused, and keeps
+# customer-a in address-wait.
+cmd=foreground:seq=8:exec=le test peer --bind 127.0.0.1 --dial 127.0.0.2:$PORT3:stdin=refused-peer
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name customer-a | json compact" '"state":"idle"' '"peer-state":"idle-hold"' '"state-reason":"address-wait"' "no interface has the local address 192.0.2.1":exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show errors | json compact" "doctor-bgp-inbound-refused" "127.0.0.1" "the connection arrived on another local address or port than the one configured for this peer":exit=0
+
+# AC-10: restoring 192.0.2.1 wakes customer-a and brings the session up.
+cmd=foreground:seq=11:exec=ip addr add 192.0.2.1/24 dev eth0:exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name customer-a | json compact" '"state":"established"':exit=0
+
+cmd=stop:seq=13:name=daemon:signal=term

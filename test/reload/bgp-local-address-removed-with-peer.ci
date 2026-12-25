@@ -1,0 +1,126 @@
+# Test: deleting a BGP peer and its local address in one commit succeeds
+#
+# QUESTION: peer customer-a is Established using local ip 192.0.2.1 on eth0.
+# The operator deletes both peer customer-a and 192.0.2.1/24 from eth0 in a
+# single SSH editor commit. Does the commit succeed, stop customer-a (sending
+# Cease / Peer De-configured and closing TCP), and remove 192.0.2.1/24 from the
+# kernel interface while keeping 198.51.100.1/24 and control peer customer-b?
+# WHY NOT A UNIT TEST: BGP names the address and the interface plugin programs
+# the kernel; only a live daemon commit proves the verifier accepts the paired
+# deletion and the operation graph stops the peer and removes the kernel address.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-4, User Story 2.
+# PREVENTS:  a commit check that reads the previous BGP peers instead of the
+#            candidate peers and wrongly refuses removing a peer together with
+#            its local address.
+#
+# CONTROL: customer-b uses 198.51.100.1 on eth0 and stays configured and
+#          untouched; 198.51.100.1/24 stays on eth0 in the kernel.
+#
+# MUTATION: internal/component/bgp/config/local_address_removed.go: read
+# localAddressUses from before instead of after. The single commit is refused
+# with config-bgp-local-address-removed.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=asn:value=65001
+option=remote_close:value=true
+# End-of-RIB proves customer-a established from 192.0.2.1 before the commit.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Cease / Peer De-configured (6/3) proves the commit stopped customer-a cleanly.
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030603
+EOF_PEER
+
+tmpfs=removed-with-peer.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+interface {
+    backend kernel;
+    ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 198.51.100.1/24 ]; } } }
+}
+
+bgp {
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    peer customer-a {
+        connection { local { ip 192.0.2.1; accept false; } remote { ip 127.0.0.1; port $PORT; } }
+        session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+        filter { import { final deny; } export { final deny; } }
+    }
+    peer customer-b {
+        connection { local { ip 198.51.100.1; accept false; } remote { ip 198.51.100.2; port $PORT; } }
+        session { asn { remote 65002; } family { ipv4/unicast { prefix { maximum 100; } } } }
+        filter { import { final deny; } export { final deny; } }
+    }
+}
+EOF_CONF
+
+tmpfs=removed-with-peer.script:terminator=EOF_SCRIPT
+cli show interface eth0 | json compact
+has 192.0.2.1
+has 198.51.100.1
+cli show bgp peer | json compact
+has customer-a
+has customer-b
+send delete bgp peer customer-a
+send delete interface ethernet eth0 unit 0 ipv4 address 192.0.2.1/24
+send commit now
+wait Session committed:
+cli show bgp peer | json compact
+lacks customer-a
+has customer-b
+cli show interface eth0 | json compact
+lacks 192.0.2.1
+has 198.51.100.1
+kill
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start removed-with-peer.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name customer-a | json compact" '"state":"established"':exit=0
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT2 removed-with-peer.conf removed-with-peer.script:exit=0
+cmd=foreground:seq=6:exec=le test fixture runner/run-to-file stdout eth0.addresses run ip -o addr show dev eth0:exit=0
+expect=file:path=eth0.addresses:contains=198.51.100.1/24
+expect=file:path=eth0.addresses:not-contains=192.0.2.1/24
+
+cmd=stop:seq=7:name=daemon:signal=term
+expect=file:path=removed-with-peer.conf:contains=198.51.100.1/24
+expect=file:path=removed-with-peer.conf:not-contains=192.0.2.1/24
+expect=file:path=removed-with-peer.conf:contains=customer-b
+expect=file:path=removed-with-peer.conf:not-contains=customer-a
