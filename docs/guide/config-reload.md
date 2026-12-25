@@ -331,7 +331,9 @@ keeps an address on the host until the last session bound to it is stopped. Ze
 puts a new address on the host before it starts a session that binds it.
 <!-- source: internal/component/config/transaction/depgraph.go -- addDerivedEdges -->
 
-Any interruption is bounded by the commit. The sessions stop, the addresses
+The commit bounds the interruption, with one exception:
+[a policy drop that stays after a failed move](policy-routing.md#a-commit-that-moves-an-interface).
+The sessions stop, the addresses
 change, and the sessions come back.
 
 ### Which Changes Interrupt a Session
@@ -344,6 +346,8 @@ change, and the sessions come back.
 | Any address is removed or moves, and a BGP peer has `connection local ip auto` | The session stops and starts again, because Ze cannot tell whether the kernel uses that address for it |
 | A new address, with new sessions on it | The address is on the host before the first session starts |
 | The address moves to another interface, or its prefix length changes | The BGP sessions bound to it stop in step 2 and start again in step 5, in one commit |
+| The interface moves to another [network instance](network-instances.md), or the `table` of its instance changes | Ze removes the addresses, moves the interface and adds the addresses again. The VLAN units on the same card can stop too, and a [policy route](policy-routing.md#a-commit-that-moves-an-interface) on it drops the packets it matches meanwhile. A session or a service that works in the default instance only cannot use the interface afterwards |
+<!-- source: internal/component/iface/instance_operation.go -- registerInstanceRules -->
 <!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed, peerAddressConsumes -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 

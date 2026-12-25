@@ -381,8 +381,8 @@ order:
 2. The firewall, the traffic control, and the static routes in named tables. Each
    waits for the interfaces, because it uses them.
 
-The routes of the main table and of the network instances do not wait: `fib-vpp`
-sends them as soon as VPP answers.
+The routes of the main table do not wait: `fib-vpp` sends them as soon as VPP
+answers.
 
 Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels of
 `vpn ipsec` are not put back by this. If VPP refuses a part, Ze keeps running and
@@ -730,7 +730,7 @@ fib {
 
 | Path | Type | Default | What it controls |
 |------|------|---------|------------------|
-| `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main table. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps the routes of each network instance in the VPP table of the instance's number. A new value takes effect when VPP next connects or Ze restarts. |
+| `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main table. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps these numbers for [network instances](network-instances.md). Network instances themselves do not work with `backend vpp` yet: Ze refuses a configuration that has one. A new value takes effect when VPP next connects or Ze restarts. |
 | `fib.vpp.batch-size` | uint16 | `256` | Not implemented. Leave it unset: `ze config validate` and commit refuse a configuration that writes it. |
 | `fib.vpp.batch-interval-ms` | uint16 | `10` | Not implemented. Leave it unset, for the same reason. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> |
 

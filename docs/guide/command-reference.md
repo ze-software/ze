@@ -4124,6 +4124,11 @@ daemon, `ze cli -c` and SSH stream them the same way from the router, and MCP,
 REST, gRPC and the web admin console get one sample: the rows of a bounded ping
 run, or one traceroute probe round.
 
+All four commands send from the default [network instance](network-instances.md) and
+have no setting to choose another. For the instance `red`, use
+`show network instance red route lookup <ip>` to see the route, and test from a host on
+its network.
+
 ```
 ze show ping 8.8.8.8                          # 5 probes, 5s timeout
 ze show ping 8.8.8.8 count 10 timeout 3s      # count 1-100, timeout 1s-30s

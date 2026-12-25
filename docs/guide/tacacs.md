@@ -444,9 +444,9 @@ local bcrypt user accepted the credentials.
 - **Shared secrets** are sensitive data. A committed configuration holds them as
   `$9$` values, which are obfuscated, not encrypted.
   `ze config dump --strip-private` replaces secrets with `/* SECRET-DATA */`.
-- **VRF**: TACACS+ has no VRF setting and does not follow the VRF of the SSH
-  server. Ze opens its connections in the daemon's own network namespace and
-  binds them to no VRF. `source-address` sets the source IP address only.
+- **VRF**: SSH and TACACS+ work in the default [network instance](network-instances.md)
+  only. A TACACS+ server must be reachable from there. `source-address` sets the source
+  IP address only.
   <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+ server the config names from that server's configured `source-address` and reports whether it answers, with no daemon running. Runtime `ze show aaa accounting` counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.

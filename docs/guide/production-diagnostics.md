@@ -640,6 +640,11 @@ show route lookup <internet-ip>
 show ping <internet-ip>
 ```
 
+These commands test the default [network instance](network-instances.md). If the WAN
+interface is in the instance `red`, use
+`show network instance red route lookup <internet-ip>`. `show ping` cannot send from
+`red`, so test from a host on a network of `red`.
+
 - **The WAN interface is down or has no address**. Check the
   [link](#10-interface-down-link-flap). A working PPPoE client shows the state
   `up` and a `local-ip`. If its state is different, run
@@ -1178,7 +1183,9 @@ scrape error. Confirm that a fresh sample arrives after the fix.
 
 ### 18. Latency and Reachability
 
-Choose one command at a time. Stop it before you try another.
+Choose one command at a time. Stop it before you try another. Both commands send from
+the default [network instance](network-instances.md). To test the path of another
+instance, use a host on its network.
 
 **Continuous ping to measure latency and loss:**
 
