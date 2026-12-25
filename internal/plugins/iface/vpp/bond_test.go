@@ -353,3 +353,71 @@ func TestVPPBondCreateAsksForAHash(t *testing.T) {
 		}
 	}
 }
+
+// TestVPPGetLinkReportsAdoptedBondMemberMaster proves that GetLink and
+// GetInterface populate MasterIndex for a port already enslaved to a kept VPP
+// bond on daemon restart, and clear it once detached.
+//
+// VALIDATES: spec-bgp-netns (bgp-vpp-elsewhere) -- restarting Ze against a
+// running external VPP adopts an existing bond and its members without calling
+// BondAddMember again (which VPP refuses with Value already exists -81).
+// PREVENTS: portInBond seeing MasterIndex == 0 from GetLink on VPP and crashing
+// daemon startup by re-adding an already enslaved member.
+// MUTATION: remove fillBondMaster from GetLink and GetInterface.
+func TestVPPGetLinkReportsAdoptedBondMemberMaster(t *testing.T) {
+	ch := &bondFakeChannel{
+		bondIdx: 9,
+		swDetails: []interfaces.SwInterfaceDetails{
+			{SwIfIndex: 4, InterfaceName: "tap4", InterfaceDevType: "virtio"},
+			{SwIfIndex: 9, InterfaceName: "BondEthernet0", InterfaceDevType: "bond", Tag: madeTagPrefix + "bond0"},
+		},
+		bondDetails: []bond.SwBondInterfaceDetails{
+			{SwIfIndex: 9, ID: 0, Mode: bond.BOND_API_MODE_ACTIVE_BACKUP, Lb: bond.BOND_API_LB_ALGO_L2, ActiveMembers: 1, Members: 1, InterfaceName: "BondEthernet0"},
+		},
+		memberRows: []bond.SwMemberInterfaceDetails{
+			{SwIfIndex: 4, InterfaceName: "tap4"},
+		},
+	}
+	b := &vppBackendImpl{
+		ch: ch,
+		backendState: &backendState{
+			names: newNameMap(),
+		},
+	}
+	if err := b.populateNameMap(); err != nil {
+		t.Fatalf("populateNameMap: %v", err)
+	}
+
+	link, err := b.GetLink("tap4")
+	if err != nil {
+		t.Fatalf("GetLink(tap4): %v", err)
+	}
+	if link.MasterIndex != 9 {
+		t.Fatalf("GetLink(tap4).MasterIndex = %d, want 9 (BondEthernet0)", link.MasterIndex)
+	}
+	full, err := b.GetInterface("tap4")
+	if err != nil {
+		t.Fatalf("GetInterface(tap4): %v", err)
+	}
+	if full.MasterIndex != 9 {
+		t.Fatalf("GetInterface(tap4).MasterIndex = %d, want 9 (BondEthernet0)", full.MasterIndex)
+	}
+	bondLink, err := b.GetLink("bond0")
+	if err != nil {
+		t.Fatalf("GetLink(bond0): %v", err)
+	}
+	if bondLink.Index != 9 || bondLink.Bond == nil || bondLink.Bond.Mode != "active-backup" {
+		t.Fatalf("GetLink(bond0) = %+v, want Index 9 with active-backup BondInfo", bondLink)
+	}
+
+	if err := b.BondDelMember("tap4"); err != nil {
+		t.Fatalf("BondDelMember(tap4): %v", err)
+	}
+	afterDel, err := b.GetLink("tap4")
+	if err != nil {
+		t.Fatalf("GetLink(tap4) after detach: %v", err)
+	}
+	if afterDel.MasterIndex != 0 {
+		t.Fatalf("GetLink(tap4).MasterIndex after detach = %d, want 0", afterDel.MasterIndex)
+	}
+}

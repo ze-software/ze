@@ -191,6 +191,8 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 		single := []iface.InterfaceInfo{info}
 		b.fillBondInfos(single)
 		info = single[0]
+	} else {
+		b.fillBondMaster(&info)
 	}
 	return &info, nil
 }
@@ -209,6 +211,13 @@ func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
 	}
 	statsMap, _ := readVPPIfaceStats() //nolint:errcheck // a nil map attaches no Stats, which is "not read"
 	attachVPPIfaceStats(&info, statsMap)
+	if info.Type == iface.TypeBond {
+		single := []iface.InterfaceInfo{info}
+		b.fillBondInfos(single)
+		info = single[0]
+	} else {
+		b.fillBondMaster(&info)
+	}
 	return &info, nil
 }
 

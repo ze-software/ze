@@ -281,6 +281,30 @@ func (b *vppBackendImpl) bondMemberOwner(name string) (string, bool) {
 	return owner, ok
 }
 
+// fillBondMaster sets info.MasterIndex when this interface is a recorded member
+// of a VPP bond. adoptKept, fillBondInfos, and BondAddMember keep bondMembers
+// current, so GetLink and GetInterface report bond membership without an extra
+// VPP round-trip, letting portInBond skip already-enslaved members on restart.
+func (b *vppBackendImpl) fillBondMaster(info *iface.InterfaceInfo) {
+	if info.MasterIndex != 0 {
+		return
+	}
+	portName := info.Name
+	if zeName, ok := b.names.lookupName(uint32(info.Index)); ok && zeName != "" {
+		portName = zeName
+	}
+	bondName, ok := b.bondMemberOwner(portName)
+	if !ok && portName != info.Name {
+		bondName, ok = b.bondMemberOwner(info.Name)
+	}
+	if !ok {
+		return
+	}
+	if bondIdx, known := b.names.lookupIndex(bondName); known {
+		info.MasterIndex = int(bondIdx)
+	}
+}
+
 func (b *vppBackendImpl) refuseIfBondMember(name, role string) error {
 	if owner, ok := b.bondMemberOwner(name); ok {
 		return opererr.New(
@@ -436,6 +460,9 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 				}
 				if mRow, found := indexToRow[int(m.SwIfIndex)]; found {
 					infos[mRow].MasterIndex = int(bd.SwIfIndex)
+				}
+				if memberName != "" {
+					b.recordBondMember(memberName, infos[rowIdx].Name)
 				}
 				mi := iface.BondMemberInfo{
 					Name:  memberName,
