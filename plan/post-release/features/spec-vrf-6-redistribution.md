@@ -11,7 +11,7 @@
 | Depends | spec-vrf-4-protocols-and-services.md |
 | Phase | 6 |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -20,6 +20,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Phase 6 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phase 1's verify refusal on nested `import` blocks inside `network { instance }`:
 
 - **Cross-instance EventBus leaking:** per-family (IPv4/IPv6) import policy carrying explicit wire `TableID` and `NextHopTableID` (`254` = `default`, `0` = inherit owning `TableID`; `fib-vpp` maps `254` to the VPP table that `fib vpp table-id` names, 0 by default). Explicit table-tagged EventBus messages (never topic-prefix matching).
+- **In-process BGP-to-BGP VRF leaking (Option B2):** under the 2026-12-25 single-process ruling (`plan/records/ruling-vrf-single-process-protocols.md`), BGP-to-BGP VRF leaking runs directly in-process inside the single VRF-aware `bgp-rib`, sharing `attrpool.Handle`s across VRF tables so leaked routes keep full BGP path attributes with zero attribute-byte copying.
 - **Kernel routes of other tables (AC-5):** a route that another program puts in the kernel table of an instance is imported as a route of that instance. Until this phase Ze imports the main table's routes only, because nothing can use the others before redistribution runs per instance. Thomas agreed to this on 2026-12-22: choice C-4 of `spec-vrf-2-route-tables`.
 - **Static `next-table <instance>`:** native VPP table-lookup `FibPath` (`SwIfIndex = ~0`, zero next-hop, `FibPath.TableID = targetTable`) and Ze kernel `lwtunnel` patch (`deploy/kernel/runtime/patches/`, refused on stock distro kernels). Direct self-loops (`X -> X`) and exact-same-prefix cycles are refused at verify. **Overlapping two-way `next-table` routes** (e.g., `red` `0.0.0.0/0 -> default` and `default` `10.1.0.0/24 -> red`) are allowed, protected by the runtime recursion depth cap and mandatory non-deferrable bounce-drop tests.
 - **LNS Surfprotect return-path routing half:** installs `next-table default` for subscriber pool prefixes inside `surfprotect` (`table 1001`). Full end-to-end stateful/NAT LNS return completes in Phase 7 (`spec-vrf-7-firewall-and-conntrack.md`) once the full VyOS conntrack-zone fix lands.
@@ -30,6 +31,7 @@ Phase 6 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Lifts Phas
 
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - leaking, `next-table`, and LNS return-path constraint
+- [ ] `plan/records/ruling-vrf-single-process-protocols.md` - Option B2 single VRF-aware `bgp-rib` ruling
 - [ ] `spec-vrf-2-route-tables` - wire `TableID`/`NextHopTableID` contract
 
 ### RFC Summaries
@@ -52,6 +54,7 @@ Phase 2 (`spec-vrf-2-route-tables`) gives each route its own table, and the tabl
 | Static `next-table` in the FIB writers | `fib-vpp`, `fib-kernel` | Nothing: neither writer has such a route today, and Phase 2 adds none | Adds it, with the static configuration and the cycle validation |
 | Kernel patch for `next-table` | `deploy/kernel/runtime/patches/` | Absent | Needs it on Linux, and adds it. Thomas moved the patch here from Phase 3 on 2026-12-22 (choice C-1 of `spec-vrf-3-linux-instances.md`), because this is the first phase with a user for it |
 | Kernel route importer | `internal/plugins/kernel/kernel.go` (`handleRouteEvent`) | Announces a foreign kernel route by its prefix alone; from Phase 2, main-table routes only | Extends: it also announces the routes of each instance's table, and the announcement names the table |
+| Single VRF-aware `bgp-rib` and `attrpool.Handle` | `internal/component/bgp/plugins/rib/`, `internal/component/bgp/attrpool/handle.go` (Option B2, `plan/records/ruling-vrf-single-process-protocols.md`) | Phase 4 runs one VRF-aware `bgp-rib` process holding per-VRF tables backed by shared `attrpool` handles | Extends: BGP-to-BGP VRF leaking runs directly in-process inside `bgp-rib`, sharing `attrpool.Handle`s with full BGP path attributes across VRF tables |
 
 ## Acceptance Criteria
 

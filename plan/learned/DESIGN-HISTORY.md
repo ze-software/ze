@@ -988,6 +988,25 @@ built and then deleted (see Abandoned approaches).
   registration-sites check (every registering call sits in initialization in
   a `register*.go` file) and the comparison of the built `ze`'s registry with
   the declared list. The declared walk stays the only static reader.
+- **One running plugin copy per VRF (`(network-instance, plugin-name)`)**
+  (spec-vrf-4e-1-plugin-by-instance, reversed by owner on 2026-12-25,
+  `plan/records/ruling-vrf-single-process-protocols.md`): originally intended to
+  give BGP, OSPF, and IS-IS per-VRF isolation without adding `network-instance`
+  to BGP plugin RPCs. Abandoned after early Phases 1–5 because: (1) 13 BGP
+  plugins auto-load on any `bgp` block, multiplying to 650–2,600 processes,
+  3,250–13,000 idle goroutines, 50–200 concurrent `attrpool` compactors,
+  100–400 netlink watches serialized behind `refreshPeerLinkScopesMu`,
+  650–2,600 serial commit participants, and 2.5–15 GiB of duplicated `bgp-rpki`
+  VRP caches at 50–200 VRFs; (2) splitting `default`'s `bgp-rib` from each
+  VRF's `bgp-rib` breaks RFC 4364 L3VPN BGP-attribute preservation, leaves
+  non-BGP L3VPN VRFs with no `bgp-rib` copy, and conflicts with EVPN's
+  underlay-session multi-EVI/IP-VRF architecture; and (3) `ProcessManager`,
+  startup, restart, tokens, and transactions took ~600 files of composite-key
+  machinery plus `declares-only` ghost copies while OSPF (`instanceManager`)
+  and IS-IS already fit one process. Replaced by Option B2: one VRF-aware
+  process per Ze routing plugin (single multi-VRF `Reactor`, single `bgp-rib`,
+  shared RPKI/IRR caches) plus explicit `bus { endpoint <name> {
+  network-instance <vrf>; } }` scoping for unmodified external/ExaBGP scripts.
 
 ### Load-bearing invariants
 
