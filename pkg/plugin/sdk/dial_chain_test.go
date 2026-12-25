@@ -18,6 +18,7 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -66,7 +67,7 @@ func setPluginEnv(t *testing.T, acceptor *pluginipc.PluginAcceptor, rootPEM stri
 	host, port, err := net.SplitHostPort(acceptor.Addr().String())
 	require.NoError(t, err)
 
-	token, err := acceptor.TokenForPlugin("sdk-dial-test")
+	token, err := acceptor.TokenForPlugin(keytest.Default("sdk-dial-test"))
 	require.NoError(t, err)
 
 	for key, value := range map[string]string{
@@ -96,7 +97,7 @@ func TestPluginDialValidatesTheChain(t *testing.T) {
 	// The waiter is registered before the dial, as startExternal registers it
 	// before the fork: the hub closes a plugin that authenticates with nobody
 	// waiting, and a dial that returns before the test waited would be lost.
-	waiter := acceptor.ExpectPlugin("sdk-dial-test")
+	waiter := acceptor.ExpectPlugin(keytest.Default("sdk-dial-test"))
 	conn, err := sdk.DialAndAuth(ctx, "sdk-dial-test")
 	require.NoError(t, err, "a plugin holding the hub root was refused by its own hub")
 	defer conn.Close() //nolint:errcheck // test cleanup
@@ -144,7 +145,7 @@ func TestPluginDialRefusesWithNoAnchor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	waiter := acceptor.ExpectPlugin("sdk-dial-test")
+	waiter := acceptor.ExpectPlugin(keytest.Default("sdk-dial-test"))
 	conn, err := sdk.DialAndAuth(ctx, "sdk-dial-test")
 	if err == nil {
 		conn.Close() //nolint:errcheck,gosec // test cleanup on the failing path

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -174,7 +175,7 @@ func TestInstanceBlockKeepsItsOwner(t *testing.T) {
 		require.NoError(t, f.ReloadConfig(t.Context(), step.tree), step.name)
 		require.Equal(t, step.want, f.running(), step.name)
 	}
-	reason, recorded := f.AutoLoadReasonFor(instanceBlockOwner)
+	reason, recorded := f.AutoLoadReasonFor(keytest.Default(instanceBlockOwner))
 	require.True(t, recorded)
 	require.Equal(t, "config section network/instance/red/"+instanceBlock, reason.Detail)
 
@@ -303,7 +304,7 @@ func TestInstanceProducerGetsFIBWriter(t *testing.T) {
 				config: &ServerConfig{
 					ConfigNeedHolds: config.ConfigNeedHolds(treeMap), ConfiguredPaths: config.CollectContainerPaths(tree), DataPlane: plane,
 				},
-				registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[string]bool),
+				registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[instancekey.Key]bool),
 			}
 			started, err := s.getConfigPathPlugins()
 			require.NoError(t, err)

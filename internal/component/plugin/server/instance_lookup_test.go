@@ -1,6 +1,10 @@
 // Related: plugin_graph.go -- pluginGraph, pluginTiers
 // Related: startup_optional.go -- droppedHardDependency, leftOutRegistrations, rootLoader
 // Related: startup_api_count.go -- apiShares
+// Related: server.go -- isPluginLoaded, hasConfiguredPlugin
+// Related: autoload_reasons.go -- configReasonNames, AutoLoadReasonFor
+// Related: startup.go -- missingDependency
+// Related: startup_claims.go -- advertiseClaims, UnheldRoles, unbackedClaims
 
 package server
 
@@ -124,5 +128,137 @@ func TestPluginLookupsAskAnInstance(t *testing.T) {
 
 		s.bootRouting = map[instancekey.Key]bootRoutingPlugin{keytest.Default("ospf"): {proc: retired}}
 		assert.Len(t, s.withRetiredBootRouting([]*process.Process{running}), 1)
+	})
+
+	// MUTATION: read s.loadedPlugins[plugin.DefaultKey(key.Name())] in
+	// isPluginLoaded.
+	t.Run("a plugin marked loaded is loaded in its instance only", func(t *testing.T) {
+		inDefault := &Server{loadedPlugins: make(map[instancekey.Key]bool)}
+		inDefault.markPluginLoaded(keytest.Default("role"))
+		assert.True(t, inDefault.isPluginLoaded(keytest.Default("role")))
+		assert.False(t, inDefault.isPluginLoaded(keytest.Named("red", "role")))
+
+		inRed := &Server{loadedPlugins: make(map[instancekey.Key]bool)}
+		inRed.markPluginLoaded(keytest.Named("red", "role"))
+		assert.True(t, inRed.isPluginLoaded(keytest.Named("red", "role")))
+		assert.False(t, inRed.isPluginLoaded(keytest.Default("role")))
+	})
+
+	// MUTATION: ask pm.BlocksIn(instancekey.Default(), key.Name()) in
+	// isPluginLoaded.
+	t.Run("a process makes its plugin loaded in its instance only", func(t *testing.T) {
+		pm := process.NewProcessManager(nil)
+		require.NoError(t, pm.Add(keytest.Default("role"),
+			process.NewProcess(plugin.PluginConfig{Name: "role", Internal: true})))
+		s := &Server{}
+		s.procManager.Store(pm)
+		assert.True(t, s.isPluginLoaded(keytest.Default("role")))
+		assert.False(t, s.isPluginLoaded(keytest.Named("red", "role")))
+	})
+
+	// MUTATION: drop the comparison of the scopes in hasConfiguredPlugin.
+	t.Run("an endpoint of the configuration is in the default instance only", func(t *testing.T) {
+		s := &Server{config: &ServerConfig{Plugins: []plugin.PluginConfig{{Name: "role", Internal: true}}}}
+		assert.True(t, s.hasConfiguredPlugin(keytest.Default("role")))
+		assert.False(t, s.hasConfiguredPlugin(keytest.Named("red", "role")))
+	})
+
+	// The reasons go into the store directly: a plugin.PluginConfig holds no
+	// instance yet, so recordAutoLoadReasons can record none for red.
+	//
+	// MUTATION: drop the comparison of the scopes in configReasonNames.
+	t.Run("a reason to load a plugin counts in its instance only", func(t *testing.T) {
+		s := &Server{config: &ServerConfig{Plugins: []plugin.PluginConfig{{Name: "written", Internal: true}}}}
+		reason := AutoLoadReason{Kind: AutoLoadReasonConfigPath, Source: "bgp"}
+		store := s.autoLoadStore(true)
+		store.reasons[keytest.Default("gr")] = reason
+		store.reasons[keytest.Named("red", "role")] = reason
+
+		got, recorded := s.AutoLoadReasonFor(keytest.Named("red", "role"))
+		assert.True(t, recorded)
+		assert.Equal(t, reason, got)
+		_, recorded = s.AutoLoadReasonFor(keytest.Default("role"))
+		assert.False(t, recorded, "role has its reason in red")
+		_, recorded = s.AutoLoadReasonFor(keytest.Named("red", "gr"))
+		assert.False(t, recorded, "gr has its reason in the default instance")
+
+		red := keytest.Named("red", "role").Scope()
+		assert.Equal(t, []string{"role"}, s.configReasonNames(red))
+		assert.Equal(t, []string{"gr"}, s.configReasonNames(instancekey.Default()))
+
+		starting := []plugin.PluginConfig{{Name: "unrecorded", Internal: true}}
+		assert.Equal(t, []string{"role"}, s.requiredRoots(red, starting),
+			"what the default instance requires is not required in red")
+		inDefault := s.requiredRoots(instancekey.Default(), starting)
+		assert.Subset(t, inDefault, []string{"written", "gr", "unrecorded"})
+		assert.NotContains(t, inDefault, "role")
+	})
+
+	// MUTATION: answer plugin.DefaultKey(name) in both cases in servingKey.
+	t.Run("a dependency is looked for where it serves the instance", func(t *testing.T) {
+		perInstance := func(string) bool { return true }
+		shared := func(string) bool { return false }
+		s := &Server{loadedPlugins: make(map[instancekey.Key]bool)}
+		s.markPluginLoaded(keytest.Default("role"))
+
+		dep, missing := s.missingDependency(keytest.Named("red", "gr"), []string{"role"}, perInstance)
+		assert.True(t, missing, "the default copy of role does not serve red")
+		assert.Equal(t, "role", dep)
+		_, missing = s.missingDependency(keytest.Default("gr"), []string{"role"}, perInstance)
+		assert.False(t, missing)
+		_, missing = s.missingDependency(keytest.Named("red", "gr"), []string{"role"}, shared)
+		assert.False(t, missing, "the one process of a shared plugin serves red")
+
+		s.markPluginLoaded(keytest.Named("red", "role"))
+		_, missing = s.missingDependency(keytest.Named("red", "gr"), []string{"role"}, perInstance)
+		assert.False(t, missing)
+	})
+
+	// MUTATION: drop the comparison of the scopes in advertiseClaims.
+	t.Run("a claim is told to the plugins of its instance only", func(t *testing.T) {
+		registerClaimingPlugin(t, "claimant", "replay")
+		s := &Server{loadedPlugins: make(map[instancekey.Key]bool)}
+		s.markPluginLoaded(keytest.Named("red", "claimant"))
+
+		assert.Empty(t, s.advertiseClaims(keytest.Default("rib")))
+		assert.Empty(t, s.advertisedClaimants(), "nobody was told of the claim yet")
+		assert.Equal(t, []string{"replay"}, s.advertiseClaims(keytest.Named("red", "rib")))
+		assert.Equal(t, map[claimIn][]instancekey.Key{
+			{scope: keytest.Named("red", "rib").Scope(), token: "replay"}: {keytest.Named("red", "claimant")},
+		}, s.advertisedClaimants())
+	})
+
+	// MUTATION: drop the comparison of the scopes in UnheldRoles.
+	t.Run("a claim is taken back in its instance only", func(t *testing.T) {
+		s := &Server{}
+		s.recordAdvertisedClaim("replay", keytest.Default("claimant"))
+		assert.Empty(t, s.UnheldRoles(keytest.Named("red", "claimant").Scope(), nil, nil),
+			"nobody claimed the role in red")
+		assert.Equal(t, []string{"replay"}, s.UnheldRoles(instancekey.Default(), nil, nil))
+	})
+
+	// MUTATION: compare the names of the claimants with proc.Name() in
+	// UnheldRoles.
+	t.Run("the default copy does not hold the role that red claims", func(t *testing.T) {
+		inDefault := []*process.Process{process.NewProcess(plugin.PluginConfig{Name: "claimant", Internal: true})}
+		s := &Server{}
+		s.recordAdvertisedClaim("replay", keytest.Named("red", "claimant"))
+		assert.Equal(t, []string{"replay"}, s.UnheldRoles(keytest.Named("red", "claimant").Scope(), inDefault, nil))
+
+		s = &Server{}
+		s.recordAdvertisedClaim("replay", keytest.Default("claimant"))
+		assert.Empty(t, s.UnheldRoles(instancekey.Default(), inDefault, nil))
+	})
+
+	// MUTATION: compare plugin.DefaultKey of the two tokens in unbackedClaims.
+	t.Run("unbacked claims are ordered by instance, then by token", func(t *testing.T) {
+		s := &Server{}
+		s.recordAdvertisedClaim("b", keytest.Named("red", "claimant"))
+		s.recordAdvertisedClaim("z", keytest.Default("claimant"))
+		s.recordAdvertisedClaim("a", keytest.Named("red", "claimant"))
+		red := keytest.Named("red", "claimant").Scope()
+		assert.Equal(t, []claimIn{
+			{scope: instancekey.Default(), token: "z"}, {scope: red, token: "a"}, {scope: red, token: "b"},
+		}, s.unbackedClaims())
 	})
 }

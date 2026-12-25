@@ -20,6 +20,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -38,7 +39,7 @@ func autoLoadNames(t *testing.T, configuredPaths []string, dataPlane string) []s
 			DataPlane:       dataPlane,
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
 	got, err := s.getConfigPathPlugins()
@@ -120,7 +121,7 @@ func TestNoWriterForTheSelectedDataPlaneLoadsNoFIBPlugin(t *testing.T) {
 			DataPlane:       "p4-runtime",
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 	got, err := s.getConfigPathPlugins()
 	require.Error(t, err)
@@ -238,7 +239,7 @@ func newReloadWriterTestServer(
 			HasCandidateSelection: true,
 		},
 		registry:            plugin.NewPluginRegistry(),
-		loadedPlugins:       make(map[string]bool),
+		loadedPlugins:       make(map[instancekey.Key]bool),
 		runningSelection:    slices.Clone(runningSelection),
 		hasRunningSelection: true,
 	}

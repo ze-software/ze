@@ -17,6 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -56,19 +58,19 @@ func TestAdvertiseClaimsCoversUnstartedClaimant(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
-	assert.Empty(t, s.advertiseClaims("test-stander-down"),
+	assert.Empty(t, s.advertiseClaims(keytest.Default("test-stander-down")),
 		"a plugin that is not in the startup set claims nothing")
 
 	// runPluginPhase marks every plugin of a phase loaded before the tier
 	// handshake begins, so this is the state at the standing-down plugin's
 	// Stage 2 -- claimant committed, not yet started.
-	s.markPluginLoaded("test-claimant")
-	s.markPluginLoaded("test-stander-down")
+	s.markPluginLoaded(keytest.Default("test-claimant"))
+	s.markPluginLoaded(keytest.Default("test-stander-down"))
 
-	assert.Equal(t, []string{role}, s.advertiseClaims("test-stander-down"),
+	assert.Equal(t, []string{role}, s.advertiseClaims(keytest.Default("test-stander-down")),
 		"the claim must be advertised before the claimant has handshaked")
 }
 
@@ -120,9 +122,9 @@ func TestDeliverConfigCarriesClaimToPlugin(t *testing.T) {
 		config:   &ServerConfig{},
 		registry: plugin.NewPluginRegistry(),
 		ctx:      ctx,
-		loadedPlugins: map[string]bool{
-			"test-claimant":     true,
-			"test-stander-down": true,
+		loadedPlugins: map[instancekey.Key]bool{
+			keytest.Default("test-claimant"):     true,
+			keytest.Default("test-stander-down"): true,
 		},
 	}
 
@@ -173,13 +175,13 @@ func TestAdvertiseClaimsExcludesSelf(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
-	s.markPluginLoaded("test-self-claimant")
+	s.markPluginLoaded(keytest.Default("test-self-claimant"))
 
-	assert.Empty(t, s.advertiseClaims("test-self-claimant"),
+	assert.Empty(t, s.advertiseClaims(keytest.Default("test-self-claimant")),
 		"a claimant must not be told its own role is claimed")
-	assert.Equal(t, []string{role}, s.advertiseClaims("someone-else"))
+	assert.Equal(t, []string{role}, s.advertiseClaims(keytest.Default("someone-else")))
 }
 
 // TestAdvertiseClaimsFromExplicitConfig covers the claimant that is explicitly
@@ -198,10 +200,10 @@ func TestAdvertiseClaimsFromExplicitConfig(t *testing.T) {
 			Plugins: []plugin.PluginConfig{{Name: "test-configured-claimant"}},
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
-	assert.Equal(t, []string{role}, s.advertiseClaims("test-stander-down"))
+	assert.Equal(t, []string{role}, s.advertiseClaims(keytest.Default("test-stander-down")))
 }
 
 // TestAdvertiseClaimsResolvesRenamedImplementation covers the operator spelling
@@ -227,21 +229,21 @@ func TestAdvertiseClaimsResolvesRenamedImplementation(t *testing.T) {
 			},
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
-	assert.Equal(t, []string{role}, s.advertiseClaims("test-stander-down"),
+	assert.Equal(t, []string{role}, s.advertiseClaims(keytest.Default("test-stander-down")),
 		"a claim declared by the implementation must survive the operator's rename")
 
 	// The claimant must be recorded under the PROCESS name, which is what
 	// ProcessManager.Get keys on.
 	s.advertisedClaimsMu.Lock()
-	claimants := s.advertisedClaims[role]
+	claimants := s.advertisedClaims[claimIn{scope: instancekey.Default(), token: role}]
 	s.advertisedClaimsMu.Unlock()
-	assert.True(t, claimants["shortname"],
+	assert.True(t, claimants[keytest.Default("shortname")],
 		"the claimant must be recorded under its process name, not its registry name")
 
-	assert.Empty(t, s.advertiseClaims("shortname"),
+	assert.Empty(t, s.advertiseClaims(keytest.Default("shortname")),
 		"the claimant must not be told its own role is claimed, under its process name")
 }
 
@@ -256,7 +258,7 @@ func TestUnadvertisedClaimsNeverFailStartup(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
 	assert.Empty(t, s.unbackedClaims())
@@ -292,15 +294,15 @@ func TestUnbackedClaimIsDetectedAndReportedNotFatal(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
-	s.markPluginLoaded("test-absent-claimant")
+	s.markPluginLoaded(keytest.Default("test-absent-claimant"))
 
 	// The standing-down plugin is configured and told the role is claimed.
-	require.Equal(t, []string{role}, s.advertiseClaims("test-stander-down"))
+	require.Equal(t, []string{role}, s.advertiseClaims(keytest.Default("test-stander-down")))
 
 	// The claimant never produced a running process, so the claim is unbacked.
-	assert.Equal(t, []string{role}, s.unbackedClaims())
+	assert.Equal(t, []claimIn{{scope: instancekey.Default(), token: role}}, s.unbackedClaims())
 
 	s.verifyAdvertisedClaims()
 	assert.NoError(t, s.startupErr,
@@ -322,10 +324,10 @@ func TestVerifyAdvertisedClaimsLeavesStartupErrUntouched(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
-	s.markPluginLoaded("test-first-error-claimant")
-	require.NotEmpty(t, s.advertiseClaims("test-stander-down"))
+	s.markPluginLoaded(keytest.Default("test-first-error-claimant"))
+	require.NotEmpty(t, s.advertiseClaims(keytest.Default("test-stander-down")))
 	require.NotEmpty(t, s.unbackedClaims(), "precondition: the claim is unbacked")
 
 	original := assert.AnError
@@ -353,7 +355,7 @@ func TestVerifyAdvertisedClaimsSpeaks(t *testing.T) {
 	logger = func() *slog.Logger { return captured }
 
 	s := &Server{}
-	s.recordAdvertisedClaim("bgp-peer-up-replay", "bgp-rs")
+	s.recordAdvertisedClaim("bgp-peer-up-replay", keytest.Default("bgp-rs"))
 	s.verifyAdvertisedClaims()
 
 	out := buf.String()
@@ -391,45 +393,45 @@ func TestUnheldRolesRetractsAClaimForAPeerTheClaimantIsNotFed(t *testing.T) {
 
 	t.Run("nothing advertised retracts nothing", func(t *testing.T) {
 		s := &Server{}
-		assert.Empty(t, s.UnheldRoles([]*process.Process{stoodDown}, nil),
+		assert.Empty(t, s.UnheldRoles(instancekey.Default(), []*process.Process{stoodDown}, nil),
 			"a daemon where no plugin claims a role has nothing to retract")
 	})
 
 	t.Run("claimant fed this peer holds the role", func(t *testing.T) {
 		s := &Server{}
-		s.recordAdvertisedClaim(role, "bgp-rs")
-		assert.Empty(t, s.UnheldRoles([]*process.Process{stoodDown, owner}, nil),
+		s.recordAdvertisedClaim(role, keytest.Default("bgp-rs"))
+		assert.Empty(t, s.UnheldRoles(instancekey.Default(), []*process.Process{stoodDown, owner}, nil),
 			"the claimant takes delivery, so the Stage-2 promise holds for this peer")
 	})
 
 	t.Run("claimant not fed this peer holds nothing", func(t *testing.T) {
 		s := &Server{}
-		s.recordAdvertisedClaim(role, "bgp-rs")
-		assert.Equal(t, []string{role}, s.UnheldRoles([]*process.Process{stoodDown}, nil),
+		s.recordAdvertisedClaim(role, keytest.Default("bgp-rs"))
+		assert.Equal(t, []string{role}, s.UnheldRoles(instancekey.Default(), []*process.Process{stoodDown}, nil),
 			"the claimant takes no delivery, so the plugin that stood down must act")
 	})
 
 	t.Run("an empty delivery set holds nothing", func(t *testing.T) {
 		s := &Server{}
-		s.recordAdvertisedClaim(role, "bgp-rs")
-		assert.Equal(t, []string{role}, s.UnheldRoles(nil, nil),
+		s.recordAdvertisedClaim(role, keytest.Default("bgp-rs"))
+		assert.Equal(t, []string{role}, s.UnheldRoles(instancekey.Default(), nil, nil),
 			"an event delivered to nobody is held by nobody")
 	})
 
 	t.Run("one claimant of several is enough", func(t *testing.T) {
 		s := &Server{}
-		s.recordAdvertisedClaim(role, "bgp-rs")
-		s.recordAdvertisedClaim(role, "rs-under-another-name")
+		s.recordAdvertisedClaim(role, keytest.Default("bgp-rs"))
+		s.recordAdvertisedClaim(role, keytest.Default("rs-under-another-name"))
 		second := process.NewProcess(plugin.PluginConfig{Name: "rs-under-another-name"})
-		assert.Empty(t, s.UnheldRoles([]*process.Process{second}, nil),
+		assert.Empty(t, s.UnheldRoles(instancekey.Default(), []*process.Process{second}, nil),
 			"the role has a holder here, whichever claimant it is")
 	})
 
 	t.Run("every advertised role is judged on its own", func(t *testing.T) {
 		s := &Server{}
-		s.recordAdvertisedClaim(role, "bgp-rs")
-		s.recordAdvertisedClaim("some-other-role", "bgp-adj-rib-in")
-		assert.Equal(t, []string{role}, s.UnheldRoles([]*process.Process{stoodDown}, nil),
+		s.recordAdvertisedClaim(role, keytest.Default("bgp-rs"))
+		s.recordAdvertisedClaim("some-other-role", keytest.Default("bgp-adj-rib-in"))
+		assert.Equal(t, []string{role}, s.UnheldRoles(instancekey.Default(), []*process.Process{stoodDown}, nil),
 			"the role whose claimant IS fed must not be retracted with the one that is not")
 	})
 }
@@ -454,7 +456,7 @@ func TestUnheldRolesOverTheRealDeliverySet(t *testing.T) {
 
 	s, err := NewServer(&ServerConfig{}, &mockReactor{})
 	require.NoError(t, err)
-	s.recordAdvertisedClaim(role, owner)
+	s.recordAdvertisedClaim(role, keytest.Default(owner))
 
 	ns, _, stateET := graphIDs(t)
 	ownerProc := process.NewProcess(plugin.PluginConfig{Name: owner})
@@ -491,7 +493,7 @@ func TestUnheldRolesOverTheRealDeliverySet(t *testing.T) {
 	unheldFor := func(peerAddr string) []string {
 		procs := s.PeerScopedProcs(ns, stateET, events.DirUnspecified, peerAddr, "")
 		require.NotEmpty(t, procs, "the fixture must feed %s something", peerAddr)
-		return s.UnheldRoles(procs, nil)
+		return s.UnheldRoles(instancekey.Default(), procs, nil)
 	}
 
 	assert.Empty(t, unheldFor(bothPeer),
@@ -514,9 +516,9 @@ func TestUnheldRolesRespectsDeliveredClaimantAuthority(t *testing.T) {
 	)
 	s, err := NewServer(&ServerConfig{}, &mockReactor{})
 	require.NoError(t, err)
-	s.recordAdvertisedClaim(writeRole, owner)
-	s.recordAdvertisedClaim(writeRole, second)
-	s.recordAdvertisedClaim(readRole, owner)
+	s.recordAdvertisedClaim(writeRole, keytest.Default(owner))
+	s.recordAdvertisedClaim(writeRole, keytest.Default(second))
+	s.recordAdvertisedClaim(readRole, keytest.Default(owner))
 	ns, _, stateET := graphIDs(t)
 	for _, name := range []string{owner, second} {
 		s.Subscriptions().Add(process.NewProcess(plugin.PluginConfig{Name: name}), &Subscription{
@@ -565,7 +567,7 @@ func TestUnheldRolesRespectsDeliveredClaimantAuthority(t *testing.T) {
 			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: peerAddr, Name: "p1", Path: peerPath}}, eps))
 			procs := s.PeerScopedProcs(ns, stateET, events.DirUnspecified, peerAddr, "")
 			graph := s.DeliveryGraph()
-			unheld := s.UnheldRoles(procs, func(role string, proc *process.Process) bool {
+			unheld := s.UnheldRoles(instancekey.Default(), procs, func(role string, proc *process.Process) bool {
 				return role != writeRole || graph.MaySend(peerAddr, proc.Name(), "update")
 			})
 			if tc.wantUnheld {

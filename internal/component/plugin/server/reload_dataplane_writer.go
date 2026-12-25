@@ -434,15 +434,16 @@ func (s *Server) collectNonFIBRemovedProcesses(pm *process.ProcessManager, remov
 		if registry.ProgramsFIB(pluginName) {
 			continue
 		}
-		if s.hasConfiguredPlugin(pluginName) {
+		key := reloadKey(pluginName)
+		if s.hasConfiguredPlugin(key) {
 			continue
 		}
-		proc := pm.Get(reloadKey(pluginName))
+		proc := pm.Get(key)
 		if proc != nil {
 			if proc.RegistrationName() != pluginName {
 				continue
 			}
-		} else if pm.RegistrationOf(reloadKey(pluginName)) != pluginName {
+		} else if pm.RegistrationOf(key) != pluginName {
 			continue
 		}
 		if rootRemovalStopsOwner(roots, removedSet, tree) {
@@ -480,17 +481,18 @@ func (s *Server) collectNonFIBAddedPlugins(
 		if registry.ProgramsFIB(pluginName) {
 			continue
 		}
-		if s.isPluginLoaded(pluginName) {
+		key := reloadKey(pluginName)
+		if s.isPluginLoaded(key) {
 			continue
 		}
-		if s.hasConfiguredPlugin(pluginName) {
+		if s.hasConfiguredPlugin(key) {
 			// A configured endpoint that is down has no instance to
 			// duplicate, so the section it owns starts it.
-			if _, down := s.configuredDownEndpoint(pm, pluginName); !down {
+			if _, down := s.configuredDownEndpoint(pm, key); !down {
 				continue
 			}
 		}
-		if pm != nil && pm.Get(reloadKey(pluginName)) != nil {
+		if pm != nil && pm.Get(key) != nil {
 			continue
 		}
 		seen[pluginName] = true
@@ -652,18 +654,19 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 			}
 			continue
 		}
-		if s.isPluginLoaded(name) {
+		key := reloadKey(name)
+		if s.isPluginLoaded(key) {
 			continue
 		}
-		if s.hasConfiguredPlugin(name) {
+		if s.hasConfiguredPlugin(key) {
 			// A configured endpoint that is down starts from its own entry
 			// (configuredDownEndpoint); a running one is never duplicated.
-			if cfg, down := s.configuredDownEndpoint(pm, name); down {
+			if cfg, down := s.configuredDownEndpoint(pm, key); down {
 				entries = append(entries, AutoLoadedEndpoint{Config: cfg, Reason: reasons[name]})
 			}
 			continue
 		}
-		if pm != nil && pm.Get(reloadKey(name)) != nil {
+		if pm != nil && pm.Get(key) != nil {
 			continue
 		}
 		entries = append(entries, AutoLoadedEndpoint{

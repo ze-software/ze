@@ -29,6 +29,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -1073,9 +1074,10 @@ func onPeerStateChangeTo(s *pluginserver.Server, peer *plugin.PeerInfo, state rp
 }
 
 // peerStateUnheldRoles judges the peer-fed set against the compiled delivery
-// graph and each claimant's registered ClaimSessionScope (S13, AC-19).
+// graph and each claimant's registered ClaimSessionScope (S13, AC-19). The
+// claims are the ones of the default network instance, where a BGP peer is.
 func peerStateUnheldRoles(s *pluginserver.Server, peer *plugin.PeerInfo, fed []*process.Process, graph *pluginserver.DeliveryGraph) []string {
-	return s.UnheldRoles(fed, func(role string, proc *process.Process) bool {
+	return s.UnheldRoles(instancekey.Default(), fed, func(role string, proc *process.Process) bool {
 		// A replay claimant must be permitted to send bgp:update to this peer
 		// AND this peer must satisfy the claimant's registered session scope
 		// (e.g. rs-client for bgp-rs, ibgp for bgp-rr).

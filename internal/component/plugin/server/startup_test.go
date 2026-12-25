@@ -299,7 +299,7 @@ func TestRunPluginPhaseRollsBackUnprocessedDependencyTier(t *testing.T) {
 	require.NotNil(t, spawner.pm)
 	assert.Nil(t, spawner.pm.Get(keytest.Default(failingPlugin)), "failed tier process must be removed")
 	assert.Nil(t, spawner.pm.Get(keytest.Default(dependentPlugin)), "unprocessed later-tier process must be removed")
-	assert.False(t, s.isPluginLoaded(dependentPlugin), "unprocessed later-tier plugin must not remain marked loaded")
+	assert.False(t, s.isPluginLoaded(keytest.Default(dependentPlugin)), "unprocessed later-tier plugin must not remain marked loaded")
 }
 
 // TestRunPluginPhaseAllowsMissingOptionalDependency verifies optional dependency

@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -60,7 +61,7 @@ func TestStage1DependencyAcceptsAutoLoadedProvider(t *testing.T) {
 	registerStage1DependencyPlugins(t, provider, dependent)
 
 	s, _ := newLifecycleStartupServer(t)
-	require.False(t, s.hasConfiguredPlugin(provider), "the provider must come from auto-load, not the config")
+	require.False(t, s.hasConfiguredPlugin(keytest.Default(provider)), "the provider must come from auto-load, not the config")
 
 	err := s.runPluginPhase([]plugin.PluginConfig{
 		{Name: provider, Internal: true, Encoder: plugin.EncodingJSON},
@@ -133,7 +134,7 @@ func TestStage1RefusesDependencyCycle(t *testing.T) {
 			{Name: compiledName, Internal: true, Run: "ze." + compiledName},
 			{Name: externalName, Run: "/usr/local/bin/stage1-cycle-external"},
 		}
-		s.markPluginLoaded(compiledName)
+		s.markPluginLoaded(keytest.Default(compiledName))
 
 		extProc := process.NewProcess(s.config.Plugins[1])
 		sink := &engineStartupSink{s: s, proc: extProc}

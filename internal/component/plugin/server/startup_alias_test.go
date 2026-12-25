@@ -18,6 +18,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -101,7 +102,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		})
 		require.NoError(t, pm.Add(keytest.Default(compiledReg), foreign))
 		s.markPluginConfigLoaded(foreign.Config())
-		assert.False(t, s.isPluginLoaded(compiledReg),
+		assert.False(t, s.isPluginLoaded(keytest.Default(compiledReg)),
 			"foreign external program named after compiled plugin must not satisfy isPluginLoaded")
 
 		// Aliased compiled plugin (in-daemon or separate-process) IS recognized
@@ -113,7 +114,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		})
 		require.NoError(t, pm.Add(keytest.Default("custom-alias"), aliased))
 		s.markPluginConfigLoaded(aliased.Config())
-		assert.True(t, s.isPluginLoaded(compiledReg),
+		assert.True(t, s.isPluginLoaded(keytest.Default(compiledReg)),
 			"aliased compiled plugin must satisfy isPluginLoaded under its registration identity")
 
 		// Removing the aliased process and unmarking clears the registration
@@ -122,7 +123,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 			t.Error(err)
 		}
 		s.unmarkPluginConfigLoaded(aliased.Config())
-		assert.False(t, s.isPluginLoaded(compiledReg),
+		assert.False(t, s.isPluginLoaded(keytest.Default(compiledReg)),
 			"removing the aliased compiled plugin must clear isPluginLoaded")
 	})
 
@@ -273,7 +274,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		s := &Server{
 			config:        &ServerConfig{Plugins: configs},
 			registry:      plugin.NewPluginRegistry(),
-			loadedPlugins: make(map[string]bool),
+			loadedPlugins: make(map[instancekey.Key]bool),
 		}
 		s.procManager.Store(pm)
 

@@ -195,13 +195,13 @@ func (s *Server) recordUnconfigureOnAccept(scope *reloadAcceptance, name string)
 // clears any kept OPEN-policy owed record and capabilities, and drops server
 // loaded marks when no live process currently holds the slot.
 func (s *Server) unconfigureProcessless(name string) {
+	key := reloadKey(name)
 	pm := s.procManager.Load()
 	if pm == nil {
 		s.clearOpenPolicyOwed(name)
-		s.unmarkPluginLoaded(name)
+		s.unmarkPluginLoaded(key)
 		return
 	}
-	key := reloadKey(name)
 	if pm.Get(key) != nil {
 		return
 	}
@@ -211,9 +211,9 @@ func (s *Server) unconfigureProcessless(name string) {
 		return
 	}
 	s.clearOpenPolicyOwed(name)
-	s.unmarkPluginLoaded(name)
+	s.unmarkPluginLoaded(key)
 	if regName != "" && regName != name && len(pm.BlocksIn(key.Scope(), regName)) == 0 {
-		s.unmarkPluginLoaded(regName)
+		s.unmarkPluginLoaded(plugin.KeyIn(key.Scope(), regName))
 	}
 }
 
@@ -620,7 +620,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 			roots = append(roots, root)
 		}
 	}
-	if len(roots) == 0 && !s.hasConfiguredPlugin(proc.Name()) {
+	if len(roots) == 0 && !s.hasConfiguredPlugin(proc.Key()) {
 		if pm := s.procManager.Load(); attempt.stopped && pm != nil {
 			if err := s.stopOrphanedDependencies(pm, map[string]bool{proc.Name(): true}); err != nil {
 				return err
@@ -665,7 +665,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	// delivery slot and this committed tree until the physical RPC settles.
 	admission, cancel := context.WithTimeout(ctx, removalConfigureBudget(proc))
 	defer cancel()
-	claims := s.advertiseClaims(proc.Name())
+	claims := s.advertiseClaims(proc.Key())
 	catalog := s.buildBusCatalog()
 	call := &removalConfigure{done: make(chan struct{})}
 	attempt.configure = call

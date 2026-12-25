@@ -414,7 +414,7 @@ func TestOptionalOnlyStartupsIsBootOnly(t *testing.T) {
 	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree}), "a reload keeps every plugin required")
 	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree, recovering: true}), "a recovery keeps every plugin required")
 
-	s.clearAutoLoadReason(optProvider)
+	s.clearAutoLoadReason(keytest.Default(optProvider))
 	got = s.optionalOnlyStartups(phase, boot)
 	assert.Equal(t, map[instancekey.Key]bool{keytest.Default(optProviderUser): true}, got,
 		"a plugin whose reason is not recorded is required; its dependent stays optional")

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
@@ -160,6 +161,44 @@ func Authenticate(ctx context.Context, conn net.Conn, expectedToken string) (str
 // An empty expected token never authenticates: a name the lookup does not know,
 // when sharedSecret is empty, is refused with AuthRefusedNoSecret.
 func AuthenticateWithLookup(ctx context.Context, conn net.Conn, sharedSecret string, lookup func(name string) (string, bool)) (string, error) {
+	return authenticateJudged(ctx, conn, func(name, token string) error {
+		return judgeSecret(name, token, sharedSecret, lookup)
+	})
+}
+
+// judgeSecret answers nil when token is the secret bound to name: the one that
+// lookup finds, else sharedSecret. Any other token is an *AuthRefusal.
+func judgeSecret(name, token, sharedSecret string, lookup func(name string) (string, bool)) error {
+	// Try per-client secret first, fall back to shared secret.
+	expectedToken := sharedSecret
+	if lookup != nil {
+		if clientSecret, found := lookup(name); found {
+			expectedToken = clientSecret
+		}
+	}
+
+	// An empty expected token never authenticates. A caller with no shared
+	// secret (the managed config server takes per-client secrets only) leaves
+	// expectedToken empty for every name its lookup does not know, and an empty
+	// token hashes equal to it: without this refusal any claimed name would
+	// connect by sending no token at all.
+	if expectedToken == "" {
+		return &AuthRefusal{Claimed: name, Cause: AuthRefusedNoSecret}
+	}
+
+	got := sha256.Sum256([]byte(token))
+	want := sha256.Sum256([]byte(expectedToken))
+	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+		return &AuthRefusal{Claimed: name, Cause: AuthRefusedToken}
+	}
+	return nil
+}
+
+// authenticateJudged reads the first RPC from conn and asks judge about the
+// name it claims and the token it sends. It answers the name when judge
+// answers nil, and the error of judge otherwise. judge MUST NOT put the token
+// in its error, which reaches the log. On failure, conn is closed.
+func authenticateJudged(ctx context.Context, conn net.Conn, judge func(name, token string) error) (string, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			conn.Close() //nolint:errcheck,gosec // best-effort cleanup on error path
@@ -204,31 +243,10 @@ func AuthenticateWithLookup(ctx context.Context, conn net.Conn, sharedSecret str
 		return "", &AuthRefusal{Claimed: params.Name, Cause: AuthRefusedName}
 	}
 
-	// Try per-client secret first, fall back to shared secret.
-	expectedToken := sharedSecret
-	if lookup != nil {
-		if clientSecret, found := lookup(params.Name); found {
-			expectedToken = clientSecret
-		}
-	}
-
-	// An empty expected token never authenticates. A caller with no shared
-	// secret (the managed config server takes per-client secrets only) leaves
-	// expectedToken empty for every name its lookup does not know, and an empty
-	// token hashes equal to it: without this refusal any claimed name would
-	// connect by sending no token at all.
-	if expectedToken == "" {
+	if judgeErr := judge(params.Name, params.Token); judgeErr != nil {
 		writeErrorRaw(conn, id, "auth failed")
 		conn.Close() //nolint:errcheck,gosec // best-effort cleanup on error path
-		return "", &AuthRefusal{Claimed: params.Name, Cause: AuthRefusedNoSecret}
-	}
-
-	got := sha256.Sum256([]byte(params.Token))
-	want := sha256.Sum256([]byte(expectedToken))
-	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		writeErrorRaw(conn, id, "auth failed")
-		conn.Close() //nolint:errcheck,gosec // best-effort cleanup on error path
-		return "", &AuthRefusal{Claimed: params.Name, Cause: AuthRefusedToken}
+		return "", judgeErr
 	}
 
 	if _, writeErr := conn.Write(append(rpc.FormatOK(id), '\n')); writeErr != nil {
@@ -442,18 +460,20 @@ func StartListeners(addrs []string, getCertificate func(*tls.ClientHelloInfo) (*
 const maxPendingConns = 32
 
 // PluginAcceptor manages a TLS listener and routes authenticated connections
-// to waiting plugin processes by name. The server creates one acceptor from
-// the hub config and shares it with all external processes.
+// to waiting plugin processes. The token of a connection says which copy of a
+// plugin connects, so a token and a waiter each belong to one instancekey.Key.
+// The server creates one acceptor from the hub config and shares it with all
+// external processes.
 type PluginAcceptor struct {
 	listener     net.Listener
 	access       *sourceaccess.Listener
 	accessCounts *sourceaccess.Counters
 	secret       string
 	secretLookup func(name string) (string, bool) // Per-client secret lookup (nil = shared secret only)
-	pluginTokens map[string]string                // Per-plugin tokens: name -> random token
+	pluginTokens map[instancekey.Key]string       // The random token of each copy of a plugin
 	tokenMu      sync.Mutex                       // Protects pluginTokens
 	rootPEM      []byte                           // CA root a plugin validates the served leaf against
-	pending      sync.Map                         // name (string) -> chan net.Conn
+	pending      sync.Map                         // instancekey.Key -> chan net.Conn
 	sem          chan struct{}
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -482,7 +502,7 @@ func NewPluginAcceptor(listener net.Listener, secret string, rootPEM []byte) *Pl
 		access:       access,
 		accessCounts: counts,
 		secret:       secret,
-		pluginTokens: make(map[string]string),
+		pluginTokens: make(map[instancekey.Key]string),
 		rootPEM:      rootPEM,
 		sem:          make(chan struct{}, maxPendingConns),
 		ctx:          ctx,
@@ -521,14 +541,19 @@ func (pa *PluginAcceptor) Token() string {
 	return pa.secret
 }
 
-// TokenForPlugin returns a unique random token for the given plugin name.
-// Generates a new 32-byte token on first call for each name; subsequent calls
-// return the same token. Safe for concurrent use.
-func (pa *PluginAcceptor) TokenForPlugin(name string) (string, error) {
+// TokenForPlugin returns the random token of one copy of a plugin. Generates a
+// new 32-byte token on first call for each key; subsequent calls return the
+// same token. It answers instancekey.ErrUnstated, and no token, for a key whose
+// network instance nobody stated. Safe for concurrent use.
+func (pa *PluginAcceptor) TokenForPlugin(key instancekey.Key) (string, error) {
+	if err := key.Validate(); err != nil {
+		return "", err
+	}
+
 	pa.tokenMu.Lock()
 	defer pa.tokenMu.Unlock()
 
-	if token, ok := pa.pluginTokens[name]; ok {
+	if token, ok := pa.pluginTokens[key]; ok {
 		return token, nil
 	}
 
@@ -537,7 +562,7 @@ func (pa *PluginAcceptor) TokenForPlugin(name string) (string, error) {
 		return "", fmt.Errorf("generate plugin token: %w", err)
 	}
 	token := hex.EncodeToString(tokenBytes[:])
-	pa.pluginTokens[name] = token
+	pa.pluginTokens[key] = token
 	return token, nil
 }
 
@@ -560,35 +585,44 @@ func (pa *PluginAcceptor) Stop() {
 	pa.listener.Close() //nolint:errcheck,gosec // shutdown cleanup
 }
 
-// PluginWaiter is one engine-side expectation that a named plugin connects
-// back. ExpectPlugin creates it before the plugin process exists, so a plugin
-// that dials and authenticates before the engine reaches Wait is held for
+// PluginWaiter is one engine-side expectation that one copy of a plugin
+// connects back. ExpectPlugin creates it before the plugin process exists, so a
+// plugin that dials and authenticates before the engine reaches Wait is held for
 // Wait rather than dropped for having no waiter. Not safe for concurrent use:
 // one goroutine calls Wait or Cancel, once.
 type PluginWaiter struct {
 	acceptor *PluginAcceptor
-	name     string
+	key      instancekey.Key
 	ch       chan net.Conn
 }
 
-// ExpectPlugin registers the waiter for name. It MUST be called before the
-// process that dials back is started, and the caller MUST then call Wait, or
-// Cancel when the process never started. A plugin that authenticates while no
-// waiter is registered is closed (handleConn), so registering after the start
-// loses every plugin that wins the race to the hub.
-func (pa *PluginAcceptor) ExpectPlugin(name string) *PluginWaiter {
-	waiter := &PluginWaiter{acceptor: pa, name: name, ch: make(chan net.Conn, 1)}
-	pa.pending.Store(name, waiter.ch)
+// ExpectPlugin registers the waiter for the copy that key names. It MUST be
+// called before the process that dials back is started, and the caller MUST then
+// call Wait, or Cancel when the process never started. A plugin that
+// authenticates while no waiter is registered is closed (handleConn), so
+// registering after the start loses every plugin that wins the race to the hub.
+//
+// A key whose network instance nobody stated registers nothing, and Wait
+// answers the refusal.
+func (pa *PluginAcceptor) ExpectPlugin(key instancekey.Key) *PluginWaiter {
+	waiter := &PluginWaiter{acceptor: pa, key: key, ch: make(chan net.Conn, 1)}
+	if key.Validate() == nil {
+		pa.pending.Store(key, waiter.ch)
+	}
 	return waiter
 }
 
 // Wait blocks until the expected plugin has connected and authenticated, or
 // until ctx expires or the acceptor stops. Returns the authenticated
-// connection. It MUST be called after ExpectPlugin, at most once.
+// connection. It answers instancekey.ErrUnstated at once for a key whose network
+// instance nobody stated. It MUST be called after ExpectPlugin, at most once.
 func (w *PluginWaiter) Wait(ctx context.Context) (net.Conn, error) {
+	if err := w.key.Validate(); err != nil {
+		return nil, err
+	}
 	select {
 	case conn := <-w.ch:
-		w.acceptor.pending.CompareAndDelete(w.name, w.ch)
+		w.acceptor.pending.CompareAndDelete(w.key, w.ch)
 		return conn, nil
 	case <-ctx.Done():
 		w.Cancel()
@@ -603,8 +637,8 @@ func (w *PluginWaiter) Wait(ctx context.Context) (net.Conn, error) {
 // it and never taken. A caller whose plugin process failed to start MUST call
 // it in place of Wait; Wait calls it when it gives up.
 func (w *PluginWaiter) Cancel() {
-	// CompareAndDelete leaves a later ExpectPlugin for the same name in place.
-	w.acceptor.pending.CompareAndDelete(w.name, w.ch)
+	// CompareAndDelete leaves a later ExpectPlugin for the same key in place.
+	w.acceptor.pending.CompareAndDelete(w.key, w.ch)
 	// A connection may have been delivered between the give-up and the
 	// delete, so the channel is drained and anything in it closed.
 	w.acceptor.drainConnChan(w.ch)
@@ -626,22 +660,46 @@ func (pa *PluginAcceptor) drainConnChan(ch chan net.Conn) {
 	}()
 }
 
-// combinedLookup returns a lookup function that checks per-plugin tokens first,
-// then the external secretLookup. Returns false if neither has a match,
-// causing AuthenticateWithLookup to fall back to the shared secret.
-func (pa *PluginAcceptor) combinedLookup() func(string) (string, bool) {
-	return func(name string) (string, bool) {
-		pa.tokenMu.Lock()
-		token, ok := pa.pluginTokens[name]
-		pa.tokenMu.Unlock()
-		if ok {
-			return token, true
+// connectingCopy answers which copy of the plugin name connects with token. The
+// token decides, because the message holds no network instance.
+//
+// A name with a token of its own never falls back to the client secret or to
+// the shared secret, so a peer that knows only those cannot take the place of a
+// copy that Ze started. Those secrets say nothing of an instance, so a name with
+// no token is the copy in the default one.
+func (pa *PluginAcceptor) connectingCopy(name, token string) (instancekey.Key, error) {
+	owner, issued := pa.copyOfToken(name, token)
+	if issued {
+		if owner.Validate() != nil {
+			return instancekey.Key{}, &AuthRefusal{Claimed: name, Cause: AuthRefusedToken}
 		}
-		if pa.secretLookup != nil {
-			return pa.secretLookup(name)
-		}
-		return "", false
+		return owner, nil
 	}
+	if err := judgeSecret(name, token, pa.secret, pa.secretLookup); err != nil {
+		return instancekey.Key{}, err
+	}
+	return instancekey.New(instancekey.Default(), name)
+}
+
+// copyOfToken answers the copy of the plugin name that token belongs to, and
+// whether Ze issued a token for any copy of that name. The key is the zero Key
+// when token belongs to none of them. It compares with the token of every copy,
+// so the time it takes does not say which one matched. Safe for concurrent use.
+func (pa *PluginAcceptor) copyOfToken(name, token string) (key instancekey.Key, issued bool) {
+	got := sha256.Sum256([]byte(token))
+	pa.tokenMu.Lock()
+	defer pa.tokenMu.Unlock()
+	for candidate, expected := range pa.pluginTokens {
+		if candidate.Name() != name {
+			continue
+		}
+		issued = true
+		want := sha256.Sum256([]byte(expected))
+		if subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
+			key = candidate
+		}
+	}
+	return key, issued
 }
 
 func (pa *PluginAcceptor) acceptLoop() {
@@ -688,12 +746,15 @@ func (pa *PluginAcceptor) handleConn(conn net.Conn) {
 	authCtx, cancel := context.WithTimeout(pa.ctx, 10*time.Second)
 	defer cancel()
 
-	// Build a combined lookup: per-plugin tokens first, then external secretLookup.
-	// AuthenticateWithLookup falls back to the shared secret if lookup returns false.
-	// Per-plugin tokens provide natural name binding: the lookup is by the name
-	// the client claims, so impersonation attempts get the wrong expected token.
-	lookup := pa.combinedLookup()
-	name, err := AuthenticateWithLookup(authCtx, conn, pa.secret, lookup)
+	// The token of each copy provides natural name binding: it is compared only
+	// with the tokens of the name the client claims, so an impersonation attempt
+	// matches none of them.
+	var key instancekey.Key
+	_, err := authenticateJudged(authCtx, conn, func(name, token string) error {
+		connecting, refused := pa.connectingCopy(name, token)
+		key = connecting
+		return refused
+	})
 	if err != nil {
 		// Say something, to the log and to doctor. A guard that denies without
 		// speaking does not exist (ai/rules/evidence.md). The commit now
@@ -704,11 +765,12 @@ func (pa *PluginAcceptor) handleConn(conn net.Conn) {
 		return // Authenticate already closed conn on failure.
 	}
 
-	val, ok := pa.pending.LoadAndDelete(name)
+	val, ok := pa.pending.LoadAndDelete(key)
 	if !ok {
-		// No one waiting for this plugin name. Benign in a shutdown race (the
-		// waiter left), so Debug rather than Warn -- but no longer silent.
-		slog.Debug("acceptor: authenticated plugin has no waiter", "plugin", name)
+		// No one waits for this copy: the waiter left in a shutdown race, or the
+		// copy is connected already and somebody used its token again. Benign in
+		// the first case, so Debug rather than Warn -- but no longer silent.
+		slog.Debug("acceptor: authenticated plugin has no waiter", "plugin", key.Name())
 		conn.Close() //nolint:errcheck,gosec // unexpected plugin
 		return
 	}

@@ -927,7 +927,7 @@ func registerRetireTestPlugin(t *testing.T, spec retireTestPluginSpec, crash <-c
 func pluginLoadedMark(s *Server, name string) bool {
 	s.loadedPluginsMu.Lock()
 	defer s.loadedPluginsMu.Unlock()
-	return s.loadedPlugins[name]
+	return s.loadedPlugins[keytest.Default(name)]
 }
 
 func stoppedWarningActive(name string) bool {
@@ -1000,7 +1000,7 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	_, familyPresent := family.LookupFamily(spec.familyName)
 	require.True(t, familyPresent)
 	require.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr))
-	require.True(t, s.isPluginLoaded(spec.name))
+	require.True(t, s.isPluginLoaded(keytest.Default(spec.name)))
 	require.True(t, pluginLoadedMark(s, spec.name))
 
 	close(crash)
@@ -1015,7 +1015,7 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 
 	assert.Nil(t, pm.Get(keytest.Default(spec.name)), "AC-4: manager slot must be empty after retire")
 	assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(spec.name), "AC-4: plugin must remain configured")
-	assert.False(t, s.isPluginLoaded(spec.name), "AC-4: loaded state must be clear after retire")
+	assert.False(t, s.isPluginLoaded(keytest.Default(spec.name)), "AC-4: loaded state must be clear after retire")
 	assert.False(t, pluginLoadedMark(s, spec.name), "AC-4: loadedPlugins map entry must be clear after retire")
 
 	assert.Nil(t, s.registry.LookupRegistration(spec.name), "AC-1: registry row must be released")
@@ -1143,7 +1143,7 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 
 		assert.True(t, pm.IsDisabled(keytest.Default(spec.name)), "respawn-limit disable must stay set")
 		assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(spec.name), "plugin must remain configured")
-		assert.False(t, s.isPluginLoaded(spec.name), "loaded state must be clear after retire")
+		assert.False(t, s.isPluginLoaded(keytest.Default(spec.name)), "loaded state must be clear after retire")
 		assert.False(t, pluginLoadedMark(s, spec.name), "loadedPlugins map entry must be clear after retire")
 		assert.Nil(t, s.registry.LookupRegistration(spec.name))
 		assert.Nil(t, s.dispatcher.Registry().Lookup(spec.commandName))
@@ -1212,7 +1212,7 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 			return pm.Get(keytest.Default(spec.name)) == nil && down && stop.Cause == process.StopRespawnLimit
 		}, failureWait, 10*time.Millisecond, "exit of an already-disabled plugin must retire its slot and keep StopRespawnLimit")
 
-		assert.False(t, s.isPluginLoaded(spec.name))
+		assert.False(t, s.isPluginLoaded(keytest.Default(spec.name)))
 		assert.Nil(t, s.registry.LookupRegistration(spec.name))
 		assert.Nil(t, s.dispatcher.Registry().Lookup(spec.commandName))
 		assert.Empty(t, command.AliasesForCommand(spec.commandName))
@@ -1278,7 +1278,7 @@ func TestRetireLeavesReplacementSlot(t *testing.T) {
 	assert.True(t, shapeDeclared, "replacement answer shape must stay")
 	_, familyPresent := family.LookupFamily(spec.familyName)
 	assert.True(t, familyPresent, "replacement family must stay")
-	assert.True(t, s.isPluginLoaded(spec.name), "replacement must remain marked loaded")
+	assert.True(t, s.isPluginLoaded(keytest.Default(spec.name)), "replacement must remain marked loaded")
 	assert.True(t, pluginLoadedMark(s, spec.name), "replacement loadedPlugins entry must stay")
 	_, down := pm.StopOf(keytest.Default(spec.name))
 	assert.False(t, down, "retire of stale generation must not record the live replacement stopped")
@@ -1309,12 +1309,12 @@ func TestRestartOfRetiredPluginMarksItLoaded(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	require.True(t, s.isPluginLoaded(name))
+	require.True(t, s.isPluginLoaded(keytest.Default(name)))
 	require.True(t, pluginLoadedMark(s, name))
 
 	close(crash)
 	require.Eventually(t, func() bool {
-		return pm.Get(keytest.Default(name)) == nil && !s.isPluginLoaded(name)
+		return pm.Get(keytest.Default(name)) == nil && !s.isPluginLoaded(keytest.Default(name))
 	}, failureWait, 10*time.Millisecond, "retire must clear the plugin's loaded mark")
 	assert.False(t, pluginLoadedMark(s, name), "loadedPlugins map entry must be cleared by retire")
 
@@ -1325,7 +1325,7 @@ func TestRestartOfRetiredPluginMarksItLoaded(t *testing.T) {
 	require.NotNil(t, replacement)
 	require.Equal(t, plugin.StageRunning, replacement.Stage())
 
-	assert.True(t, s.isPluginLoaded(name), "restarted plugin must report loaded")
+	assert.True(t, s.isPluginLoaded(keytest.Default(name)), "restarted plugin must report loaded")
 	assert.True(t, pluginLoadedMark(s, name), "A-6: restartHandshake must restore loadedPlugins map entry")
 }
 
@@ -1392,7 +1392,7 @@ func TestExitAfterStopBeganRetiresNothing(t *testing.T) {
 	_, familyPresent := family.LookupFamily(spec.familyName)
 	assert.True(t, familyPresent, "AC-2: families must stay until teardown")
 	assert.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "AC-2: capabilities must stay until teardown")
-	assert.True(t, s.isPluginLoaded(spec.name), "AC-2: loaded state must stay until teardown")
+	assert.True(t, s.isPluginLoaded(keytest.Default(spec.name)), "AC-2: loaded state must stay until teardown")
 	assert.True(t, pluginLoadedMark(s, spec.name), "AC-2: loadedPlugins map entry must stay until teardown")
 	_, down := pm.StopOf(keytest.Default(spec.name))
 	assert.False(t, down, "AC-2: stop record must not be written after stop began")

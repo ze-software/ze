@@ -257,7 +257,7 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, pm, reactor, refuse := bootDroppedProvider(t, tc.impliedEndpoint)
 			bootStop, _ := pm.StopOf(keytest.Default(optProvider))
-			bootReason, bootRecorded := s.AutoLoadReasonFor(optProvider)
+			bootReason, bootRecorded := s.AutoLoadReasonFor(keytest.Default(optProvider))
 			require.True(t, bootRecorded, "boot keeps the reason of the provider it left out")
 			running := reactor.GetConfigTree()
 			refuse.Store(false)
@@ -273,7 +273,7 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 			stop, _ := pm.StopOf(keytest.Default(optProvider))
 			assert.Equal(t, bootStop.Detail, stop.Detail, "the boot stop record returns")
 			assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(optProvider), "the provider stays configured")
-			reason, recorded := s.AutoLoadReasonFor(optProvider)
+			reason, recorded := s.AutoLoadReasonFor(keytest.Default(optProvider))
 			require.True(t, recorded, "the reason boot recorded returns")
 			assert.Equal(t, bootReason, reason)
 
@@ -299,7 +299,7 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 func TestReloadRemovingTheLoaderDropsABootDrop(t *testing.T) {
 	s, pm, reactor, _ := bootDroppedProvider(t, false)
 	assertLeftOut(t, pm, optProvider, optProviderUser)
-	reason, recorded := s.AutoLoadReasonFor(optProvider)
+	reason, recorded := s.AutoLoadReasonFor(keytest.Default(optProvider))
 	require.True(t, recorded, "boot keeps the reason of the provider it left out")
 	assert.Equal(t, AutoLoadReasonDependency, reason.Kind)
 	assert.Equal(t, optOwner, reason.Source)
@@ -315,7 +315,7 @@ func TestReloadRemovingTheLoaderDropsABootDrop(t *testing.T) {
 		_, down := pm.StopOf(keytest.Default(name))
 		assert.False(t, down, "%s: a plugin nothing needs carries no stop record", name)
 		assert.NotContains(t, pm.ConfiguredKeys(), keytest.Default(name), "%s: a plugin nothing needs is no longer configured", name)
-		_, recorded := s.AutoLoadReasonFor(name)
+		_, recorded := s.AutoLoadReasonFor(keytest.Default(name))
 		assert.False(t, recorded, "%s: a plugin nothing needs keeps no reason", name)
 	}
 }

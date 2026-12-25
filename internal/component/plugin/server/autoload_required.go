@@ -257,7 +257,9 @@ func (s *Server) reattributeAutoLoadReasons(tree map[string]any) {
 	// The same identity keepRequiredProcesses resolves from: every running or
 	// configured plugin by its compiled registration, aliases included. A
 	// reason is recorded under the registration name only (an alias is a
-	// written endpoint), so the loop below finds none for an alias.
+	// written endpoint), so the loop below finds none for an alias. The names
+	// mean the default network instance until a reload holds pairs
+	// (spec-vrf-4e-1, Phase 5).
 	running := survivingRegistrations(pm, nil)
 
 	var entries []AutoLoadedEndpoint
@@ -265,7 +267,7 @@ func (s *Server) reattributeAutoLoadReasons(tree map[string]any) {
 		if s.hasWrittenPlugin(name) {
 			continue
 		}
-		reason, recorded := s.AutoLoadReasonFor(name)
+		reason, recorded := s.AutoLoadReasonFor(reloadKey(name))
 		if !recorded {
 			continue
 		}

@@ -10,6 +10,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
@@ -42,7 +43,7 @@ func sessionReadyTestServer() *Server {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 	s.procManager.Store(process.NewProcessManager(nil))
 	return s

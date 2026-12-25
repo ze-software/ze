@@ -324,9 +324,8 @@ func (s *Server) refuseStartupOnLoadedChain(err error) {
 // even beside a same-named internal implementation. The original execution
 // configs are never rewritten.
 //
-// No node says that its plugin runs once for each network instance: nothing
-// records that before Phase 9 of plan/post-release/features/
-// spec-vrf-4e-1-plugin-by-instance.md, and every process is in the default one.
+// runsPerInstance says for each node whether its plugin runs once for each
+// network instance.
 func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[instancekey.Key][]instancekey.Key {
 	var nodes []graphNode
 	for _, group := range groups {
@@ -338,6 +337,7 @@ func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[instancekey.Key][]
 					node.edges = &deps
 				}
 			}
+			node.perInstance = runsPerInstance(node.implementation)
 			nodes = append(nodes, node)
 		}
 	}
@@ -860,7 +860,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			if candidateReload {
 				unconfigurePlugin(pm, proc.Key())
 				s.clearOpenPolicyOwed(proc.Name())
-				s.unmarkPluginLoaded(proc.Name())
+				s.unmarkPluginLoaded(proc.Key())
 			} else {
 				recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
 			}
@@ -908,11 +908,11 @@ func (s *Server) runTierHandshake(ctx context.Context, procs []*process.Process)
 	procWg.Wait()
 }
 
-func (s *Server) unmarkPluginLoaded(name string) {
+func (s *Server) unmarkPluginLoaded(key instancekey.Key) {
 	s.loadedPluginsMu.Lock()
-	delete(s.loadedPlugins, name)
+	delete(s.loadedPlugins, key)
 	s.loadedPluginsMu.Unlock()
-	s.clearAutoLoadReason(name)
+	s.clearAutoLoadReason(key)
 }
 
 func (s *Server) rememberPluginFamilies(name string, regs []family.FamilyRegistration) {
@@ -1104,6 +1104,22 @@ func (e *engineStartupSink) replayResultVersion() int {
 	return rpc.ReplayResultVersionV1
 }
 
+// missingDependency answers the first plugin of deps that is neither configured
+// nor loaded where it serves the network instance of the plugin key
+// (servingKey). perInstance is runsPerInstance, except in a test.
+func (s *Server) missingDependency(key instancekey.Key, deps []string, perInstance func(string) bool) (string, bool) {
+	for _, dep := range deps {
+		serving := servingKey(key.Scope(), dep, perInstance)
+		if s.hasConfiguredPlugin(serving) {
+			continue
+		}
+		if !s.isPluginLoaded(serving) {
+			return dep, true
+		}
+	}
+	return "", false
+}
+
 // OnRegistration validates and applies the plugin's declare-registration:
 // doctor-check and enricher declarations, cache-consumer state, dependency
 // checks, the PluginRegistry row, declared runtime families (rolled back on
@@ -1148,14 +1164,9 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	// nobody, so the operator configures it or this refuses, with the
 	// *registry.MissingDependencyError that names what to configure, or the
 	// build tags when this build was compiled without the dependency.
-	for _, dep := range input.Dependencies {
-		if s.hasConfiguredPlugin(dep) {
-			continue
-		}
-		if !s.isPluginLoaded(dep) {
-			logger().Error("rpc startup: dependency not configured", "plugin", proc.Name(), "dependency", dep)
-			return registry.UnloadedDependencyError(proc.Config().Name, dep)
-		}
+	if dep, missing := s.missingDependency(proc.Key(), input.Dependencies, runsPerInstance); missing {
+		logger().Error("rpc startup: dependency not configured", "plugin", proc.Name(), "dependency", dep)
+		return registry.UnloadedDependencyError(proc.Config().Name, dep)
 	}
 
 	// Register the registry rows, then the pipe aliases, then the protocol
@@ -1624,7 +1635,7 @@ func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.
 	// Exclusive roles other plugins have claimed. Delivered here, on Stage 2,
 	// because the sequential handshake puts it before the plugin's Stage-5 ready
 	// and therefore before the reactor starts peers -- see startup_claims.go.
-	claims := s.advertiseClaims(proc.Name())
+	claims := s.advertiseClaims(proc.Key())
 	if len(claims) > 0 {
 		logger().Debug("delivering claimed exclusive roles at stage 2",
 			"plugin", proc.Name(), "roles", claims)

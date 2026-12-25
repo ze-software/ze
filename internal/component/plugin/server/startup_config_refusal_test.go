@@ -15,6 +15,8 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -51,7 +53,7 @@ func newStage2Server(t *testing.T, ctx context.Context) (*Server, *process.Proce
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
 		ctx:           ctx,
-		loadedPlugins: map[string]bool{fatalConfigPlugin: true},
+		loadedPlugins: map[instancekey.Key]bool{keytest.Default(fatalConfigPlugin): true},
 	}
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: fatalConfigPlugin})
@@ -155,7 +157,7 @@ func TestConfigRefusalIsNotFatalWithoutTheFlag(t *testing.T) {
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
 		ctx:           ctx,
-		loadedPlugins: map[string]bool{name: true},
+		loadedPlugins: map[instancekey.Key]bool{keytest.Default(name): true},
 	}
 	proc := process.NewProcess(plugin.PluginConfig{Name: name})
 	proc.SetRegistration(&plugin.PluginRegistration{})

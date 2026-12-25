@@ -592,11 +592,10 @@ func (s *Server) disseminationForPlugin(prospective prospectivePlugin) Dissemina
 		}
 	}
 	if manager := s.procManager.Load(); manager != nil {
-		// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
-		if proc := manager.Get(plugin.DefaultKey(prospective.process)); proc != nil {
+		if proc := manager.Get(prospective.key); proc != nil {
 			if declaration := proc.Registration(); declaration != nil {
 				return DisseminationProcess{
-					Name:              prospective.process,
+					Name:              prospective.key.Name(),
 					Claims:            declaration.Claims,
 					ClaimSessionScope: scope,
 					Declarations:      declaration.Dissemination,
@@ -608,7 +607,7 @@ func (s *Server) disseminationForPlugin(prospective prospectivePlugin) Dissemina
 		if declaration := registry.Lookup(name); declaration != nil {
 			if len(declaration.Dissemination) > 0 {
 				return DisseminationProcess{
-					Name:              prospective.process,
+					Name:              prospective.key.Name(),
 					Claims:            declaration.Claims,
 					ClaimSessionScope: slices.Clone(declaration.ClaimSessionScope),
 					Declarations:      declaration.Dissemination,
@@ -616,5 +615,5 @@ func (s *Server) disseminationForPlugin(prospective prospectivePlugin) Dissemina
 			}
 		}
 	}
-	return DisseminationProcess{Name: prospective.process}
+	return DisseminationProcess{Name: prospective.key.Name()}
 }

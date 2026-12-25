@@ -198,10 +198,11 @@ func (s *Server) refuseStage1DependencyCycle(proc *process.Process, candidate *p
 			graph.addConfig(cfg, lookup)
 		}
 	}
+	// Every loaded copy of a plugin adds the same registration edges.
 	s.loadedPluginsMu.Lock()
-	for name := range s.loadedPlugins {
-		if registry.Has(name) {
-			graph.addCompiled(name)
+	for key := range s.loadedPlugins {
+		if registry.Has(key.Name()) {
+			graph.addCompiled(key.Name())
 		}
 	}
 	s.loadedPluginsMu.Unlock()

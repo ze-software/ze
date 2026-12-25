@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -334,7 +335,7 @@ func TestPluginAcceptorWaitForPlugin(t *testing.T) {
 	defer cancel()
 
 	// Engine registers the waiter before the plugin exists, as startExternal does.
-	waiter := acceptor.ExpectPlugin("test-plugin")
+	waiter := acceptor.ExpectPlugin(keytest.Default("test-plugin"))
 
 	// Plugin connects and authenticates in background.
 	go func() {
@@ -387,7 +388,7 @@ func TestPluginAcceptorHoldsAPluginThatArrivesBeforeTheWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	waiter := acceptor.ExpectPlugin("early-plugin")
+	waiter := acceptor.ExpectPlugin(keytest.Default("early-plugin"))
 
 	plugin, err := (&tls.Dialer{Config: clientTLS}).DialContext(ctx, "tcp", acceptor.Addr().String())
 	require.NoError(t, err)
@@ -427,7 +428,7 @@ func TestPluginAcceptorWaitTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
-	_, err := acceptor.ExpectPlugin("never-connects").Wait(ctx)
+	_, err := acceptor.ExpectPlugin(keytest.Default("never-connects")).Wait(ctx)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
@@ -446,7 +447,7 @@ func TestPluginAcceptorWaitAfterStop(t *testing.T) {
 	acceptor.Start()
 
 	errCh := make(chan error, 1)
-	waiter := acceptor.ExpectPlugin("will-stop")
+	waiter := acceptor.ExpectPlugin(keytest.Default("will-stop"))
 	go func() {
 		_, waitErr := waiter.Wait(context.Background())
 		errCh <- waitErr
@@ -823,8 +824,8 @@ func TestTokenForPluginUniqueness(t *testing.T) {
 	acceptor := NewPluginAcceptor(ln, "shared-secret-at-least-32-chars!", nil)
 	defer acceptor.Stop()
 
-	token1, err1 := acceptor.TokenForPlugin("bgp-rib")
-	token2, err2 := acceptor.TokenForPlugin("bgp-gr")
+	token1, err1 := acceptor.TokenForPlugin(keytest.Default("bgp-rib"))
+	token2, err2 := acceptor.TokenForPlugin(keytest.Default("bgp-gr"))
 	require.NoError(t, err1)
 	require.NoError(t, err2)
 
@@ -833,7 +834,7 @@ func TestTokenForPluginUniqueness(t *testing.T) {
 	assert.NotEqual(t, token1, token2, "different plugins must get different tokens")
 
 	// Same plugin name returns the same token.
-	token1again, err3 := acceptor.TokenForPlugin("bgp-rib")
+	token1again, err3 := acceptor.TokenForPlugin(keytest.Default("bgp-rib"))
 	require.NoError(t, err3)
 	assert.Equal(t, token1, token1again, "same plugin must get same token")
 }

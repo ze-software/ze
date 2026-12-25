@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	_ "github.com/ze-software/ze/internal/plugins/crashes" // Registers the crashes boot-effect plugin under test.
@@ -164,7 +165,7 @@ func TestBGPPluginAutoLoads(t *testing.T) {
 			ConfiguredPaths: []string{"bgp"},
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 
 	got, err := s.getConfigPathPlugins()
@@ -205,7 +206,7 @@ func TestEngineStartsWithoutBGP(t *testing.T) {
 					ConfiguredPaths: tt.paths,
 				},
 				registry:      plugin.NewPluginRegistry(),
-				loadedPlugins: make(map[string]bool),
+				loadedPlugins: make(map[instancekey.Key]bool),
 			}
 
 			got, err := s.getConfigPathPlugins()
@@ -223,7 +224,7 @@ func newAutoloadTeardownTestServer() (*Server, *process.ProcessManager) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 		// Removal waits for a stopped plugin under the server's lifetime
 		// context, which StartWithContext sets on a running server.
 		ctx: context.Background(),
@@ -245,7 +246,7 @@ func installAutoloadTeardownClaims(
 	proc.SetRegistration(&plugin.PluginRegistration{Name: pluginName, Commands: commands})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 }
 
 func registerAutoloadReplacement(
@@ -293,7 +294,7 @@ func TestAutoStopForRemovedConfigPathsRollsBackRuntimeClaims(t *testing.T) {
 
 	assert.Nil(t, pm.Get(keytest.Default(pluginName)))
 	assert.Empty(t, s.registry.LookupCommand(commandName))
-	assert.False(t, s.isPluginLoaded(pluginName))
+	assert.False(t, s.isPluginLoaded(keytest.Default(pluginName)))
 
 	registerAutoloadReplacement(t, s, pm, replacementName, commandName)
 	assert.Equal(t, replacementName, s.registry.LookupCommand(commandName))
@@ -351,8 +352,8 @@ func TestStopOrphanedDependenciesRollsBackRuntimeClaims(t *testing.T) {
 	assert.Nil(t, pm.Get(keytest.Default(transitiveName)))
 	assert.Empty(t, s.registry.LookupCommand(orphanCommand))
 	assert.Empty(t, s.registry.LookupCommand(transitiveCommand))
-	assert.False(t, s.isPluginLoaded(orphanName))
-	assert.False(t, s.isPluginLoaded(transitiveName))
+	assert.False(t, s.isPluginLoaded(keytest.Default(orphanName)))
+	assert.False(t, s.isPluginLoaded(keytest.Default(transitiveName)))
 
 	registerAutoloadReplacement(t, s, pm, replacementName, orphanCommand, transitiveCommand)
 	assert.Equal(t, replacementName, s.registry.LookupCommand(orphanCommand))
@@ -440,7 +441,7 @@ func TestRollbackStartupProcessWaitsForRuntimeDrain(t *testing.T) {
 	})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 
 	handlerDone := make(chan struct{})
 	go func() {
@@ -569,7 +570,7 @@ func TestSocketReloadRefusesToStopCallingProcess(t *testing.T) {
 	})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 
 	handlerDone := make(chan struct{})
 	go func() {
@@ -590,7 +591,7 @@ func TestSocketReloadRefusesToStopCallingProcess(t *testing.T) {
 	assert.Equal(t, running, reactor.GetConfigTree())
 	assert.Same(t, proc, pm.Get(keytest.Default(pluginName)))
 	assert.Equal(t, pluginName, s.registry.LookupCommand(commandName))
-	assert.True(t, s.isPluginLoaded(pluginName))
+	assert.True(t, s.isPluginLoaded(keytest.Default(pluginName)))
 
 	_ = pluginSide.Close()
 	select {
@@ -643,7 +644,7 @@ func TestBridgeRollbackWaitsForDirectDispatch(t *testing.T) {
 	proc.SetRegistration(&plugin.PluginRegistration{Name: pluginName, Commands: []string{commandName}})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 
 	bridge := proc.Bridge()
 	require.NotNil(t, bridge)
@@ -802,7 +803,7 @@ func TestBridgeReloadRefusesToStopCallingProcess(t *testing.T) {
 	})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 
 	bridge := proc.Bridge()
 	require.NotNil(t, bridge)
@@ -834,7 +835,7 @@ func TestBridgeReloadRefusesToStopCallingProcess(t *testing.T) {
 	assert.Equal(t, running, reactor.GetConfigTree())
 	assert.Same(t, proc, pm.Get(keytest.Default(pluginName)))
 	assert.Equal(t, pluginName, s.registry.LookupCommand(commandName))
-	assert.True(t, s.isPluginLoaded(pluginName))
+	assert.True(t, s.isPluginLoaded(keytest.Default(pluginName)))
 	assert.True(t, bridge.Ready())
 
 	proc.Stop()
@@ -910,8 +911,8 @@ func TestReloadKeepsSharedDependencyForNewConfigOwner(t *testing.T) {
 	dependency := process.NewProcess(plugin.PluginConfig{Name: dependencyName})
 	require.NoError(t, pm.Add(keytest.Default(oldOwnerName), oldOwner))
 	require.NoError(t, pm.Add(keytest.Default(dependencyName), dependency))
-	s.markPluginLoaded(oldOwnerName)
-	s.markPluginLoaded(dependencyName)
+	s.markPluginLoaded(keytest.Default(oldOwnerName))
+	s.markPluginLoaded(keytest.Default(dependencyName))
 
 	require.NoError(t, s.ReloadConfig(context.Background(), newTree))
 
@@ -960,12 +961,12 @@ func TestRemovingLastConfigPluginDoesNotStopServer(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	s.procManager.Store(pm)
-	s.markPluginLoaded(pluginName)
+	s.markPluginLoaded(keytest.Default(pluginName))
 
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{configRoot}, nil)))
 
 	assert.Nil(t, pm.Get(keytest.Default(pluginName)))
-	assert.False(t, s.isPluginLoaded(pluginName))
+	assert.False(t, s.isPluginLoaded(keytest.Default(pluginName)))
 	select {
 	case <-s.shutdownRequested:
 		t.Fatal("config teardown signaled server shutdown")

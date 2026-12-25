@@ -122,8 +122,9 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 //     required, never fewer;
 //   - every plugin of plugins whose reason boot did not record.
 //
-// The recorded reasons and the families hold no instance, so each instance
-// gets them all. That too keeps more plugins required, never fewer.
+// A recorded reason counts in the instance of its plugin alone. The families
+// hold no instance, so each instance gets them all. That too keeps more plugins
+// required, never fewer.
 //
 // refuse-by-default: guards optionalOnlyStartups -- a plugin ze cannot say an
 // optional edge alone loads is required, so its failure still fails the start.
@@ -141,14 +142,15 @@ func (s *Server) requiredRoots(scope instancekey.Scope, plugins []plugin.PluginC
 			roots = append(roots, id)
 		}
 	}
-	roots = append(roots, s.configReasonNames()...)
+	roots = append(roots, s.configReasonNames(scope)...)
 	families, _ := s.unclaimedFamilyPluginsWithReasons()
 	roots = append(roots, families...)
 	for _, cfg := range plugins {
-		if plugin.ConfigKey(&cfg).Scope() != scope {
+		key := plugin.ConfigKey(&cfg)
+		if key.Scope() != scope {
 			continue
 		}
-		if _, recorded := s.AutoLoadReasonFor(cfg.Name); recorded {
+		if _, recorded := s.AutoLoadReasonFor(key); recorded {
 			continue
 		}
 		roots = append(roots, startupRegistrationNameFor(cfg))
@@ -207,14 +209,8 @@ func splitOptionalStartups(procs []*process.Process, optionalOnly map[instanceke
 }
 
 // droppedHardDependency answers the first hard dependency of proc that the
-// phase left out in the instance of proc (dropped holds registration keys), or
-// "" when none.
-//
-// A dependency with one shared process is in the default instance. A copy of a
-// plugin in a named instance then has to ask there, which needs the registration
-// to say that its plugin runs once for each instance. Nothing records that
-// before Phase 9 of plan/post-release/features/
-// spec-vrf-4e-1-plugin-by-instance.md, and no copy starts before it.
+// phase left out where it serves the instance of proc (servingKey; dropped holds
+// registration keys), or "" when none.
 func droppedHardDependency(proc *process.Process, dropped map[instancekey.Key]bool) string {
 	cfg := proc.Config()
 	if !cfg.IsCompiled() {
@@ -226,7 +222,7 @@ func droppedHardDependency(proc *process.Process, dropped map[instancekey.Key]bo
 		return ""
 	}
 	for _, dep := range deps.Dependencies {
-		if dropped[plugin.KeyIn(proc.Key().Scope(), dep)] {
+		if dropped[servingKey(proc.Key().Scope(), dep, runsPerInstance)] {
 			return dep
 		}
 	}
@@ -280,12 +276,12 @@ func startupRegistrationNameFor(cfg plugin.PluginConfig) string {
 // required plugin, and a rejected reload holds it down again
 // (holdDownOnReject).
 func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessManager, proc *process.Process, cause error) error {
-	loadedBy, known := s.optionalLoader(proc.Name())
+	loadedBy, known := s.optionalLoader(proc.Key())
 	if !known {
 		loadedBy = "another plugin"
 	}
 	// Read before the rollback, which clears it with the loaded mark.
-	reason, recorded := s.AutoLoadReasonFor(proc.Name())
+	reason, recorded := s.AutoLoadReasonFor(proc.Key())
 	logger().Error("plugin startup failed", "plugin", proc.Name(), "stage", proc.Stage(), "loaded-by", loadedBy,
 		"error", cause, "code", diagnostic.CodeDoctorPluginStopped)
 	candidateReload := s.unconfigureFailedReloadStart(proc)
@@ -358,13 +354,13 @@ func (s *Server) dropOrphanedOptionalStartups(
 	return phaseErr
 }
 
-// optionalLoader answers the plugin whose edge loaded name, as boot recorded
-// it, the name `| implied` shows. An optional-only plugin always has one: a
-// plugin with no recorded dependency reason is a required root
+// optionalLoader answers the plugin whose edge loaded the plugin key, as boot
+// recorded it, the name `| implied` shows. An optional-only plugin always has
+// one: a plugin with no recorded dependency reason is a required root
 // (requiredRoots). false means the record is gone, and the log line says so
 // in words instead of naming a plugin.
-func (s *Server) optionalLoader(name string) (string, bool) {
-	reason, recorded := s.AutoLoadReasonFor(name)
+func (s *Server) optionalLoader(key instancekey.Key) (string, bool) {
+	reason, recorded := s.AutoLoadReasonFor(key)
 	if !recorded {
 		return "", false
 	}
@@ -435,7 +431,7 @@ func (s *Server) rootLoader(left *optionalLeftOut) string {
 	return loader
 }
 
-// configuredDownEndpoint answers the config entry of name when the config
+// configuredDownEndpoint answers the config entry of key when the config
 // holds it (hasConfiguredPlugin) and it is down: no process runs it and the
 // process manager holds a stop record for it. Boot leaves such an endpoint
 // out when only an optional edge of a written one added it
@@ -444,7 +440,7 @@ func (s *Server) rootLoader(left *optionalLeftOut) string {
 // guards against a second instance of a running endpoint; a down one has no
 // instance, so a reload whose config needs it starts it from this entry, as
 // it starts any plugin that is not loaded.
-func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string) (plugin.PluginConfig, bool) {
+func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, key instancekey.Key) (plugin.PluginConfig, bool) {
 	if pm == nil {
 		return plugin.PluginConfig{}, false
 	}
@@ -452,13 +448,17 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string)
 		return plugin.PluginConfig{}, false
 	}
 	for _, p := range s.config.Plugins {
-		if p.CompiledIdentity() != name && p.Name != name {
+		endpoint := plugin.ConfigKey(&p)
+		if endpoint.Scope() != key.Scope() {
 			continue
 		}
-		if pm.Get(plugin.ConfigKey(&p)) != nil {
+		if p.CompiledIdentity() != key.Name() && p.Name != key.Name() {
+			continue
+		}
+		if pm.Get(endpoint) != nil {
 			return plugin.PluginConfig{}, false
 		}
-		if _, down := pm.StopOf(plugin.ConfigKey(&p)); !down {
+		if _, down := pm.StopOf(endpoint); !down {
 			return plugin.PluginConfig{}, false
 		}
 		return p, true
@@ -503,11 +503,12 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	}
 	held := make(map[string]*heldDownPlugin)
 	for _, cfg := range plugins {
-		snapshot, down := pm.HeldDownOf(plugin.ConfigKey(&cfg))
+		key := plugin.ConfigKey(&cfg)
+		snapshot, down := pm.HeldDownOf(key)
 		if !down {
 			continue
 		}
-		reason, recorded := s.AutoLoadReasonFor(cfg.Name)
+		reason, recorded := s.AutoLoadReasonFor(key)
 		held[cfg.Name] = &heldDownPlugin{held: snapshot, reason: reason, reasonRecorded: recorded, started: started}
 	}
 	if len(held) == 0 {
@@ -563,11 +564,12 @@ func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 		if !entry.started {
 			continue
 		}
-		if proc := pm.Get(reloadKey(name)); proc != nil {
+		key := reloadKey(name)
+		if proc := pm.Get(key); proc != nil {
 			s.rollbackReplacement(proc)
 		}
 		pm.RestoreStopped(&entry.held)
-		s.clearAutoLoadReason(name)
+		s.clearAutoLoadReason(key)
 		if entry.reasonRecorded {
 			s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: plugin.PluginConfig{Name: name}, Reason: entry.reason}})
 		}

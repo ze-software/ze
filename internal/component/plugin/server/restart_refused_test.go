@@ -189,7 +189,7 @@ func TestBrokenRestartRefusedKeepsRegistrations(t *testing.T) {
 		_, familyPresent := family.LookupFamily(spec.familyName)
 		assert.True(t, familyPresent, "runtime families must stay")
 		assert.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "capabilities must stay")
-		assert.True(t, s.isPluginLoaded(spec.name), "loaded state must stay")
+		assert.True(t, s.isPluginLoaded(keytest.Default(spec.name)), "loaded state must stay")
 		assert.True(t, pluginLoadedMark(s, spec.name), "loadedPlugins map entry must stay")
 	}
 

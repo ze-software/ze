@@ -6263,7 +6263,7 @@ address (`0.0.0.0` or `::`) is handed to the child as `127.0.0.1`. The issued
 certificate carries no SAN for an unspecified address, and the plugin runs
 beside the engine, so the loopback is both reachable and verifiable.
 <!-- source: internal/component/plugin/process/process.go -- startExternal env var setup -->
-<!-- source: internal/component/plugin/ipc/tls.go -- TokenForPlugin, TLSConfigWithRoot, StartListeners, PluginAcceptor.RootPEM, combinedLookup -->
+<!-- source: internal/component/plugin/ipc/tls.go -- TokenForPlugin, TLSConfigWithRoot, StartListeners, PluginAcceptor.RootPEM, connectingCopy -->
 <!-- source: internal/component/plugin/cli/cli.go -- connFromEnv -->
 <!-- source: internal/component/plugin/leaf.go -- ServingLeaf -->
 
@@ -7108,13 +7108,14 @@ that stays locked for the life of ze and so is never destroyed.
 
 1. Engine reads `bus { hub { server <name> { ip ...; port ...; secret ...; } } }` from config
 2. Engine starts TLS listener(s) (one per `server` entry), creates `PluginAcceptor` holding the certificate authority root that issued the served certificate
-3. Engine generates per-plugin token, registers the waiter for the plugin's name (`ExpectPlugin`) so a child that authenticates before the engine waits is held rather than dropped, then forks child with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, `ZE_PLUGIN_HUB_TOKEN` (unique per plugin), `ZE_PLUGIN_CA_PEM`, `ZE_PLUGIN_NAME` env vars
+3. Engine generates per-plugin token, registers the waiter for the plugin's key, its network instance and its name (`ExpectPlugin`), so a child that authenticates before the engine waits is held rather than dropped, then forks child with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, `ZE_PLUGIN_HUB_TOKEN` (unique per plugin), `ZE_PLUGIN_CA_PEM`, `ZE_PLUGIN_NAME` env vars
 4. Child validates the engine chain against that root, connects via TLS, sends `#0 auth {"token":"...","name":"..."}`
-5. Engine authenticates: per-plugin token lookup by name (constant-time comparison), name binding enforced
+5. Engine authenticates: it compares the token with each token it issued for the claimed name (constant-time comparison), so name binding is enforced. The token that matches gives the key, and the connection goes to the waiter of that key. When no waiter has that key, because the plugin is connected already, the engine closes the connection. A name with no issued token authenticates with its client secret or the hub secret, and its key is in the default network instance
 6. Token cleared from child OS environment after first read
 7. Single `MuxConn` handles bidirectional RPC (responses by `#<id>`, requests via `Requests()` channel)
 8. Standard 5-stage handshake proceeds over the same connection
-<!-- source: internal/component/plugin/ipc/tls.go -- combinedLookup, AuthenticateWithLookup, ExpectPlugin -->
+<!-- source: internal/component/plugin/ipc/tls.go -- connectingCopy, copyOfToken, judgeSecret, handleConn, ExpectPlugin -->
+<!-- test: internal/component/plugin/ipc/instance_key_test.go TestTokenSaysWhichCopyConnects -->
 
 ### Config
 

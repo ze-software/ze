@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -61,5 +62,5 @@ func TestThirdPartyFilterInsertionsAnswerProcessesWithNoCompiledRegistration(t *
 }
 
 func sessionReadyTestServerNoManager() *Server {
-	return &Server{config: &ServerConfig{}, registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[string]bool)}
+	return &Server{config: &ServerConfig{}, registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[instancekey.Key]bool)}
 }

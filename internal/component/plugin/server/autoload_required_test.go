@@ -46,7 +46,7 @@ func impliedByName(endpoints []config.ImpliedEndpoint) map[string]config.Implied
 
 func mustReason(t *testing.T, s *Server, name string) AutoLoadReason {
 	t.Helper()
-	reason, ok := s.AutoLoadReasonFor(name)
+	reason, ok := s.AutoLoadReasonFor(keytest.Default(name))
 	require.True(t, ok, "no recorded reason for %s", name)
 	return reason
 }

@@ -92,7 +92,9 @@ func (s *Server) hasManagedProfileOwner(name string) bool {
 	if registry.Has(name) {
 		return true
 	}
-	if s.hasConfiguredPlugin(name) {
+	// The default instance, until a session has a pair (spec-vrf-4e-1, Phase 6).
+	key := plugin.DefaultKey(name)
+	if s.hasConfiguredPlugin(key) {
 		return true
 	}
 	if findEndpointFilter(s.DeliveryGraph().Compiled(), name, plugin.EndpointPath(name)) != nil {
@@ -102,8 +104,6 @@ func (s *Server) hasManagedProfileOwner(name string) bool {
 	if pm == nil {
 		return false
 	}
-	// The default instance, until a session has a pair (spec-vrf-4e-1, Phase 6).
-	key := plugin.DefaultKey(name)
 	if pm.Get(key) != nil {
 		return true
 	}

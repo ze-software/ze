@@ -1241,8 +1241,9 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 	if pathEnv := plugin.ChildPathEnv(plugin.EngineBinDir(), os.Getenv("PATH")); pathEnv != "" {
 		p.cmd.Env = append(p.cmd.Env, pathEnv)
 	}
-	// Generate a per-plugin token for name-bound authentication.
-	pluginToken, tokenErr := p.acceptor.TokenForPlugin(p.config.Name)
+	// The token belongs to this copy of the plugin, so it alone tells the hub
+	// which copy connects back. The child sends it with its name.
+	pluginToken, tokenErr := p.acceptor.TokenForPlugin(p.Key())
 	if tokenErr != nil {
 		return fmt.Errorf("plugin %s: generate token: %w", p.config.Name, tokenErr)
 	}
@@ -1269,7 +1270,7 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 	// The fork goes through plugin.StartChild, never p.cmd.Start: the Linux
 	// death signal is bound to the forking thread, and StartChild forks from
 	// the one thread ze never lets the runtime destroy.
-	waiter := p.acceptor.ExpectPlugin(p.config.Name)
+	waiter := p.acceptor.ExpectPlugin(p.Key())
 	if err := plugin.StartChild(p.cmd); err != nil {
 		waiter.Cancel()
 		stderrWrite.Close() //nolint:errcheck,gosec // cleanup on error

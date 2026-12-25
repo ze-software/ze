@@ -3,11 +3,11 @@
     "rid": "RFC7084-4.2-24",
     "polarity": "negative",
     "unit": "internal/component/plugin/server/rfc7084_wan_routing_test.go::TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol",
-    "unit-sha": "5908292fe447722c",
+    "unit-sha": "36958930a2d49968",
     "claim-sha": "c2507f4ec68f6251",
     "route": "revert",
-    "producer": "internal/component/plugin/server/startup_autoload.go::getConfigPathPlugins",
-    "producer-sha": "e201e002f494fed2",
-    "break": "body of getConfigPathPlugins replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/plugin/server/startup_autoload.go::Server.getConfigPathPlugins",
+    "producer-sha": "922f057433fc86c5",
+    "break": "body of Server.getConfigPathPlugins replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

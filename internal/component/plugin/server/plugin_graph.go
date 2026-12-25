@@ -36,6 +36,26 @@ func (target *graphNode) serves(scope instancekey.Scope) bool {
 	return target.key.Scope() == scope
 }
 
+// runsPerInstance reports whether the plugin with this registration name runs
+// once for each network instance that uses it. It is the one place that answers
+// this question: the graph and each lookup of a dependency ask it.
+//
+// Nothing records the statement of a plugin before Phase 9 of
+// plan/post-release/features/spec-vrf-4e-1-plugin-by-instance.md, so every
+// plugin has one process, in the default instance.
+func runsPerInstance(_ string) bool { return false }
+
+// servingKey is the key of the process of the plugin name that serves scope. A
+// plugin that runs once for each network instance (perInstance) serves scope
+// with the copy of scope, and the default copy never stands in for it. Any
+// other plugin has one process, in the default instance, for every instance.
+func servingKey(scope instancekey.Scope, name string, perInstance func(string) bool) instancekey.Key {
+	if perInstance(name) {
+		return plugin.KeyIn(scope, name)
+	}
+	return plugin.DefaultKey(name)
+}
+
 // pluginGraph resolves the registration edges of nodes to the processes that
 // serve the instance of each source. An edge to a plugin that runs once for
 // each instance, and has no copy in the instance of the source, is no edge: the

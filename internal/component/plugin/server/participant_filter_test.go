@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -164,7 +165,7 @@ func TestDeliverConfigRPCRefreshesGraphForExternalStage1Endpoint(t *testing.T) {
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
 		ctx:           ctx,
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 	t.Cleanup(s.Stop)
 
@@ -239,7 +240,7 @@ func TestUpdateDeliveryGraphWithEndpointsPushesFilterToRunningPlugins(t *testing
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
 		ctx:           ctx,
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 	t.Cleanup(s.Stop)
 
@@ -355,7 +356,7 @@ func TestRefreshDeliveryGraphDoesNotClobberConcurrentPeerPublish(t *testing.T) {
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
 		ctx:           ctx,
-		loadedPlugins: make(map[string]bool),
+		loadedPlugins: make(map[instancekey.Key]bool),
 	}
 	t.Cleanup(s.Stop)
 

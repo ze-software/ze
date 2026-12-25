@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	coremetrics "github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -628,22 +629,22 @@ func TestHasConfiguredPluginRunCommand(t *testing.T) {
 	}
 
 	// Exact endpoint name match
-	assert.True(t, s.hasConfiguredPlugin("adj-rib-in"), "exact config name should match")
-	assert.True(t, s.hasConfiguredPlugin("my-custom-plugin"), "exact internal name should match")
-	assert.True(t, s.hasConfiguredPlugin("foreign-watcher"), "exact foreign endpoint name should match")
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default("adj-rib-in")), "exact config name should match")
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default("my-custom-plugin")), "exact internal name should match")
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default("foreign-watcher")), "exact foreign endpoint name should match")
 
 	// Compiled registration identity match under aliases and transports
-	assert.True(t, s.hasConfiguredPlugin("bgp-adj-rib-in"), "compiled registration identity should match")
-	assert.True(t, s.hasConfiguredPlugin("bgp-rpki-decorator"), "compiled registration identity should match")
-	assert.True(t, s.hasConfiguredPlugin(dottedImplementation),
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default("bgp-adj-rib-in")), "compiled registration identity should match")
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default("bgp-rpki-decorator")), "compiled registration identity should match")
+	assert.True(t, s.hasConfiguredPlugin(keytest.Default(dottedImplementation)),
 		"the ze. spelling on an internal config names the same implementation")
 
 	// Foreign external Run arguments never confer compiled identity
-	assert.False(t, s.hasConfiguredPlugin("bgp-rib"), "foreign Run string must not match compiled identity")
+	assert.False(t, s.hasConfiguredPlugin(keytest.Default("bgp-rib")), "foreign Run string must not match compiled identity")
 
 	// No match
-	assert.False(t, s.hasConfiguredPlugin("bgp-nonexistent"), "non-existent plugin should not match")
-	assert.False(t, s.hasConfiguredPlugin(""), "empty name should not match")
+	assert.False(t, s.hasConfiguredPlugin(keytest.Default("bgp-nonexistent")), "non-existent plugin should not match")
+	assert.False(t, s.hasConfiguredPlugin(instancekey.Key{}), "empty name should not match")
 }
 
 // TestByNameSendersRefuseHandshakingProcess verifies that every runtime by-name

@@ -14,6 +14,7 @@ import (
 	zeplugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -117,7 +118,7 @@ func testObserverQuiesce(t *testing.T, driver Driver, routes int, failure, warni
 			if err != nil {
 				t.Fatal(err)
 			}
-			token, err := acceptor.TokenForPlugin(name)
+			token, err := acceptor.TokenForPlugin(keytest.Default(name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +142,7 @@ func testObserverQuiesce(t *testing.T, driver Driver, routes int, failure, warni
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			t.Cleanup(cancel)
-			waiter := acceptor.ExpectPlugin(name)
+			waiter := acceptor.ExpectPlugin(keytest.Default(name))
 			engineResult := make(chan error, 1)
 			engineStopped := make(chan struct{})
 			// This one lifecycle worker owns the accepted transport. The test
