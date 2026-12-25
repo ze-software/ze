@@ -224,4 +224,8 @@ circuit-info and ifindex-to-name accessors. Both additions are additive.
 
 ## Owned metrics
 
-`ze_isis_adjacencies_up{level,interface}` and `ze_isis_adjacencies_total{level}`.
+`ze_isis_adjacencies_up{level,interface,network_instance}` and
+`ze_isis_adjacencies_total{level,network_instance}`. Both carry
+`network_instance` (`default` or the VRF name), track published `(level, interface)`
+keys so dropping to zero updates the gauge immediately, and delete their label
+cells when a named instance is removed.

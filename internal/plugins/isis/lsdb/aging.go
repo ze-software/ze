@@ -146,5 +146,5 @@ func (d *LSDB) markPurgedLocked(level Level, e *Entry, now time.Time) {
 	e.setLifetime(0)
 	e.purged.Store(true)
 	e.deleteAt = now.Add(ZeroAgeLifetime)
-	d.mPurges.With(level.String()).Inc()
+	d.mPurges.With(level.String(), d.instance).Inc()
 }

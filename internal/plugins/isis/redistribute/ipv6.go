@@ -66,7 +66,7 @@ func (c *Consumer) injectRouteV6(_ context.Context, entry configredist.RouteEntr
 		c.inj.SetRedistPrefixV6(level, info)
 	}
 	c.rememberSource(prefix, src)
-	c.mInjected.With(src, afiIPv6Label).Inc()
+	c.mInjected.With(src, afiIPv6Label, c.instance).Inc()
 
 	c.reoriginate("IPv6 inject", prefix, src)
 	return true
@@ -96,7 +96,7 @@ func (c *Consumer) withdrawRouteV6(_ context.Context, _ family.Family, prefixStr
 	if !removed {
 		return // never injected; nothing to re-originate
 	}
-	c.mWithdrawn.With(src, afiIPv6Label).Inc()
+	c.mWithdrawn.With(src, afiIPv6Label, c.instance).Inc()
 
 	c.reoriginate("IPv6 withdraw", prefix, src)
 }

@@ -94,26 +94,28 @@ external bit.
 
 ## Decision: the export chain decides what enters the LSP
 
-Every route the redistribute import rules hand the consumer passes the
-`isis filter export` chain first (`redistribute/export.go`, `exportVerdict`). A
+Every route the redistribute import rules hand a consumer passes that instance's
+`isis filter export` chain first (`redistribute/export.go`, `Consumer.exportVerdict`). A
 route the chain rejects is not advertised, and a prefix it advertised before is
 withdrawn. An accepting chain's `set metric` becomes the prefix metric of the
 TLV 135 or TLV 236 entry; a route no filter sets a metric for, or any route when
 no export chain is configured, takes the code constant `DefaultRedistMetric`
-(100). The chain is compiled at verify and installed at configure and apply
-(`export_chain.go`). The consumer keeps every route the orchestrator offered and
-has not withdrawn, accepted or not, so a reload that changes the chain re-judges
-them all (`Consumer.Rejudge`, called from the config apply): a route the new
-chain rejects is withdrawn, one it now accepts is advertised, a changed `set
-metric` replaces the advertised metric, and the LSP set is re-originated once.
-The chain cannot match on `level`: the level is where IS-IS injects the route
-(every origination level), not a field the route arrives with, so the `isis
-export` attachment neither carries nor sets it and a `match level` there is
-refused at load.
-<!-- source: internal/plugins/isis/redistribute/export.go -- exportVerdict, SetExportChain -->
+(100). Each `vrfISIS` compiles its own export chain at verify and installs it on
+its own `*Consumer` (`c.SetExportChain`, with no package-level global) at
+configure and apply (`export_chain.go`), so default and named network instances
+judge redistributed routes independently. The consumer keeps every route the
+orchestrator offered and has not withdrawn, accepted or not, so a reload that
+changes the chain re-judges them all (`Consumer.Rejudge`, called from the config
+apply): a route the new chain rejects is withdrawn, one it now accepts is
+advertised, a changed `set metric` replaces the advertised metric, and the LSP
+set is re-originated once. The chain cannot match on `level`: the level is where
+IS-IS injects the route (every origination level), not a field the route arrives
+with, so the `isis export` attachment neither carries nor sets it and a
+`match level` there is refused at load.
+<!-- source: internal/plugins/isis/redistribute/export.go -- Consumer.exportVerdict, Consumer.SetExportChain -->
 <!-- source: internal/plugins/isis/redistribute/consumer.go -- Rejudge, judgeRoute -->
-<!-- source: internal/plugins/isis/register.go -- init, MustRegisterAttachment exportAttachment -->
-<!-- source: internal/plugins/isis/export_chain.go -- parseExportChain -->
+<!-- source: internal/plugins/isis/register.go -- init, MustRegisterRouteAttachment exportAttachment -->
+<!-- source: internal/plugins/isis/export_chain.go -- parseExportChainTree, exportChainConfig.installOn -->
 
 The compiled export chain and the typed IS-IS config share one `sdk.ConfigTx`
 value. Rollback restores the exact previous chain before reconciling the old
@@ -146,10 +148,18 @@ consumer writes LSP TLVs. Redistribute events never program the kernel.
 
 ## Owned metrics
 
-`ze_isis_redist_injected_total{source,afi}`,
-`ze_isis_redist_withdrawn_total{source,afi}`,
-`ze_isis_redist_inject_failures_total{source}`, and
-`ze_isis_lsp_reoriginations_total{level}`.
+`ze_isis_redist_injected_total{source,afi,network_instance}`,
+`ze_isis_redist_withdrawn_total{source,afi,network_instance}`,
+`ze_isis_redist_inject_failures_total{source,network_instance}`, and
+`ze_isis_lsp_reoriginations_total{level,network_instance}`.
+
+Each `vrfISIS` scopes redistribution to its own routing table: `RegisterISISSources`
+declares `InstanceRoutes: true`, each `vrfISIS` registers its own `*Consumer`
+(holding its own `exportChain`) under its table via
+`configredist.ReregisterConsumer(table, consumer)` and removes it on VRF deletion
+via `configredist.UnregisterConsumer(table, consumer)`, and each `Source` stamps
+its table ID (`NewSourceForTable(bus, table)`) on every IPv4 and IPv6 route-change
+delta and replay.
 
 ## Coverage boundary
 

@@ -157,15 +157,48 @@ func TestISISInstanceConfigNeedAndDelivery(t *testing.T) {
 		}
 	})
 
-	// Expected RED in Phase 1 (reaches the Phase 1 OnExecuteInstanceCommand stub
-	// returning "IS-IS in network instance red is not yet implemented"; turns
-	// GREEN once Phase 3/4 wire per-instance engines and command dispatch).
+	// Verifies named-instance OnExecuteInstanceCommand dispatch: an
+	// unconfigured named instance is refused rather than answered with default
+	// data, and once configured, commands dispatch cleanly to that instance.
 	t.Run("named-instance command dispatch", func(t *testing.T) {
 		useOnLinkBackend(t)
 		eng, call := startISISRuntimeRollbackPluginWithBackend(t, true, testInitialISIS, &fakeBackend{})
 		assertISISRollbackRuntime(t, eng, testInitialISIS, "startup")
 
 		err := call("ze-plugin-callback:execute-command", rpc.ExecuteCommandInput{
+			Serial:        "named-red-unconfigured-show-isis",
+			Command:       cmdShowISIS,
+			Instance:      testInstanceName,
+			InstanceTable: 1001,
+		})
+		require.Error(t, err, "unconfigured named instance red must be refused, not answered from default")
+		assert.Contains(t, err.Error(), "not configured in network instance red")
+
+		sections := []rpc.ConfigSection{
+			{Root: configRoot, Data: testInitialISIS},
+			{
+				Root:            instanceRoot,
+				NetworkInstance: testInstanceName,
+				Table:           1001,
+				Data:            testRedISISData,
+			},
+		}
+		require.NoError(t, call("ze-plugin-callback:config-verify", rpc.ConfigVerifyInput{
+			Sections: sections,
+		}))
+		require.NoError(t, call("ze-plugin-callback:config-apply", rpc.ConfigApplyInput{
+			Sections: []rpc.ConfigDiffSection{
+				{Root: configRoot, Changed: testInitialISIS},
+				{
+					Root:            instanceRoot,
+					NetworkInstance: testInstanceName,
+					Table:           1001,
+					Changed:         testRedISISData,
+				},
+			},
+		}))
+
+		err = call("ze-plugin-callback:execute-command", rpc.ExecuteCommandInput{
 			Serial:        "named-red-show-isis",
 			Command:       cmdShowISIS,
 			Instance:      testInstanceName,

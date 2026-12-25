@@ -562,7 +562,7 @@ token first.
 | `connected` | the connected plugin | prefixes of addresses reported by the active interface provider, except the unroutable ones below. A prefix of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `static` | the static plugin | the static routes of the default table, `blackhole` and `reject` included. A static route of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `kernel` | the kernel plugin | routes another program installed in the main table of the OS FIB; a route in any other table is not imported, nor is an IPv6 route limited to a source prefix (`from`). When a prefix has several such routes, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless `net.ipv6.route.skip_notify_on_dev_down` is 1 or `net.ipv4.nexthop_compat_mode` is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when `disable_ipv6` of that link becomes 1, until another such change. All are withdrawn when the plugin stops <!-- source: internal/plugins/kernel/kernel.go -- importableProtocol, publishPreferred --> <!-- source: internal/plugins/kernel/follow.go -- reader, settleRead --> |
-| `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes |
+| `isis`, `ospf` | the IGP plugins | that protocol's SPF-selected routes. An IS-IS route of a [network instance](#rules-in-a-network-instance) is offered to the rules of that instance only |
 | `as112`, `l2tp` | those plugins | the covering prefixes and the per-session routes they own |
 | `ipsec` | the IKE engine | every remote traffic selector of each established Child SA, one route per selector: a Child SA that negotiated an IPv4 pair and an IPv6 pair contributes both prefixes, and withdraws both when it goes. A Child SA rekey that changes the set withdraws only the prefixes it dropped and announces only the ones it added; a prefix kept across the rekey is not withdrawn and re-announced <!-- source: internal/component/ike/engine/redistribute.go -- emitRouteAdd, emitRouteRemove, rekeyTunnelRoutes --> |
 
@@ -664,19 +664,21 @@ own. A rule belongs to the instance its block is in: it moves only routes of tha
 instance, to a protocol that runs in that instance. A rule at the top level belongs
 to the default instance, and never moves a route of a named one.
 
-**No rule in an instance can be committed yet.** A destination must have its block in
-the same instance, and no routing protocol can be configured in an instance in this
-version. Ze refuses each rule there and prints the command that deletes it:
+A destination must have its block in the same instance — for example, `network {
+instance red { isis { ... } redistribute { destination isis { import static; } } } }`
+redistributes `red`'s static routes into `red`'s IS-IS LSPs (judged by `red`'s own
+`isis filter export` chain). When a destination has no block in that instance, Ze
+refuses the rule and prints the command that deletes it:
 
 ```text
 network instance red redistribute destination bgp: bgp does not run in network instance red
 ```
 
-A `bgp` block at the top level does not help, because that BGP runs in the default
-instance.
+A `bgp` or `isis` block at the top level does not help, because that protocol runs
+in the default instance.
 
-A source must have routes in an instance. Only `connected` and `static` do. Ze
-refuses every other source there, such as `kernel` or `as112`.
+A source must have routes in an instance. Today `connected`, `static`, and `isis`
+do. Ze refuses every other source there, such as `kernel` or `as112`.
 
 <!-- source: internal/component/config/loader_redistribute.go -- redistributeBlocks, refuseSource, refuseDestination -->
 <!-- source: internal/component/config/redistribute/registry.go -- RouteSource.InstanceRoutes -->

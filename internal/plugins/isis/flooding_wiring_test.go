@@ -511,7 +511,7 @@ func TestISISReceivedLSPBadChecksumDropped(t *testing.T) {
 
 	// The drop is observable on the canonical counter with reason="bad-checksum".
 	out := scrapeEngine(t, reg)
-	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",reason="bad-checksum"}`) {
+	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",network_instance="default",reason="bad-checksum"}`) {
 		t.Errorf("corrupt LSP drop not counted on reason=\"bad-checksum\":\n%s", out)
 	}
 

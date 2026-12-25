@@ -156,8 +156,9 @@ type Transport struct {
 	ifaceSubs map[string]func()
 	monitor   *ifaceMonitor
 
-	metrics *transportMetrics
-	wg      sync.WaitGroup
+	metrics  *transportMetrics
+	instance string // network_instance metric label ("default" or VRF name); guarded by mu
+	wg       sync.WaitGroup
 }
 
 // New constructs a Transport over the given backend. The backend is the only
@@ -172,7 +173,27 @@ func New(backend Backend) *Transport {
 		subscribe: iface.Subscribe,
 		deliver:   make(chan RawFrame, 256),
 		metrics:   nopTransportMetrics(),
+		instance:  normalizeInstance(""),
 	}
+}
+
+// SetNetworkInstance records the network_instance label value stamped on every
+// transport metric sample ("default" when empty). Call before SetMetrics and
+// before opening circuits.
+func (t *Transport) SetNetworkInstance(name string) {
+	t.mu.Lock()
+	t.instance = normalizeInstance(name)
+	t.mu.Unlock()
+}
+
+// metricState returns the current transportMetrics handle and normalized
+// network_instance label under mu.
+func (t *Transport) metricState() (*transportMetrics, string) {
+	t.mu.Lock()
+	m := t.metrics
+	inst := t.instance
+	t.mu.Unlock()
+	return m, inst
 }
 
 // SetMetrics wires the Prometheus registry. Called by the IS-IS component
@@ -186,6 +207,14 @@ func (t *Transport) SetMetrics(reg metrics.Registry) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.metrics = newTransportMetrics(reg)
+	t.metrics.socketsOpen.With(t.instance).Set(float64(len(t.circuits)))
+}
+
+// DeleteInstanceGauges removes this transport's network_instance label cell
+// from ze_isis_sockets_open after a named network instance is removed (R-5).
+func (t *Transport) DeleteInstanceGauges() {
+	m, inst := t.metricState()
+	m.socketsOpen.Delete(inst)
 }
 
 // EnableInterface marks an interface as IS-IS-enabled at the given level(s). A
@@ -515,7 +544,7 @@ func (t *Transport) openEnabledInterface(name string, owner *enabledInterface, m
 		return nil
 	}
 	t.circuits[name] = c
-	t.metrics.socketsOpen.Set(float64(len(t.circuits)))
+	t.metrics.socketsOpen.With(t.instance).Set(float64(len(t.circuits)))
 
 	t.wg.Go(func() { t.rxLoop(c) })
 	t.mu.Unlock()
@@ -546,7 +575,7 @@ func (t *Transport) linkDown(name string, only *circuit) error {
 	// Retire the metadata identity before another raw circuit can publish and
 	// before the backend Close can delay the engine's down callback.
 	close(c.stop)
-	t.metrics.socketsOpen.Set(float64(len(t.circuits)))
+	t.metrics.socketsOpen.With(t.instance).Set(float64(len(t.circuits)))
 	onDown := t.onDown
 	t.mu.Unlock()
 
@@ -576,7 +605,8 @@ func (t *Transport) rxLoop(c *circuit) {
 				t.receiveEnded(c)
 				return
 			}
-			t.metrics.framesReceived.With(c.name).Inc()
+			m, inst := t.metricState()
+			m.framesReceived.With(c.name, inst).Inc()
 			// Surface an inferred neighbor MTU for comparison (sec 8.2.3).
 			t.observeNeighborFrame(c.name, FrameHeaderLen+len(rf.PDU))
 			select {
@@ -635,11 +665,12 @@ func (t *Transport) sendTo(name string, dst [MACLen]byte, pdu []byte) error {
 		return ErrPDUExceedsMTU
 	}
 
+	m, inst := t.metricState()
 	if err := c.handle.Send(dst, c.handle.HWAddr(), pdu); err != nil {
-		t.metrics.framesDropped.With(name, "send-error").Inc()
+		m.framesDropped.With(name, "send-error", inst).Inc()
 		return err
 	}
-	t.metrics.framesSent.With(name).Inc()
+	m.framesSent.With(name, inst).Inc()
 	return nil
 }
 
@@ -758,12 +789,15 @@ func (t *Transport) Close() {
 		}
 	}
 	t.wg.Wait()
+	m, inst := t.metricState()
+	m.socketsOpen.With(inst).Set(0)
 }
 
 // CountDrop records a received frame the engine discarded after the transport
-// delivered it, in ze_isis_frames_dropped_total{interface,reason}. reason is a
-// stable token from a closed set the caller owns (an adjacency RejectReason).
-// Safe for concurrent use once SetMetrics has run.
+// delivered it, in ze_isis_frames_dropped_total{interface,reason,network_instance}.
+// reason is a stable token from a closed set the caller owns (an adjacency
+// RejectReason). Safe for concurrent use once SetMetrics has run.
 func (t *Transport) CountDrop(name, reason string) {
-	t.metrics.framesDropped.With(name, reason).Inc()
+	m, inst := t.metricState()
+	m.framesDropped.With(name, reason, inst).Inc()
 }

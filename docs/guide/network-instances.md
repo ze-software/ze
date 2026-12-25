@@ -6,8 +6,9 @@ instance, and no others. So two customers on one router stay apart, and both can
 same addresses.
 
 Every router has the instance `default`. You do not configure it, and every interface that
-no instance lists is in it. Ze itself also runs there: SSH, the web interface, BGP and the
-other protocols and services. SSH can also listen in another instance.
+no instance lists is in it. Ze itself also runs there: the web interface, BGP and most
+other protocols and services. SSH can also listen in another instance, BFD can run
+single-hop sessions in another instance, and IS-IS can run inside named instances.
 
 Network instances need Linux with VRF support and the `kernel` backend.
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
@@ -55,7 +56,8 @@ network {
 | `table` | A number from 1000 to 1999 that no other instance uses. It is the Linux routing table of the instance |
 | `interface` | Interfaces of this configuration. Write a VLAN unit as `eth1.100`. An interface can be in one instance only. `eth1` does not include its VLAN units: list each unit that has to be in the instance |
 | `static` | The [static routes](static-routes.md#routes-in-a-network-instance) of the instance |
-| `redistribute` | Nothing yet. A [redistribution rule](redistribution.md#rules-in-a-network-instance) needs a routing protocol in the same instance, and this version has none, so Ze refuses each rule |
+| `isis` | [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6) inside the instance |
+| `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination isis { import static; }` |
 
 After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
 `eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
@@ -93,6 +95,9 @@ instance alone:
 | `show network instance red rib` | The routes in the table of `red` |
 | `show network instance red rib connected` | The connected networks of `red` |
 | `show network instance red rib static` | The static routes of `red`, also those Ze could not install |
+| `show network instance red rib isis` | The IS-IS-computed routes of `red` |
+| `show network instance red isis` (`neighbor`, `database`, `interface`, `hostname`, `spf-log`) | IS-IS state of `red` alone |
+| `clear network instance red isis adjacency all` / `counters` | Clear IS-IS adjacencies or SPF-log counters of `red` alone |
 | `show network instance red rib rpf family ipv4/unicast address 192.0.2.1` | The route of `red` to that address |
 | `show network instance red route` | The routes that Linux has in the table of `red`, whoever wrote them |
 | `show network instance red route lookup 192.0.2.1` | The route that Linux uses in `red` for that address. An address with no route there is refused |
@@ -229,6 +234,9 @@ apply with a reload, so use `commit confirmed` for this change every time.
   the DNS servers it learns there.
 - [Static routes](static-routes.md#routes-in-a-network-instance), in a `static` block of the
   instance.
+- [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6), in an
+  `isis` block of the instance, with per-instance `redistribute` rules and `filter export`
+  chains.
 - [Policy routing](policy-routing.md#interfaces-of-a-network-instance). A policy names the
   interfaces, and its next hop is on a network of the same instance.
 - A [cross-connect](configuration.md#join-two-network-instances) to another instance.
@@ -243,7 +251,8 @@ apply with a reload, so use `commit confirmed` for this change every time.
 
 ## What runs in the default instance only
 
-- BGP, OSPF, IS-IS, LDP, RSVP-TE and VRRP
+- BGP, OSPF, LDP, RSVP-TE and VRRP
+- IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - the BFD session of a static route
 - the services of the router, such as the web interface, the APIs, DNS, DHCP and TFTP. SSH is
   the exception
@@ -279,7 +288,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
 | A `redistribute` rule of an instance whose destination has no block in that instance | A rule gives routes only to a protocol that runs in the same instance. See [Rules in a network instance](redistribution.md#rules-in-a-network-instance) |
-| A `redistribute` rule of an instance that imports another source than `connected` or `static` | The other sources have routes in the default instance only |
+| A `redistribute` rule of an instance that imports another source than `connected`, `static`, or `isis` | The other sources have routes in the default instance only |
+| An `isis` circuit in a named instance naming an interface outside that instance, or a top-level `isis` circuit naming a VRF master device | IS-IS opens sockets strictly on interfaces belonging to its own instance |
 | `ipv4 dhcp` or `ipv6 dhcpv6` on an interface of the instance | The DHCP client works in the default instance only |
 | A port of a bridge or a bond in an instance | Put the bridge or the bond in the instance |
 | A `policy route` with `table` or `next-hop` that names no interface, or uses a pattern that matches an interface of an instance | It would send the packets of the instance by the routes of another one. Name the interfaces |

@@ -598,24 +598,12 @@ func runISISPluginWithOptions(ctx context.Context, p *sdk.Plugin, opts isisRunti
 	// command declares a leaf, and the daemon judges the words before it asks
 	// this process (executeCommand).
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, cmd string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
-		if isNamedInstance(instance) {
-			return rpc.StatusError, "", opererr.New(
-				"IS-IS in network instance "+instance.Name+" is not yet implemented",
-				"Named-instance IS-IS command dispatch is wired for Phase 1 while per-instance engines are built.",
-				defaultInstanceCommandFix(cmd),
-			)
-		}
 		r := currentRuntime()
 		if r == nil {
 			return rpc.StatusError, "", opererr.New("IS-IS engine not started",
 				"The IS-IS plugin has not completed startup configuration yet.", "ze show status")
 		}
-		e, ok := r.defaultEngine()
-		if !ok {
-			return rpc.StatusError, "", opererr.New("IS-IS engine not started",
-				"The IS-IS plugin has not completed startup configuration yet.", "ze show status")
-		}
-		return e.executeCommand(cmd, pipes)
+		return r.executeCommand(instance, cmd, pipes)
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
@@ -645,16 +633,6 @@ func isNamedInstance(instance sdk.CommandInstance) bool {
 		return false
 	}
 	return instance.Name != ni.DefaultName
-}
-
-// defaultInstanceCommandFix answers the executable default-instance command
-// line for cmd, translating the hidden RIB provider command back to the
-// operator-facing `ze show rib isis` form.
-func defaultInstanceCommandFix(cmd string) string {
-	if cmd == cmdShowRIBProvider {
-		return "ze show rib isis"
-	}
-	return "ze " + cmd
 }
 
 // clearResult is the status payload a `clear isis <action>` returns: the action

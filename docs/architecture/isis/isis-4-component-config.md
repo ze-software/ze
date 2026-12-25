@@ -21,14 +21,21 @@ and system ID, runs the SDK lifecycle, and installs the PDU receive dispatcher.
 
 ## Decision: registration, never a switch
 
-The component is a `registry.Registration` created in `init()`, modeled on LDP:
-name `isis`, the embedded YANG, `ConfigRoots ["isis"]`, dependencies on
-`sysctl` and the policy plugin, `StartAfter ["interface"]`,
+The component is a `registry.Registration` created in `init()`, modeled on LDP
+and extended to Option B2 single-process multi-VRF operation: name `isis`, the
+embedded YANG (augmenting `/network-instance:network/network-instance:instance`
+with `container isis` reusing `grouping isis-instance-config` and
+`policy:igp-export-filter`), `ConfigRoots ["isis", "network/instance/*/isis"]`,
+`registry.AddConfigNeed("network-instance", ...)` so a named instance carrying
+an `isis` block auto-loads `isis` even with no top-level `isis` block,
+dependencies on `sysctl` and the policy plugin, `StartAfter ["interface"]`,
 `RoutingDistance: {Key: "isis"}` (default `rib distance isis` 115),
 `NeedsDataPlane` (so the engine loads the FIB writer of the configured backend,
 `fib-kernel` or `fib-vpp`), and the logger, metrics, event-bus and CLI hooks.
-Core discovers IS-IS through the registry and never imports it. The only import
-of the component outside itself is the generated composition root.
+Core and `network-instance` discover IS-IS through the registry and never import
+it. The only import of the component outside itself is the generated composition
+root. Inside the single `isis` process, `isisRuntime` (`instance.go`) holds one
+`vrfISIS` (wrapping one `*engine`) per configured network instance.
 
 The logger hook (`ConfigureEngineLogger` in process, `ConfigLogger` when forked)
 makes one logger and hands it to the component and to the transport's
@@ -60,17 +67,27 @@ messages").
 
 ## Decision: one transaction owns runtime config and the export chain
 
-`sdk.ConfigTx` retains the parsed IS-IS config and its compiled export chain as
-one value. Startup installs that value without opening circuits. `OnStarted`
-wires BGP-LS, locator-origin publishing, and redistribution. `OnRoutingActivate`
-then opens circuits and raw Layer 2 sockets (`openCircuits`) in ascending
-configured `rib distance` order. Verify parses a candidate without changing the
-running engine. Apply reconciles that candidate and keeps the value it replaced.
-Rollback reinstalls the prior config, circuits and export chain. The SDK gate
-makes a duplicate rollback, or one after commit, a no-op.
+`sdk.ConfigTx` retains `runtimeConfig` covering the default instance and every
+configured named network instance (a per-instance map of parsed IS-IS config,
+routing table ID, and compiled export chain) as one value. Startup stages those
+per-instance entries without opening circuits. `OnStarted` wires BGP-LS and
+SRv6 locator-origin publishing (default instance only), per-table
+redistribution consumers and producers, and `vrffollow.Follower` device-loss
+recovery for named instances. `OnRoutingActivate` then opens circuits and raw
+Layer 2 sockets (`openCircuits`) across all configured instances in ascending
+configured `rib distance` order. Verify parses every default and named-instance
+candidate without changing any running engine (enforcing `ni.ValidateTableID`,
+`InterfaceUse.InInstance`, and instance-scoped error/fix paths). Apply
+reconciles added, changed, and removed `vrfISIS` entries atomically and keeps
+the value it replaced; removing a named instance closes its engine, deletes its
+gauge cells, unregisters its redistribution consumer, drops its replay
+subscription, and withdraws its `vrffollow` hook. Rollback reinstalls the prior
+multi-instance config, circuits, and export chains. The SDK gate makes a
+duplicate rollback, or one after commit, a no-op.
 
-<!-- source: internal/plugins/isis/config_tx.go -- runtimeConfig, parseRuntimeConfig -->
-<!-- source: internal/plugins/isis/register.go -- registerISIS, runISISPlugin, runISISPluginWithFactory -->
+<!-- source: internal/plugins/isis/config_tx.go -- runtimeConfig, vrfRuntimeConfig, parseRuntimeConfig -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS, applyConfig, installLiveConfig -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS, runISISPlugin, runISISPluginWithOptions -->
 <!-- source: pkg/plugin/sdk/config_tx.go -- ConfigTx -->
 <!-- source: pkg/plugin/sdk/config_tx_gate.go -- configTxGate -->
 
@@ -211,11 +228,15 @@ raise the daemon refuses later is logged at WARN under the same code.
 
 A refused session event logs one WARN line per refusal under
 `doctor-internal-defect`, naming the event, the neighbor and the level, with
-`ze show isis neighbor` as the fix: an adjacency changes state at most once per
-Hello exchange, so the lines cannot flood. A refused `lsp-change` is per LSP and
-stays refused for the life of the process, so only its first refusal logs, with
-`ze show isis database` as the fix, and
-`ze_isis_lsp_change_events_refused_total` counts every one.
+`ze show isis neighbor` (or `ze show network instance <name> isis neighbor` in a
+named instance) as the fix: an adjacency changes state at most once per
+Hello exchange, so the lines cannot flood. Named-instance subjects are prefixed
+with `<instance>: ` so two VRFs reusing the same System ID never collide on
+report-bus keys, while default-instance subjects stay verbatim. A refused
+`lsp-change` is per LSP and stays refused for the life of the process, so only
+its first refusal logs per engine, with `ze show isis database` (or
+`ze show network instance <name> isis database`) as the fix, and
+`ze_isis_lsp_change_events_refused_total{network_instance}` counts every one.
 
 <!-- source: internal/plugins/isis/events.go -- warnSessionEventRefused, noteLSPChangeRefused -->
 <!-- source: internal/plugins/isis/issues.go -- issueQueue, internalDefectRaiseFailed -->
@@ -361,10 +382,13 @@ only threads the registry through.
 BGP-MUP Segment Discovery validation (`draft-ietf-bess-mup-safi` Sections 3.3.3
 and 3.3.6) must compare received MUP next hops and ISD addresses against the IGP
 originator of the SRv6 Prefix-SID locator without importing `internal/plugins/isis`
-or issuing synchronous RPCs on the BGP receive path. IS-IS therefore publishes
-its two-level SRv6 locator-to-originator map on the EventBus through
-`sdk.Plugin.EmitEvent` (`locator-origin:snapshot`) and replays the current
-snapshot on `locator-origin:snapshot-request`. Using the SDK emitter keeps
+or issuing synchronous RPCs on the BGP receive path. The `default` `vrfISIS`
+engine therefore publishes its two-level SRv6 locator-to-originator map on the
+EventBus through `sdk.Plugin.EmitEvent` (`locator-origin:snapshot`) and replays
+the current snapshot on `locator-origin:snapshot-request`. Named-instance
+engines never start `locator-origin` or `bgpls`, never answer replay requests,
+and never publish into the default-instance locator table (Ze holds SRv6 service
+SIDs and locators in the default instance only). Using the SDK emitter keeps
 internal (`DirectBridge`) and forked/external (`process separate`, TLS RPC)
 IS-IS instances on the exact same wire contract.
 

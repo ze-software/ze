@@ -72,7 +72,16 @@ at top level:
   otherwise.
 - `distance`, `age`, `route-type` and `hidden-reason` are null.
 - `hidden` is false.
-- `table` is `default`.
+- `table` is `default` for the default instance and `<name>` for a named
+  network instance. Bare `show rib isis` lists routes across all configured
+  instances (with `attributes.table-id` set on named-instance rows and omitted
+  on default-instance rows), while `show network instance <name> rib isis`
+  lists `<name>` alone (and refuses a named instance with no `isis` block
+  configured rather than answering with default-instance routes). All nine
+  IS-IS commands (`show isis*`, `clear isis*`, and `show isis rib`) declare
+  `CommandDecl.Instance: true` in-core (`register_shapes.go` calls
+  `command.RegisterDeclaredCommandDeclarations(commandDecls())`) and dispatch
+  via `OnExecuteInstanceCommand` to the target `vrfISIS` in `isisRuntime`.
 
 An unsupported hop has a null `next-hop` and a null `interface`. That hop is an
 Up adjacency that cannot forward the family. The IS-IS fields go under
@@ -92,7 +101,7 @@ provider does not know is refused. The provider builds its rows as
 `internal/core/rib/ribrows`, the package bare `show rib` uses, so it holds no
 copy of them. The four IS-IS counters are its prefix counters there.
 
-<!-- source: internal/plugins/isis/show_rib_provider.go -- ribProvider, showRIBProvider, parseRIBProviderQuery, ribProviderAnswer, appendRIBRows, ribPrefixCounters -->
+<!-- source: internal/plugins/isis/show_rib_provider.go -- ribProvider, showRIBProvider, parseRIBProviderQuery, ribProviderAnswer, appendRIBRowsForScope, ribPrefixCounters -->
 <!-- source: internal/plugins/isis/cmd_show.go -- forwardShowRIBProvider -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBPipeDecls -->

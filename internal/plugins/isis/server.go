@@ -228,9 +228,12 @@ type engine struct {
 	circuitReload map[string]chan struct{}
 
 	// Adjacency metrics (isis-5 owns these umbrella-canonical series). A gauge
-	// vector by (level, interface) for up adjacencies, and a per-level total.
-	adjUp    metrics.GaugeVec // ze_isis_adjacencies_up{level,interface}
-	adjTotal metrics.GaugeVec // ze_isis_adjacencies_total{level}
+	// vector by (level, interface, network_instance) for up adjacencies, and a
+	// per-(level, network_instance) total. publishedAdjUp tracks published
+	// (level, interface) keys so drop-to-zero and shutdown zero/delete them.
+	adjUp          metrics.GaugeVec       // ze_isis_adjacencies_up{level,interface,network_instance}
+	adjTotal       metrics.GaugeVec       // ze_isis_adjacencies_total{level,network_instance}
+	publishedAdjUp map[[2]string]struct{} // guarded by mu
 
 	// LSDB subsystem (isis-6): the two-level link-state database, the own-LSP
 	// originator, the per-circuit flag-index assignment, and the
@@ -265,14 +268,16 @@ type engine struct {
 	// three. Guarded by e.mu. AC-4/AC-5; loop prevention lives in spf.LeakPrefixes.
 	leakedPrefixes   map[lsdb.Level][]lsdb.PrefixInfo
 	leakedPrefixesV6 map[lsdb.Level][]lsdb.PrefixInfoV6
-	// lspReorigs is ze_isis_lsp_reoriginations_total{level}, OWNED and registered
-	// by isis-11: incremented per level when a redistribution inject/withdraw
-	// drives a re-origination of the own LSP set. no-op until setMetrics wires it.
+	// lspReorigs is ze_isis_lsp_reoriginations_total{level,network_instance},
+	// OWNED and registered by isis-11: incremented per level when a redistribution
+	// inject/withdraw drives a re-origination of the own LSP set. no-op until
+	// setMetrics wires it.
 	lspReorigs metrics.CounterVec
-	// lspChangesRefused is ze_isis_lsp_change_events_refused_total, the lsp-change
-	// events the bus refused to publish (noteLSPChangeRefused, events.go). no-op
-	// until setMetrics wires it; setMetrics rebinds it, so it is read under e.mu.
-	lspChangesRefused metrics.Counter
+	// lspChangesRefused is ze_isis_lsp_change_events_refused_total{network_instance},
+	// the lsp-change events the bus refused to publish (noteLSPChangeRefused,
+	// events.go). no-op until setMetrics wires it; setMetrics rebinds it, so it
+	// is read under e.mu.
+	lspChangesRefused metrics.CounterVec
 	// lspChangeRefusalLogged is set by the first refused lsp-change event, the
 	// one noteLSPChangeRefused logs; every later refusal is only counted.
 	lspChangeRefusalLogged atomic.Bool
@@ -458,6 +463,7 @@ func newEngineForTableSet(t *transport.Transport, instance string, table uint32,
 		circuitReload:     make(map[string]chan struct{}),
 		adjUp:             metrics.NopRegistry{}.GaugeVec("", "", nil),
 		adjTotal:          metrics.NopRegistry{}.GaugeVec("", "", nil),
+		publishedAdjUp:    make(map[[2]string]struct{}),
 		disPseudonode:     make(map[disKey]types.SourceID),
 		disElections:      metrics.NopRegistry{}.CounterVec("", "", nil),
 		pseudonodeG:       metrics.NopRegistry{}.GaugeVec("", "", nil),
@@ -466,17 +472,28 @@ func newEngineForTableSet(t *transport.Transport, instance string, table uint32,
 		authWarn:          newAuthWarnLimiter(time.Now),
 		authSendWarn:      newAuthWarnLimiter(time.Now),
 		lspReorigs:        metrics.NopRegistry{}.CounterVec("", "", nil),
-		lspChangesRefused: metrics.NopRegistry{}.Counter("", ""),
+		lspChangesRefused: metrics.NopRegistry{}.CounterVec("", "", nil),
 		ctx:               ctx,
 		cancel:            cancel,
 	}
+	instLabel := e.metricInstance()
+	t.SetNetworkInstance(instLabel)
 	e.initLSDB()
+	e.lsdb.SetNetworkInstance(instLabel)
 	e.initFlooding()
+	e.flooder.SetNetworkInstance(instLabel)
 	e.initSPFWithLocRIB(loc)
+	e.spf.SetNetworkInstance(instLabel)
 	e.installStubHandlers()
 	e.installFloodHandlers()
 	t.OnCircuitDown(e.onCircuitDown)
 	return e, nil
+}
+
+// metricInstance returns the normalized Prometheus network_instance label value
+// for e ("default" for the default instance, else the VRF name).
+func (e *engine) metricInstance() string {
+	return metricInstanceLabel(e.networkInstance)
 }
 
 // isNamedInstance reports whether e runs inside a named network instance rather
@@ -506,33 +523,43 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.mu.Lock()
 	e.adjUp = reg.GaugeVec(
 		"ze_isis_adjacencies_up",
-		"Current number of IS-IS adjacencies in the Up state, by level and interface.",
-		[]string{labelLevel, labelInterface},
+		"Current number of IS-IS adjacencies in the Up state, by level, interface, and network instance.",
+		[]string{labelLevel, labelInterface, labelNetworkInstance},
 	)
 	e.adjTotal = reg.GaugeVec(
 		"ze_isis_adjacencies_total",
-		"Current number of IS-IS adjacencies (any state) by level.",
-		[]string{labelLevel},
+		"Current number of IS-IS adjacencies (any state) by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	// The event sink's lsp-change refusal counter (events.go,
 	// noteLSPChangeRefused): only a defect in Ze makes the bus refuse the event.
-	e.lspChangesRefused = reg.Counter(
+	e.lspChangesRefused = reg.CounterVec(
 		"ze_isis_lsp_change_events_refused_total",
-		"Total IS-IS lsp-change events the event bus refused to publish; only a defect in Ze causes one.",
+		"Total IS-IS lsp-change events the event bus refused to publish, by network instance; only a defect in Ze causes one.",
+		[]string{labelNetworkInstance},
+	)
+	// Redistribution re-origination counter (isis-11 OWNS this row):
+	// ze_isis_lsp_reoriginations_total{level,network_instance}, incremented when
+	// a redistribution inject/withdraw drives a re-origination.
+	e.lspReorigs = reg.CounterVec(
+		"ze_isis_lsp_reoriginations_total",
+		"Total IS-IS own-LSP re-originations driven by redistribution inject/withdraw, by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	e.mu.Unlock()
 	// The DIS subsystem (isis-8) OWNS and registers exactly these umbrella-canonical
-	// series: the DIS-election counter and the pseudo-node-LSP gauge, both by level.
+	// series: the DIS-election counter and the pseudo-node-LSP gauge, by level and
+	// network instance.
 	e.disMu.Lock()
 	e.disElections = reg.CounterVec(
 		"ze_isis_dis_elections_total",
-		"Total IS-IS Designated IS elections that changed the elected DIS, by level.",
-		[]string{labelLevel},
+		"Total IS-IS Designated IS elections that changed the elected DIS, by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	e.pseudonodeG = reg.GaugeVec(
 		"ze_isis_pseudonode_lsps",
-		"Current number of pseudo-node LSPs this node originates as the elected DIS, by level.",
-		[]string{labelLevel},
+		"Current number of pseudo-node LSPs this node originates as the elected DIS, by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	e.disMu.Unlock()
 	// The authentication subsystem (isis-10) OWNS and registers exactly this
@@ -540,8 +567,8 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.ksMu.Lock()
 	e.authFailures = reg.CounterVec(
 		"ze_isis_auth_failures_total",
-		"Total IS-IS PDUs rejected because authentication verification failed, by level and interface.",
-		[]string{labelLevel, labelInterface},
+		"Total IS-IS PDUs rejected because authentication verification failed, by level, interface, and network instance.",
+		[]string{labelLevel, labelInterface, labelNetworkInstance},
 	)
 	e.ksMu.Unlock()
 	e.publishPseudonodeMetric()
@@ -564,14 +591,6 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	if e.spf != nil {
 		e.spf.SetMetrics(reg)
 	}
-	// Redistribution re-origination counter (isis-11 OWNS this row):
-	// ze_isis_lsp_reoriginations_total{level}, incremented when a redistribution
-	// inject/withdraw drives a re-origination.
-	e.lspReorigs = reg.CounterVec(
-		"ze_isis_lsp_reoriginations_total",
-		"Total IS-IS own-LSP re-originations driven by redistribution inject/withdraw, by level.",
-		[]string{labelLevel},
-	)
 }
 
 // setEventSink wires the session up/down event bus so circuits emit on the
@@ -1098,4 +1117,71 @@ func (e *engine) shutdown() {
 	}
 	e.transport.Close()
 	e.wg.Wait()
+	e.zeroGauges()
+}
+
+// zeroGauges resets every engine-owned and LSDB gauge to 0 after shutdown so
+// no stale non-zero gauge value survives a stopped or removed engine (R-5).
+func (e *engine) zeroGauges() {
+	inst := e.metricInstance()
+	e.mu.Lock()
+	adjUp := e.adjUp
+	adjTotal := e.adjTotal
+	keys := make([][2]string, 0, len(e.publishedAdjUp))
+	for k := range e.publishedAdjUp {
+		keys = append(keys, k)
+	}
+	e.mu.Unlock()
+	for _, k := range keys {
+		adjUp.With(k[0], k[1], inst).Set(0)
+	}
+	adjTotal.With(tokenLevel1, inst).Set(0)
+	adjTotal.With(tokenLevel2, inst).Set(0)
+
+	e.disMu.Lock()
+	pn := e.pseudonodeG
+	e.disMu.Unlock()
+	pn.With(lsdb.Level1.String(), inst).Set(0)
+	pn.With(lsdb.Level2.String(), inst).Set(0)
+
+	if e.lsdb != nil {
+		e.lsdb.ResetGauges()
+	}
+}
+
+// deleteInstanceGauges removes every gauge label cell for e's network instance
+// after a named VRF is removed (R-5), leaving neither non-zero gauges nor
+// leaked series cardinality for the deleted VRF.
+func (e *engine) deleteInstanceGauges() {
+	inst := e.metricInstance()
+	e.mu.Lock()
+	adjUp := e.adjUp
+	adjTotal := e.adjTotal
+	keys := make([][2]string, 0, len(e.publishedAdjUp))
+	for k := range e.publishedAdjUp {
+		keys = append(keys, k)
+	}
+	clear(e.publishedAdjUp)
+	e.mu.Unlock()
+	for _, k := range keys {
+		adjUp.Delete(k[0], k[1], inst)
+	}
+	adjTotal.Delete(tokenLevel1, inst)
+	adjTotal.Delete(tokenLevel2, inst)
+
+	e.disMu.Lock()
+	pn := e.pseudonodeG
+	e.disMu.Unlock()
+	pn.Delete(lsdb.Level1.String(), inst)
+	pn.Delete(lsdb.Level2.String(), inst)
+
+	if e.lsdb != nil {
+		e.lsdb.DeleteInstanceGauges()
+	}
+	if e.spf != nil {
+		e.spf.DeleteInstanceGauges()
+	}
+	if e.transport != nil {
+		e.transport.DeleteInstanceGauges()
+	}
 }

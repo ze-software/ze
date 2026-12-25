@@ -35,6 +35,19 @@ const labelLevel = "level"
 // belongs to.
 const labelInterface = "interface"
 
+// labelNetworkInstance is the Prometheus label that carries the network
+// instance ("default" or VRF name) for every IS-IS metric series.
+const labelNetworkInstance = "network_instance"
+
+// metricInstanceLabel normalizes an engine/VRF instance name to the Prometheus
+// network_instance label value ("default" when empty or default, else name).
+func metricInstanceLabel(instance string) string {
+	if isNamedInstanceName(instance) {
+		return instance
+	}
+	return ni.DefaultName
+}
+
 // Namespace is the IS-IS event-bus namespace.
 const Namespace = "isis"
 
@@ -231,7 +244,7 @@ func (e *engine) noteLSPChangeRefused(level, lspID string, err error) {
 	e.mu.Lock()
 	refused := e.lspChangesRefused
 	e.mu.Unlock()
-	refused.Inc()
+	refused.With(e.metricInstance()).Inc()
 	if !e.lspChangeRefusalLogged.CompareAndSwap(false, true) {
 		return
 	}

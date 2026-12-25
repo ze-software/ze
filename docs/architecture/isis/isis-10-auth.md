@@ -324,7 +324,7 @@ interop scenario.
 
 ## Owned metric
 
-`ze_isis_auth_failures_total{level,interface}`.
+`ze_isis_auth_failures_total{level,interface,network_instance}`.
 
 ## The logged error event
 

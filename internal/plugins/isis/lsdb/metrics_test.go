@@ -133,7 +133,7 @@ func TestISISLSDBPurgeCounter(t *testing.T) {
 	out := scrape(t, reg)
 	// The counter value for l2 should now be >= 2 (one received, one aged). The
 	// exposition prints the float value after the labeled metric name.
-	if !strings.Contains(out, `ze_isis_purges_total{level="l2"} 2`) {
+	if !strings.Contains(out, `ze_isis_purges_total{level="l2",network_instance="default"} 2`) {
 		t.Errorf("expected purges_total l2 == 2 (received + aged), output:\n%s", out)
 	}
 }

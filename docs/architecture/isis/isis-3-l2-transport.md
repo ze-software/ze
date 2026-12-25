@@ -148,10 +148,14 @@ buffer.
 
 ## Owned metrics
 
-`ze_isis_frames_sent_total{interface}`,
-`ze_isis_frames_received_total{interface}`,
-`ze_isis_frames_dropped_total{interface,reason}`, and `ze_isis_sockets_open` are
-registered here, not by the CLI layer.
+`ze_isis_frames_sent_total{interface,network_instance}`,
+`ze_isis_frames_received_total{interface,network_instance}`,
+`ze_isis_frames_dropped_total{interface,reason,network_instance}`, and
+`ze_isis_sockets_open{network_instance}` are registered here, not by the CLI
+layer. Each series carries `network_instance` (`default` for the default
+instance, or the VRF name for a named network instance), and closing a removed
+named instance deletes its `ze_isis_sockets_open` cell so no stale non-zero
+gauge lingers.
 
 <!-- source: internal/plugins/isis/transport/metrics.go -- the four transport series -->
 

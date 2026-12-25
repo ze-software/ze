@@ -563,16 +563,23 @@ func (e *engine) publishAdjMetrics() {
 			}
 		}
 	}
+	inst := e.metricInstance()
 	e.mu.Lock()
 	adjUp := e.adjUp
 	adjTotal := e.adjTotal
+	for key := range upByLevelIface {
+		e.publishedAdjUp[key] = struct{}{}
+	}
+	allKeys := make([][2]string, 0, len(e.publishedAdjUp))
+	for key := range e.publishedAdjUp {
+		allKeys = append(allKeys, key)
+	}
 	e.mu.Unlock()
-	for key, n := range upByLevelIface {
-		adjUp.With(key[0], key[1]).Set(float64(n))
+	for _, key := range allKeys {
+		adjUp.With(key[0], key[1], inst).Set(float64(upByLevelIface[key]))
 	}
-	for level, n := range totalByLevel {
-		adjTotal.With(level).Set(float64(n))
-	}
+	adjTotal.With(tokenLevel1, inst).Set(float64(totalByLevel[tokenLevel1]))
+	adjTotal.With(tokenLevel2, inst).Set(float64(totalByLevel[tokenLevel2]))
 }
 
 // neighborRow is one `show isis neighbor` entry across live circuits.

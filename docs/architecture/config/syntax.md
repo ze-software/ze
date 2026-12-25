@@ -1559,6 +1559,10 @@ network {
         static {
             route <prefix> { ... }
         }
+        isis {
+            net [ <net> ];
+            ...
+        }
         redistribute {
             destination <protocol> { import <source>; }
         }
@@ -1572,16 +1576,18 @@ network {
 | `table` | Mandatory, 1000 to 1999, and used by one instance only |
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
 | `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd-profile` and an interface outside the instance are refused |
-| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. No protocol block can be written in an instance yet, so each rule is refused for its destination ([Redistribute Block](#redistribute-block)) |
+| `isis` | IS-IS (Level 1 and Level 2, IPv4 and IPv6) inside the instance, reusing `grouping isis-instance-config` and `policy:igp-export-filter` (omitting `filter import` and default-only SRv6 locator publication). The `isis` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
+| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. Each rule's destination must have its block in the same instance (such as `destination isis`), and each imported source must declare `InstanceRoutes: true` (`connected`, `static`, `isis`) ([Redistribute Block](#redistribute-block)) |
 
 A block that breaks a rule is refused for that rule. A correct one is accepted on
 Linux with the kernel data plane. On another system the last check of the block
 refuses it with `network instance <name>: network instances need Linux`. The `vpp`
 backend is refused too. On a Linux kernel without VRF support, the refusal names
-the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`, `ospf`, `isis`,
+the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`, `ospf`,
 `import`, `route-distinguisher`, `route-target`) is an unknown field, and the
 refusal names the keys an instance accepts.
 <!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment of /network/instance -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment of /network/instance -->
 
 A service or protocol of the default instance cannot use an interface of a named
 one. These uses are refused on every system, with the path of the
@@ -1632,6 +1638,15 @@ value other than `default` is refused on a disabled service too, and in this ord
 An entry gets one of these refusals at a time, and a start leaves out that entry
 alone for each of the last three. The last one also judges an entry of the default
 instance, while its service is enabled.
+
+SSH is the one service that opens its listeners in a named instance
+(`config.RegisterListenerInstances`). Its socket is bound to the VRF device of the
+instance, and never opens in another instance. When the device does not exist, a
+commit that opens the listener is refused, while a start and a return to the earlier
+configuration let the listener wait for the device
+([A listener follows the VRF device of its instance](../bfd.md#a-listener-follows-the-vrf-device-of-its-instance)).
+<!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances, ServerEndpoint.Endpoint -->
+<!-- source: internal/component/ssh/listener_open.go -- openListener -->
 
 Endpoints of two instances never conflict, so no refusal here says that a port is
 used twice. All have the code `config-network-instance`.
@@ -3055,7 +3070,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:decorate` | name | leaf | Attaches display-time decorator for web UI |
 | `ze:required` | path | list | Descendant field must have value after config inheritance resolution. Path argument is mandatory; bare `ze:required;` is rejected at schema load (use `mandatory true` for leaf-level required). Enforced generically for any list at validate, editor, and startup. |
 | `ze:suggest` | path | list | Field shown in creation form with inherited defaults |
-| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, completes an entry that omits `ip` or `port` from the defaults its list declares, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Endpoints of different network instances never overlap, and the message names an instance that is not `default`. The leaf `network-instance` of the shared grouping `zt:listener` names the instance, and `default` is its default value. A service that did not call `config.RegisterListenerInstances` refuses every other value, and no service calls it yet ([the listener of an instance](#network-network-instances)). Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
+| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, completes an entry that omits `ip` or `port` from the defaults its list declares, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Endpoints of different network instances never overlap, and the message names an instance that is not `default`. The leaf `network-instance` of the shared grouping `zt:listener` names the instance, and `default` is its default value. A service that did not call `config.RegisterListenerInstances` refuses every other value, and only SSH calls it ([the listener of an instance](#network-network-instances)). Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
 <!-- source: internal/component/config/listener.go -- RegisterListenerContributor, conflicts -->
 <!-- source: internal/component/config/listener_instance.go -- InstanceName, Device, RegisterListenerInstances -->
 | `ze:command` | handler | container | Marks a config-false container as executable CLI command |

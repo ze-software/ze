@@ -148,29 +148,38 @@ root outright.
 
 ### Why the shipped CLI isn't `router`-rooted, and what VRF changes
 
-Because the routing protocols and services of Ze run in the default instance only. An
-instance-rooted namespace (`show router ...`) only pays off once a command has
-several instances to choose from. Adopting it now would be verbosity with nothing
-to select.
+Most routing protocols and services of Ze still run in the default instance only,
+while SSH can listen in a named one, BFD can run single-hop sessions in a named
+one, and IS-IS now runs inside named network instances (`network { instance
+<name> { isis } }`) within a single VRF-aware `isis` plugin process (Option B2).
+An instance-rooted namespace (`show router ...`) would still tax the single-
+instance default path with verbosity on every command, so the default instance
+keeps the bare object-rooted form (`show route`, `show isis neighbor`) while
+named instances use the instance-first prefix (`show network instance <name>
+<object>`).
+<!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
 
-Forward-looking: VRF / network-instance support is designed in
+VRF / network-instance support is designed in
 [`plan/post-release/features/spec-vrf-0-umbrella.md`](../../../plan/post-release/features/spec-vrf-0-umbrella.md) (agreed
-with user), and it **does adopt the instance-first form**: `show network instance
-<name> <object>` (e.g. `show network instance surfprotect route`) and matching
-mutating commands (`clear network instance <name> <object>`, `request network
-instance <name> <object>`), with the default instance keeping the bare, unwrapped
-command (`show route`, `clear bgp peer ...`). This is deliberately the
+with user), and it **adopts the instance-first form**: `show network instance
+<name> <object>` (e.g. `show network instance surfprotect route`, `show network
+instance red isis neighbor`) and matching mutating commands (`clear network
+instance <name> <object>`, `request network instance <name> <object>`), with
+the default instance keeping the bare, unwrapped command (`show route`, `clear
+bgp peer ...`, `clear isis adjacency all`). This is deliberately the
 instance-first ordering rather than a trailing `show route network-instance
 <name>` filter, so operators disambiguate both read and mutating operations
-identically (for example, clearing a BGP peer in `red` when `default` has the
-same peer address). Under the shared-component architecture, one
-network-instance-aware copy of each shared component (`iface`, `locrib`,
-`sysrib`, `fib-kernel`, `fib-vpp`, `firewall`, `static`, `sysctl`) filters its
-state by instance/table ID while separate protocol instances (`bgp`, `ospf`,
-`isis`) answer commands forwarded for `<name>`. Config lives under `network {
-instance <name> { ... } }`; interfaces stay VRF-free under top-level `interface`,
-services stay under `environment`, and `firewall` stays one top-level block
-matching on `network-instance`. **Family remains a trailing filter**
+identically (for example, clearing a BGP peer or IS-IS adjacency in `red` when
+`default` has the same peer address or System ID). Under the Option B2
+single-process architecture, one VRF-aware process of each shared component and
+routing plugin (`iface`, `locrib`, `sysrib`, `fib-kernel`, `fib-vpp`,
+`firewall`, `static`, `sysctl`, `isis`, and the remaining routing plugins as
+their instance specs land) serves all configured instances and answers commands
+forwarded for `<name>`. Config lives under `network { instance <name> { ... } }`;
+interfaces stay VRF-free under top-level `interface`, services stay under
+`environment`, and `firewall` stays one top-level block matching on
+`network-instance`. **Family remains a trailing filter**
 (`show network instance red ospf ipv6`). So Ze lands on instance-first prefix ->
 object -> family-as-filter, and the default instance keeps the bare
 object-rooted form so the single-instance case pays no verbosity tax. Plugin
@@ -183,8 +192,11 @@ the interactive sessions and completion all work on the bare command and carry t
 name beside it. A command answers in an instance only when it declares it
 (`CommandDecl.Instance`, or `RegisterInstanceCommand` for a builtin or a stream). Any
 other is refused by name, never answered with the data of the default instance. Today
-`show rib`, `show rib connected`, `show rib static`, `show rib rpf`, `show route`,
-`show route lookup` and `show mtu` declare it. `show network instance red`, with no word
+`show rib`, `show rib connected`, `show rib static`, `show rib isis`, `show rib rpf`,
+`show route`, `show route lookup`, `show mtu`, and all IS-IS operational commands
+(`show isis`, `show isis neighbor`, `show isis database`, `show isis interface`,
+`show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters`)
+declare it. `show network instance red`, with no word
 after the name, stays the command that shows one instance.
 
 `ze interface network instance <name> routes` is the same form with the offline root

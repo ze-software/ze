@@ -16,10 +16,13 @@ import (
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	isisredistribute "github.com/ze-software/ze/internal/plugins/isis/redistribute"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -98,6 +101,7 @@ func (v *vrfISIS) startWiring(p *sdk.Plugin, exportCfg exportChainConfig, rt *is
 	}
 
 	consumer := isisredistribute.NewConsumer(v.eng)
+	consumer.SetNetworkInstance(metricInstanceLabel(v.name))
 	if reg := getMetricsRegistry(); reg != nil {
 		consumer.SetMetrics(reg)
 	}
@@ -227,6 +231,9 @@ func (v *vrfISIS) close() {
 	}
 	if v.eng != nil {
 		v.eng.shutdown()
+		if v.isNamed() {
+			v.eng.deleteInstanceGauges()
+		}
 	}
 }
 
@@ -312,6 +319,70 @@ func (rt *isisRuntime) instance(name string) *vrfISIS {
 	v := rt.instances[name]
 	rt.mu.Unlock()
 	return v
+}
+
+// allInstances returns a snapshot of every live vrfISIS across all configured
+// network instances, default first (when present) then named instances in
+// sorted name order.
+func (rt *isisRuntime) allInstances() []*vrfISIS {
+	rt.mu.Lock()
+	names := slices.Sorted(maps.Keys(rt.instances))
+	out := make([]*vrfISIS, 0, len(names))
+	if def, ok := rt.instances[ni.DefaultName]; ok {
+		out = append(out, def)
+	}
+	for _, name := range names {
+		if name == ni.DefaultName {
+			continue
+		}
+		out = append(out, rt.instances[name])
+	}
+	rt.mu.Unlock()
+	return out
+}
+
+// executeCommand dispatches all 9 IS-IS show/clear commands to the target
+// network instance's vrfISIS (or across all instances for bare `show rib isis`).
+// Querying a named instance that has no IS-IS block configured is refused with
+// an opererr.Error naming the instance and exact configuration command, never
+// falling back to the default engine.
+func (rt *isisRuntime) executeCommand(instance sdk.CommandInstance, cmd string, pipes []sdk.PipeOperation) (string, any, error) {
+	if cmd == cmdShowRIBProvider {
+		return rt.showRIBProvider(instance, pipes)
+	}
+	if isNamedInstance(instance) {
+		v := rt.instance(instance.Name)
+		if v == nil {
+			return rpc.StatusError, "", unconfiguredInstanceError(instance.Name)
+		}
+		return v.eng.executeCommand(cmd, pipes)
+	}
+	e, ok := rt.defaultEngine()
+	if !ok {
+		return rpc.StatusError, "", unconfiguredDefaultInstanceError()
+	}
+	return e.executeCommand(cmd, pipes)
+}
+
+// unconfiguredInstanceError refuses an operational command targeting a named
+// network instance that has no `isis` block configured.
+func unconfiguredInstanceError(name string) error {
+	quoted := configtext.QuoteCommandWord(name)
+	return opererr.New(
+		"IS-IS is not configured in network instance "+name,
+		"This network instance has no isis block configured, so IS-IS has no state or routes for it.",
+		"set network instance "+quoted+" isis net 49.0001.0000.0000.0001.00",
+	)
+}
+
+// unconfiguredDefaultInstanceError refuses an operational command targeting the
+// default network instance when IS-IS is configured only inside named instances.
+func unconfiguredDefaultInstanceError() error {
+	return opererr.New(
+		"IS-IS is not configured in the default network instance",
+		"Only named network instances hold an isis block, so the default instance has no IS-IS state.",
+		"ze show network instance",
+	)
 }
 
 // allEngines returns a snapshot of every live engine across all configured

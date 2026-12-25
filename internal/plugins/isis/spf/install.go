@@ -85,6 +85,7 @@ type Installer struct {
 	// handles under its RWMutex) so a future caller wiring metrics off-thread does
 	// not introduce a data race on the interface value.
 	metricsMu       sync.RWMutex
+	instance        string // network_instance label ("default" or VRF name); guarded by metricsMu
 	routesInstalled metrics.GaugeVec
 }
 
@@ -118,8 +119,17 @@ func newInstaller(loc *locrib.RIB, fam family.Family, afi string) *Installer {
 		fam:             fam,
 		afi:             afi,
 		installed:       make(map[netip.Prefix]installedRoute),
+		instance:        normalizeInstance(""),
 		routesInstalled: metrics.NopRegistry{}.GaugeVec("", "", nil),
 	}
+}
+
+// SetNetworkInstance records the network_instance label value stamped on
+// ze_isis_routes_installed ("default" when empty). Call before SetMetrics.
+func (in *Installer) SetNetworkInstance(name string) {
+	in.metricsMu.Lock()
+	in.instance = normalizeInstance(name)
+	in.metricsMu.Unlock()
 }
 
 // SetRemoteSink installs the forked route sink used when the local Loc-RIB is nil
@@ -163,30 +173,39 @@ func (in *Installer) flushRemote() {
 	}
 }
 
-// SetMetrics registers the ze_isis_routes_installed{level,afi} gauge owned by
-// this spec (umbrella canonical Metrics table). Other ze_isis_* SPF series are
-// registered on the Computer (SetMetrics there). A nil registry is ignored.
+// SetMetrics registers the ze_isis_routes_installed{level,afi,network_instance}
+// gauge owned by this spec (umbrella canonical Metrics table). Other ze_isis_*
+// SPF series are registered on the Computer (SetMetrics there). A nil registry
+// is ignored.
 func (in *Installer) SetMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
 	}
 	gv := reg.GaugeVec(
 		"ze_isis_routes_installed",
-		"Current number of IS-IS routes installed into the Loc-RIB, by level and address family.",
-		[]string{labelLevel, "afi"},
+		"Current number of IS-IS routes installed into the Loc-RIB, by level, address family, and network instance.",
+		[]string{labelLevel, "afi", labelNetworkInstance},
 	)
 	in.metricsMu.Lock()
 	in.routesInstalled = gv
 	in.metricsMu.Unlock()
 }
 
-// gauge returns the current ze_isis_routes_installed handle under the read lock,
-// so a concurrent SetMetrics swap is observed atomically (never a torn interface
-// value). Defense in depth: see metricsMu.
-func (in *Installer) gauge() metrics.GaugeVec {
+// gauge returns the current ze_isis_routes_installed handle and network_instance
+// label under the read lock, so a concurrent SetMetrics swap is observed
+// atomically (never a torn interface value). Defense in depth: see metricsMu.
+func (in *Installer) gauge() (metrics.GaugeVec, string) {
 	in.metricsMu.RLock()
 	defer in.metricsMu.RUnlock()
-	return in.routesInstalled
+	return in.routesInstalled, in.instance
+}
+
+// DeleteInstanceGauges removes this installer's network_instance label cells
+// from ze_isis_routes_installed after a named VRF is removed (R-5).
+func (in *Installer) DeleteInstanceGauges() {
+	gv, inst := in.gauge()
+	gv.Delete(Level1.String(), in.afi, inst)
+	gv.Delete(Level2.String(), in.afi, inst)
 }
 
 // Apply installs the route set cur, diffing against the previously installed set:
@@ -323,10 +342,10 @@ func (in *Installer) publishCounts() {
 	for _, ir := range in.installed {
 		byLevel[ir.entry.Level]++
 	}
-	gv := in.gauge()
+	gv, inst := in.gauge()
 	// Always set both levels so a drained level reports 0 rather than going stale.
-	gv.With(Level1.String(), in.afi).Set(float64(byLevel[Level1]))
-	gv.With(Level2.String(), in.afi).Set(float64(byLevel[Level2]))
+	gv.With(Level1.String(), in.afi, inst).Set(float64(byLevel[Level1]))
+	gv.With(Level2.String(), in.afi, inst).Set(float64(byLevel[Level2]))
 }
 
 // metricToUint32 narrows the 64-bit SPF path cost to the uint32 Metric field of

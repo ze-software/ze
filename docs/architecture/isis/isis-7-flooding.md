@@ -96,11 +96,14 @@ pointer. `SetMetrics` publishes the whole handle set with one store, and the hot
 path loads it with one load. That is cheaper than a per-counter lock and a reader
 never observes a torn rebind.
 
-Owned series: `ze_isis_lsps_received_total{level}`,
-`ze_isis_lsps_transmitted_total{level}`, `ze_isis_csnp_sent_total{level}`,
-`ze_isis_csnp_received_total{level}`, `ze_isis_psnp_sent_total{level}`,
-`ze_isis_psnp_received_total{level}`, `ze_isis_srm_resends_total{level}`,
-`ze_isis_lsps_dropped_total{level,reason}`.
+Owned series: `ze_isis_lsps_received_total{level,network_instance}`,
+`ze_isis_lsps_transmitted_total{level,network_instance}`,
+`ze_isis_csnp_sent_total{level,network_instance}`,
+`ze_isis_csnp_received_total{level,network_instance}`,
+`ze_isis_psnp_sent_total{level,network_instance}`,
+`ze_isis_psnp_received_total{level,network_instance}`,
+`ze_isis_srm_resends_total{level,network_instance}`,
+`ze_isis_lsps_dropped_total{level,reason,network_instance}`.
 
 ## Constraint: never re-flood on the incoming circuit
 

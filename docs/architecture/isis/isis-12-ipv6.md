@@ -86,9 +86,11 @@ The IPv6 install pass is always wired and is harmless on an IPv4-only topology:
 no TLV 236 leaves means an empty IPv6 route set.
 
 No new metric series was added. IPv6 sets `afi=ipv6` on the existing
-`ze_isis_routes_installed{level,afi}` and the redistribution counters. Both
-installers register the same gauge name; the metrics registry caches by name and
-returns the same handle, so two registrations share one series rather than
+`ze_isis_routes_installed{level,afi,network_instance}` and the redistribution
+counters (`{source,afi,network_instance}`). Both installers (and multiple VRF
+engines) register the same gauge name; the metrics registry caches by name and
+returns the same handle, so registrations across families and network instances
+share one vector partitioned by `afi` and `network_instance` rather than
 panicking on a duplicate.
 
 ## Trap: the maximum IPv6 path metric filter is strictly greater

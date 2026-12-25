@@ -211,9 +211,16 @@ backs `show isis spf-log`.
 
 ## Owned metrics
 
-`ze_isis_spf_runs_total{level}`, `ze_isis_spf_duration_seconds{level}` and
-`ze_isis_spf_nodes{level}` on the computer;
-`ze_isis_routes_installed{level,afi}` on the installer.
+`ze_isis_spf_runs_total{level,network_instance}`,
+`ze_isis_spf_duration_seconds{level,network_instance}` and
+`ze_isis_spf_nodes{level,network_instance}` on the computer;
+`ze_isis_routes_installed{level,afi,network_instance}` on the installer.
+Each `vrfISIS` engine binds its IPv4 and IPv6 installers to its own table's
+Loc-RIB (`locrib.DefaultTables().Table(table)` in-process) or shared per-table
+forked sink (`routeinstall.NewForTable(ctx, client, table)` when forked).
+Stopping a `Computer` zeroes `ze_isis_spf_nodes` and withdraws all routes
+(zeroing `ze_isis_routes_installed`), and removing a named instance deletes its
+`network_instance` gauge cells.
 
 ## Coverage boundary
 

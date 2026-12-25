@@ -516,11 +516,6 @@ func parseISISConfig(sections []configSection) (Config, error) {
 	return cfg, nil
 }
 
-// applyTree reads the unwrapped top-level `isis` tree into cfg.
-func applyTree(cfg *Config, tree map[string]any) error {
-	return applyTreeWithPrefix(cfg, tree, configRoot)
-}
-
 // applyTreeWithPrefix reads the unwrapped `isis` tree into cfg, naming prefix
 // (`isis` or `network instance <name> isis`) in every refusal and fix.
 func applyTreeWithPrefix(cfg *Config, tree map[string]any, prefix string) error {
@@ -752,15 +747,11 @@ func validateDrainOnShutdownWithPrefix(cfg Config, prefix string) error {
 	return opererr.New(what, why, fix)
 }
 
-// validateInterfaceLevels refuses an enabled interface whose requested level
-// cannot operate within the instance. Startup and commit callers MUST apply
-// this check before any circuit or connected-prefix advertisement is activated.
-func validateInterfaceLevels(cfg Config) error {
-	return validateInterfaceLevelsWithPrefix(cfg, configRoot)
-}
-
-// validateInterfaceLevelsWithPrefix is validateInterfaceLevels with operator
-// config path prefix (`isis` or `network instance <name> isis`).
+// validateInterfaceLevelsWithPrefix refuses an enabled interface whose
+// requested level cannot operate within the instance, naming prefix (`isis` or
+// `network instance <name> isis`) in the refusal. Startup and commit callers
+// MUST apply this check before any circuit or connected-prefix advertisement is
+// activated.
 func validateInterfaceLevelsWithPrefix(cfg Config, prefix string) error {
 	for _, ic := range cfg.Interfaces {
 		if !ic.Enabled {

@@ -85,7 +85,9 @@ input, the state machine and the LAN receive path.
 
 ## Owned metrics
 
-`ze_isis_dis_elections_total{level}` and `ze_isis_pseudonode_lsps{level}`.
+`ze_isis_dis_elections_total{level,network_instance}` and
+`ze_isis_pseudonode_lsps{level,network_instance}`. Removing a named instance
+zeroes and deletes its `ze_isis_pseudonode_lsps` cells.
 
 ## Trap: a runtime priority change does not reach a live circuit
 

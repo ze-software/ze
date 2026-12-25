@@ -31,10 +31,10 @@ func TestTransportMetricsRegisterExactSeries(t *testing.T) {
 		t.Fatal("nil metrics")
 	}
 	// Exercise each so a label-count mismatch would panic at registration time.
-	m.framesSent.With("eth0").Inc()
-	m.framesReceived.With("eth0").Inc()
-	m.framesDropped.With("eth0", "bad-llc").Inc()
-	m.socketsOpen.Set(1)
+	m.framesSent.With("eth0", "default").Inc()
+	m.framesReceived.With("eth0", "default").Inc()
+	m.framesDropped.With("eth0", "bad-llc", "default").Inc()
+	m.socketsOpen.With("default").Set(1)
 
 	out := scrape(t, reg)
 	for _, want := range []string{
@@ -53,17 +53,17 @@ func TestTransportMetricsRegisterExactSeries(t *testing.T) {
 			t.Errorf("bare isis_* metric name: %q", line)
 		}
 	}
-	// Label presence: dropped has interface+reason; sent/received have interface.
-	if !strings.Contains(out, `reason="bad-llc"`) || !strings.Contains(out, `interface="eth0"`) {
-		t.Errorf("expected interface/reason labels in output:\n%s", out)
+	// Label presence: dropped has interface+reason+network_instance; sent/received have interface+network_instance.
+	if !strings.Contains(out, `reason="bad-llc"`) || !strings.Contains(out, `interface="eth0"`) || !strings.Contains(out, `network_instance="default"`) {
+		t.Errorf("expected interface/reason/network_instance labels in output:\n%s", out)
 	}
 }
 
 func TestNopTransportMetricsSafe(t *testing.T) {
 	// VALIDATES: the default (pre-SetMetrics) metrics are safe no-ops.
 	m := nopTransportMetrics()
-	m.framesSent.With("eth0").Inc()
-	m.framesReceived.With("eth0").Inc()
-	m.framesDropped.With("eth0", "x").Inc()
-	m.socketsOpen.Set(0)
+	m.framesSent.With("eth0", "default").Inc()
+	m.framesReceived.With("eth0", "default").Inc()
+	m.framesDropped.With("eth0", "x", "default").Inc()
+	m.socketsOpen.With("default").Set(0)
 }

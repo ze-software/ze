@@ -366,12 +366,6 @@ func sendGapsWithPrefix(cfg Config, now time.Time, prefix string) []*opererr.Err
 	return gaps
 }
 
-// validateKeyChain refuses a default-instance key chain with an invalid key,
-// cleartext password, or lifetime window.
-func validateKeyChain(kc KeyChainConfig, used bool) error {
-	return validateKeyChainWithPrefix(configRoot, kc, used)
-}
-
 // validateKeyChainWithPrefix refuses a chain that holds a cleartext password no
 // PDU can carry, or a window that cannot be read or does not end after it
 // starts. When used says that a level or a circuit uses the chain, it also
@@ -501,12 +495,6 @@ func refuseKeyWindowWithPrefix(prefix, chain string, keyID uint16, window, start
 		"delete "+endPath)
 }
 
-// refuseSendGap refuses a default-instance key chain that has a future gap
-// between two send windows.
-func refuseSendGap(chain *keyChain, now time.Time) *opererr.Error {
-	return refuseSendGapWithPrefix(configRoot, chain, now)
-}
-
 // refuseSendGapWithPrefix refuses a chain when, between the end of one send
 // window and the start of the next, no key of the chain can sign. Ze sends
 // nothing that needs the chain during such a gap, so its adjacencies go down.
@@ -547,12 +535,6 @@ func refuseSendGapWithPrefix(prefix string, chain *keyChain, now time.Time) *ope
 		}
 	}
 	return nil
-}
-
-// keyPath names a default-instance key as the operator types it on a command
-// line, with the chain name in quotes when the command reader needs them.
-func keyPath(chain string, keyID uint16) string {
-	return keyPathWithPrefix(configRoot, chain, keyID)
 }
 
 // keyPathWithPrefix names a key under prefix (`isis` or

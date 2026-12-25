@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/transport"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -37,11 +38,14 @@ func (refusingBus) Emit(namespace, eventType string, _ any) (int, error) {
 
 func (refusingBus) Subscribe(string, string, func(any)) func() { return func() {} }
 
-// tallyCounter is a metrics.Counter that remembers how often it was bumped.
+// tallyCounter is a metrics.Counter and metrics.CounterVec that remembers how
+// often it was bumped.
 type tallyCounter struct{ count atomic.Int64 }
 
-func (c *tallyCounter) Inc()          { c.count.Add(1) }
-func (c *tallyCounter) Add(v float64) { c.count.Add(int64(v)) }
+func (c *tallyCounter) Inc()                           { c.count.Add(1) }
+func (c *tallyCounter) Add(v float64)                  { c.count.Add(int64(v)) }
+func (c *tallyCounter) With(...string) metrics.Counter { return c }
+func (c *tallyCounter) Delete(...string) bool          { return false }
 
 // captureISISLogger points the package logger at a text handler at Info, the
 // level that hides Debug, and restores the previous logger when the test ends.

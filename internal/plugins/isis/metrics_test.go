@@ -97,45 +97,45 @@ func TestISISMetricsRegistered(t *testing.T) {
 	// sorted for comparison (registration order is irrelevant).
 	want := map[string][]string{
 		// isis-3 transport
-		"ze_isis_frames_sent_total":     {"interface"},
-		"ze_isis_frames_received_total": {"interface"},
-		"ze_isis_frames_dropped_total":  {"interface", "reason"},
-		"ze_isis_sockets_open":          {},
+		"ze_isis_frames_sent_total":     {"interface", "network_instance"},
+		"ze_isis_frames_received_total": {"interface", "network_instance"},
+		"ze_isis_frames_dropped_total":  {"interface", "network_instance", "reason"},
+		"ze_isis_sockets_open":          {"network_instance"},
 		// isis-5 adjacency
-		"ze_isis_adjacencies_up":    {"interface", "level"},
-		"ze_isis_adjacencies_total": {"level"},
+		"ze_isis_adjacencies_up":    {"interface", "level", "network_instance"},
+		"ze_isis_adjacencies_total": {"level", "network_instance"},
 		// isis-4 events: lsp-change events the bus refused
-		"ze_isis_lsp_change_events_refused_total": {},
+		"ze_isis_lsp_change_events_refused_total": {"network_instance"},
 		// isis-6 lsdb
-		"ze_isis_lsps":                   {"level"},
-		"ze_isis_lsp_fragments":          {"level"},
-		"ze_isis_lsp_originations_total": {"level"},
-		"ze_isis_sequence_wraps_total":   {"level"},
-		"ze_isis_purges_total":           {"level"},
+		"ze_isis_lsps":                   {"level", "network_instance"},
+		"ze_isis_lsp_fragments":          {"level", "network_instance"},
+		"ze_isis_lsp_originations_total": {"level", "network_instance"},
+		"ze_isis_sequence_wraps_total":   {"level", "network_instance"},
+		"ze_isis_purges_total":           {"level", "network_instance"},
 		// isis-7 flooding
-		"ze_isis_lsps_received_total":    {"level"},
-		"ze_isis_lsps_transmitted_total": {"level"},
-		"ze_isis_csnp_sent_total":        {"level"},
-		"ze_isis_csnp_received_total":    {"level"},
-		"ze_isis_psnp_sent_total":        {"level"},
-		"ze_isis_psnp_received_total":    {"level"},
-		"ze_isis_srm_resends_total":      {"level"},
-		"ze_isis_lsps_dropped_total":     {"level", "reason"},
+		"ze_isis_lsps_received_total":    {"level", "network_instance"},
+		"ze_isis_lsps_transmitted_total": {"level", "network_instance"},
+		"ze_isis_csnp_sent_total":        {"level", "network_instance"},
+		"ze_isis_csnp_received_total":    {"level", "network_instance"},
+		"ze_isis_psnp_sent_total":        {"level", "network_instance"},
+		"ze_isis_psnp_received_total":    {"level", "network_instance"},
+		"ze_isis_srm_resends_total":      {"level", "network_instance"},
+		"ze_isis_lsps_dropped_total":     {"level", "network_instance", "reason"},
 		// isis-8 dis
-		"ze_isis_dis_elections_total": {"level"},
-		"ze_isis_pseudonode_lsps":     {"level"},
+		"ze_isis_dis_elections_total": {"level", "network_instance"},
+		"ze_isis_pseudonode_lsps":     {"level", "network_instance"},
 		// isis-9 spf
-		"ze_isis_spf_runs_total":       {"level"},
-		"ze_isis_spf_duration_seconds": {"level"},
-		"ze_isis_spf_nodes":            {"level"},
-		"ze_isis_routes_installed":     {"afi", "level"},
+		"ze_isis_spf_runs_total":       {"level", "network_instance"},
+		"ze_isis_spf_duration_seconds": {"level", "network_instance"},
+		"ze_isis_spf_nodes":            {"level", "network_instance"},
+		"ze_isis_routes_installed":     {"afi", "level", "network_instance"},
 		// isis-10 auth
-		"ze_isis_auth_failures_total": {"interface", "level"},
+		"ze_isis_auth_failures_total": {"interface", "level", "network_instance"},
 		// isis-11 redistribution
-		"ze_isis_redist_injected_total":        {"afi", "source"},
-		"ze_isis_redist_withdrawn_total":       {"afi", "source"},
-		"ze_isis_redist_inject_failures_total": {"source"},
-		"ze_isis_lsp_reoriginations_total":     {"level"},
+		"ze_isis_redist_injected_total":        {"afi", "network_instance", "source"},
+		"ze_isis_redist_withdrawn_total":       {"afi", "network_instance", "source"},
+		"ze_isis_redist_inject_failures_total": {"network_instance", "source"},
+		"ze_isis_lsp_reoriginations_total":     {"level", "network_instance"},
 	}
 
 	for name, wantLabels := range want {

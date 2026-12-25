@@ -81,7 +81,7 @@ func TestISISFloodingMetricsRegisterExactSeries(t *testing.T) {
 		}
 	}
 	// The dropped series carries both a level and a reason label.
-	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",reason="older"}`) {
+	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",network_instance="default",reason="older"}`) {
 		t.Errorf("dropped series missing level+reason labels:\n%s", out)
 	}
 	if !strings.Contains(out, `level="l1"`) {

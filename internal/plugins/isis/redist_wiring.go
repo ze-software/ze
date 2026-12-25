@@ -113,8 +113,12 @@ func (e *engine) RemoveRedistPrefixV6(level lsdb.Level, prefix netip.Prefix) boo
 // (isis-11 OWNS this row): this method is the redistribution-driven re-origination
 // path. Implements isisredistribute.LSPInjector.
 func (e *engine) Originate() error {
+	e.mu.Lock()
+	reorigs := e.lspReorigs
+	e.mu.Unlock()
+	inst := e.metricInstance()
 	for _, level := range e.OriginationLevels() {
-		e.lspReorigs.With(level.String()).Inc()
+		reorigs.With(level.String(), inst).Inc()
 	}
 	e.originate()
 	return nil

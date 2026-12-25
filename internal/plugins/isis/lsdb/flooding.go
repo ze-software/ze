@@ -119,14 +119,15 @@ type Flooder struct {
 // value so they can be swapped atomically (see Flooder.mp). Every field is a
 // CounterVec; a no-op registry leaves them inert until SetMetrics.
 type flooderMetrics struct {
-	lspsRecv  metrics.CounterVec // ze_isis_lsps_received_total{level}
-	lspsTx    metrics.CounterVec // ze_isis_lsps_transmitted_total{level}
-	csnpSent  metrics.CounterVec // ze_isis_csnp_sent_total{level}
-	csnpRecv  metrics.CounterVec // ze_isis_csnp_received_total{level}
-	psnpSent  metrics.CounterVec // ze_isis_psnp_sent_total{level}
-	psnpRecv  metrics.CounterVec // ze_isis_psnp_received_total{level}
-	srmResend metrics.CounterVec // ze_isis_srm_resends_total{level}
-	dropped   metrics.CounterVec // ze_isis_lsps_dropped_total{level,reason}
+	instance  string             // network_instance label ("default" or VRF name)
+	lspsRecv  metrics.CounterVec // ze_isis_lsps_received_total{level,network_instance}
+	lspsTx    metrics.CounterVec // ze_isis_lsps_transmitted_total{level,network_instance}
+	csnpSent  metrics.CounterVec // ze_isis_csnp_sent_total{level,network_instance}
+	csnpRecv  metrics.CounterVec // ze_isis_csnp_received_total{level,network_instance}
+	psnpSent  metrics.CounterVec // ze_isis_psnp_sent_total{level,network_instance}
+	psnpRecv  metrics.CounterVec // ze_isis_psnp_received_total{level,network_instance}
+	srmResend metrics.CounterVec // ze_isis_srm_resends_total{level,network_instance}
+	dropped   metrics.CounterVec // ze_isis_lsps_dropped_total{level,reason,network_instance}
 }
 
 // metricSet loads the current metric handles with a single atomic load. The
@@ -147,6 +148,7 @@ func NewFlooder(db *LSDB, tx TxFunc, circuits CircuitsFunc) *Flooder {
 		ackOnly:  make(map[CircuitID]map[Level]map[types.LSPID]packet.LSPEntry),
 	}
 	f.mp.Store(&flooderMetrics{
+		instance:  normalizeInstance(""),
 		lspsRecv:  nop.CounterVec("", "", nil),
 		lspsTx:    nop.CounterVec("", "", nil),
 		csnpSent:  nop.CounterVec("", "", nil),
@@ -157,6 +159,15 @@ func NewFlooder(db *LSDB, tx TxFunc, circuits CircuitsFunc) *Flooder {
 		dropped:   nop.CounterVec("", "", nil),
 	})
 	return f
+}
+
+// SetNetworkInstance records the network_instance label value stamped on every
+// flooding/SNP metric sample ("default" when empty). Call before SetMetrics.
+func (f *Flooder) SetNetworkInstance(name string) {
+	cur := f.mp.Load()
+	next := *cur
+	next.instance = normalizeInstance(name)
+	f.mp.Store(&next)
 }
 
 // SetSigner installs the per-level CSNP/PSNP signer (spec-isis-10). The signer
@@ -235,18 +246,20 @@ func (f *Flooder) SetMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
 	}
+	inst := f.mp.Load().instance
 	// Build the full handle set, then publish it with a single atomic store so a
 	// concurrent reader on the hot path observes either the old (no-op) set or the
 	// new set in full, never a half-rebound struct (defense in depth).
 	f.mp.Store(&flooderMetrics{
-		lspsRecv:  reg.CounterVec("ze_isis_lsps_received_total", "Total IS-IS Link State PDUs received, by level.", []string{labelLevel}),
-		lspsTx:    reg.CounterVec("ze_isis_lsps_transmitted_total", "Total IS-IS Link State PDUs transmitted (flooded) on a circuit, by level.", []string{labelLevel}),
-		csnpSent:  reg.CounterVec("ze_isis_csnp_sent_total", "Total IS-IS Complete Sequence Numbers PDUs sent, by level.", []string{labelLevel}),
-		csnpRecv:  reg.CounterVec("ze_isis_csnp_received_total", "Total IS-IS Complete Sequence Numbers PDUs received, by level.", []string{labelLevel}),
-		psnpSent:  reg.CounterVec("ze_isis_psnp_sent_total", "Total IS-IS Partial Sequence Numbers PDUs sent, by level.", []string{labelLevel}),
-		psnpRecv:  reg.CounterVec("ze_isis_psnp_received_total", "Total IS-IS Partial Sequence Numbers PDUs received, by level.", []string{labelLevel}),
-		srmResend: reg.CounterVec("ze_isis_srm_resends_total", "Total IS-IS LSP re-floods caused by an unacknowledged SRM flag on the periodic timer, by level.", []string{labelLevel}),
-		dropped:   reg.CounterVec("ze_isis_lsps_dropped_total", "Total IS-IS Link State PDUs dropped on receive, by level and reason.", []string{labelLevel, "reason"}),
+		instance:  inst,
+		lspsRecv:  reg.CounterVec("ze_isis_lsps_received_total", "Total IS-IS Link State PDUs received, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		lspsTx:    reg.CounterVec("ze_isis_lsps_transmitted_total", "Total IS-IS Link State PDUs transmitted (flooded) on a circuit, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		csnpSent:  reg.CounterVec("ze_isis_csnp_sent_total", "Total IS-IS Complete Sequence Numbers PDUs sent, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		csnpRecv:  reg.CounterVec("ze_isis_csnp_received_total", "Total IS-IS Complete Sequence Numbers PDUs received, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		psnpSent:  reg.CounterVec("ze_isis_psnp_sent_total", "Total IS-IS Partial Sequence Numbers PDUs sent, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		psnpRecv:  reg.CounterVec("ze_isis_psnp_received_total", "Total IS-IS Partial Sequence Numbers PDUs received, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		srmResend: reg.CounterVec("ze_isis_srm_resends_total", "Total IS-IS LSP re-floods caused by an unacknowledged SRM flag on the periodic timer, by level and network instance.", []string{labelLevel, labelNetworkInstance}),
+		dropped:   reg.CounterVec("ze_isis_lsps_dropped_total", "Total IS-IS Link State PDUs dropped on receive, by level, reason, and network instance.", []string{labelLevel, "reason", labelNetworkInstance}),
 	})
 }
 
@@ -296,12 +309,13 @@ func levelOf(pt packet.PDUType) (Level, bool) {
 // then emit an LSP-change event / re-run SPF; an Older or Equal LSP is not a
 // topology change (ISO/IEC 10589 clause 7.3.15: only a newer LSP supersedes).
 func (f *Flooder) ReceiveLSP(cid CircuitID, p2p bool, lsp *packet.LSP, raw []byte) ReceiveResult {
+	m := f.metricSet()
 	level, ok := levelOf(lsp.PDUType)
 	if !ok {
-		f.metricSet().dropped.With(Level1.String(), "wrong-pdu-type").Inc()
+		m.dropped.With(Level1.String(), "wrong-pdu-type", m.instance).Inc()
 		return ReceiveResult{Freshness: Older, Stored: false}
 	}
-	f.metricSet().lspsRecv.With(level.String()).Inc()
+	m.lspsRecv.With(level.String(), m.instance).Inc()
 
 	id := lsp.LSPID
 	res := f.db.Receive(level, lsp, raw, f.isOwn(id))
@@ -340,7 +354,7 @@ func (f *Flooder) ReceiveLSP(cid CircuitID, p2p bool, lsp *packet.LSP, raw []byt
 		// request is as satisfied as it will ever be: drop it rather than keep
 		// re-asking for a copy this node is about to supersede.
 		f.clearPending(cid, level, id)
-		f.metricSet().dropped.With(level.String(), "own-seq-conflict").Inc()
+		m.dropped.With(level.String(), "own-seq-conflict", m.instance).Inc()
 		return res
 	}
 
@@ -379,7 +393,8 @@ func (f *Flooder) RecordBadChecksum(pt packet.PDUType) {
 	if !ok {
 		level = Level1
 	}
-	f.metricSet().dropped.With(level.String(), "bad-checksum").Inc()
+	m := f.metricSet()
+	m.dropped.With(level.String(), "bad-checksum", m.instance).Inc()
 }
 
 // handleOlderLSP resolves the two clause-7.3.15 Older outcomes by comparing the
@@ -389,10 +404,11 @@ func (f *Flooder) RecordBadChecksum(pt packet.PDUType) {
 // copy back via SRM on the arrival circuit (AC-4). A missing entry (the level was
 // full and the first sighting was rejected) is dropped.
 func (f *Flooder) handleOlderLSP(cid CircuitID, level Level, id types.LSPID, lsp *packet.LSP) {
+	m := f.metricSet()
 	held := f.db.Lookup(level, id)
 	if held == nil {
 		// Rejected first sighting (level full) or vanished: nothing to do.
-		f.metricSet().dropped.With(level.String(), "lsdb-full").Inc()
+		m.dropped.With(level.String(), "lsdb-full", m.instance).Inc()
 		return
 	}
 	switch {
@@ -400,11 +416,11 @@ func (f *Flooder) handleOlderLSP(cid CircuitID, level Level, id types.LSPID, lsp
 		// Same sequence, kept ours (differing checksum / purge-class mismatch):
 		// ask for the authoritative copy. ISO/IEC 10589 clause 7.3.16.1.
 		f.db.setSSN(level, id, cid)
-		f.metricSet().dropped.With(level.String(), "same-seq-checksum").Inc()
+		m.dropped.With(level.String(), "same-seq-checksum", m.instance).Inc()
 	default:
 		// Strictly older: send our newer copy back on the arrival circuit.
 		f.db.SetSRM(level, id, cid)
-		f.metricSet().dropped.With(level.String(), "older").Inc()
+		m.dropped.With(level.String(), "older", m.instance).Inc()
 	}
 }
 
@@ -490,7 +506,8 @@ func (f *Flooder) floodCircuitLevel(c FloodCircuit, level Level) {
 			// not lose the obligation to flood.
 			continue
 		}
-		f.metricSet().lspsTx.With(level.String()).Inc()
+		m := f.metricSet()
+		m.lspsTx.With(level.String(), m.instance).Inc()
 		// Leave SRM set until an ack clears it (PSNP at our sequence, or an equal
 		// CSNP entry). Only an unacknowledged RE-send (a transmit while SRM stayed
 		// set, with a prior transmit since SRM was armed) bumps
@@ -500,7 +517,7 @@ func (f *Flooder) floodCircuitLevel(c FloodCircuit, level Level) {
 		// set). This is the reliable-flooding obligation: clearing on send (without
 		// an ack) loses an LSP whose first transmission the neighbor missed.
 		if f.db.noteSRMTransmit(level, id, c.ID) {
-			f.metricSet().srmResend.With(level.String()).Inc()
+			m.srmResend.With(level.String(), m.instance).Inc()
 		}
 	}
 }

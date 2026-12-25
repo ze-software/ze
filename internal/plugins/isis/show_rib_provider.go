@@ -7,8 +7,12 @@
 package isis
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/routingtable"
@@ -55,7 +59,10 @@ type ribRowAttributes struct {
 	// InternalMetric is present on an external-metric route only, the one
 	// route kind whose internal distance breaks a tie.
 	InternalMetric *uint64 `json:"internal-metric,omitempty"`
-	Unsupported    bool    `json:"unsupported"`
+	// TableID is the kernel table of a route of a named network instance; a
+	// default-instance (main-table) route names none.
+	TableID     *uint32 `json:"table-id,omitempty"`
+	Unsupported bool    `json:"unsupported"`
 }
 
 // ribLevel is a route's level, written as its name (l1, l2).
@@ -77,15 +84,48 @@ var ribPrefixCounters = []ribrows.PrefixCounter[ribRowAttributes]{
 	{Key: "routes-l2", Counts: func(row *ribRow) bool { return row.Attributes.Level == ribLevel(spf.Level2) }},
 }
 
-// showRIBProvider answers the hidden command: IS-IS's computed routes of both
-// families as the show rib routes envelope, narrowed by the forwarded
-// operations.
+// showRIBProvider answers the hidden command across all configured instances
+// (bare `show rib isis`) or strictly for one named or default network instance
+// (`show network instance <name> rib isis`). Querying a named instance with no
+// IS-IS block configured is refused rather than answered with default data.
+func (rt *isisRuntime) showRIBProvider(instance sdk.CommandInstance, pipes []sdk.PipeOperation) (string, any, error) {
+	query, err := parseRIBProviderQuery(pipes)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
+	if isNamedInstance(instance) {
+		v := rt.instance(instance.Name)
+		if v == nil {
+			return rpc.StatusError, "", unconfiguredInstanceError(instance.Name)
+		}
+		return rpc.StatusDone, ribProviderAnswerForScope(v.name, v.table, v.eng.routeSnapshot(), v.eng.routeSnapshotV6(), &query), nil
+	}
+	if instance.Name == ni.DefaultName {
+		e, ok := rt.defaultEngine()
+		if !ok {
+			return rpc.StatusError, "", unconfiguredDefaultInstanceError()
+		}
+		return rpc.StatusDone, ribProviderAnswerForScope("", ni.DefaultTableID, e.routeSnapshot(), e.routeSnapshotV6(), &query), nil
+	}
+
+	var rows []ribRow
+	for _, v := range rt.allInstances() {
+		rows = appendRIBRowsForScope(rows, v.name, v.table, family.IPv4Unicast, v.eng.routeSnapshot(), &query)
+		rows = appendRIBRowsForScope(rows, v.name, v.table, family.IPv6Unicast, v.eng.routeSnapshotV6(), &query)
+	}
+	slices.SortStableFunc(rows, compareISISRIBRows)
+	return rpc.StatusDone, ribrows.AnswerCounting(rows, &query, ribPrefixCounters), nil
+}
+
+// showRIBProvider answers the hidden command for one engine: its computed
+// routes of both families as the show rib routes envelope, narrowed by the
+// forwarded operations.
 func (e *engine) showRIBProvider(pipes []sdk.PipeOperation) (string, any, error) {
 	query, err := parseRIBProviderQuery(pipes)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
-	return rpc.StatusDone, ribProviderAnswer(e.routeSnapshot(), e.routeSnapshotV6(), &query), nil
+	return rpc.StatusDone, ribProviderAnswerForScope(e.networkInstance, e.routeTable(), e.routeSnapshot(), e.routeSnapshotV6(), &query), nil
 }
 
 // parseRIBProviderQuery reads the operations the dispatcher forwarded through
@@ -101,27 +141,66 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribrows.Query, error) {
 	return query, nil
 }
 
-// ribProviderAnswer builds the answer from the IPv4 and IPv6 snapshots, each
-// in prefix order, IPv4 first.
+// ribProviderAnswer builds the default-instance answer from the IPv4 and IPv6
+// snapshots, each in prefix order, IPv4 first.
 func ribProviderAnswer(routesV4, routesV6 []spf.RouteSnapshotEntry, query *ribrows.Query) any {
+	return ribProviderAnswerForScope("", ni.DefaultTableID, routesV4, routesV6, query)
+}
+
+// ribProviderAnswerForScope builds one instance's answer from its IPv4 and IPv6
+// snapshots, stamping table and (for named instances) attributes.table-id.
+func ribProviderAnswerForScope(instance string, table uint32, routesV4, routesV6 []spf.RouteSnapshotEntry, query *ribrows.Query) any {
 	rows := make([]ribRow, 0, len(routesV4)+len(routesV6))
-	rows = appendRIBRows(rows, family.IPv4Unicast, routesV4, query)
-	rows = appendRIBRows(rows, family.IPv6Unicast, routesV6, query)
+	rows = appendRIBRowsForScope(rows, instance, table, family.IPv4Unicast, routesV4, query)
+	rows = appendRIBRowsForScope(rows, instance, table, family.IPv6Unicast, routesV6, query)
 	return ribrows.AnswerCounting(rows, query, ribPrefixCounters)
 }
 
-// appendRIBRows appends one row per next hop of each route the query keeps. A
-// route with no next hop, which SPF does not publish, still gets one row,
-// with no next hop, so no computed route is dropped from the answer.
+// compareISISRIBRows orders multi-instance rows IPv4 first, then by prefix,
+// then by routing table (default/main table 0 first, then ascending table ID)
+// so a prefix's rows stay contiguous for ribrows.AnswerCounting.
+func compareISISRIBRows(a, b ribRow) int {
+	aIsV4 := a.Family == family.IPv4Unicast
+	bIsV4 := b.Family == family.IPv4Unicast
+	if aIsV4 != bIsV4 {
+		if aIsV4 {
+			return -1
+		}
+		return 1
+	}
+	if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.TableID, b.TableID)
+}
+
+// appendRIBRowsForScope appends one row per next hop of each route the query
+// keeps for the given network instance and routing table. A route with no next
+// hop, which SPF does not publish, still gets one row, with no next hop, so no
+// computed route is dropped from the answer.
 //
 // Every row is selected: SPF keeps one route per prefix and joins its
 // equal-cost next hops to it, so every row is a path IS-IS chose. Its
 // distance is null, because the Loc-RIB ranks an IS-IS path at the distance
-// configured for the protocol, never at one IS-IS gives it. Its table is the
-// main table, the only one the Loc-RIB IS-IS installs into holds. No row is
-// hidden: IS-IS hides no route it computed, and the Loc-RIB import gate's
-// verdict is bare show rib's answer.
-func appendRIBRows(rows []ribRow, fam family.Family, routes []spf.RouteSnapshotEntry, query *ribrows.Query) []ribRow {
+// configured for the protocol, never at one IS-IS gives it. Its table is
+// "default" for the default instance and the instance name (with
+// attributes.table-id) for a named network instance. No row is hidden: IS-IS
+// hides no route it computed, and the Loc-RIB import gate's verdict is bare
+// show rib's answer.
+func appendRIBRowsForScope(rows []ribRow, instance string, table uint32, fam family.Family, routes []spf.RouteSnapshotEntry, query *ribrows.Query) []ribRow {
+	named := isNamedInstanceName(instance)
+	tableName := ribrows.Text(routingtable.MainTableName)
+	var attrTableID *uint32
+	var rowTableID uint32
+	if named {
+		tableName = ribrows.Text(instance)
+		tid := table
+		attrTableID = &tid
+		rowTableID = tid
+	}
 	for i := range routes {
 		route := &routes[i]
 		row := ribRow{
@@ -130,12 +209,14 @@ func appendRIBRows(rows []ribRow, fam family.Family, routes []spf.RouteSnapshotE
 			Protocol: componentName,
 			Selected: true,
 			Metric:   route.Metric,
-			Table:    ribrows.Text(routingtable.MainTableName),
+			Table:    tableName,
+			TableID:  rowTableID,
 			Attributes: ribRowAttributes{
 				Level:          ribLevel(route.Level),
 				UpDown:         route.UpDown,
 				External:       route.External,
 				ExternalMetric: route.ExternalMetric,
+				TableID:        attrTableID,
 			},
 		}
 		if route.ExternalMetric {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
@@ -27,6 +28,18 @@ import (
 // labelLevel is the Prometheus label that carries the IS-IS level (1 or 2) a
 // sample belongs to.
 const labelLevel = "level"
+
+// labelNetworkInstance is the Prometheus label carrying the network instance
+// name ("default" or VRF name) for every IS-IS metric series.
+const labelNetworkInstance = "network_instance"
+
+// normalizeInstance returns ni.DefaultName when instance is empty, else instance.
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	return instance
+}
 
 // Level is the routing level a database holds LSPs for (1 or 2). The LSDB keeps
 // one independent database per level; an L1L2 node populates both.
@@ -96,11 +109,12 @@ type LSDB struct {
 	// gauge of the current LSDB size; fragments a gauge of own LSP fragments;
 	// originations/wraps/purges are counters. Registered via SetMetrics; a
 	// no-op registry leaves them inert.
-	mLSPs         metrics.GaugeVec   // ze_isis_lsps{level}
-	mFragments    metrics.GaugeVec   // ze_isis_lsp_fragments{level}
-	mOriginations metrics.CounterVec // ze_isis_lsp_originations_total{level}
-	mWraps        metrics.CounterVec // ze_isis_sequence_wraps_total{level}
-	mPurges       metrics.CounterVec // ze_isis_purges_total{level}
+	instance      string             // network_instance label ("default" or VRF name); guarded by mu
+	mLSPs         metrics.GaugeVec   // ze_isis_lsps{level,network_instance}
+	mFragments    metrics.GaugeVec   // ze_isis_lsp_fragments{level,network_instance}
+	mOriginations metrics.CounterVec // ze_isis_lsp_originations_total{level,network_instance}
+	mWraps        metrics.CounterVec // ze_isis_sequence_wraps_total{level,network_instance}
+	mPurges       metrics.CounterVec // ze_isis_purges_total{level,network_instance}
 }
 
 // New constructs an empty LSDB. now may be nil (defaults to time.Now). Metrics
@@ -114,12 +128,21 @@ func New(now func() time.Time) *LSDB {
 		l1:            newDB(),
 		l2:            newDB(),
 		now:           now,
+		instance:      normalizeInstance(""),
 		mLSPs:         nop.GaugeVec("", "", nil),
 		mFragments:    nop.GaugeVec("", "", nil),
 		mOriginations: nop.CounterVec("", "", nil),
 		mWraps:        nop.CounterVec("", "", nil),
 		mPurges:       nop.CounterVec("", "", nil),
 	}
+}
+
+// SetNetworkInstance records the network_instance label value stamped on every
+// LSDB metric sample ("default" when empty). Call before SetMetrics.
+func (d *LSDB) SetNetworkInstance(name string) {
+	d.mu.Lock()
+	d.instance = normalizeInstance(name)
+	d.mu.Unlock()
 }
 
 // SetMetrics registers the LSDB-owned Prometheus series on reg. This spec OWNS
@@ -130,13 +153,37 @@ func (d *LSDB) SetMetrics(reg metrics.Registry) {
 		return
 	}
 	d.mu.Lock()
-	d.mLSPs = reg.GaugeVec("ze_isis_lsps", "Current number of LSPs in the IS-IS link-state database, by level.", []string{labelLevel})
-	d.mFragments = reg.GaugeVec("ze_isis_lsp_fragments", "Current number of own-LSP fragments in the IS-IS link-state database, by level.", []string{labelLevel})
-	d.mOriginations = reg.CounterVec("ze_isis_lsp_originations_total", "Total IS-IS own-LSP originations (including refreshes and regenerations), by level.", []string{labelLevel})
-	d.mWraps = reg.CounterVec("ze_isis_sequence_wraps_total", "Total IS-IS LSP sequence-number wraparounds, by level.", []string{labelLevel})
-	d.mPurges = reg.CounterVec("ze_isis_purges_total", "Total IS-IS LSPs that reached zero Remaining Lifetime and were purged, by level.", []string{labelLevel})
+	d.mLSPs = reg.GaugeVec("ze_isis_lsps", "Current number of LSPs in the IS-IS link-state database, by level and network instance.", []string{labelLevel, labelNetworkInstance})
+	d.mFragments = reg.GaugeVec("ze_isis_lsp_fragments", "Current number of own-LSP fragments in the IS-IS link-state database, by level and network instance.", []string{labelLevel, labelNetworkInstance})
+	d.mOriginations = reg.CounterVec("ze_isis_lsp_originations_total", "Total IS-IS own-LSP originations (including refreshes and regenerations), by level and network instance.", []string{labelLevel, labelNetworkInstance})
+	d.mWraps = reg.CounterVec("ze_isis_sequence_wraps_total", "Total IS-IS LSP sequence-number wraparounds, by level and network instance.", []string{labelLevel, labelNetworkInstance})
+	d.mPurges = reg.CounterVec("ze_isis_purges_total", "Total IS-IS LSPs that reached zero Remaining Lifetime and were purged, by level and network instance.", []string{labelLevel, labelNetworkInstance})
 	d.mu.Unlock()
 	d.publishSizeMetrics()
+}
+
+// ResetGauges zeroes this LSDB's per-level size gauges (ze_isis_lsps and
+// ze_isis_lsp_fragments) on engine shutdown so no stale non-zero values linger.
+func (d *LSDB) ResetGauges() {
+	d.mu.Lock()
+	inst := d.instance
+	for _, lvl := range []Level{Level1, Level2} {
+		d.mLSPs.With(lvl.String(), inst).Set(0)
+		d.mFragments.With(lvl.String(), inst).Set(0)
+	}
+	d.mu.Unlock()
+}
+
+// DeleteInstanceGauges removes this LSDB's network_instance label cells from
+// ze_isis_lsps and ze_isis_lsp_fragments after a named VRF is removed (R-5).
+func (d *LSDB) DeleteInstanceGauges() {
+	d.mu.Lock()
+	inst := d.instance
+	for _, lvl := range []Level{Level1, Level2} {
+		d.mLSPs.Delete(lvl.String(), inst)
+		d.mFragments.Delete(lvl.String(), inst)
+	}
+	d.mu.Unlock()
 }
 
 // dbFor returns the per-level database for level (defaulting L1 for any value
@@ -341,7 +388,7 @@ func (d *LSDB) replaceLocked(level Level, store *db, id types.LSPID, lsp *packet
 		e.receivedPurge = received || wasReceivedPurge
 		e.deleteAt = d.now().Add(ZeroAgeLifetime)
 		if !wasPurged {
-			d.mPurges.With(level.String()).Inc()
+			d.mPurges.With(level.String(), d.instance).Inc()
 		}
 	}
 	// Preserve the flooding flags across a replace: a newer version still needs
@@ -717,18 +764,20 @@ func (d *LSDB) Snapshot(level Level, ids ...types.LSPID) []LSPSnapshot {
 func (d *LSDB) incOriginations(level Level) {
 	d.mu.RLock()
 	m := d.mOriginations
+	inst := d.instance
 	d.mu.RUnlock()
-	m.With(level.String()).Inc()
+	m.With(level.String(), inst).Inc()
 }
 
-// incWraps bumps ze_isis_sequence_wraps_total{level} through the LSDB lock, for
-// the same reason as incOriginations: the originator reads the handle while
-// holding o.mu, while SetMetrics rebinds it under d.mu.
+// incWraps bumps ze_isis_sequence_wraps_total{level,network_instance} through
+// the LSDB lock, for the same reason as incOriginations: the originator reads
+// the handle while holding o.mu, while SetMetrics rebinds it under d.mu.
 func (d *LSDB) incWraps(level Level) {
 	d.mu.RLock()
 	m := d.mWraps
+	inst := d.instance
 	d.mu.RUnlock()
-	m.With(level.String()).Inc()
+	m.With(level.String(), inst).Inc()
 }
 
 // publishSizeMetrics refreshes the per-level size gauges from the current store
@@ -750,6 +799,6 @@ func (d *LSDB) publishSizeMetricLocked(level Level) {
 			frags++
 		}
 	}
-	d.mLSPs.With(level.String()).Set(float64(len(store.entries)))
-	d.mFragments.With(level.String()).Set(float64(frags))
+	d.mLSPs.With(level.String(), d.instance).Set(float64(len(store.entries)))
+	d.mFragments.With(level.String(), d.instance).Set(float64(frags))
 }

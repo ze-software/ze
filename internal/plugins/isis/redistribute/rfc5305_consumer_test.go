@@ -370,11 +370,11 @@ func TestISISRedistConsumerWithdrawMetricSource(t *testing.T) {
 	if withdrawn == nil {
 		t.Fatal("ze_isis_redist_withdrawn_total not registered")
 	}
-	if got := withdrawn.count("bgp", "ipv4"); got != 1 {
-		t.Fatalf("withdrawn{source=bgp,afi=ipv4} = %d, want 1 (source not threaded through withdraw)", got)
+	if got := withdrawn.count("bgp", "ipv4", "default"); got != 1 {
+		t.Fatalf("withdrawn{source=bgp,afi=ipv4,network_instance=default} = %d, want 1 (source not threaded through withdraw)", got)
 	}
-	if got := withdrawn.count("unknown", "ipv4"); got != 0 {
-		t.Fatalf("withdrawn{source=unknown,afi=ipv4} = %d, want 0 (regression: source lost on withdraw)", got)
+	if got := withdrawn.count("unknown", "ipv4", "default"); got != 0 {
+		t.Fatalf("withdrawn{source=unknown,afi=ipv4,network_instance=default} = %d, want 0 (regression: source lost on withdraw)", got)
 	}
 }
 
@@ -393,11 +393,11 @@ func TestISISRedistConsumerWithdrawMetricSourceV6(t *testing.T) {
 	}
 
 	withdrawn := reg.vec("ze_isis_redist_withdrawn_total")
-	if got := withdrawn.count("static", "ipv6"); got != 1 {
-		t.Fatalf("withdrawn{source=static,afi=ipv6} = %d, want 1", got)
+	if got := withdrawn.count("static", "ipv6", "default"); got != 1 {
+		t.Fatalf("withdrawn{source=static,afi=ipv6,network_instance=default} = %d, want 1", got)
 	}
-	if got := withdrawn.count("unknown", "ipv6"); got != 0 {
-		t.Fatalf("withdrawn{source=unknown,afi=ipv6} = %d, want 0", got)
+	if got := withdrawn.count("unknown", "ipv6", "default"); got != 0 {
+		t.Fatalf("withdrawn{source=unknown,afi=ipv6,network_instance=default} = %d, want 0", got)
 	}
 }
 
@@ -420,8 +420,8 @@ func TestISISRedistConsumerWithdrawMetricSourceUnknown(t *testing.T) {
 	}
 
 	withdrawn := reg.vec("ze_isis_redist_withdrawn_total")
-	if got := withdrawn.count("unknown", "ipv4"); got != 1 {
-		t.Fatalf("withdrawn{source=unknown,afi=ipv4} = %d, want 1 (no source recorded -> unknown)", got)
+	if got := withdrawn.count("unknown", "ipv4", "default"); got != 1 {
+		t.Fatalf("withdrawn{source=unknown,afi=ipv4,network_instance=default} = %d, want 1 (no source recorded -> unknown)", got)
 	}
 }
 

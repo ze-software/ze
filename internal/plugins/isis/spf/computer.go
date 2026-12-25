@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
 
@@ -37,6 +38,18 @@ const DefaultDebounce = 200 * time.Millisecond
 // labelLevel is the Prometheus label that carries the IS-IS level (1 or 2) a
 // sample belongs to.
 const labelLevel = "level"
+
+// labelNetworkInstance is the Prometheus label carrying the network instance
+// name ("default" or VRF name) for every IS-IS metric series.
+const labelNetworkInstance = "network_instance"
+
+// normalizeInstance returns ni.DefaultName when instance is empty, else instance.
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	return instance
+}
 
 // spfDurationBuckets are the histogram buckets for ze_isis_spf_duration_seconds:
 // SPF over a small-to-medium area runs in microseconds to low milliseconds, so
@@ -121,9 +134,10 @@ type Computer struct {
 	afterFunc func(time.Duration, func()) *time.Timer
 
 	// SPF metrics (umbrella canonical, owner isis-9).
-	mRuns     metrics.CounterVec   // ze_isis_spf_runs_total{level}
-	mDuration metrics.HistogramVec // ze_isis_spf_duration_seconds{level}
-	mNodes    metrics.GaugeVec     // ze_isis_spf_nodes{level}
+	instance  string               // network_instance label ("default" or VRF name); guarded by mu
+	mRuns     metrics.CounterVec   // ze_isis_spf_runs_total{level,network_instance}
+	mDuration metrics.HistogramVec // ze_isis_spf_duration_seconds{level,network_instance}
+	mNodes    metrics.GaugeVec     // ze_isis_spf_nodes{level,network_instance}
 
 	// spflog is the bounded SPF-run history surfaced by `show isis spf-log`
 	// (spec-isis-13). It has its own lock so recording on the run goroutine and
@@ -187,9 +201,24 @@ func NewComputer(cfg Config) *Computer {
 		resolverV6:  cfg.ResolverV6,
 		installerV6: cfg.InstallerV6,
 		afterFunc:   time.AfterFunc,
+		instance:    normalizeInstance(""),
 		mRuns:       nop.CounterVec("", "", nil),
 		mDuration:   nop.HistogramVec("", "", nil, nil),
 		mNodes:      nop.GaugeVec("", "", nil),
+	}
+}
+
+// SetNetworkInstance records the network_instance label value stamped on every
+// SPF and route-installer metric sample ("default" when empty). Call before
+// SetMetrics.
+func (c *Computer) SetNetworkInstance(name string) {
+	inst := normalizeInstance(name)
+	c.mu.Lock()
+	c.instance = inst
+	c.mu.Unlock()
+	c.installer.SetNetworkInstance(inst)
+	if c.installerV6 != nil {
+		c.installerV6.SetNetworkInstance(inst)
 	}
 }
 
@@ -203,24 +232,40 @@ func (c *Computer) SetMetrics(reg metrics.Registry) {
 	c.mu.Lock()
 	c.mRuns = reg.CounterVec(
 		"ze_isis_spf_runs_total",
-		"Total IS-IS SPF (Dijkstra) runs, by level.",
-		[]string{labelLevel},
+		"Total IS-IS SPF (Dijkstra) runs, by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	c.mDuration = reg.HistogramVec(
 		"ze_isis_spf_duration_seconds",
-		"IS-IS SPF run duration in seconds, by level.",
+		"IS-IS SPF run duration in seconds, by level and network instance.",
 		spfDurationBuckets,
-		[]string{labelLevel},
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	c.mNodes = reg.GaugeVec(
 		"ze_isis_spf_nodes",
-		"Number of nodes in the last IS-IS SPF run, by level.",
-		[]string{labelLevel},
+		"Number of nodes in the last IS-IS SPF run, by level and network instance.",
+		[]string{labelLevel, labelNetworkInstance},
 	)
 	c.mu.Unlock()
 	c.installer.SetMetrics(reg)
 	if c.installerV6 != nil {
 		c.installerV6.SetMetrics(reg)
+	}
+}
+
+// DeleteInstanceGauges removes this Computer's and its installers'
+// network_instance label cells from ze_isis_spf_nodes and
+// ze_isis_routes_installed after a named VRF is removed (R-5).
+func (c *Computer) DeleteInstanceGauges() {
+	c.mu.Lock()
+	inst := c.instance
+	mNodes := c.mNodes
+	c.mu.Unlock()
+	mNodes.Delete(Level1.String(), inst)
+	mNodes.Delete(Level2.String(), inst)
+	c.installer.DeleteInstanceGauges()
+	if c.installerV6 != nil {
+		c.installerV6.DeleteInstanceGauges()
 	}
 }
 
@@ -372,6 +417,10 @@ func (c *Computer) Run() RouteDelta {
 	}
 	root := c.root
 	levels := append([]Level(nil), c.levels...)
+	inst := c.instance
+	mRuns := c.mRuns
+	mDuration := c.mDuration
+	mNodes := c.mNodes
 	c.mu.Unlock()
 
 	results := make([]*Result, 0, len(levels))
@@ -386,9 +435,9 @@ func (c *Computer) Run() RouteDelta {
 		// SPF metrics: count the run, record its duration, and the node count.
 		lvl := level.String()
 		dur := time.Since(start)
-		c.mRuns.With(lvl).Inc()
-		c.mDuration.With(lvl).Observe(dur.Seconds())
-		c.mNodes.With(lvl).Set(float64(len(g.Nodes)))
+		mRuns.With(lvl, inst).Inc()
+		mDuration.With(lvl, inst).Observe(dur.Seconds())
+		mNodes.With(lvl, inst).Set(float64(len(g.Nodes)))
 		// Record the run in the bounded SPF log surfaced by `show isis spf-log`
 		// (spec-isis-13 AC-6). Observational only; never alters routing state.
 		c.spflog.record(start, lvl, dur, len(g.Nodes))
@@ -551,6 +600,8 @@ func (c *Computer) Stop() {
 	}
 	c.lastV6 = nil
 	c.lastReachability = nil
+	c.mNodes.With(Level1.String(), c.instance).Set(0)
+	c.mNodes.With(Level2.String(), c.instance).Set(0)
 	c.mu.Unlock()
 	// Drain a timer callback that already fired (it is on its own goroutine and
 	// will Done()). Its Run is a no-op now (stopped guard), but waiting guarantees

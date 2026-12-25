@@ -269,13 +269,13 @@ func (e *engine) verifyFrame(rf transport.RawFrame) bool {
 		return true // no chain is configured for this PDU class
 	}
 	if len(keys) == 0 {
-		fail.With(ksLevelToken(level), iface).Inc()
+		fail.With(ksLevelToken(level), iface, e.metricInstance()).Inc()
 		e.warnNoAcceptKey(chains, iface, level, pt)
 		return false
 	}
 	// refuse-by-default: guards setKeyStore -- false is the refusal: the dispatcher hook it installs drops the frame, and the cause is logged
 	if err := packet.VerifyPDU(rf.PDU, keys); err != nil {
-		fail.With(ksLevelToken(level), iface).Inc()
+		fail.With(ksLevelToken(level), iface, e.metricInstance()).Inc()
 		// RFC 5310 Section 3.5: "The calculated data is compared with the
 		// received authentication data in the PDU, and the PDU is discarded if
 		// the two do not match.  In such a case, an error event SHOULD be

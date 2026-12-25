@@ -154,8 +154,8 @@ per route for the table beyond copying a number.
 
 `locrib.DefaultTables()` returns the process-wide set, and `locrib.Default()`
 returns the main table of that set. Every producer in the tree installs in the
-main table. Two of them, `connected` and `static`, also install the routes of a
-network instance in the table of that instance. A plugin can name another table in `route-install`
+main table. Three of them — `connected`, `static`, and `isis` — also install
+the routes of a network instance in the table of that instance. A plugin can name another table in `route-install`
 (`docs/architecture/forked-route-install.md`). Both answer nil in a forked
 plugin.
 

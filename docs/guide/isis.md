@@ -16,9 +16,79 @@ user-facing behaviour; the wire format is documented in
 <!-- source: internal/plugins/isis/circuits.go -- interfaceIPv4/interfaceIPv6LinkLocal via iface.Addresses -->
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- resolveInterface via iface.Resolve -->
 
-IS-IS runs in the default instance only. Ze refuses an IS-IS interface that a named
-[network instance](network-instances.md) lists.
+IS-IS runs in the default instance and inside any named
+[network instance](network-instances.md) via `network { instance <name> { isis { ... } } }`.
+Each instance keeps its own circuits, LSDB, SPF computation, routing table, key chains,
+and `filter export` chain inside the single `isis` plugin process. Ze refuses a top-level
+`isis` circuit that names an interface belonging to a named instance (or a VRF device
+name), and refuses a named-instance `isis` circuit that names an interface outside that
+instance.
 <!-- source: internal/plugins/isis/register_interface_use.go -- init -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
+
+## IS-IS in a network instance
+
+Configure IS-IS inside a named network instance by placing an `isis` block under
+`network { instance <name> }`:
+
+```ze
+network {
+  instance red {
+    table 1001
+    interface [ eth1 ]
+    static {
+      route 198.51.100.0/24 { blackhole { } }
+    }
+    isis {
+      net [ 49.0001.0000.0000.0001.00 ]
+      level l1-l2
+      interfaces {
+        interface eth1 {
+          circuit-type point-to-point
+          address-family ipv6-unicast { }
+        }
+      }
+      filter {
+        export { filters [ customer-export ]; final accept; }
+      }
+    }
+    redistribute {
+      destination isis { import static; }
+    }
+  }
+}
+```
+
+Each instance declares its own `net` (and optional `system-id`); nothing is inherited
+from a top-level `isis` block, and two instances may reuse the same System ID because
+their Layer-2 links never overlap. Key chains stay scoped to their own instance.
+`filter { export { ... } }` compiles against top-level `policy { statement ... }` and
+applies only to that instance's redistribution consumer; `filter { import { ... } }`,
+SRv6 locator publication (`locator-origin`), and BGP-LS export remain default-instance-only.
+If the Linux VRF device of a named instance is deleted externally and recreated later,
+IS-IS detects the change and reopens that instance's circuits automatically without an
+operator commit or disrupting the default instance.
+
+Inspect or clear a named instance with the instance-first prefix:
+
+```text
+show network instance red isis
+show network instance red isis neighbor
+show network instance red isis database
+show network instance red isis interface
+show network instance red isis hostname
+show network instance red isis spf-log
+show network instance red rib isis
+clear network instance red isis adjacency all
+clear network instance red isis counters
+```
+
+Bare `show isis ...` and `clear isis ...` continue to act on the default instance.
+Bare `show rib isis` lists routes across all configured instances with `table` naming
+each instance (`default` or `<name>`, plus `attributes.table-id` for named instances),
+while `show network instance red rib isis` lists `red` alone. Querying a named instance
+that has no `isis` block configured is refused rather than answered from the default
+instance.
 
 ## Check a lab adjacency
 
@@ -278,8 +348,8 @@ node. Election is damped so a brief flap on the segment does not churn the
 pseudo-node.
 
 **Observability.** Two Prometheus metrics track LAN DIS behaviour:
-`ze_isis_dis_elections_total{level}` (DIS elections that changed the elected DIS)
-and `ze_isis_pseudonode_lsps{level}` (pseudo-node LSPs this node currently
+`ze_isis_dis_elections_total{level,network_instance}` (DIS elections that changed the elected DIS)
+and `ze_isis_pseudonode_lsps{level,network_instance}` (pseudo-node LSPs this node currently
 originates as the DIS). The elected DIS and pseudo-node also appear in the
 link-state database (`show isis database`) as an LSP whose ID carries a non-zero
 pseudo-node number, e.g. `0000.0000.0001.07-00`.
@@ -477,7 +547,7 @@ stays legitimate: that is how you run a circuit unauthenticated.
 **Enforcement.** When a chain is configured for a PDU class, a PDU that arrives
 with no Authentication TLV, with the TLV not first, or with a digest no current key
 matches is **rejected** before it can form an adjacency, enter the database, or
-satisfy synchronisation, and `ze_isis_auth_failures_total{level,interface}` is
+satisfy synchronisation, and `ze_isis_auth_failures_total{level,interface,network_instance}` is
 incremented. Authenticated **purges** are enforced per RFC 5304: a zero-lifetime
 LSP that is unauthenticated, or that carries any TLV other than the Authentication
 TLV, is rejected, so a router without the key cannot spoof a purge by zeroing a
@@ -591,10 +661,10 @@ edge networks are reachable without running the protocol on them. Loopback
 (127.0.0.0/8, `::1`), zero-network (0.0.0.0/8) and multicast addresses are
 never advertised, so a passive `lo` contributes only the addresses you add to it.
 
-**Counters.** `ze_isis_redist_injected_total{source,afi}` and
-`ze_isis_redist_withdrawn_total{source,afi}` track imported routes;
-`ze_isis_redist_inject_failures_total{source}` counts failed re-originations; and
-`ze_isis_lsp_reoriginations_total{level}` counts the LSP re-originations
+**Counters.** `ze_isis_redist_injected_total{source,afi,network_instance}` and
+`ze_isis_redist_withdrawn_total{source,afi,network_instance}` track imported routes;
+`ze_isis_redist_inject_failures_total{source,network_instance}` counts failed re-originations; and
+`ze_isis_lsp_reoriginations_total{level,network_instance}` counts the LSP re-originations
 redistribution drives.
 
 Redistribution feeds the redistribute orchestrator only; the kernel FIB install of
@@ -769,7 +839,7 @@ authentication.
 <!-- source: internal/plugins/isis/lsdb/origination.go -- RaiseSequenceFloor -->
 <!-- source: internal/plugins/isis/lsdb/snp.go -- the ack-only PSNP queue -->
 
-The regeneration counts on `ze_isis_lsp_originations_total{level}`, which counts
+The regeneration counts on `ze_isis_lsp_originations_total{level,network_instance}`, which counts
 every own-LSP origination, refreshes and regenerations included.
 
 Every `show isis ...` command supports `| status` and `| summary`. Use
@@ -794,22 +864,28 @@ Server-Sent Events as adjacencies and the LSDB change.
 
 ### Metrics
 
-Every IS-IS subsystem exports Prometheus series under the `ze_isis_*` prefix:
-adjacency gauges (`ze_isis_adjacencies_up{level,interface}`,
-`ze_isis_adjacencies_total{level}`), LSDB gauges/counters (`ze_isis_lsps`,
-`ze_isis_lsp_originations_total`, `ze_isis_purges_total`, ...), flooding/SNP
-counters (`ze_isis_lsps_received_total`, `ze_isis_csnp_sent_total`, ...), DIS
-(`ze_isis_dis_elections_total`, `ze_isis_pseudonode_lsps`), SPF
+Every IS-IS subsystem exports Prometheus series under the `ze_isis_*` prefix,
+each carrying the `network_instance` label (`default` or the named VRF):
+adjacency gauges (`ze_isis_adjacencies_up{level,interface,network_instance}`,
+`ze_isis_adjacencies_total{level,network_instance}`), LSDB gauges/counters
+(`ze_isis_lsps`, `ze_isis_lsp_originations_total`, `ze_isis_purges_total`, ...),
+flooding/SNP counters (`ze_isis_lsps_received_total`, `ze_isis_csnp_sent_total`, ...),
+DIS (`ze_isis_dis_elections_total`, `ze_isis_pseudonode_lsps`), SPF
 (`ze_isis_spf_runs_total`, `ze_isis_spf_duration_seconds`,
-`ze_isis_routes_installed{level,afi}`), authentication
-(`ze_isis_auth_failures_total{level,interface}`), redistribution
-(`ze_isis_redist_injected_total{source,afi}`, ...), and the raw L2 transport
-(`ze_isis_frames_sent_total{interface}`, `ze_isis_sockets_open`). The full set
-with labels is listed in `docs/plugin-development/metrics.md`.
+`ze_isis_routes_installed{level,afi,network_instance}`), authentication
+(`ze_isis_auth_failures_total{level,interface,network_instance}`), redistribution
+(`ze_isis_redist_injected_total{source,afi,network_instance}`, ...), and the raw
+L2 transport (`ze_isis_frames_sent_total{interface,network_instance}`,
+`ze_isis_sockets_open{network_instance}`). Removing a named instance zeroes and
+deletes its gauge series. The full set with labels is listed in
+`docs/plugin-development/metrics.md`.
 
 ### Readiness checks
 
-`ze doctor` reports IS-IS readiness problems before the engine starts:
+`ze doctor` reports IS-IS readiness problems before the engine starts, checking
+both top-level `isis` and every `network { instance <name> { isis } }` block
+(emitting instance-scoped `set`/`delete network instance <name> isis ...` fixes
+for named instances):
 
 - `doctor-isis-raw-socket`: IS-IS is configured but a raw `AF_PACKET` socket
   cannot be opened (needs `CAP_NET_RAW`, and Linux: on any other host the check

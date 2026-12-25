@@ -234,7 +234,8 @@ func (f *Flooder) SendCSNP(c FloodCircuit, level Level, srcID types.SourceID) {
 		if err := f.transmit(c.Name, level, pdu); err != nil {
 			continue
 		}
-		f.metricSet().csnpSent.With(level.String()).Inc()
+		m := f.metricSet()
+		m.csnpSent.With(level.String(), m.instance).Inc()
 	}
 }
 
@@ -271,12 +272,13 @@ func (f *Flooder) InitialCSNP(c FloodCircuit, level Level, srcID types.SourceID)
 // reconcileCSNPRange below (set SRM to send it). The level comes from the PDU
 // type.
 func (f *Flooder) ReceiveCSNP(cid CircuitID, csnp *packet.CSNP) {
+	m := f.metricSet()
 	level, ok := levelOf(csnp.PDUType)
 	if !ok {
-		f.metricSet().dropped.With(Level1.String(), "wrong-pdu-type").Inc()
+		m.dropped.With(Level1.String(), "wrong-pdu-type", m.instance).Inc()
 		return
 	}
-	f.metricSet().csnpRecv.With(level.String()).Inc()
+	m.csnpRecv.With(level.String(), m.instance).Inc()
 
 	listed := decodeLSPEntries(csnp.TLVs)
 	listedSet := make(map[types.LSPID]struct{}, len(listed))
@@ -424,7 +426,8 @@ func (f *Flooder) SendPSNP(c FloodCircuit, level Level, srcID types.SourceID) {
 		if err := f.transmit(c.Name, level, pdu); err != nil {
 			continue
 		}
-		f.metricSet().psnpSent.With(level.String()).Inc()
+		m := f.metricSet()
+		m.psnpSent.With(level.String(), m.instance).Inc()
 	}
 }
 
@@ -439,12 +442,13 @@ func (f *Flooder) SendPSNP(c FloodCircuit, level Level, srcID types.SourceID) {
 //     entry sequence is lower than ours, including a zero-sequence "please send"
 //     request): set SRM on this circuit to supply it (AC-10).
 func (f *Flooder) ReceivePSNP(cid CircuitID, psnp *packet.PSNP) {
+	m := f.metricSet()
 	level, ok := levelOf(psnp.PDUType)
 	if !ok {
-		f.metricSet().dropped.With(Level1.String(), "wrong-pdu-type").Inc()
+		m.dropped.With(Level1.String(), "wrong-pdu-type", m.instance).Inc()
 		return
 	}
-	f.metricSet().psnpRecv.With(level.String()).Inc()
+	m.psnpRecv.With(level.String(), m.instance).Inc()
 
 	for _, e := range decodeLSPEntries(psnp.TLVs) {
 		held := f.db.Lookup(level, e.LSPID)

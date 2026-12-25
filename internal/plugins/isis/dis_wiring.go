@@ -103,7 +103,7 @@ func (e *engine) runElection(c *circuit.Circuit) (reoriginate bool) {
 		}
 
 		if res.Changed {
-			e.disElections.With(dl.String()).Inc()
+			e.disElections.With(dl.String(), e.metricInstance()).Inc()
 		}
 
 		switch {
@@ -729,6 +729,7 @@ func (e *engine) publishPseudonodeMetric() {
 	g := e.pseudonodeG
 	e.disMu.Unlock()
 
-	g.With(lsdb.Level1.String()).Set(float64(counts[lsdb.Level1]))
-	g.With(lsdb.Level2.String()).Set(float64(counts[lsdb.Level2]))
+	inst := e.metricInstance()
+	g.With(lsdb.Level1.String(), inst).Set(float64(counts[lsdb.Level1]))
+	g.With(lsdb.Level2.String(), inst).Set(float64(counts[lsdb.Level2]))
 }

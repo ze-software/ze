@@ -533,7 +533,7 @@ func TestLSDBFullDropPath(t *testing.T) {
 
 	// The drop is observable on the canonical counter with reason="lsdb-full".
 	out := scrape(t, reg)
-	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",reason="lsdb-full"}`) {
+	if !strings.Contains(out, `ze_isis_lsps_dropped_total{level="l1",network_instance="default",reason="lsdb-full"}`) {
 		t.Errorf("lsdb-full drop not counted on ze_isis_lsps_dropped_total{reason=\"lsdb-full\"}:\n%s", out)
 	}
 }
@@ -563,24 +563,24 @@ func TestSRMResendCountsOnlySecondSend(t *testing.T) {
 	if got := len(rec.onCircuit("lan")); got != 1 {
 		t.Fatalf("first tick sent %d, want 1", got)
 	}
-	if c := counterValue(t, reg, `ze_isis_lsps_transmitted_total{level="l1"}`); c != 1 {
+	if c := counterValue(t, reg, `ze_isis_lsps_transmitted_total{level="l1",network_instance="default"}`); c != 1 {
 		t.Errorf("transmitted = %v after the first send, want 1 (every send is counted)", c)
 	}
 	// srm_resends has never incremented (the first send is not a resend), so its
 	// labeled series is absent from the scrape -- semantically 0.
-	if c := counterValueOrZero(t, reg, `ze_isis_srm_resends_total{level="l1"}`); c != 0 {
+	if c := counterValueOrZero(t, reg, `ze_isis_srm_resends_total{level="l1",network_instance="default"}`); c != 0 {
 		t.Errorf("srm_resends = %v after the first send, want 0 (first send is not a resend)", c)
 	}
 
 	// Second tick: SRM is still set (no ack) -> this IS a resend, counted once.
 	f.FloodTick()
-	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1"}`); c != 1 {
+	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1",network_instance="default"}`); c != 1 {
 		t.Errorf("srm_resends = %v after the second send, want 1", c)
 	}
 
 	// Third tick: still unacknowledged -> a second resend.
 	f.FloodTick()
-	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1"}`); c != 2 {
+	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1",network_instance="default"}`); c != 2 {
 		t.Errorf("srm_resends = %v after the third send, want 2", c)
 	}
 
@@ -588,12 +588,12 @@ func TestSRMResendCountsOnlySecondSend(t *testing.T) {
 	// next send is again a FIRST send, not a resend.
 	d.SetSRM(Level1, id, cLAN)
 	f.FloodTick()
-	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1"}`); c != 2 {
+	if c := counterValue(t, reg, `ze_isis_srm_resends_total{level="l1",network_instance="default"}`); c != 2 {
 		t.Errorf("srm_resends = %v after re-arming SRM and one send, want 2 (re-arm resets resend tracking)", c)
 	}
 	// Four sends total occurred; transmitted counts them all even though only two
 	// were re-sends.
-	if c := counterValue(t, reg, `ze_isis_lsps_transmitted_total{level="l1"}`); c != 4 {
+	if c := counterValue(t, reg, `ze_isis_lsps_transmitted_total{level="l1",network_instance="default"}`); c != 4 {
 		t.Errorf("transmitted = %v after four sends, want 4", c)
 	}
 }

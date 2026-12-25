@@ -123,7 +123,7 @@ func (e *engine) verifyISHFrame(rf transport.RawFrame) bool {
 			return true
 		}
 	}
-	fail.With("l1", iface).Inc()
+	fail.With("l1", iface, e.metricInstance()).Inc()
 	e.log.Debug("isis: ISO 9542 password verification failed", "interface", iface)
 	return false
 }

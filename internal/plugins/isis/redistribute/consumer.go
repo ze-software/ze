@@ -31,6 +31,7 @@ import (
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
 	"github.com/ze-software/ze/internal/plugins/isis/types"
 )
@@ -39,9 +40,18 @@ import (
 // extracted to consts so the inject and withdraw paths (and the IPv6 twin in
 // ipv6.go) cannot drift apart.
 const (
-	afiIPv4Label = "ipv4"
-	afiIPv6Label = "ipv6"
+	afiIPv4Label         = "ipv4"
+	afiIPv6Label         = "ipv6"
+	labelNetworkInstance = "network_instance"
 )
+
+// normalizeInstance returns ni.DefaultName when instance is empty, else instance.
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ni.DefaultName
+	}
+	return instance
+}
 
 // ConsumerName is the single IS-IS redistribution consumer name. It MUST equal
 // the source name (events.Namespace) so the generic loop-prevention evaluator
@@ -62,9 +72,10 @@ type Consumer struct {
 
 	// metrics owned by this spec (umbrella canonical Metrics table, owner isis-11).
 	// no-ops until SetMetrics wires a registry.
-	mInjected     metrics.CounterVec // ze_isis_redist_injected_total{source,afi}
-	mWithdrawn    metrics.CounterVec // ze_isis_redist_withdrawn_total{source,afi}
-	mInjectFailed metrics.CounterVec // ze_isis_redist_inject_failures_total{source}
+	instance      string             // network_instance label ("default" or VRF name)
+	mInjected     metrics.CounterVec // ze_isis_redist_injected_total{source,afi,network_instance}
+	mWithdrawn    metrics.CounterVec // ze_isis_redist_withdrawn_total{source,afi,network_instance}
+	mInjectFailed metrics.CounterVec // ze_isis_redist_inject_failures_total{source,network_instance}
 
 	// srcMu guards source. The orchestrator dispatches InjectRoute/WithdrawRoute
 	// from a single EventBus subscriber today, but the map is mutated on both paths
@@ -113,12 +124,22 @@ func NewConsumer(inj LSPInjector) *Consumer {
 	nop := metrics.NopRegistry{}
 	return &Consumer{
 		inj:           inj,
+		instance:      normalizeInstance(""),
 		mInjected:     nop.CounterVec("", "", nil),
 		mWithdrawn:    nop.CounterVec("", "", nil),
 		mInjectFailed: nop.CounterVec("", "", nil),
 		source:        map[netip.Prefix]string{},
 		offered:       map[netip.Prefix]offer{},
 	}
+}
+
+// SetNetworkInstance records the network_instance label value stamped on every
+// redistribution counter ("default" when empty). Call before SetMetrics and
+// before registering the consumer.
+func (c *Consumer) SetNetworkInstance(name string) {
+	c.offerMu.Lock()
+	c.instance = normalizeInstance(name)
+	c.offerMu.Unlock()
 }
 
 // rememberSource records the source label for a masked prefix at inject time so a
@@ -156,18 +177,18 @@ func (c *Consumer) SetMetrics(reg metrics.Registry) {
 	}
 	c.mInjected = reg.CounterVec(
 		"ze_isis_redist_injected_total",
-		"Total routes injected into IS-IS LSPs by the redistribution consumer, by source and address family.",
-		[]string{labelSource, "afi"},
+		"Total routes injected into IS-IS LSPs by the redistribution consumer, by source, address family, and network instance.",
+		[]string{labelSource, "afi", labelNetworkInstance},
 	)
 	c.mWithdrawn = reg.CounterVec(
 		"ze_isis_redist_withdrawn_total",
-		"Total routes withdrawn from IS-IS LSPs by the redistribution consumer, by source and address family.",
-		[]string{labelSource, "afi"},
+		"Total routes withdrawn from IS-IS LSPs by the redistribution consumer, by source, address family, and network instance.",
+		[]string{labelSource, "afi", labelNetworkInstance},
 	)
 	c.mInjectFailed = reg.CounterVec(
 		"ze_isis_redist_inject_failures_total",
-		"Total IS-IS redistribution injections that failed to re-originate the LSP, by source.",
-		[]string{labelSource},
+		"Total IS-IS redistribution injections that failed to re-originate the LSP, by source and network instance.",
+		[]string{labelSource, labelNetworkInstance},
 	)
 }
 
@@ -233,7 +254,7 @@ func (c *Consumer) Rejudge(ctx context.Context) {
 	}
 	if err := c.inj.Originate(); err != nil {
 		slog.Warn("isis redist consumer: re-origination failed after re-judging the export chain", "error", err)
-		c.mInjectFailed.With(sourceLabel("")).Inc()
+		c.mInjectFailed.With(sourceLabel(""), c.instance).Inc()
 	}
 }
 
@@ -248,7 +269,7 @@ func (c *Consumer) reoriginate(after string, prefix netip.Prefix, src string) {
 	if err := c.inj.Originate(); err != nil {
 		slog.Warn("isis redist consumer: re-origination failed after "+after,
 			"prefix", prefix.String(), "source", src, "error", err)
-		c.mInjectFailed.With(src).Inc()
+		c.mInjectFailed.With(src, c.instance).Inc()
 	}
 }
 
@@ -295,7 +316,7 @@ func (c *Consumer) judgeRoute(ctx context.Context, fam family.Family, entry conf
 		c.inj.SetRedistPrefix(level, info)
 	}
 	c.rememberSource(prefix, src)
-	c.mInjected.With(src, afiIPv4Label).Inc()
+	c.mInjected.With(src, afiIPv4Label, c.instance).Inc()
 
 	c.reoriginate("inject", prefix, src)
 	return metric, true
@@ -362,7 +383,7 @@ func (c *Consumer) removeRoute(ctx context.Context, fam family.Family, prefixStr
 	if !removed {
 		return // never injected; nothing to re-originate
 	}
-	c.mWithdrawn.With(src, afiIPv4Label).Inc()
+	c.mWithdrawn.With(src, afiIPv4Label, c.instance).Inc()
 
 	c.reoriginate("withdraw", prefix, src)
 }

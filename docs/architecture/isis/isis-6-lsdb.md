@@ -143,9 +143,14 @@ On each origination pass, `originate` snapshots the active shutdown-drain state
 Every LSDB change is published as an `lsp-change` event by `publishLSPChange`.
 An emit the bus refuses is a defect in Ze and leaves the LSDB as it is:
 `noteLSPChangeRefused` counts each one in
-`ze_isis_lsp_change_events_refused_total` and logs only the first, because the
-event is per LSP ([`isis-4-component-config.md`](isis-4-component-config.md),
-"a refused event emit is a defect").
+`ze_isis_lsp_change_events_refused_total{network_instance}` and logs only the
+first per engine, because the event is per LSP
+([`isis-4-component-config.md`](isis-4-component-config.md), "a refused event
+emit is a defect"). All five LSDB-owned series (`ze_isis_lsps`,
+`ze_isis_lsp_fragments`, `ze_isis_lsp_originations_total`,
+`ze_isis_sequence_wraps_total`, `ze_isis_purges_total`) carry
+`{level,network_instance}`, and removing a named instance zeroes and deletes
+its `ze_isis_lsps` and `ze_isis_lsp_fragments` cells.
 
 <!-- source: internal/plugins/isis/lsdb_wiring.go -- publishLSPChange -->
 <!-- source: internal/plugins/isis/events.go -- noteLSPChangeRefused -->
