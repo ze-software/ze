@@ -5479,9 +5479,31 @@ delete environment ssh server oob network-instance
 
 If no instance has the name that you wrote, the refusal lists the instances of the
 configuration. Correct the name, or add the instance.
+
+If the configuration has a named instance, Ze also checks the `ip` of each entry against the
+addresses of the interfaces in the instance of that entry:
+
+| Address of the entry | What Ze does |
+|----------------------|--------------|
+| `0.0.0.0` or `::` | Ze accepts it. The listener answers in its own instance only |
+| An interface of the same instance has the address | Ze accepts it |
+| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For a service that listens in the main router only, the fix takes the interface out of the named instance |
+| No interface in the configuration has the address | Ze accepts it, because the address can come from DHCP |
+
+For example, `eth0` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is
+in the main router and listens on `192.0.2.1`. Ze refuses it:
+
+```
+environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance mgmt
+```
+
+Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
+because a named instance has none, and it cannot exist with `interface backend vpp`. No
+service can reach these rules yet.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
-<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances -->
+<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, ListenerEntries -->
 <!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse -->
 
 #### A Listener Entry That Ze Refuses
 
@@ -5490,7 +5512,7 @@ A commit, a reload and `ze config validate` refuse a configuration with a bad li
 
 | Problem | What `ze start` does |
 |---------|----------------------|
-| One entry has a bad value, for example a bad address, or an instance in which the service cannot listen | Ze does not start this listener. The service listens on its other entries |
+| One entry has a bad value, for example a bad address, an address of another network instance, or an instance in which the service cannot listen | Ze does not start this listener. The service listens on its other entries |
 | Every entry of the service has a bad value | Ze does not start the service. It does not use the default address |
 | An entry names an instance that the configuration does not have | Ze refuses the whole configuration, and runs the last configuration that ran on this router. If there is none, Ze does not start |
 

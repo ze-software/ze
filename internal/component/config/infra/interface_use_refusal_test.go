@@ -238,9 +238,9 @@ func TestMemberUseAccepted(t *testing.T) {
 // PREVENTS: a management service that starts where nobody reaches it. No feature
 // registers its listen address, so TestMemberUseRefused cannot hold this case.
 //
-// MUTATION: in validateNetworkInstanceTree call ni.ValidateInterfaceUses without
-// listeners, and the first load is not refused for the address. Return an error
-// at its end, and the second load is refused.
+// MUTATION: remove the registration of refuseListenerAddresses, and the first load
+// is not refused for the address. Return an error at the end of
+// validateNetworkInstanceTree, and the second load is refused.
 func TestMemberListenAddressRefused(t *testing.T) {
 	t.Cleanup(config.SetSchemaOSForTest("linux"))
 	load := func(address string) error {

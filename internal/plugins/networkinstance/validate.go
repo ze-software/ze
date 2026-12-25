@@ -1,6 +1,7 @@
 // Design: docs/architecture/cli/command-namespacing.md -- `network { instance <name> { ... } }`
 // Related: register.go -- registers validateNetworkInstanceTree on every config door
 // Related: reference.go -- the names a leaf that references an instance may hold
+// Related: listener_address.go -- the address of a listener entry, judged in its instance
 
 package networkinstance
 
@@ -75,9 +76,7 @@ func validateNetworkInstanceTree(tree *config.Tree) error {
 	}
 	listeners, err := listenAddressUse(tree)
 	if err != nil {
-		return opererr.Wrap(err, "the listen addresses could not be compared with the network instances",
-			"the compiled config schema is unavailable, so a service could listen where nobody reaches it",
-			"ze doctor")
+		return listenAddressesUnread(err)
 	}
 	// A feature of the default instance cannot use an interface of a named one.
 	if err := ni.ValidateInterfaceUses(instances, root, kinds, listeners); err != nil {
@@ -144,10 +143,10 @@ func systemRefusal(system, name string) error {
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
-// listenAddressUse answers the use of the listen addresses of tree. They are no
-// registered use, because the schema says which lists are listeners: a service
-// needs no code of its own to have its addresses judged. A service that is
-// disabled listens nowhere and has none.
+// listenAddressUse answers the use of the listen addresses that no listener entry
+// of tree writes: those a contributor adds, such as the published port of a
+// container. No block of the config is theirs alone, so one refuses the whole
+// text. refuseListenerAddresses judges the entries.
 //
 // An endpoint in a named instance is no use of the default one, so it is left
 // out: its address belongs to its own instance.
@@ -156,7 +155,7 @@ func listenAddressUse(tree *config.Tree) (ni.InterfaceUse, error) {
 	if err != nil {
 		return ni.InterfaceUse{}, err
 	}
-	endpoints := config.CollectListeners(tree, schema)
+	endpoints := config.ContributedListeners(tree, schema)
 	return ni.InterfaceUse{
 		Feature: "a listen address",
 		Kind:    ni.InterfaceUseLocalAddress,

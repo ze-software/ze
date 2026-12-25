@@ -86,9 +86,8 @@ func ListenerEntryLists() []string {
 	return lists
 }
 
-// InstanceListener is one entry of a listener list that names a network
-// instance other than the default one.
-type InstanceListener struct {
+// ListenerEntry is one entry of a listener list, as the config writes it.
+type ListenerEntry struct {
 	// Service is the ze:listener service the entry belongs to.
 	Service ListenerService
 	// Path is the entry as an operator types it, `environment ssh server mgmt`.
@@ -96,19 +95,32 @@ type InstanceListener struct {
 	// BlockPath is the entry in the form a startup exclusion names it,
 	// `environment/ssh/server[mgmt]`.
 	BlockPath string
-	// Instance is the name as written. No check that the config declares it was
-	// made.
+	// Instance is the network instance the entry names, "default" for an entry
+	// that names none. No check that the config declares it was made.
 	Instance string
+	// Address is the address the entry binds: the written one, or the default of
+	// the list. It is not parsed, and it is empty when nothing states one.
+	Address string
+	// Enabled is false when the service is disabled, so nothing opens the entry.
+	Enabled bool
 }
 
 // InstanceListeners answers each listener entry of tree that names a network
-// instance other than the default one, in the order of the services and then of
-// the entries.
+// instance other than the default one, in the order of ListenerEntries.
+func InstanceListeners(tree *Tree, schema *Schema) []ListenerEntry {
+	return slices.DeleteFunc(ListenerEntries(tree, schema), func(entry ListenerEntry) bool {
+		return entry.Instance == ni.DefaultName
+	})
+}
+
+// ListenerEntries answers each listener entry of tree, in the order of the
+// services and then of the entries.
 //
 // It reads the entries and not CollectListeners, which leaves out port 0 and
 // every service that is disabled: such an entry names its instance all the same.
-func InstanceListeners(tree *Tree, schema *Schema) []InstanceListener {
-	var found []InstanceListener
+// It has no contributed endpoint (ContributedListeners), which is no entry.
+func ListenerEntries(tree *Tree, schema *Schema) []ListenerEntry {
+	var found []ListenerEntry
 	for _, svc := range DiscoverListenerServices(schema) {
 		if !svc.ServerList {
 			continue
@@ -117,19 +129,19 @@ func InstanceListeners(tree *Tree, schema *Schema) []InstanceListener {
 		if container == nil {
 			continue
 		}
+		enabled := listenerServiceEnabled(svc, container)
 		for _, entry := range container.GetListOrdered(svc.ListName) {
 			instance, _ := entry.Value.Get(listenerInstanceLeaf) // an entry without the leaf is in the default instance
 			if instance == "" {
-				continue
+				instance = ni.DefaultName
 			}
-			if instance == ni.DefaultName {
-				continue
-			}
-			found = append(found, InstanceListener{
+			found = append(found, ListenerEntry{
 				Service:   svc,
 				Path:      listenerEntryPath(svc, container.ListEntryKey(svc.ListName, entry.Key)),
 				BlockPath: listenerListPath(svc) + "[" + entry.Key + "]",
 				Instance:  instance,
+				Address:   listenerEntryAddress(svc, entry.Value),
+				Enabled:   enabled,
 			})
 		}
 	}

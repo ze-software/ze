@@ -62,6 +62,16 @@ type InstanceAddresses struct {
 	entries map[string]bool
 	units   map[unitKey]configuredUnit
 	holders map[netip.Addr][]AddressHolder
+	// elsewhere maps an address to the interfaces of other instances that have it.
+	elsewhere map[netip.Addr][]InstanceInterface
+}
+
+// InstanceInterface is an interface and the network instance it belongs to.
+type InstanceInterface struct {
+	// Interface is the name of the interface, <entry>.<vlan-id> with a vlan-id.
+	Interface string
+	// Instance is DefaultName for an interface of no named instance.
+	Instance string
 }
 
 // unitKey names one unit of a config.
@@ -95,6 +105,8 @@ func AddressesOf(instance string, r *Registry, root map[string]any, kinds []stri
 		entries:  make(map[string]bool),
 		units:    make(map[unitKey]configuredUnit),
 		holders:  make(map[netip.Addr][]AddressHolder),
+
+		elsewhere: make(map[netip.Addr][]InstanceInterface),
 	}
 	for _, named := range r.Named() {
 		for _, name := range named.Interfaces {
@@ -121,14 +133,20 @@ func AddressesOf(instance string, r *Registry, root map[string]any, kinds []stri
 			return cmp.Or(strings.Compare(x.Interface, y.Interface), strings.Compare(x.Path, y.Path))
 		})
 	}
+	for address := range a.elsewhere {
+		slices.SortFunc(a.elsewhere[address], func(x, y InstanceInterface) int {
+			return strings.Compare(x.Interface, y.Interface)
+		})
+	}
 	return a
 }
 
 // add records that the unit at key has address, when that unit is enabled and
-// belongs to the instance.
+// belongs to the instance. An address of another instance goes to addElsewhere.
 func (a *InstanceAddresses) add(address netip.Addr, key unitKey, path string) {
 	holder := AddressHolder{Path: path, Entry: key.entry, Unit: key.unit}
 	if fate, _ := a.Fate(holder); fate != HolderKept {
+		a.addElsewhere(address, key)
 		return
 	}
 	holder.Interface = a.units[key].name
@@ -149,6 +167,45 @@ func (a *InstanceAddresses) Holders(address netip.Addr) []AddressHolder {
 		}
 	}
 	return holders
+}
+
+// addElsewhere records that the unit at key has address, when that unit belongs
+// to another instance.
+func (a *InstanceAddresses) addElsewhere(address netip.Addr, key unitKey) {
+	unit, present := a.units[key]
+	if !present {
+		return
+	}
+	owner := cmp.Or(a.owners[unit.name], DefaultName)
+	if owner == a.instance {
+		return
+	}
+	disabled := unit.entryDisabled || unit.disabled
+	if disabled && owner == DefaultName {
+		return
+	}
+	found := InstanceInterface{Interface: unit.name, Instance: owner}
+	if !slices.Contains(a.elsewhere[address], found) {
+		a.elsewhere[address] = append(a.elsewhere[address], found)
+	}
+}
+
+// Elsewhere answers the interfaces of the other instances that have address,
+// sorted by name. A caller asks it when Holders answers none, to say where the
+// address is. A zone is read as Holders reads it. The caller owns the result.
+//
+// A disabled interface or unit of a named instance counts, as it does for
+// ValidateInterfaceUses: otherwise a config would be accepted now and refused on
+// the day the interface is enabled. One of the default instance does not count.
+func (a *InstanceAddresses) Elsewhere(address netip.Addr) []InstanceInterface {
+	zone := address.Zone()
+	var found []InstanceInterface
+	for _, at := range a.elsewhere[address.WithZone("").Unmap()] {
+		if zone == "" || zone == at.Interface || zone == a.devices[at.Interface].Name {
+			found = append(found, at)
+		}
+	}
+	return found
 }
 
 // Fate says what this config does with the unit of holder, which can come from

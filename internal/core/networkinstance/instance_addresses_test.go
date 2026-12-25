@@ -67,6 +67,47 @@ func TestInstanceAddresses(t *testing.T) {
 	assert.Empty(t, holdersOf(AddressesOf(DefaultName, nil, nil, kinds), "192.0.2.9"), "no config")
 }
 
+// VALIDATES: spec-vrf-management-listeners AC-12: an address says which interface
+// of another instance has it, a feature address included. A disabled interface of
+// a named instance counts, and one of the default instance does not. The own
+// instance is never an answer.
+// PREVENTS: a refused listen address with no word on where the address is, and a
+// listener that is refused on the day somebody enables an interface.
+//
+// MUTATION: in add drop the call of addElsewhere, and every row is empty. In
+// addElsewhere drop the comparison with a.instance, and "disabled in its own
+// instance" answers eth0. Drop the test of the disabled units, and "disabled in
+// the default instance" answers eth1. Return for every disabled unit, and
+// "disabled member" is empty.
+func TestAddressesElsewhere(t *testing.T) {
+	t.Cleanup(ReplaceAddressSourcesForTest(AddressSource{Feature: "a probe", Values: func(map[string]any) []GivenAddress {
+		return []GivenAddress{{Address: netip.MustParseAddr("198.51.100.3"), Interface: "eth2", Unit: "0", Path: "probe eth2"}}
+	}}))
+	kinds := []string{"ethernet"}
+	elsewhere := func(instance, address string, disable ...string) []InstanceInterface {
+		registry, root := memberConfig(t)
+		for _, name := range disable {
+			configAt(t, root, "interface", "ethernet", name)["disable"] = ""
+		}
+		return AddressesOf(instance, registry, root, kinds).Elsewhere(netip.MustParseAddr(address))
+	}
+	inRed := func(name string) []InstanceInterface { return []InstanceInterface{{Interface: name, Instance: "red"}} }
+	inDefault := func(name string) []InstanceInterface {
+		return []InstanceInterface{{Interface: name, Instance: DefaultName}}
+	}
+
+	assert.Equal(t, inRed("eth0"), elsewhere(DefaultName, "192.0.2.1"), "of a member")
+	assert.Equal(t, inRed("eth1.100"), elsewhere(DefaultName, "2001:db8::1"), "of a VLAN unit")
+	assert.Equal(t, inDefault("eth1"), elsewhere("red", "192.0.2.9"), "of the default instance")
+	assert.Equal(t, inDefault("lo"), elsewhere("red", "192.0.2.3"), "of the loopback")
+	assert.Equal(t, inDefault("eth2"), elsewhere("red", "198.51.100.3"), "of a feature")
+	assert.Empty(t, elsewhere("red", "192.0.2.1"), "its own address")
+	assert.Empty(t, elsewhere(DefaultName, "192.0.2.77"), "of no interface")
+	assert.Equal(t, inRed("eth0"), elsewhere(DefaultName, "192.0.2.1", "eth0"), "disabled member")
+	assert.Empty(t, elsewhere("red", "192.0.2.1", "eth0"), "disabled in its own instance")
+	assert.Empty(t, elsewhere("red", "192.0.2.9", "eth1"), "disabled in the default instance")
+}
+
 // VALIDATES: spec-bgp-local-address-lifecycle AC-3: the answer says what a later
 // config did with the unit that had an address, which is what a refusal tells.
 // PREVENTS: a refusal that names no reason, or the wrong one.

@@ -1,5 +1,6 @@
 // Design: docs/architecture/cli/command-namespacing.md -- network-instance plugin registration
 // Related: validate.go -- the config tree validator registered here
+// Related: listener_address.go -- the check of the listener entries registered here
 // Related: reference.go -- the reference source registered here
 // Related: cmd_show.go -- the command registered here
 // Related: dataplane.go -- the data plane declared here
@@ -31,6 +32,12 @@ const pluginName = "network-instance"
 func init() {
 	yang.RegisterReferenceSource(referenceSourceName, networkInstanceReference)
 
+	// Before the validator below, whose last step refuses every named instance on
+	// a system other than Linux: the entry is wrong on Linux too.
+	if err := config.RegisterLocatedTreeValidator(listenerAddressCheck, refuseListenerAddresses); err != nil {
+		panic("BUG: network-instance: listener address validator registration failed: " + err.Error())
+	}
+
 	// The validator is not scoped, so a start refuses a config it refuses. A
 	// scoped one would let the start drop the block and run without it.
 	if err := config.RegisterTreeValidator(pluginName, validateNetworkInstanceTree); err != nil {
@@ -42,7 +49,8 @@ func init() {
 		Description: "The config declares a network instance that Ze refuses. The finding names the instance, the reason " +
 			"and the command that corrects it: a reserved name, a name an interface has, a table or an interface that " +
 			"two instances use, or an interface that a feature of the default instance also uses. It also stands for a " +
-			"listener entry that names an instance the config does not declare, or one its service cannot listen in. A " +
+			"listener entry that names an instance the config does not declare or one its service cannot listen in, that " +
+			"has an address of another instance, or that is in a named instance with a loopback address or on VPP. A " +
 			"correct instance on a " +
 			"system that is not Linux has the code " + codeConfigOtherSystem + ".",
 		Examples: []string{"ze show config validation ze.conf '|' json", "ze show diagnostic " + codeConfigNetworkInstance},

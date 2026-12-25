@@ -450,11 +450,11 @@ func RegisterListenerContributor(name string, fn ListenerContributor) {
 	listenerContributors[name] = fn
 }
 
-// collectContributedListeners runs registered contributors in sorted name order
+// ContributedListeners runs registered contributors in sorted name order
 // and returns their endpoints. Safe for concurrent use: it snapshots the
 // functions before calling them so a contributor cannot deadlock against the
 // registry lock.
-func collectContributedListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
+func ContributedListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 	listenerContributorsMu.RLock()
 	names := make([]string, 0, len(listenerContributors))
 	for name := range listenerContributors {
@@ -499,14 +499,10 @@ func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 			continue
 		}
 
-		// Check enabled leaf -- YANG default is false, so absent = disabled.
 		// Services without an enabled leaf in the schema (e.g. bus-hub)
 		// are always collected.
-		if svc.HasEnabledLeaf {
-			v, ok := container.Get("enabled")
-			if !ok || v != configTrue {
-				continue
-			}
+		if !listenerServiceEnabled(svc, container) {
+			continue
 		}
 
 		// One endpoint per transport: a service that binds UDP and TCP on the
@@ -549,7 +545,7 @@ func CollectListeners(tree *Tree, schema *Schema) []ListenerEndpoint {
 		}
 	}
 
-	endpoints = append(endpoints, collectContributedListeners(tree, schema)...)
+	endpoints = append(endpoints, ContributedListeners(tree, schema)...)
 	return endpoints
 }
 
@@ -565,6 +561,33 @@ func listenerEndpointName(service, key string) string {
 	return tb.Str(service).Byte(' ').Str(key).String()
 }
 
+// listenerServiceEnabled reports whether container, the block of svc, opens its
+// listeners: a service with an `enabled` leaf does only when the leaf is true.
+func listenerServiceEnabled(svc ListenerService, container *Tree) bool {
+	if !svc.HasEnabledLeaf {
+		return true
+	}
+	enabled, _ := container.Get("enabled") // an absent leaf is the YANG default, false
+	return enabled == configTrue
+}
+
+// listenerEntryAddress answers the address one entry of svc's server list binds,
+// with its zone, before it is parsed. parseListenerEntry says how a leaf the
+// entry omits is read. It is empty when nothing states an address.
+func listenerEntryAddress(svc ListenerService, entry *Tree) string {
+	ip, _ := entry.Get("ip") // an omitted leaf takes the default below
+	if ip != "" {
+		return ip
+	}
+	if svc.DefaultIP != "" {
+		return svc.DefaultIP
+	}
+	if port, _ := entry.Get("port"); port != "" {
+		return net.IPv4zero.String()
+	}
+	return ""
+}
+
 // parseListenerEntry answers the endpoint one entry of svc's server list binds.
 // A leaf the entry omits, or leaves empty, takes the service's schema default.
 //
@@ -573,18 +596,11 @@ func listenerEndpointName(service, key string) string {
 // no port to go with it, answers nil: nothing states where it would bind. An
 // address or a port that does not parse, and port 0, also answer nil.
 func parseListenerEntry(svc ListenerService, protocol, key string, entry *Tree) *ListenerEndpoint {
-	ip, _ := entry.Get("ip")
 	port, _ := entry.Get("port")
-	if ip == "" {
-		ip = svc.DefaultIP
-	}
-	if ip == "" && port != "" {
-		ip = net.IPv4zero.String()
-	}
 	if port == "" {
 		port = svc.DefaultPort
 	}
-	address, zone := splitZone(ip)
+	address, zone := splitZone(listenerEntryAddress(svc, entry))
 	endpoint := defaultListenerEndpoint(svc.Name, protocol, key, address, port)
 	if endpoint == nil {
 		return nil
@@ -854,11 +870,8 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 			continue
 		}
 
-		if svc.HasEnabledLeaf {
-			v, ok := container.Get("enabled")
-			if !ok || v != configTrue {
-				continue
-			}
+		if !listenerServiceEnabled(svc, container) {
+			continue
 		}
 
 		if len(container.GetListOrdered(svc.ListName)) > 0 {

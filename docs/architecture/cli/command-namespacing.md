@@ -230,14 +230,18 @@ sends packets out of the interface it names, as a static route does, sets
 because the kernel device of the instance has that name. The package
 `networkinstance`
 lists no feature: one that is not in the build registers nothing. Listen addresses
-are not registered. The check takes them from every `ze:listener` list of the
-schema, so a new service is covered with no code of its own.
+are not registered. `refuseListenerAddresses` takes them from every `ze:listener` list
+of the schema, so a new service is covered with no code of its own. It judges each
+entry in the instance that the entry names, and its refusal is of that entry alone. The
+endpoints that have no entry, such as a published container port, go through
+`listenAddressUse` into the check of the default instance.
 `TestInterfaceUsesCoverSchemaLeaves` walks the schema. It fails for a leaf that can
 name an interface, a local address or a server, and that is neither registered nor
 excused in the test with a reason.
 <!-- source: internal/component/config/infra/interface_use_coverage_test.go -- TestInterfaceUsesCoverSchemaLeaves -->
 <!-- source: internal/plugins/networkinstance/kernel.go -- newKernelInstances, kernelInstances.interfaces -->
 <!-- source: internal/plugins/networkinstance/cmd_show.go -- instanceView.rows, showWithoutPlugin -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, RegisterInterfaceUse, ValidateInterfaceUses -->
 <!-- source: internal/core/networkinstance/server_zone.go -- ServerInterfaceUse -->
@@ -246,13 +250,15 @@ An `AddressSource` is the other direction: a feature whose config puts an addres
 an interface registers one, as VRRP does for its virtual addresses. `AddressesOf`
 answers the addresses that a config gives the interfaces of one instance, those of the
 units and those of the sources together. It leaves out a disabled interface or unit,
-and finds the instance of each, so a source states only what is written. Its reader is
-the check of BGP that refuses a commit which removes an address in use
+and finds the instance of each, so a source states only what is written. It has two
+readers. One is the check of BGP that refuses a commit which removes an address in use
 ([Reactions to interface address changes](../bgp/interface-event-reactions.md#a-commit-that-removes-an-address-bgp-uses)).
-The check of the `network` block does not read the sources.
+The other is the check of the listener entries, which also asks
+`InstanceAddresses.Elsewhere` for the instance that has an address. The check of the
+registered uses does not read the sources.
 <!-- source: internal/core/networkinstance/address_source.go -- AddressSource, RegisterAddressSource -->
 <!-- source: internal/core/networkinstance/instance_addresses.go -- AddressesOf, InstanceAddresses -->
-<!-- test: internal/core/networkinstance/instance_addresses_test.go TestInstanceAddresses, TestFeatureAddressesOfInstance -->
+<!-- test: internal/core/networkinstance/instance_addresses_test.go TestInstanceAddresses, TestFeatureAddressesOfInstance, TestAddressesElsewhere -->
 
 <!-- source: internal/plugins/networkinstance/yang/ -- the network block and the show network instance node -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->

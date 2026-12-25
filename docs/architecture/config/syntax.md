@@ -1590,7 +1590,9 @@ setting, the interface and its instance:
 - A listen address of an enabled service that only interfaces of named instances
   hold, such as `environment web server main ip`. The address passes when an
   interface of the default instance, or the loopback, holds it too. A wildcard
-  passes, and so does an address that no interface of the config holds.
+  passes, and so does an address that no interface of the config holds. A start
+  leaves out the entry alone. The address of a published container port has no
+  entry, so a start refuses the whole text for it.
 - An interface or a local address in a setting that its feature registered.
   An interface is found by its configured name and by its device: with
   `ethernet wan { os-name eth0; }` in an instance, `eth0`, `eth0*` and a
@@ -1617,9 +1619,22 @@ value other than `default` is refused on a disabled service too, and in this ord
   entry and gives the reason of the service, or a general reason when the service
   registered none (`config.RegisterListenerDefaultInstanceOnly`). A start leaves out
   that entry and no other.
+- `interface backend vpp`. A named instance has no Linux VRF device there.
+- A loopback address (`127.0.0.0/8` or `::1`), written or the default of the list.
+  Linux refuses the bind with "cannot assign requested address", because the
+  loopback addresses are in the default instance only. A wildcard passes, and it can
+  open in the default instance and in a named one together.
+- An address that only another instance holds. The refusal names the entry, the
+  interface and its instance. The addresses are those of `ni.AddressesOf`, so the
+  virtual address of a VRRP group counts. An address that no interface of the config
+  holds passes, because a DHCP lease can bring it.
 
-Endpoints of two instances never conflict, so neither refusal says that a port is
-used twice. Both have the code `config-network-instance`.
+An entry gets one of these refusals at a time, and a start leaves out that entry
+alone for each of the last three. The last one also judges an entry of the default
+instance, while its service is enabled.
+
+Endpoints of two instances never conflict, so no refusal here says that a port is
+used twice. All have the code `config-network-instance`.
 
 With this leaf, each such list has at least three leaves (`ip`, `port` and
 `network-instance`). The printer writes a list as rows of values only when it has
@@ -1629,8 +1644,10 @@ never as `server main 127.0.0.1 3443`. The parser still reads such a one-line
 entry, where the third value after the name is `network-instance`.
 <!-- source: internal/component/config/flatten.go -- usesMultiBlockForm -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener -->
-<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, RegisterListenerDefaultInstanceOnly, InstanceListeners -->
-<!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
+<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, RegisterListenerDefaultInstanceOnly, InstanceListeners, ListenerEntries -->
+<!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance, listenAddressUse -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse -->
+<!-- test: internal/plugins/networkinstance/listener_address_test.go TestListenAddressJudgedInItsInstance, TestLoopbackRefusedInInstance, TestListenerVPPRefusesInstance -->
 <!-- test: internal/component/config/infra/listener_instance_test.go TestMissingInstanceNamedNotConflict, TestStartKeepsRefusedListenerDown, TestListenerRegistrationsNameAService -->
 
 A unit has no setting `vrf`. A config that writes one is refused, and the message

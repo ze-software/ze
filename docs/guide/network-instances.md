@@ -270,7 +270,11 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A Linux device that already has the name of the instance, unless it is a VRF device with the same table and no alias | Ze did not make it. The message has the command that removes it |
 
 A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance.
+For a listen address that only an interface of an instance has, `ze start` leaves out that
+one listener and starts the others. See
+[A listener entry that Ze refuses](configuration.md#a-listener-entry-that-ze-refuses).
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses -->
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
 <!-- source: internal/core/networkinstance/interface_use.go -- instanceDeviceRefusal, deviceInInstanceRefusal -->
 <!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
