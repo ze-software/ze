@@ -1,8 +1,10 @@
 // Design: docs/architecture/bfd.md -- a loop follows the device its sockets are bound to
+// Detail: listener.go -- the listener that follows the device of its instance
 // Related: ../vrfnet/vrfnet.go -- what a named network instance is, and how a socket goes into one
 
 // Package vrffollow calls the users of a device when it is deleted or made again: the VRF device
-// of a named network instance, or an interface that a socket is bound to. It is not part of
+// of a named network instance, or an interface that a socket is bound to. Its Listener is such a
+// user, for a server that listens in a named instance. The package is not part of
 // package vrfnet, because it needs the event bus, which needs the logger. The logger opens its
 // own sockets through vrfnet, so vrfnet imports no package that logs.
 package vrffollow
@@ -39,10 +41,13 @@ type FollowerInputs struct {
 	// Clock times the looks that no event starts.
 	Clock clock.Clock
 	// Links reads the interface index of every link of this host, by name. LinkIndexes
-	// is the reader of a running router.
+	// is the reader of a running router. The worker calls it, and so does each goroutine
+	// that makes a Listener, so it MUST be safe for concurrent use when there is one.
 	Links func() (map[string]int, error)
 	// Looked gets the outcome of each look: every error joined, nil when there is none.
-	// One cause gives one text while the registrations stay the same.
+	// One cause gives one text while the registrations stay the same. It holds the error of
+	// a Listener that cannot open its socket, at each look, and ListenerInputs.Waiting gets
+	// that error once. A device that does not exist is no error of a look.
 	Looked func(err error)
 	// Unread gets the error of a link event that could not be read. A look follows, so
 	// nothing is lost. The interface component writes the event: this is a defect of Ze.

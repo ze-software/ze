@@ -716,6 +716,23 @@ interface, or about an address it was given, needs none of these.
 <!-- source: internal/component/iface/instance_members.go -- ListDefaultInstanceInterfaces -->
 <!-- test: internal/component/iface/host_address_test.go TestHostAddressReadersLeaveOutMembers -->
 
+## A socket is named by its instance and its address
+
+Two network instances can hold the same address, and TCP can have the same port open in
+both. So the address alone does not name a listening socket. `vrfnet.Endpoint` is the pair of
+an instance and an address. It is comparable, so a comparison of two lists of sockets sees a
+move between two instances.
+
+Its text is the address alone for the default instance (`192.0.2.1:22`), and the instance
+follows the address for a named one (`192.0.2.1:22 in network instance mgmt`). An endpoint
+whose instance nobody stated is refused, and never read as the default instance.
+
+A socket that is bound to a VRF device is lost with the device. The listener that waits for the
+device and opens again is described in
+[BFD](../bfd.md#a-listener-follows-the-vrf-device-of-its-instance), beside the follower it uses.
+<!-- source: internal/core/vrfnet/endpoint.go -- Endpoint, NewEndpoint, Validate, String -->
+<!-- test: internal/core/vrfnet/endpoint_test.go TestEndpointText, TestEndpointIsAKey -->
+
 ## Address origin comes from the kernel
 
 ze does not run a Router Advertisement client. `addrOrigin()` maps the

@@ -5,6 +5,7 @@
 // Detail: links_other.go -- the same question on other systems
 // Detail: members.go -- which links of a list belong to a network instance
 // Detail: inuse.go -- whether this router has a network instance
+// Detail: endpoint.go -- a network instance and an address in it
 // Related: ../vrffollow/follower.go -- tells a user of a device that it was deleted or made again
 //
 // Package vrfnet opens sockets inside a named network instance, tells which links belong

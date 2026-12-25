@@ -184,6 +184,35 @@ the transport raises the error event `doctor-bfd-port-shared`.
 <!-- source: internal/component/bfd/transport/udp_port_share.go -- portTable, warnPortShared -->
 <!-- test: internal/component/bfd/transport/udp_port_share_test.go TestPortSharedIsRaised -->
 
+### A listener follows the VRF device of its instance
+
+`vrffollow.Listener` is a second user of the follower, for a TCP server that listens in a
+named network instance. No server uses it yet. To the server it is one `net.Listener` that
+stays: `Accept` waits while the VRF device is absent, and the socket is replaced under it
+when the device has another index. A replaced socket leaves the connections it accepted
+alone.
+
+| Way to open | The device does not exist | Another error |
+|---|---|---|
+| `ListenNow`, for a commit | refused, and nothing stays open or registered | refused |
+| `ListenNowOrLater`, for a start and for a return to the old configuration | the listener waits | refused |
+
+- `ListenNow` and `ListenNowOrLater` read the index of the device before they open the
+  socket. The first look finds the same index and opens nothing. When the device was made
+  again in between, that look finds another index and replaces the socket.
+- It opens sockets on its device only. An endpoint of the default instance is refused. So is
+  a host name, because the lookup would leave from the default instance and hold the worker.
+- With port 0 the system chooses the port at the first open. Each later socket asks for the
+  same port.
+- `ListenerInputs.Waiting` gets the reason why there is no socket: once for each cause, not at
+  each look. It gets nil when the socket is open, or when the listener is closed. The package
+  logs nothing itself. A failed open is also the error of the look, so the follower tries
+  again after 1 second, then after twice as long each time, up to 1 minute.
+- `Close` waits for an open that runs. When it returned, the address is free, each `Accept` has
+  its error, and no look opens a socket again.
+<!-- source: internal/core/vrffollow/listener.go -- Listener, ListenNow, ListenNowOrLater, ListenerInputs, ErrNoDevice, settle, tell -->
+<!-- test: internal/core/vrffollow/listener_test.go TestListenerSurvivesDevice, TestListenerOpenNowRefusesAbsentDevice, TestListenerNeedsANamedInstance, TestListenerCloseEndsAccept, TestListenerKeepsItsPort, TestListenerOpensOneSocketNow, TestListenerTellsEachCauseOnce, TestClosedListenerIsForgotten, TestListenerCloseRacesWithReopen -->
+
 ### Panic containment
 
 BFD reads packets a peer controls on two goroutines, and each one runs its

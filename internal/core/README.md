@@ -146,6 +146,6 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `tmplink` — Checkout `tmp/` path layout and 9p share mapping for QEMU guests.
 - `version` — Build and VCS version metadata for Ze binaries.
 - `vpp/events` — Event constants published by the VPP component.
-- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know. It imports no package that logs, because the logger opens its sockets through it.
-- `vrffollow` — Calls the users of a device when it is deleted or made again: the VRF device of a named network instance, or an interface that a socket is bound to.
+- `vrfnet` — Opens sockets inside a named network instance (a Linux VRF device), tells which links belong to one, and holds whether this router has one, and whether a watcher of the links would know. `Endpoint` is the instance and the address of a listening socket. It imports no package that logs, because the logger opens its sockets through it.
+- `vrffollow` — Calls the users of a device when it is deleted or made again: the VRF device of a named network instance, or an interface that a socket is bound to. `Listener` is a `net.Listener` in a named instance that waits while the device is absent and opens again on the new one.
 - `watchdog` — Bounded background goroutine monitoring scheduler drift and registered liveness probes.
