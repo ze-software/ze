@@ -409,11 +409,11 @@ Bare `show isis ...` and `clear isis ...` commands continue to answer for the de
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config ↔ `isis` plugin | `sdk.ConfigSection` carrying `Root`, `NetworkInstance`, `Table`, `Interfaces` | No |
-| `isis` plugin ↔ Engine (forked routes) | `routeinstall.NewForTable(ctx, p, table)` over `route-install` / `route-remove` RPC with mandatory `table-id` | No |
-| `isis` plugin ↔ Engine (commands) | `OnExecuteInstanceCommand` with `sdk.CommandInstance{Name, TableID}` | No |
-| `isis` plugin ↔ `redistribute` | `configredist.ReregisterConsumer(table, c)` / `UnregisterConsumer(table, c)` and `redistevents.RouteChangeEntry{Table: table}` (IPv4 and IPv6) | No |
-| `isis` plugin ↔ `iface` / kernel | Raw `AF_PACKET` Layer-2 sockets bound per member interface; `vrffollow` device-recreation notifications (`iface:created`, `iface:down`) | No |
+| Config ↔ `isis` plugin | `sdk.ConfigSection` carrying `Root`, `NetworkInstance`, `Table`, `Interfaces` | Yes |
+| `isis` plugin ↔ Engine (forked routes) | `routeinstall.NewForTable(ctx, p, table)` over `route-install` / `route-remove` RPC with mandatory `table-id` | Yes |
+| `isis` plugin ↔ Engine (commands) | `OnExecuteInstanceCommand` with `sdk.CommandInstance{Name, TableID}` | Yes |
+| `isis` plugin ↔ `redistribute` | `configredist.ReregisterConsumer(table, c)` / `UnregisterConsumer(table, c)` and `redistevents.RouteChangeEntry{Table: table}` (IPv4 and IPv6) | Yes |
+| `isis` plugin ↔ `iface` / kernel | Raw `AF_PACKET` Layer-2 sockets bound per member interface; `vrffollow` device-recreation notifications (`iface:created`, `iface:down`) | Yes |
 
 ### Changed-Wire Census
 
@@ -455,11 +455,11 @@ No IS-IS Layer-2 PDU or TLV wire format (ISO/IEC 10589, RFC 1195, RFC 5305, RFC 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Raw `AF_PACKET` Layer-2 sockets bound to a member interface operate unchanged when the member interface is enslaved to a Linux VRF master device | Parent spec A-3; `internal/plugins/isis/transport/backend_linux.go` | Adjust socket bind or L2 receive/transmit path for VRF-enslaved links | Interop test `ni-isis-frr` on Linux kernel | unvalidated |
-| A-2 | Connected IPv4/IPv6 prefixes advertised in TLV 135 / TLV 236 (`refreshConnectedPrefixes` -> `interfaceIPv4Prefixes` / `interfaceIPv6Prefixes`) read per-interface addresses directly from `iface.Addresses(ic.Name)` for the circuit's own interface, so they see only addresses of the VRF's member interfaces | Verified in `internal/plugins/isis/redist_wiring.go` (`refreshConnectedPrefixes`, `interfaceIPv4Prefixes`) and `circuits.go` (`interfaceIPv6Prefixes`) | Filter or scope connected prefix collection per VRF | `TestISISInstanceConnectedPrefixesScoped` | validated (code inspection); runtime test owed |
-| A-3 | `isis filter export` scopes cleanly per VRF via `policy.MustRegisterRouteChainPath` + per-`Consumer` `exportChain`, while `filter import` is omitted from `/network/instance/isis` (matching `ze-static-conf.yang`) because `policy.RIBImport` compiles one global source chain per protocol | Verified in `internal/component/policy/route_chain_path.go`, `rib_compile.go`, and `internal/plugins/static/yang/ze-static-conf.yang` | Per-VRF Loc-RIB import policy would require extending `ribpolicy.Snapshot` (out of scope for 4g, same as 4a) | `TestISISInstanceExportChainIsolation` | validated (code inspection); runtime test owed |
-| A-4 | Adding the `network_instance` label to all 31 `ze_isis_*` metric series (and promoting `ze_isis_sockets_open` to `GaugeVec` and `ze_isis_lsp_change_events_refused_total` to `CounterVec`) passes both `TestISISMetricsRegistered` and `TestISISMetricsDocumented` once `docs/plugin-development/metrics.md` is updated in the same phase | Verified in `internal/plugins/isis/metrics_test.go` and `metrics_doc_test.go`; parent P-5 | Fix any metric registration mismatch or doc row | `TestISISMetricsRegistered`, `TestISISMetricsDocumented`, `TestISISInstanceMetricsLabel` | validated (code inspection); runtime test owed |
-| A-5 | `cmd_show.go` proxies automatically forward `CommandInstance` through `d.ForwardToPlugin(ctx, cmd, nil, ctx.PeerSelector())` when `CommandDecl.Instance` is true, and calling `command.RegisterDeclaredCommandDeclarations(commandDecls())` in `register_shapes.go` advertises instance capability before plugin startup | Verified in `internal/plugins/static/cmd_show.go` and `internal/plugins/static/register_shapes.go` | Adjust `cmd_show.go` forwarding if needed | `TestISISInstanceCommandsAndShowRIB` + `test/plugin/ni-isis.ci` | validated (code inspection); runtime test owed |
+| A-1 | Raw `AF_PACKET` Layer-2 sockets bound to a member interface operate unchanged when the member interface is enslaved to a Linux VRF master device | Parent spec A-3; `internal/plugins/isis/transport/backend_linux.go` | Adjust socket bind or L2 receive/transmit path for VRF-enslaved links | `INTEROP_SCENARIO=ni-isis-frr ./le test integration interop` at `7bb69b7d93` (`1 passed, 0 failed`, 4m28s against FRR 10.7.1) and `./le test qemu ci test test/plugin/ni-isis.ci` at `42d213e8a5` (`1/1 PASS`, Linux 7.4.0-ze) | confirmed |
+| A-2 | Connected IPv4/IPv6 prefixes advertised in TLV 135 / TLV 236 (`refreshConnectedPrefixes` -> `interfaceIPv4Prefixes` / `interfaceIPv6Prefixes`) read per-interface addresses directly from `iface.Addresses(ic.Name)` for the circuit's own interface, so they see only addresses of the VRF's member interfaces | Verified in `internal/plugins/isis/redist_wiring.go` (`refreshConnectedPrefixes`, `interfaceIPv4Prefixes`) and `circuits.go` (`interfaceIPv6Prefixes`) | Filter or scope connected prefix collection per VRF | `TestISISInstanceConnectedPrefixesScoped` (`internal/plugins/isis/instance_config_test.go`, PASS in `./le test unit pkg path ./internal/plugins/isis`) and `test/plugin/ni-isis.ci` | confirmed |
+| A-3 | `isis filter export` scopes cleanly per VRF via `policy.MustRegisterRouteChainPath` + per-`Consumer` `exportChain`, while `filter import` is omitted from `/network/instance/isis` (matching `ze-static-conf.yang`) because `policy.RIBImport` compiles one global source chain per protocol | Verified in `internal/component/policy/route_chain_path.go`, `rib_compile.go`, and `internal/plugins/static/yang/ze-static-conf.yang` | Per-VRF Loc-RIB import policy would require extending `ribpolicy.Snapshot` (out of scope for 4g, same as 4a) | `TestISISInstanceExportChainIsolation` (`internal/plugins/isis/instance_runtime_test.go`, PASS) and `test/plugin/ni-isis.ci` (`red-export` vs `default-export` verdicts) | confirmed |
+| A-4 | Adding the `network_instance` label to all 31 `ze_isis_*` metric series (and promoting `ze_isis_sockets_open` to `GaugeVec` and `ze_isis_lsp_change_events_refused_total` to `CounterVec`) passes both `TestISISMetricsRegistered` and `TestISISMetricsDocumented` once `docs/plugin-development/metrics.md` is updated in the same phase | Verified in `internal/plugins/isis/metrics_test.go` and `metrics_doc_test.go`; parent P-5 | Fix any metric registration mismatch or doc row | `TestISISMetricsRegistered`, `TestISISMetricsDocumented`, `TestISISInstanceMetricsLabel` (`internal/plugins/isis/instance_cli_metrics_doctor_test.go`, PASS), and `/metrics` assertions in `test/plugin/ni-isis.ci` | confirmed |
+| A-5 | `cmd_show.go` proxies automatically forward `CommandInstance` through `d.ForwardToPlugin(ctx, cmd, nil, ctx.PeerSelector())` when `CommandDecl.Instance` is true, and calling `command.RegisterDeclaredCommandDeclarations(commandDecls())` in `register_shapes.go` advertises instance capability before plugin startup | Verified in `internal/plugins/static/cmd_show.go` and `internal/plugins/static/register_shapes.go` | Adjust `cmd_show.go` forwarding if needed | `TestISISInstanceCommandsAndShowRIB` (`internal/plugins/isis/instance_cli_metrics_doctor_test.go`, PASS) and all 9 CLI views + `show rib isis` in `test/plugin/ni-isis.ci` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -846,3 +846,188 @@ none — every design decision is already settled by Thomas's Option B2 ruling (
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-4g-isis-in-an-instance.md` only, in the same `./le commit create` script
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phases 1 & 2 (`f51eb5f7fc`):** Factored `grouping igp-export-chain` and `grouping igp-export-filter` in `internal/component/policy/yang/ze-policy-conf.yang` (reused by `grouping igp-filter` and `ze-isis-conf.yang`), factored `grouping isis-instance-config` and added `augment "/network-instance:network/network-instance:instance"` in `internal/plugins/isis/yang/ze-isis-conf.yang` (omitting `filter import` and any SRv6 locator config per P-11), registered `ConfigRoots: ["isis", "network/instance/*/isis"]`, `WantsConfig`, `registry.AddConfigNeed("network-instance", ...)`, `policy.MustRegisterRouteChainPath` for wildcarded `network/instance/*/isis/filter/export/filters`, `CommandDecl.Instance: true` + `command.RegisterDeclaredCommandDeclarations(commandDecls())`, `InterfaceUse.InInstance` + `SendsPackets: true`, and multi-instance `ConfigSection` parsing/validation with `ni.ValidateTableID` and full `network instance <name> isis ...` refusal/fix paths.
+- **Phase 3 (`365ce0ef78`):** Built `isisRuntime` and `vrfISIS` (`internal/plugins/isis/instance.go`) managing one `*engine` per configured network instance inside the single `isis` plugin process (Option B2), atomic multi-instance `ConfigTx` reconcile/rollback with self-undo and `sdk.ErrRunningConfigLost`, per-table Loc-RIB (`locrib.DefaultTables().Table(table)`) and forked sink (`routeinstall.NewForTable(ctx, client, table)`) shared across IPv4 and IPv6 installers (`spf_wiring.go`), default-only `startLocatorOrigin` and `startBGPLS` guards (P-11), instance-scoped report subjects and fix commands in `events.go` (R-6), concurrent multi-VRF `drainEngines` (`drain.go`), symmetric `configredist.UnregisterConsumer(table, c)` (`internal/component/config/redistribute/consumer.go`), `RouteSource.InstanceRoutes: true`, per-table `isisredistribute.NewSourceForTable(bus, table)`, per-`Consumer` `exportChain` (deleting the package-level global in `internal/plugins/isis/redistribute/export.go`), and lazy `vrffollow.Follower` device-loss/recreation recovery per named instance.
+- **Phase 4 (`ba5787859c`):** Wired `OnExecuteInstanceCommand` across all 9 IS-IS commands, multi-instance `show rib isis` rows with `table` (`default` or `<name>`) and `attributes.table-id` (`show_rib_provider.go`), the `network_instance` label across all 31 `ze_isis_*` Prometheus metrics (promoting `ze_isis_sockets_open` to `GaugeVec` and `ze_isis_lsp_change_events_refused_total` to `CounterVec`, with gauge-cell deletion on VRF removal), named-instance validation in `checkISISConfigSanity` (`doctor.go`), and updates to `docs/plugin-development/metrics.md` plus all 18 departed architecture documentation sections.
+- **Phase 5 (`15ad040814`, `a1b40a32ca`, `58283add9f`, `7bb69b7d93`, `b337da5f80`, `9fcd9cce1e`, `13398858b6`, `4fc713603f`, `266188d702`, `42d213e8a5`):** Added and proved the real-FRR VRF interop scenario `test/interop/scenarios/ni-isis-frr/` + `internal/le/interoplab/bgp/*ni_isis_frr*.go`, added and proved the QEMU kernel functional test `test/plugin/ni-isis.ci` (covering in-process and forked modes, overlapping System IDs, per-VRF export filters, all 9 CLI views, Prometheus metrics, and `vrffollow` device-deletion recovery), updated `test/parse/ni-config-refusals.ci`, and updated all public docs, feature declarations, and comparison pages.
+
+### Bugs Found/Fixed
+- **Link-down then link-up left reopened raw socket without adjacency binding (`f0f06ca6d6`):** During `test/plugin/ni-isis.ci` AC-4 (`ip link del dev red` then recreate), `Transport` reopened raw sockets on link-up or periodic rescan without notifying the engine, leaving reopened sockets silent and unreachable in `handleIIH`. Fixed by adding `Transport.OnCircuitUp` (symmetric with `OnCircuitDown`) and `engine.onCircuitUp` with raw-circuit identity idempotency, covered by `internal/plugins/isis/transport/open_ownership_test.go`, `transport_test.go`, `circuits_test.go`, and `test/plugin/ni-isis.ci`.
+- **Interop checker decoding & main-table check (`58283add9f`, `7bb69b7d93`):** Updated `check_ni_isis_frr.go` to decode Ze IS-IS neighbor/database array envelopes directly and check empty `main` table via `Lab.Exec`, covered by `internal/le/interoplab/bgp/check_ni_isis_frr_test.go` and passing `ni-isis-frr` interop.
+- **Closure documentation review fixes (Commit A):** Renewed stale `Doc review` dates in `features/is-is.md` and `features/network-instance.md` to `2026-12-25`, and added the matching named-network-instance IS-IS paragraph with source anchors to `website/compare/igp.md`.
+
+### Documentation Updates
+- **Architecture docs (`ba5787859c`, `15ad040814`, `f0f06ca6d6`):** Updated all 18 departed sections across `docs/architecture/isis/isis-3-l2-transport.md` through `isis-13-cli-diag-interop.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/config/syntax.md`, `docs/architecture/forked-route-install.md`, and `docs/architecture/cli/command-namespacing.md`, with source anchors naming `internal/plugins/isis/instance.go`, `show_rib_provider.go`, `config_tx.go`, `circuits.go`, `transport/transport.go`, `redistribute/export.go`, and `yang/ze-isis-conf.yang`.
+- **`./le doc check all` result:** Passed for every IS-IS, network-instance, YANG/handler, command usage/help, source-anchor, hierarchy, coverage, and digest check (0 issues in `4g` files; only 2 unrelated sibling-session items reported on `show log levels` catalog drift and 2 unrelated `CAPTURE UNRESOLVED` journal rows).
+- **Public pages:**
+  - `features/is-is.md` and `features/network-instance.md`: updated in `15ad040814`, `b337da5f80`, and Commit A (renewed `Doc review` dates).
+  - `docs/guide/isis.md`, `docs/guide/network-instances.md`, `docs/guide/redistribution.md`, `docs/plugin-development/metrics.md`: updated in `ba5787859c` and `15ad040814`.
+  - `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/operations.md`, `docs/guide/plugins.md`, `website/use-cases/igp-edge/index.md`, `website/compare/nos.md`, `website/data/comparisons/nos.json`: updated in `15ad040814`.
+  - `docs/features/interfaces.md`: verified updated in the VRF capability table with `internal/plugins/isis/instance.go` source anchors.
+  - `website/compare/igp.md`: updated in Commit A with named-instance IS-IS coverage and source anchors.
+  - `website/compare/bgp.md` (named under `checked` in fragment): verified accurate against `4g` changes (redistribution, policy statements, and drain statements still hold).
+- **Wiki pages left behind until next wiki sync:** Wiki checkout `../wiki/.git` is outside the agent sandbox; based on `docs/` updates, wiki pages mirroring `docs/guide/isis.md`, `docs/guide/network-instances.md`, `docs/guide/redistribution.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/operations.md`, `docs/guide/plugins.md`, and `docs/plugin-development/metrics.md` owe sync on the next `/ze-doc-update` (main thread runs `./le doc pages list spec vrf-4g-isis-in-an-instance` to confirm exact wiki filenames).
+
+### Deviations from Plan
+- **Transport `OnCircuitUp` addition (`f0f06ca6d6`):** Added `Transport.OnCircuitUp` and `engine.onCircuitUp` when real Linux VRF deletion/recreation testing revealed that link-down followed by link-up reopened raw sockets without re-binding adjacency circuits or Hello workers.
+- **`Spec-work:` trailer attribution:** Commits `365ce0ef78` through `42d213e8a5` landed while sibling `spec-vrf-4f-ospf-in-an-instance` was claimed, so Commit A carries the clean departed architecture docs alongside the closure edits so `departureRefusal` and `newsClosurePagesProblem` verify the complete change set cleanly.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `Transport` reopened raw sockets on link-up / periodic rescan without notifying `engine`, so VRF delete+recreate left reopened sockets silent | `engine` needs `Transport.OnCircuitUp` symmetric with `OnCircuitDown` to re-attach adjacency circuits and Hello workers idempotently | Real Linux QEMU run of `test/plugin/ni-isis.ci` AC-4 (`ip link del dev red` + recreate) | Fixed in `f0f06ca6d6` with unit tests (`open_ownership_test.go`, `transport_test.go`, `circuits_test.go`) and architecture docs (`isis-3`, `isis-4`) |
+| approach | `features/is-is.md` and `features/network-instance.md` kept pre-4g `Doc review` dates and `website/compare/igp.md` omitted IS-IS VRF coverage | Editing `Docs` pages owes renewed `Doc review` rows and `website/compare/igp.md` owes symmetrical IS-IS VRF coverage beside OSPF | `/ze-close` Step 4 public-page audit | Fixed in Commit A |
+| approach | Commits `365ce0ef78`..`42d213e8a5` landed with `Spec-work: vrf-4f-ospf-in-an-instance` because `4f` was claimed during parallel VRF work | Closure gates (`SpecWorkPopulation`, `departureRefusal`) attribute commits by `Spec-work: <stem>` | `/ze-close` git log inspection | Recorded full 69-file review artifact and carried the clean departed architecture docs in Commit A; claimed `vrf-4g-isis-in-an-instance` before closure |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Single VRF-aware `isis` process holding `map[string]*vrfISIS` (Option B2) | Done | `internal/plugins/isis/instance.go` (`isisRuntime`, `vrfISIS`) | Single process verified in `test/plugin/ni-isis.ci` seq=15 |
+| YANG grouping `isis-instance-config` + `/network/instance` augment + `policy:igp-export-filter` | Done | `internal/plugins/isis/yang/ze-isis-conf.yang`, `internal/component/policy/yang/ze-policy-conf.yang` | Zero duplicated YANG; omits `filter import` and SRv6 locators |
+| Per-table Loc-RIB and forked `routeinstall.NewForTable` (IPv4 + IPv6) | Done | `internal/plugins/isis/spf_wiring.go` (`initSPFWithLocRIB`), `server.go` (`newEngineForInstance`) | Proven in unit test and `test/plugin/ni-isis.ci` forked mode |
+| Per-table redistribution (`InstanceRoutes: true`, `NewSourceForTable`, per-`Consumer` `exportChain`, `UnregisterConsumer`) | Done | `internal/plugins/isis/redistribute/source.go`, `consumer.go`, `export.go`, `internal/component/config/redistribute/consumer.go` | Package-level `exportChain` global deleted |
+| `InterfaceUse.InInstance` + `SendsPackets: true` | Done | `internal/plugins/isis/register_interface_use.go` | Refuses foreign interfaces and VRF master devices on top-level `isis` |
+| `vrffollow` device-recreation recovery + `OnCircuitUp` | Done | `internal/plugins/isis/instance.go` (`onVRFDevice`, `registerFollow`), `circuits.go` (`onCircuitUp`), `transport/transport.go` (`OnCircuitUp`) | Proven live in `test/plugin/ni-isis.ci` seq=50..60 |
+| All 9 instance-scoped CLI commands + multi-instance `show rib isis` | Done | `internal/plugins/isis/register.go` (`commandDecls`), `register_shapes.go`, `instance.go` (`executeCommand`), `show_rib_provider.go` | Refuses unconfigured instances instead of falling back to default |
+| All 31 `ze_isis_*` Prometheus metrics carry `network_instance` | Done | `internal/plugins/isis/metrics_test.go`, `metrics_doc_test.go`, `transport/metrics.go`, `lsdb/`, `spf/`, `redistribute/`, `docs/plugin-development/metrics.md` | `ze_isis_sockets_open` -> `GaugeVec`, `ze_isis_lsp_change_events_refused_total` -> `CounterVec` |
+| Default-only `locator-origin` and `bgpls` (P-11) | Done | `internal/plugins/isis/instance.go` (`startWiring`), `locator_origin.go`, `bgpls_export.go`, `spf_wiring.go` | Named instances never start or emit locator-origin or BGP-LS |
+| Named-instance doctor config sanity checks | Done | `internal/plugins/isis/doctor.go` (`checkISISConfigSanity`, `checkISISBlockSanity`) | Emits instance-scoped `set`/`delete` fix commands |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestISISInstanceSameSystemIDAllowed`, `TestISISInstanceSPFUsesOwnLocRIBAndForkedSink`, `TestISISInstanceCommandsAndShowRIB`, `test/plugin/ni-isis.ci`, `ni-isis-frr` | In-process + forked, overlapping System IDs, all 9 CLI views + `show rib isis` |
+| AC-2 | Done | `TestISISInstanceRedistributionIsolation`, `TestISISInstanceExportChainIsolation`, `TestUnregisterConsumerMatchesInstanceOnly`, `test/plugin/ni-isis.ci` | Per-table consumer/source, isolated export chains, clean unregister on removal |
+| AC-3 | Done | `TestISISInstanceInterfaceOutsideRefused`, `TestISISInstanceNoSRv6LocatorPublication`, `test/plugin/ni-isis.ci` (`foreign.conf`), `test/parse/ni-config-refusals.ci` | Foreign interfaces, VRF master device, unknown keys, and P-11 SRv6 isolation verified |
+| AC-4 | Done | `TestISISInstanceVRFFollowReopensCircuits`, `TestISISInstanceAppliesAfterInterfaces`, `test/plugin/ni-isis.ci` seq=50..60 | Startup ordering, `ip link del dev red` + `show doctor` + `vrffollow` auto-recovery without commit |
+| AC-5 | Done | `TestISISInstanceAppliesAfterInterfaces` (`internal/plugins/isis/instance_runtime_test.go`), `register.go` (`StartAfter: ["interface"]`, `RoutingDistance: {Key: "isis"}`) | Single `isis` apply step at configured `rib distance isis` (115) across all VRFs |
+| AC-6 | Done | `TestISISInstanceMetricsLabel`, `TestISISMetricsRegistered`, `TestISISMetricsDocumented`, `test/plugin/ni-isis.ci` seq=40..43 | All 31 `ze_isis_*` series carry `network_instance` and match `docs/plugin-development/metrics.md` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestISISInstanceConfigNeedAndDelivery` | Done | `internal/plugins/isis/instance_wiring_test.go` (`TestISISInstanceConfigNeedAndDelivery`) | Exact name; passes |
+| `TestISISInstanceInterfaceOutsideRefused` | Done | `internal/plugins/isis/register_interface_use_test.go` (`TestISISInstanceInterfaceOutsideRefused`) | Exact name; passes |
+| `TestISISInstanceConnectedPrefixesScoped` | Done | `internal/plugins/isis/instance_config_test.go` (`TestISISInstanceConnectedPrefixesScoped`) | Exact name; passes |
+| `TestISISInstanceSameSystemIDAllowed` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceSameSystemIDAllowed`) | Exact name; passes |
+| `TestISISInstanceSPFUsesOwnLocRIBAndForkedSink` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceSPFUsesOwnLocRIBAndForkedSink`) | Exact name; passes |
+| `TestISISInstanceRedistributionIsolation` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceRedistributionIsolation`) | Exact name; passes |
+| `TestISISInstanceExportChainIsolation` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceExportChainIsolation`) | Exact name; passes |
+| `TestISISInstanceNoSRv6LocatorPublication` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceNoSRv6LocatorPublication`) | Exact name; passes |
+| `TestISISInstanceCommandsAndShowRIB` | Done | `internal/plugins/isis/instance_cli_metrics_doctor_test.go` (`TestISISInstanceCommandsAndShowRIB`) | Exact name; passes |
+| `TestISISInstanceMetricsLabel` | Done | `internal/plugins/isis/instance_cli_metrics_doctor_test.go` (`TestISISInstanceMetricsLabel`) | Exact name; passes |
+| `TestISISInstanceRollbackAndRemoval` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceRollbackAndRemoval`) | Exact name; passes |
+| `TestISISInstanceVRFFollowReopensCircuits` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceVRFFollowReopensCircuits`) | Exact name; passes |
+| `TestISISInstanceDoctorConfigSanity` | Done | `internal/plugins/isis/instance_cli_metrics_doctor_test.go` (`TestISISInstanceDoctorConfigSanity`) | Exact name; passes |
+| `TestISISInstanceReportSubjectScoped` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceReportSubjectScoped`) | Exact name; passes |
+| `TestISISInstanceAppliesAfterInterfaces` | Done | `internal/plugins/isis/instance_runtime_test.go` (`TestISISInstanceAppliesAfterInterfaces`) | Exact name; passes |
+| `TestUnregisterConsumerMatchesInstanceOnly` | Done | `internal/component/config/redistribute/consumer_test.go` (`TestUnregisterConsumerMatchesInstanceOnly`) | Exact name; passes |
+| `ni-isis` (functional `.ci`) | Done | `test/plugin/ni-isis.ci` | PASS on Linux 7.4.0-ze QEMU at `42d213e8a5` (`29.6s 1/1 PASS 1119 ni-isis`) |
+| `ni-isis-frr` (FRR interop) | Done | `test/interop/scenarios/ni-isis-frr/`, `internal/le/interoplab/bgp/check_ni_isis_frr.go` | PASS against FRR 10.7.1 at `7bb69b7d93` (`1 passed, 0 failed`, 4m28s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/isis/` (multi-VRF runtime, config, doctor, metrics, CLI, tests) | Done | All files within declared `Subsystems changed` |
+| `internal/plugins/isis/redistribute/`, `transport/`, `lsdb/`, `spf/`, `yang/` | Done | All files within declared `Subsystems changed` |
+| `internal/component/policy/yang/ze-policy-conf.yang` | Done | Factored `igp-export-chain` and `igp-export-filter` |
+| `internal/component/config/redistribute/consumer.go` & `consumer_test.go` | Done | Symmetric `UnregisterConsumer` |
+| `test/plugin/ni-isis.ci`, `test/parse/ni-config-refusals.ci`, `test/interop/scenarios/ni-isis-frr/`, `internal/le/interoplab/bgp/*ni_isis_frr*` | Done | Functional, parse refusal, and FRR interop suites |
+| Architecture docs (`docs/architecture/isis/isis-3..13`, `unified-locrib.md`, `syntax.md`, `forked-route-install.md`, `command-namespacing.md`) & public pages (`features/`, `docs/guide/`, `docs/plugin-development/metrics.md`, `website/`) | Done | All 18 departures and all public pages accounted for |
+
+### Audit Summary
+- **Total items:** 34 (10 task requirements, 6 ACs, 18 tests)
+- **Done:** 34
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`OnCircuitUp` addition recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Run Level 1/2 IPv4 and IPv6 IS-IS inside named network instances in a single VRF-aware `isis` plugin process (Option B2), isolating engines, LSDBs, and routing tables in-process and forked | Functional test + Interop test + Unit tests | `./le test qemu ci test test/plugin/ni-isis.ci` at `42d213e8a5` (`29.6s 1/1 PASS 1119 ni-isis (100.0%)`, `ALL PHASES PASSED`: `show system subsystem list` proves single `isis` process; table 1001 vs `main` vs 1002 isolation; overlapping System ID `0000.0000.0001` on `red` and `blue`; forked `process separate` `rib` + `isis` installing `203.0.113.1` and `2001:db8:113::1` into kernel table 1001 `proto 250`); `TestISISInstanceSameSystemIDAllowed`, `TestISISInstanceSPFUsesOwnLocRIBAndForkedSink` |
+| Prove real L1/L2 dual-stack IS-IS interoperability over Linux VRF-enslaved raw `AF_PACKET` sockets against FRR (confirming A-1) | Interop test | `INTEROP_SCENARIO=ni-isis-frr ./le test integration interop` at `7bb69b7d93`: `interop: [1/1] ni-isis-frr: pass (4m28s)`, `1 passed, 0 failed` against FRR 10.7.1 (`router isis RED vrf red`), verifying L1/L2 adjacency, L1/L2 LSP exchange, FRR VRF route install, Ze `show network instance red rib isis` (`table: red`, `table-id: 1001`), Ze kernel table 1001 `proto 250` routes, and zero leakage into `main` |
+| Isolate per-VRF redistribution (`destination isis`, `import isis`), per-VRF `filter export` chains, and clean consumer unregistration on VRF removal | Functional test + Unit tests | `test/plugin/ni-isis.ci` seq=20..33 (`red-export` denies `198.51.101.0/24` into `default` while accepting `198.51.100.0/24`, and `default-export` advertises `198.51.101.0/24` into `red`); `TestISISInstanceRedistributionIsolation`, `TestISISInstanceExportChainIsolation`, `TestISISInstanceRollbackAndRemoval`, `TestUnregisterConsumerMatchesInstanceOnly` |
+| Enforce per-VRF interface membership, default-only SRv6 `locator-origin`/BGP-LS (P-11), and instance-scoped doctor checks | Functional test + Unit tests | `test/plugin/ni-isis.ci` (`foreign.conf` refused with `config-network-instance` and `network instance red isis interfaces interface eth1`), `test/parse/ni-config-refusals.ci`, `TestISISInstanceInterfaceOutsideRefused`, `TestISISInstanceNoSRv6LocatorPublication`, `TestISISInstanceDoctorConfigSanity` |
+| Recover named-instance IS-IS circuits automatically when a Linux VRF device is deleted and recreated externally without a commit (AC-10) | Functional test + Unit tests | `test/plugin/ni-isis.ci` seq=50..60 (`ip link del dev red` -> `show doctor` reports `doctor-instance-device` + `ze_isis_sockets_open{network_instance="red"} 0` + unrelated `blue` stays `1` -> `ip link add red type vrf table 1001` + enslave `eth0` -> adjacency `up` and `203.0.113.0/24` restored in kernel table 1001 with no commit); `TestISISInstanceVRFFollowReopensCircuits`, `internal/plugins/isis/transport/open_ownership_test.go`, `circuits_test.go` |
+| Expose instance-scoped CLI commands and `network_instance`-labeled Prometheus metrics across all 31 `ze_isis_*` series (P-5) | Functional test + Unit tests | `test/plugin/ni-isis.ci` seq=24..43 (all 9 CLI views + `show rib isis` + `/metrics` checks for `network_instance="red"`, `"default"`, `"blue"`); `TestISISInstanceCommandsAndShowRIB`, `TestISISInstanceMetricsLabel`, `TestISISMetricsRegistered`, `TestISISMetricsDocumented` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Per-VRF Loc-RIB `filter import` chains | Out of scope for 4g (matches 4a `static`; `ribpolicy.Snapshot` currently holds one global source chain per protocol) | `plan/post-release/features/spec-vrf-4-protocols-and-services.md` |
+| Graceful VRF drain on instance deletion and hitless `table` ID change | Planned for Phase 5 dynamic VRF lifecycle | `plan/post-release/features/spec-vrf-5-dynamic.md` |
+| Cross-VRF route leaking | Planned for Phase 6 cross-VRF redistribution | `plan/post-release/features/spec-vrf-6-redistribution.md` |
+| VPP data-plane support for named instances | Post-release VPP VRF work | `plan/post-release/features/spec-vrf-vpp-advanced.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-4g-isis-in-an-instance-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md` |
+| `./le spec review check` | clean (`review_gate: OK (69 code files, clean, hashes match ...)`) |
+| Rounds | 1 (0 BLOCKER, 0 code ISSUE; 3 doc ISSUEs fixed in Commit A, 0 Go edits) |
+| Reviewer lenses used | wiring+logic+spec-completeness, security+edge-cases+allocation+go-style-7-questions, design-documents+docs+public-pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `features/is-is.md` kept stale `Doc review` date `2026-11-28` after `docs/guide/isis.md` was updated | `features/is-is.md` (`Doc review`) | Renewed `Doc review` to `2026-12-25` in Commit A |
+| doc-2 | ISSUE | `features/network-instance.md` kept stale `Doc review` date `2026-12-24` after `docs/guide/network-instances.md` and `command-namespacing.md` were updated | `features/network-instance.md` (`Doc review`) | Renewed `Doc review` to `2026-12-25` in Commit A |
+| doc-3 | ISSUE | `website/compare/igp.md` documented VRF support under OSPF but omitted matching named-network-instance IS-IS coverage under `## IS-IS` | `website/compare/igp.md` (`## IS-IS`) | Added named-network-instance IS-IS paragraph with source anchors in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/isis/instance.go` | Yes | 755 lines, committed in `365ce0ef78` / `ba5787859c` |
+| `internal/plugins/isis/instance_wiring_test.go`, `instance_config_test.go`, `instance_runtime_test.go`, `instance_cli_metrics_doctor_test.go` | Yes | Verified via `rg` and unit runs (`./le test unit pkg path ./internal/plugins/isis` PASS) |
+| `internal/plugins/isis/transport/open_ownership_test.go` | Yes | Committed in `f0f06ca6d6`, passes in `./le test unit pkg path ./internal/plugins/isis/transport` (7.6s) |
+| `test/plugin/ni-isis.ci` | Yes | 552 lines, PASS on Linux 7.4.0-ze QEMU at `42d213e8a5` |
+| `test/interop/scenarios/ni-isis-frr/ze.conf`, `frr.conf` & `internal/le/interoplab/bgp/check_ni_isis_frr.go` | Yes | PASS on `INTEROP_SCENARIO=ni-isis-frr ./le test integration interop` at `7bb69b7d93` |
+| `website/changes/fragments/vrf-4g-isis-in-an-instance.md` | Yes | Written in Commit A with all 6 required headings and front matter |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Single `isis` process serves default + named instances with overlapping System IDs, per-table Loc-RIB/forked install, and instance-scoped CLI | `TestISISInstanceSameSystemIDAllowed`, `TestISISInstanceSPFUsesOwnLocRIBAndForkedSink`, `TestISISInstanceCommandsAndShowRIB` PASS; `ni-isis.ci` PASS (in-process + forked); `ni-isis-frr` PASS |
+| AC-2 | Per-table redistribution (`InstanceRoutes: true`, `NewSourceForTable`, per-`Consumer` `exportChain`, `UnregisterConsumer`) with zero cross-VRF leak | `TestISISInstanceRedistributionIsolation`, `TestISISInstanceExportChainIsolation`, `TestISISInstanceRollbackAndRemoval`, `TestUnregisterConsumerMatchesInstanceOnly` PASS; `ni-isis.ci` seq=20..33 PASS |
+| AC-3 | Foreign interfaces, VRF master devices on top-level `isis`, unknown instance keys refused; named instances never emit `locator-origin` or `bgpls` | `TestISISInstanceInterfaceOutsideRefused`, `TestISISInstanceNoSRv6LocatorPublication` PASS; `ni-isis.ci` `foreign.conf` (`config-network-instance`) PASS |
+| AC-4 | Startup ordering + external VRF delete/recreate automatic recovery via `vrffollow` + `OnCircuitUp` without commit | `TestISISInstanceVRFFollowReopensCircuits`, `TestISISInstanceAppliesAfterInterfaces` PASS; `ni-isis.ci` seq=50..60 PASS |
+| AC-5 | Single `isis` apply step at configured `rib distance isis` (115) after interfaces/SSH | `register.go` (`StartAfter: ["interface"]`, `RoutingDistance: {Key: "isis"}`) + `TestISISInstanceAppliesAfterInterfaces` PASS |
+| AC-6 | All 31 `ze_isis_*` Prometheus series carry `network_instance` and match `docs/plugin-development/metrics.md` | `rg -n "ze_isis_" docs/plugin-development/metrics.md` confirms all 31 rows; `TestISISMetricsRegistered`, `TestISISMetricsDocumented`, `TestISISInstanceMetricsLabel` PASS; `ni-isis.ci` seq=40..43 PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `network { instance red { isis { ... } } }` -> `registry.AddConfigNeed` -> `vrfISIS["red"]` -> kernel table 1001 | `test/plugin/ni-isis.ci` | Yes (in-process seq=14..23 and forked seq=70..80, PASS on Linux 7.4.0-ze) |
+| `show`/`clear network instance red isis ...` & `show network instance red rib isis` -> `OnExecuteInstanceCommand` -> `vrfISIS["red"]` | `test/plugin/ni-isis.ci` | Yes (seq=24..36, PASS on Linux 7.4.0-ze) |
+| `network { instance red { isis { interfaces { interface eth1 { } } } } }` (outside `red`) -> `InterfaceUse.InInstance` refusal | `test/plugin/ni-isis.ci` (`foreign.conf`) & `test/parse/ni-config-refusals.ci` | Yes (`config-network-instance` verified + `TestISISInstanceInterfaceOutsideRefused` PASS) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `INTEROP_SCENARIO=ni-isis-frr ./le test integration interop` PASS at `7bb69b7d93` (4m28s against FRR 10.7.1) and `test/plugin/ni-isis.ci` PASS at `42d213e8a5` on Linux 7.4.0-ze |
+| A-2 | confirmed | `TestISISInstanceConnectedPrefixesScoped` PASS in `./le test unit pkg path ./internal/plugins/isis` and `ni-isis.ci` |
+| A-3 | confirmed | `TestISISInstanceExportChainIsolation` PASS and `ni-isis.ci` seq=20..33 (`red-export` vs `default-export`) |
+| A-4 | confirmed | `TestISISMetricsRegistered`, `TestISISMetricsDocumented`, `TestISISInstanceMetricsLabel` PASS and `ni-isis.ci` seq=40..43 |
+| A-5 | confirmed | `TestISISInstanceCommandsAndShowRIB` PASS and `ni-isis.ci` seq=24..36 |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/is-is.md`, `features/network-instance.md`) | Verified `Real-path tests`, `Interop`, `Description`, source anchors (`internal/plugins/isis/instance.go`), and renewed `Doc review` dates (`2026-12-25`) | Yes |
+| Architecture docs (all 18 departures across `isis-3..13`, `unified-locrib.md`, `syntax.md`, `forked-route-install.md`, `command-namespacing.md`) | Read each departed section directly against producing Go files (`instance.go`, `show_rib_provider.go`, `spf_wiring.go`, `redistribute/export.go`, `transport/metrics.go`, `circuits.go`) | Yes |
+| Metrics inventory (`docs/plugin-development/metrics.md`) | `rg -n "ze_isis_" docs/plugin-development/metrics.md` confirms all 31 rows carry `network_instance`; enforced by `TestISISMetricsDocumented` | Yes |
+| User guides & website (`docs/guide/isis.md`, `network-instances.md`, `redistribution.md`, `plugins.md`, `configuration.md`, `command-reference.md`, `operations.md`, `docs/features/interfaces.md`, `website/use-cases/igp-edge/index.md`, `website/compare/igp.md`, `nos.md`, `bgp.md`) | Read and verified against `instance.go`, `ze-isis-conf.yang`, `ze-policy-conf.yang`; `./le doc check all` clean on all `4g` pages | Yes |
+| Unchanged categories (wire format, plugin SDK, RFC summaries, test infra, route metadata) | `rg` across `docs/architecture/wire/isis.md`, `standards/rfc/short/rfc1195.md`, `rfc5305.md`, `rfc5308.md` confirms no wire/SDK/RFC-row changes | Yes |

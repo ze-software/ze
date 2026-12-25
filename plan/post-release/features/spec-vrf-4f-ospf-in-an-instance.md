@@ -534,7 +534,7 @@ No OSPF protocol wire format (RFC 2328, RFC 5340, RFC 5838, RFC 6549) changes; O
 |----------|--------|
 | What breaks if this is wrong? | OSPF adjacencies or routes in the default instance could be disturbed, or customer VRF routes could leak across routing tables. |
 | How is it reverted? | Single-commit revert of 4f; configs with `network { instance <name> { ospf } }` are then refused at parse time while default-instance OSPF stays unaffected. |
-| Who else touches this path? | `spec-vrf-4g-isis-in-an-instance.md` (independent sibling), `spec-vrf-4e-2-bgp-in-an-instance.md` (shares `redistribute`, `vrffollow`, `ni-bfd-clients.ci`), `spec-vrf-5-dynamic.md` (graceful VRF drain and table-ID change). |
+| Who else touches this path? | `spec-vrf-4g-isis-in-an-instance` (independent sibling), `spec-vrf-4e-2-bgp-in-an-instance.md` (shares `redistribute`, `vrffollow`, `ni-bfd-clients.ci`), `spec-vrf-5-dynamic.md` (graceful VRF drain and table-ID change). |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

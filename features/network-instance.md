@@ -14,7 +14,7 @@
 | Components | internal/core/networkinstance, internal/plugins/networkinstance |
 | Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci, test/plugin/ni-isis.ci |
 | Docs | docs/guide/network-instances.md, docs/guide/policy-routing.md, docs/architecture/cli/command-namespacing.md |
-| Doc review | 2026-12-24: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with the config check (`validateNetworkInstanceTree`), the static routes of an instance (`parseInstanceStaticRoutes`), the reading of a command line (`resolveLine`) and `show network instance`. `ni-static.ci` and `ni-cli.ci` create instances on a Linux kernel; the two other tests prove the refusals and the row of `default` |
+| Doc review | 2026-12-25: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with `validateNetworkInstanceTree`, `parseInstanceStaticRoutes`, `isisRuntime` (`internal/plugins/isis/instance.go`), `resolveLine`, and `show network instance`. `ni-static.ci`, `ni-cli.ci`, `ni-isis.ci`, and `ni-isis-frr` prove named instances and dual-stack L1/L2 IS-IS on a Linux kernel. |
 
 ## Description
 

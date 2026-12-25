@@ -4,7 +4,7 @@
   "tests": {
     "internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination": "93bc77549ecad706",
     "internal/plugins/isis/lsdb_wiring_test.go::TestISISEngineLeakOrigination#2": "93bc77549ecad706",
-    "internal/plugins/isis/redistribute/rfc5305_consumer_test.go::TestISISRedistConsumerConnected": "9433960702979d43",
+    "internal/plugins/isis/redistribute/rfc5305_consumer_test.go::TestISISRedistConsumerConnected": "6942dc56a83803a5",
     "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2": "65952e292e4f6c83",
     "internal/plugins/isis/spf/leak_test.go::TestISISLeakOriginationL1L2#2": "65952e292e4f6c83"
   },

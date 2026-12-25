@@ -118,6 +118,14 @@ An FRR cell names the configuration command, or the source file, at release tag
 <!-- source: internal/plugins/isis/locator_origin.go -- locatorAd -->
 <!-- source: internal/plugins/isis/redistribute/consumer.go -- InjectRoute -->
 
+On Linux with the kernel data plane, IS-IS (Level 1 and Level 2, IPv4 and IPv6)
+also runs inside named network instances (`network { instance <name> { isis { ... } } }`),
+isolating adjacencies, LSDBs, routing tables, per-instance redistribution, and
+`filter export` chains within the single `isis` plugin process while keeping SRv6
+`locator-origin` and BGP-LS export in the default instance only.
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- grouping isis-instance-config, augment /network-instance:network/network-instance:instance -->
+
 ## Where Ze is behind today
 
 - **OSPF as PE/CE (RFC 4577)** is absent from Ze at this revision. [BIRD](https://bird.nic.cz/download/bird-2.20.1.tar.gz) sets and checks the DN bit when `vpn pe` is on. We could not establish full PE/CE support in BIRD. In FRR 10.7.1 the [Type 3](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1266-L1276) and [Type 5](https://github.com/FRRouting/frr/blob/frr-10.7.1/ospfd/ospf_lsa.c#L1788-L1798) LSA builders omit the [required DN bit](https://www.rfc-editor.org/rfc/rfc4577.html#section-4.2.5.1).

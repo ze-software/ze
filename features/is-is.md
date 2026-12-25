@@ -15,7 +15,7 @@
 | Interop | bgp/isis-p2p-frr, bgp/isis-lan-dis-frr, bgp/isis-auth-frr, bgp/isis-dualstack-frr, bgp/isis-convergence-frr, bgp/isis-redist-frr, bgp/ni-isis-frr |
 | RFCs | rfc1195, rfc5303, rfc5305, rfc2966, rfc5286, rfc5304, rfc5310 |
 | Docs | docs/guide/isis.md |
-| Doc review | 2026-11-28: `reoriginateAboveClaim` raises the local LSP sequence on a conflicting claim, and lsdb_wiring.go reports origin ownership. The IS-IS guide distinguishes locally generated and flooded LSPs. |
+| Doc review | 2026-12-25: compared docs/guide/isis.md against internal/plugins/isis/instance.go (`isisRuntime`, `vrfISIS`), show_rib_provider.go (`showRIBProvider`, `appendRIBRowsForScope`), metrics_test.go (31 `network_instance`-labeled `ze_isis_*` series), test/plugin/ni-isis.ci, and test/interop/scenarios/ni-isis-frr/. Named-instance config, CLI, redistribution, `vrffollow` recovery, and metric labels match the code. |
 | Defect review | 2026-10-07: journal rows unwired-feature, zero-value-as-valid-answer and plugin-list-hardcoded naming internal/plugins/isis taken as open; interop isis-redist-frr reported red by the audit |
 
 ## Description
