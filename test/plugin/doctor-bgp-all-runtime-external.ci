@@ -1,0 +1,177 @@
+# Test: show doctor invokes all 12 forkable BGP plugins' Stage 1 runtime checks
+#       when every one of them runs as a separate OS process (`process separate;`)
+# QUESTION: when all 12 forkable BGP plugins that declare Stage 1 runtime doctor
+#           checks (bgp-rib, bgp-adj-rib-in, bgp-rs, bgp-rr, bgp-bmp,
+#           bgp-filter-family, bgp-filter-irr, bgp-gr, bgp-healthcheck,
+#           bgp-watchdog, bgp-role, bgp-rpki) run in separate processes, does
+#           `show doctor | json` invoke every declared check cleanly over TLS
+#           without callback failures and report the same live findings as
+#           internal?
+# WHY NOT A UNIT TEST: TestBGPPluginRuntimeChecksAnswerBothTransports runs each
+#           plugin in-process over a net.Pipe framed-JSON transport; only a live
+#           daemon with `process separate;` proves all 12 real forked OS
+#           processes connect back over TLS, declare their Stage 1 DoctorChecks,
+#           and answer `HandleDoctor -> collectDoctorChecksFrom` cleanly
+#           (AC-71; bgp-ls-export is RunsInProcessOnly and proven on framed-JSON
+#           in TestBGPPluginRuntimeChecksAnswerBothTransports).
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	bmp {
+		enabled true;
+		server recv1 {
+			ip 127.0.0.1;
+			port $PORT3;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		process separate;
+	}
+	endpoint bgp-adj-rib-in {
+		internal bgp-adj-rib-in;
+		process separate;
+	}
+	endpoint bgp-rs {
+		internal bgp-rs;
+		process separate;
+		send {
+			allow [ bgp:update ];
+		}
+	}
+	endpoint bgp-rr {
+		internal bgp-rr;
+		process separate;
+	}
+	endpoint bgp-bmp {
+		internal bgp-bmp;
+		process separate;
+	}
+	endpoint bgp-filter-family {
+		internal bgp-filter-family;
+		process separate;
+	}
+	endpoint bgp-filter-irr {
+		internal bgp-filter-irr;
+		process separate;
+	}
+	endpoint bgp-gr {
+		internal bgp-gr;
+		process separate;
+	}
+	endpoint bgp-healthcheck {
+		internal bgp-healthcheck;
+		process separate;
+	}
+	endpoint bgp-watchdog {
+		internal bgp-watchdog;
+		process separate;
+	}
+	endpoint bgp-role {
+		internal bgp-role;
+		process separate;
+	}
+	endpoint bgp-rpki {
+		internal bgp-rpki;
+		process separate;
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+			source-address auto;
+		}
+	}
+	healthcheck {
+		probe dns {
+			command "false";
+			group hc-dns;
+			interval 1;
+			rise 1;
+			fall 1;
+			withdraw-on-down true;
+		}
+	}
+	peer peer1 {
+		connection {
+			remote { ip 192.0.2.10; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { remote 65001; }
+			family {
+				ipv4/unicast { prefix { maximum 1000; } }
+			}
+		}
+		filter {
+			import { final deny; }
+			export { final deny; }
+		}
+		update {
+			attribute {
+				origin igp;
+				local-preference 100;
+				next-hop 1.2.3.4;
+			}
+			nlri {
+				ipv4/unicast add 10.0.0.0/24;
+			}
+			watchdog {
+				name hc-dns;
+				withdraw true;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-bgp-replay-unclaimed doctor-rpki-cache-down doctor-bgp-healthcheck-down:exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-bgp-replay-unclaimed"
+expect=stdout:contains=bgp-rs
+expect=stdout:contains="code": "doctor-rpki-cache-down"
+expect=stdout:contains=127.0.0.1
+expect=stdout:contains="code": "doctor-bgp-healthcheck-down"
+expect=stdout:contains=dns
+reject=stdout:contains=doctor-plugin-stopped
+reject=stdout:contains=timed out
+cmd=stop:seq=5:name=daemon:signal=term
