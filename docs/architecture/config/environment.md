@@ -10,21 +10,34 @@
 
 Ze environment variables are registered centrally in
 `internal/component/config/environment.go` and in each owning package
-(reactor, L2TP, privilege drop, SSH). Every runtime lookup via
+(reactor, L2TP, privilege drop, SSH, paths, slogutil). Every runtime lookup via
 `internal/core/env.Get*` MUST hit a registered key; unregistered keys
 abort the process.
 
-Each YANG `environment/<section>/<option>` leaf also has a matching env
-var so the operator can override it at runtime. The config file path
-sets the env var at startup via `slogutil.ApplyLogConfig` (log keys) or
-`config.ApplyEnvConfig` (ordinary non-log settings). The live
-`environment/backup/directory` leaf instead uses commit preparation and accepted
+Every registered environment setting automatically derives a matching GNU
+`--<kebab>` process option on `ze` (plus `--no-<kebab>` for booleans, and
+declared `CLIAliases` for legacy short spellings) without hand-wiring flags per
+setting. Writable YANG configuration paths (`config true`) also accept
+`ze.<config-path>` environment overrides (and matching `--<config-path>` CLI
+options) in their own config blocks rather than moving leaves into
+`environment { ... }`. The remaining `environment/<section>/<option>` leaves
+plumb into `env` via `config.ApplyEnvConfig`. The live
+`environment/backup/directory` leaf uses commit preparation and accepted
 selection; it never writes its OS override variable.
+<!-- source: internal/core/env/cli_layer.go -- CLIFlagName, SetCLI, ScanInherited -->
 <!-- source: internal/component/config/apply_env.go -- ApplyEnvConfig -->
+<!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, ScanEnvironmentFindings, ReportBootEnvironmentScan -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- buildCLIEnvFlagTable, zeParseGlobalFlags -->
 
-**Priority:** OS env var > config file `environment { }` block > default.
+**Priority:** Command-line option (`--<kebab>`) > OS environment variable (dot beats underscore; canonical beats alias) > configuration file > default.
 
-An existing OS env var is NEVER overwritten by the config file value.
+A higher-priority layer is NEVER overwritten by a lower-priority layer. Normal
+cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`) log an
+informational `INFO` line (redacting `Secret: true` values) and never raise a
+warning or doctor finding. Overlapping OS environment keys for the same setting
+(such as dotted and underscore spellings set together, or canonical and alias
+keys set together) emit a `WARN` line and a `doctor-env-key-overlap` finding
+while dot still wins over underscore.
 <!-- source: internal/component/config/apply_env.go -- lookupPlumbValue -->
 
 **Classification** (Class column in tables below):
@@ -50,7 +63,8 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 | `ze.pprof` | string | (unset) | YANG | pprof HTTP server address (e.g. `127.0.0.1:6060`), loopback only; empty disables |
 | `ze.hide-version` | bool | false | YANG | Hide the `X-Ze-Version` banner on every HTTP response |
 | `ze.ready.file` | string | (unset) | ENV | Test infrastructure: signal file written when hub is ready |
-| `ze.config.dir` | string | (unset) | ENV | Override default config directory; when unset the directory is derived from the binary location |
+| `ze.config.dir` | string | (unset) | ENV | Override default config directory (`--config-dir`); when unset the directory is derived from the binary location |
+| `ze.config.file` | string | (unset) | ENV | Override default config filename (`--config-file`); relative paths resolve inside `DefaultConfigDir()`, absolute paths are used as written; no YANG leaf exists inside the config file |
 | `ze.version` | string | (unset) | ENV | Select a specific installed Ze release through the `<prefix>/bin/ze` launcher (`ZE_VERSION`); exported to child processes so subprocesses run the parent's release |
 | `ze.removal.report` | int | (unset) | ENV | Exit status on which the launcher deletes the installation (`ZE_REMOVAL_REPORT`). The launcher sets it on its `ze uninstall all` call only, a version refuses complete removal without it, and the first read clears it (private) |
 | `ze.internal.config.rescue` | string | (unset) | ENV | Private single-exec handoff mark carrying safe refusal metadata (config path, reason, setting path, line; never the refused value) when `ze start` runs an earlier configuration. Hidden from `ze env list`, read from the initial `StartupEnviron()` snapshot, and cleared from both OS env and cache before any plugin starts |
@@ -58,7 +72,8 @@ See `ai/rules/config.md` for the YANG vs env-only decision framework.
 | `ze.backup.directory` | string | platform data directory + `/backups` | YANG | OS override of the absolute parent for private backup workspaces and downloads. `environment/backup/directory` is prepared and selected after successful commits without writing this OS variable. Removing the leaf restores the default unless the override is set. Unknown unconfigured development layouts retain the OS temporary folder |
 <!-- source: internal/component/config/environment.go -- env var registrations -->
 <!-- source: internal/core/installlayout/layout.go -- EnvVersion, EnvRemovalReport -->
-<!-- source: internal/core/paths/paths.go -- ze.config.dir registration; DefaultConfigDir override-then-binary resolution; dataDirKey, DataDirFromBinary, DefaultDataDir -->
+<!-- source: internal/core/paths/paths.go -- ze.config.dir, ConfigFileKey, DefaultConfigDir, DefaultConfigFile, dataDirKey, DataDirFromBinary, DefaultDataDir -->
+<!-- source: internal/core/resolve/resolve.go -- DefaultConfig -->
 <!-- source: internal/core/paths/backup.go -- BackupDirectoryKey -->
 <!-- source: internal/component/config/artifact/directory.go -- configuredBackupParent, backupDirectory -->
 <!-- source: cmd/ze/hub/pidfile.go -- writePIDFile, removePIDFile -->
@@ -130,16 +145,15 @@ Promoted vars are **deprecated**. Use YANG `environment { reactor { } }` instead
 
 ## Log Variables
 
-See [logging.md](../../guide/logging.md) for the full list. Config-block
-`environment { log { level X; <subsystem> Y; } }` is plumbed to
-`ze.log.*` env vars by `slogutil.ApplyLogConfig`.
+See [logging.md](../../guide/logging.md) for the full list. Logging configuration
+lives under `system { log { ... } }` rather than `environment { log { ... } }`.
 
-`ze.log.source-address` (IP address or `auto`) carries the outbound source
-address for a host `ze.log.destination`, shared by `slogutil` and `crashlog`.
-It is registered beside `ze.log.destination` under an approved temporary
-departure from automatic CLI-option derivation (`env > config`, no hand-wired
-CLI flag).
-<!-- source: internal/core/slogutil/slogutil.go -- ApplyLogConfig -->
+`ze.log.destination` (`--log-destination`) and `ze.log.source-address`
+(`--log-source-address`, IP address or `auto`) are bootstrap logging overrides
+shared by `slogutil` and `crashlog` under the standard `CLI > env > config > default`
+precedence and automatic GNU CLI option derivation.
+<!-- source: internal/core/slogutil/system_config.go -- ApplySystemLogConfig -->
+<!-- source: internal/core/crashlog/crashlog.go -- Init -->
 
 ---
 
@@ -290,7 +304,41 @@ value (below).
 
 ---
 
-## Values ze could not use
+## Config-Path Overrides (`ze.<config-path>`)
+
+Normal configuration leaves stay in their own configuration blocks rather than
+moving under `environment { ... }`. Any writable (`config true`) YANG leaf,
+leaf-list, presence flag/container, or list with sub-leaves can be overridden
+from the environment by prepending `ze.` to its schema path (accepting dotted or
+underscore spellings, with dotted winning over underscore) or from the command
+line with `--<config-path>`:
+
+| Node kind | Example override |
+|-----------|------------------|
+| Scalar leaf | `ze.system.dns.timeout=5` or `ZE_SYSTEM_DNS_TIMEOUT=5` or `--system-dns-timeout 5` |
+| Leaf-list | `ze.system.conntrack.module="ftp,tftp"` (comma-separated members) |
+| Presence flag / container | `ze.system.log.syslog.local=true` or `--no-system-log-syslog-local` |
+| List with sub-leaves | `ze.system.name-server="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"` (comma-separated entry specs parsed by Ze's config entry parser) |
+
+<!-- source: internal/component/config/config_path_override.go -- ApplyConfigPathOverrides, LookupCLIConfigFlag, parseListOverrideEntries -->
+
+---
+
+## Boot-Time Environment Scan and Values ze Could Not Use
+
+At daemon startup (once the full YANG schema and subsystem catalog are linked,
+and before services dial or accept traffic), `config.ReportBootEnvironmentScan`
+scans `env.StartupEnviron()` for all `ze.*` / `ZE_*` variables (ignoring `le.*`
+harness variables) and logs `WARN` lines tagged with registered doctor codes.
+The runtime `env-values` doctor check (`internal/component/doctor`) and
+`ze config validate --limit environment` report the same four finding classes:
+
+| Finding class | Doctor code | Meaning |
+|---------------|-------------|---------|
+| Invalid or out-of-range value | `doctor-env-invalid-value` | Value fails type, range, or YANG validation; Ze ignores the override or uses default |
+| Unrecognized key | `doctor-env-unknown-key` | Variable matches no `EnvEntry`, no logging subsystem, and no writable YANG path; suggests closest valid key |
+| Non-overridable path | `doctor-env-non-overridable` | Variable targets a `config false` operational path or a non-presence container without a value |
+| Overlapping env keys | `doctor-env-key-overlap` | Two or more OS variables set the same setting (dot + underscore, canonical + alias, or log shorthand + `system.log.subsystem`); higher-priority spelling wins and fix names `unset` for the shadowed key |
 
 A typed getter (`GetInt`, `GetInt64`, `GetDuration`, `GetBool`, `IsEnabled`)
 that reads a value its type cannot parse answers its caller's default, so ze
@@ -311,14 +359,24 @@ rebuilt cache gives the key another value, that value is judged instead, so a
 corrected key reads clean. Judging never clears a secret from the OS
 environment, and a `Secret` key's record carries no value.
 
+Normal cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`)
+are logged at `INFO` level only (omitting `Secret: true` values) and never
+appear as warnings or doctor findings. Parent and child log keys (`ze.log=warn`
+and `ze.log.bgp=debug`) are specificity levels, not overlaps.
+
 The `env-values` doctor check (runtime phase, `internal/component/doctor`)
-reports each record as a `doctor-env-invalid-value` warning in `show doctor`,
-its fix the export that corrects it (`export ZE_METRICS_INTERVAL=10s`; the message says
-to restart ze). It runs only in the daemon, because the daemon's environment is
-the one that matters, and the local `ze doctor` process never saw it.
+reports each finding in `show doctor` with a plain-language explanation and an
+exact shell `fix` command. It runs only in the daemon, because the daemon's
+environment is the one that matters, and the local `ze doctor` process never
+saw it.
 <!-- source: internal/core/env/invalid.go -- InvalidValues, RecordOutOfRange, recordUnparsable, newInvalidValue, peek -->
-<!-- source: internal/component/doctor/checks_env_values.go -- envValuesCheck, envValueDiagnostic -->
+<!-- source: internal/core/env/cli_layer.go -- ScanInherited -->
+<!-- source: internal/component/config/config_path_override.go -- ScanEnvironmentFindings, ReportBootEnvironmentScan -->
+<!-- source: internal/component/doctor/checks_env_values.go -- envValuesCheck, checkEnvValues, envValueDiagnostic -->
+<!-- source: internal/component/config/cli/config_environment.go -- environmentValidationAnswer -->
 <!-- test: internal/core/env/env_test.go TestEnvInvalidValueRecorded -->
+<!-- test: internal/component/config/config_path_override_test.go TestConfigPathOverrideDotBeatsUnderscoreAndWarnsOverlap -->
+<!-- test: internal/component/doctor/env_scan_doctor_test.go TestBootEnvScanWarnsAndDoctorReportsUnknownAndNonOverridable -->
 
 ---
 
@@ -332,7 +390,7 @@ which aborts the process with exit code 2.
 
 **Registration traps:**
 
-- **Duplicate identical keys overwrite by link order:** While `claimSpellings`
+- **Duplicate identical keys overwrite by link order:** While `validateSpellings`
   panics when two *different* keys normalize to the same spelling, calling
   `env.MustRegister` twice with the *exact same* `Key` overwrites the map entry
   without error. The last `init()` wins, so the active default or flags can
@@ -390,7 +448,7 @@ order, so the cache is invalidated only after the inherited environment is resto
 the requested exact keys removed. It leaves the parent environment unchanged
 and does not remove neighboring keys or distinct registered aliases.
 <!-- source: internal/core/env/env.go -- normalize, ensureCache, Set, ResetCache, Without -->
-<!-- source: internal/core/env/registry.go -- MustRegister, claimSpellings -->
+<!-- source: internal/core/env/registry.go -- MustRegister, validateSpellings, recordSpellings -->
 
 **The shell spelling:** a forked plugin's `run` string is started through
 `/bin/sh -c`, and dash drops every inherited variable whose name is not a shell
@@ -428,15 +486,19 @@ avoiding noise on every startup.
 The `internal/core/envcatalog` package provides a shared public env-key
 catalog for shell and operational CLI completion. It merges `env.Entries()`
 (excludes Private, skips angle-bracket template keys) with concrete
-`ze.log.<subsystem>` rows expanded from `slogutil.Subsystems()`.
+`ze.log.<subsystem>` rows expanded from `slogutil.RegisteredSubsystems()`
+merged with runtime `slogutil.Subsystems()`, carrying each entry's derived
+GNU `--<kebab>` CLI flag name (`CatalogEntry.CLIFlag`).
 <!-- source: internal/core/envcatalog/catalog.go -- VisibleEntries -->
 
 Completion never calls `env.Get()` or any typed getter, so it cannot
 mutate `Secret` entries or leak current values. The catalog is metadata-only.
 
-`LookupLogSubsystem()` resolves a concrete `ze.log.<name>` key to its
-`slogutil.SubsystemInfo`, enabling `ze env get ze.log.bgp.reactor` to
-return metadata for log keys that are not in the static env registry.
+`LookupLogSubsystem()` resolves a concrete `ze.log.<name>` key (canonicalizing
+hyphens to dots via `slogutil.CanonicalSubsystemName`) to its
+`slogutil.SubsystemInfo`, enabling `ze env get ze.log.bgp` or
+`ze env get ze.log.bgp.peer` to return metadata for log keys that are not in
+the static env registry.
 <!-- source: internal/core/envcatalog/catalog.go -- LookupLogSubsystem -->
 
 ---
@@ -480,7 +542,7 @@ See `ai/rules/config.md`.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| Whenever a setting has an environment variable, precedence is strictly: (1) environment variable, (2) command-line option, (3) configuration (then default, if any). Every registered environment setting automatically exposes a matching command-line option derived from its name rather than wiring flags one by one. In Thomas's words (voice-transcribed, 2026-12-24; "common lag" for "command-line", "he should" for "it should"): "Having a common lag argument to override it is a good idea. It should be first environment, second command line, third configuration. Make a rule of that layering of how a user can change settings when it's an environment. All environments should probably lead to an automatic command line option matching it automatically. Yes, he should and make a rule of it so that it's always the case when we have one." | Giving a command-line option higher precedence than an environment variable, letting configuration override either one, or adding an environment variable setting without an automatic matching command-line option. | plan/records/ruling-env-cli-config-precedence.md | 2026-12-24 |
+| Whenever a setting has an environment variable, precedence is strictly: (1) command-line option, (2) environment variable, (3) configuration (then default, if any) — updated from the initial env-first order by the third 2026-12-24 row (`plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md`). Every registered environment setting automatically exposes a matching GNU `--<kebab>` command-line option derived from its name rather than wiring flags one by one. | Letting an environment variable override a command-line option, letting configuration override either one, or adding an environment variable setting without an automatic matching command-line option. | plan/records/ruling-env-cli-config-precedence.md, plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md | 2026-12-24 |
 | Configuration settings remain in their own configuration blocks rather than being placed under `environment { ... }` solely to expose an environment variable; only truly environment-specific settings remain in `environment { ... }`. A configuration path is overridden from the environment by prepending `ze.` to its path (for example `ze.system.name-server`), accepting both dot and underscore separators with dot taking priority over underscore (as ExaBGP does). At startup, Ze parses all `ze.*` / `ZE_*` environment variables and warns if any variable is invalid, unrecognized, or cannot override a setting so an operator is never silently misled. In Thomas's words (voice-transcribed, 2026-12-24; "ARM section" for "`environment` section", "pass all the environment, found them all" for "parse all the environment, find them all"): "I believe perhaps having an ARM section for things which are part of the configuration block is confusing, but we may we should be able to prepend And have for example env ze.system.name-server. To reference the part of the configuration we want to override by env is probably nicer and neater. However, it means that we need to pass all the environment, found them all, and if one is invalid, warn at the boot time that an environment is set up, which the user may think will change something, but that it will not work. Environment value which are only in the environment value may remain in the env section." and "We should allow underscore or dot for the separation on the environment. with the dot taking priority on the underscore, which is what ExabgP does." | Moving normal configuration leaves into `environment { ... }` just to give them an environment variable override, rejecting dot or underscore separator spellings or giving underscore priority over dot, or silently ignoring invalid or unrecognized `ze.*` / `ZE_*` environment variables at startup without a boot-time warning. | plan/records/ruling-env-config-path-override.md | 2026-12-24 |
 | The precedence order in the first 2026-12-24 row above is superseded: precedence is strictly (1) command-line option, (2) environment variable, (3) configuration (then default, if any), while automatic command-line options derived from environment settings stay required. When two overlapping environment keys are set for the same setting (such as dotted and underscore spellings, or canonical and alias keys), Ze raises a warning (`WARN`) while dot still takes priority over underscore. When a higher-priority layer overrides a lower-priority layer (such as a command-line option overriding an environment variable or configuration), Ze logs that at informational (`INFO`) level, never as a warning. In Thomas's words (voice-transcribed, 2026-12-24; "client" for "CLI"): "Again, if there is an overlap of two keys for the same thing, we should raise it as a warning. Also we should inform that an environment value was overrided by a conf a command line argument, but that is normal. Use case, it should not be flagged as something worrisome, it should just informational." and "No, the client is first, the env is second, the config is third." | Giving an environment variable higher precedence than a command-line option, letting configuration override either one, failing to warn when overlapping environment keys are set for the same setting, or flagging a normal cross-layer override as a warning instead of informational. | plan/records/ruling-cli-over-env-precedence-and-overlap-logging.md | 2026-12-24 |
 | An environment-only bootstrap variable (with its automatic matching command-line option under `CLI > env` precedence, beside existing `ze.config.dir`) selects which configuration file Ze uses by default. It has no leaf inside the configuration file itself, because it is read before the file is opened. In Thomas's words (voice-transcribed, 2026-12-24): "We should probably have another env value to change what configuration is being used by default. And obviously, it should also be a CLI. But there's no point to have it in the file because if you found the file you found the file." | Putting a default-config-file selector leaf inside the configuration file itself, or exposing it only as an env var without its matching CLI option. | plan/records/ruling-cli-standard-ze-conf-and-config-file-env.md | 2026-12-24 |
