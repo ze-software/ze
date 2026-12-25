@@ -517,16 +517,37 @@ func vppctlShowPlugins(ctx context.Context) (string, error) {
 	return string(out), nil
 }
 
-// lcpEnabled reports whether vpp.lcp is on. Absent container means off; a
-// present container with no `enabled` leaf means on (the YANG default), which
-// is why this is not a plain Get.
+// lcpEnabled reports whether vpp.lcp is on. In YANG, vpp.enabled defaults to
+// false and vpp.lcp.enabled defaults to true. So when vpp.enabled is true an
+// omitted vpp.lcp container is on; when vpp.enabled is explicitly false LCP is
+// off; and a present vpp.lcp container with no `enabled` leaf means on.
 func lcpEnabled(tree *config.Tree) bool {
-	lcp := tree.GetContainerPath("vpp/lcp")
-	if lcp == nil {
+	vpp := tree.GetContainer(backendVPP)
+	if vpp == nil {
 		return false
 	}
+	if vpp.IsInactive() {
+		return false
+	}
+	vppEnabled, hasVPPEnabled := vpp.Get("enabled")
+	if vpp.IsLeafInactive("enabled") {
+		vppEnabled, hasVPPEnabled = "", false
+	}
+	if hasVPPEnabled && vppEnabled == schemaBoolFalse {
+		return false
+	}
+	lcp := vpp.GetContainer("lcp")
+	if lcp == nil {
+		return hasVPPEnabled && vppEnabled == schemaBoolTrue
+	}
+	if lcp.IsInactive() {
+		return hasVPPEnabled && vppEnabled == schemaBoolTrue
+	}
+	if lcp.IsLeafInactive("enabled") {
+		return true
+	}
 	enabled, ok := lcp.Get("enabled")
-	return !ok || enabled != "false"
+	return !ok || enabled != schemaBoolFalse
 }
 
 // checkVPPLCPPlugin reports when vpp.lcp is enabled but the running VPP does

@@ -74,22 +74,51 @@ func lcpTree(enabled string) *config.Tree {
 	return tree
 }
 
+// vppEnabledTree builds a config tree with a vpp container whose `enabled` leaf
+// is set to enabled (or omitted when ""), and no lcp container.
+func vppEnabledTree(enabled string) *config.Tree {
+	tree := config.NewTree()
+	vpp := config.NewTree()
+	if enabled != "" {
+		vpp.Set("enabled", enabled)
+	}
+	tree.SetContainer("vpp", vpp)
+	return tree
+}
+
 // TestLCPEnabledTreatsAbsentLeafAsOn pins the gate the whole check hangs on.
 //
 // VALIDATES: fixit-vpp-lcp-reachability AC-11 -- the check skips when LCP is
 // off, and engages when it is on.
 //
-// PREVENTS: reading a missing `enabled` leaf as "off". The YANG default is on,
-// so `vpp { lcp { } }` DOES load linux_cp_plugin.so via startup.conf
-// (component/vpp/startupconf.go); treating it as off would silently skip the
-// diagnostic for the very config shape most likely to be written by hand.
+// PREVENTS: reading a missing `lcp` container under `vpp { enabled true; }` or
+// a missing `enabled` leaf as "off". The YANG default of vpp.lcp.enabled is on,
+// so both `vpp { enabled true; }` and `vpp { lcp { } }` load linux_cp_plugin.so
+// via startup.conf (component/vpp/startupconf.go); treating either as off would
+// silently skip the diagnostic for the very config shapes most likely to be
+// written by hand.
 func TestLCPEnabledTreatsAbsentLeafAsOn(t *testing.T) {
+	vppDisabledWithLCP := lcpTree("true")
+	vppDisabledWithLCP.GetContainer("vpp").Set("enabled", "false")
+
+	vppEnabledLCPDisabled := lcpTree("false")
+	vppEnabledLCPDisabled.GetContainer("vpp").Set("enabled", "true")
+
+	vppEnabledLCPDefault := lcpTree("")
+	vppEnabledLCPDefault.GetContainer("vpp").Set("enabled", "true")
+
 	for _, tt := range []struct {
 		name string
 		tree *config.Tree
 		want bool
 	}{
 		{"no vpp container at all", config.NewTree(), false},
+		{"empty vpp container (vpp.enabled defaults to false)", vppEnabledTree(""), false},
+		{"vpp explicitly disabled, no lcp container", vppEnabledTree("false"), false},
+		{"vpp explicitly disabled overrides lcp enabled", vppDisabledWithLCP, false},
+		{"vpp enabled, lcp container omitted (YANG default on)", vppEnabledTree("true"), true},
+		{"vpp enabled, lcp present, enabled omitted (YANG default on)", vppEnabledLCPDefault, true},
+		{"vpp enabled, lcp explicitly disabled", vppEnabledLCPDisabled, false},
 		{"lcp present, enabled omitted (YANG default on)", lcpTree(""), true},
 		{"lcp explicitly enabled", lcpTree("true"), true},
 		{"lcp explicitly disabled", lcpTree("false"), false},
@@ -181,6 +210,30 @@ func TestCheckVPPLCPPluginMissingIsAnError(t *testing.T) {
 	}
 	if fake.calls != 1 {
 		t.Fatalf("expected one probe of the running VPP, got %d", fake.calls)
+	}
+}
+
+// TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted proves the check fires when
+// vpp.enabled is true and the lcp container is omitted (YANG default on).
+//
+// VALIDATES: spec-bgp-netns -- a VPP without linux_cp_plugin.so reports
+// doctor-vpp-lcp-plugin even when the operator wrote `vpp { enabled true; }`
+// without spelling out an explicit `lcp { }` block.
+//
+// PREVENTS: silent skip of doctor-vpp-lcp-plugin on the default VPP config.
+func TestCheckVPPLCPPluginMissingWhenLCPBlockOmitted(t *testing.T) {
+	fake := &fakeLCPProbe{out: vppctlPluginsWithoutLCP}
+	installLCPPluginProbe(t, fake)
+
+	got := checkVPPLCPPlugin(diagnostic.DoctorCheckContext{Tree: vppEnabledTree("true")})
+	if len(got) != 1 {
+		t.Fatalf("expected one diagnostic for vpp { enabled true; } without linux_cp, got %v", got)
+	}
+	if got[0].Code != codeDoctorVPPLCPPlugin || got[0].Severity != diagnostic.SeverityError {
+		t.Fatalf("got %+v, want error %s", got[0], codeDoctorVPPLCPPlugin)
+	}
+	if !strings.Contains(got[0].Message, lcpPluginSO) {
+		t.Fatalf("message does not name %s: %q", lcpPluginSO, got[0].Message)
 	}
 }
 
