@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -715,8 +715,6 @@ shipped configuration is valid after each phase.
 | RFC 7296 Section 2.11 | A `respond` peer with nothing written answers from the address the request reached | A stated address | `ipsec-start-holds-peer-without-local-address` (its `respond` peer) | the existing responder scenarios |
 | RFC 4555 Section 3.5 | An initiating peer with `auto` announces its new address | A stated address stays fixed | `mobike-initiator` | `ipsec-follows-wan-address` (its peer with a stated address) |
 
-## Review Gate
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
@@ -758,3 +756,236 @@ shipped configuration is valid after each phase.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG schema and three-state model** (`70e74fd202`): changed `vpn ipsec site-to-site peer local-address` in `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` to `type zt:source-address-value;` (accepting an IP literal or `auto`, refusing `listener`, `any`, and interface names) and updated descriptions on `interface` and `local-address`. Packed 1-byte `LocalAddressKind network.SourceKind` into `SiteToSitePeer` (`internal/component/ike/ipsec/types.go`, keeping the struct under gocritic's 288-byte `hugeParam` threshold) with `LocalSource()` and `SetLocalSource()`. Updated `parseSiteToSitePeerWithGroups` (`internal/component/ike/ipsec/config.go`) so `respond` absent parses as `SourceAuto`, initiating absent/unspecified/family-mismatched stays `SourceUnstated`, and invalid keywords return `localAddressFormError` without advising deletion.
+- **Closed leaf, held peer isolation, and doctor/log wording** (`cf3ae83691`, `af68981198`): registered `config.RegisterSourceAddress` (`ike-ipsec-local-address`, `vpn/ipsec/site-to-site/peer[*]`, leaf `local-address`, target `remote-address`, required when `connection-type != "respond"`, kept effect `"peer is kept in the configuration and not started"`) in `internal/component/ike/ipsec/register_interface_use.go`. Added `plan.held` in `planPeers` (`internal/component/ike/engine/dynamic_wan.go`) across both `interface` set and unset paths so held peers never enter `plan.cfg.Peers`, `plan.waiting`, or `reCtx` while `s.applied` retains them for `planXFRMInterfaceEntries` (`unmatched discard` and bound XFRM interface SPDs). Added defense-in-depth refusal in `resolveCyclePair` (`internal/component/ike/engine/cycle_addr.go`), unbound peer logging (`logUnboundPeers` in `internal/component/ike/engine/apply.go`), address-worker retry for unheld literals without `interface` (`followAddress` in `dynamic_wan.go`), and updated `checkIPsecInterfaceAddress`, `checkIPsecInterface`, `unbindablePeers`, and `register_doctor_codes.go` to name `local-address auto`.
+- **Wildcard-socket source binding on `IKE_SA_INIT`** (`006cfcb0d6`): switched `PeerSession.runInitiator` (`internal/component/ike/engine/fsm.go`) from `tr.Send` to `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)` with `codeDoctorIPsecSendFailed` warning naming `peer` and `local-address`, plus regression test `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket`.
+- **Kept-block doctor report clearing on reload** (`d16e53cda7`): marked `ExcludedBlock` records with `KeptEffect != ""` as `clearedByReload` in `cmd/ze/hub/service_not_started.go` and called `clearKeptServicesNotStarted` on accepted strict reload in `cmd/ze/hub/main_reload.go`, preserving dropped blocks, left-out definitions, and `notStarted` services.
+- **Repository conversion, functional tests, and strongSwan interop** (`af68981198`, `e3bcb39aaf`, `d40049dc39`, `a065c0a0e4`, `70554e2bf3`, `e05c69f968`): converted 21 initiating peer configs across `test/reload`, `test/parse`, `test/ipsec`, `test/interop-ipsec`, `test/interop-topology/cpe`, and `docs/guide/configuration.md` to `local-address auto` while leaving `respond` peers untouched; added `ipsec-local-address-required.ci`, `ipsec-local-address-type-change.ci`, `ipsec-start-holds-peer-without-local-address.ci`, `ipsec-start-held-peer-keeps-discard.ci`, `ipsec-local-address-arrives-later.ci`, `ipsec-local-address-completes-auto.et`, and strongSwan scenario + checker `local-address-auto-uses-interface`.
+
+### Bugs Found/Fixed
+- **Kept-block startup reports persisted forever after reload (AC-15):** `cmd/ze/hub/service_not_started.go` never cleared `ExcludedBlock` records created for `RegisterClosedBlock` kept leaves after a correcting commit reloaded cleanly. Fixed in `d16e53cda7` (`clearedByReload` + `clearKeptServicesNotStarted` called from `runReloadContext`); covered by `TestClearKeptServicesNotStartedPreservesRestartRequired` (`cmd/ze/hub/service_kept_report_test.go`) and `test/ipsec/ipsec-start-holds-peer-without-local-address.ci`.
+- **Unheld literal `local-address` fell back to route source on wildcard IKE socket (AC-8, Run 1 `code-2`):** `PeerSession.runInitiator` called `tr.Send(initMsg, remote)` instead of `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)`. Fixed in `006cfcb0d6`; covered by `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` (`internal/component/ike/engine/local_address_test.go`).
+- **Unwired exported helper `ValidateLocalAddressValue` (Run 1 `code-1`):** removed from `internal/component/ike/ipsec/config.go` in `006cfcb0d6`; `TestLocalAddressForms` now exercises `config.ValidateCustomSections` + `ParseIPsecConfig`.
+
+### Documentation Updates
+- `docs/architecture/ike/ipsec-3-data-model.md` (`70e74fd202`, `006cfcb0d6`): documented three-state `local-address`, `LocalAddressKind`, `LocalSource`, `SetLocalSource`, and updated source anchors (`internal/component/ike/ipsec/types.go -- SiteToSitePeer.LocalAddressKind, SiteToSitePeer.LocalSource, SiteToSitePeer.SetLocalSource` and `internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups, localAddressFormError`).
+- `docs/architecture/ike/ipsec-7-ikev2-engine.md` (`cf3ae83691`, `af68981198`, `006cfcb0d6`): resolved the approved departure under "Following a dynamic WAN address" for `local-address auto`, `respond` omission, `plan.held`, `s.applied`/`reCtx`, and `RegisterClosedBlock`, with source anchors for `dynamic_wan.go`, `cycle_addr.go`, `register.go`, `config.go`, and `test/ipsec/ipsec-follows-wan-address.ci`.
+- `docs/architecture/ike/ipsec-10-cli-diag.md` (`cf3ae83691`): updated `ipsec-interface-address` to state `local-address auto` waiting peers only (excluding `plan.held`), anchored to `doctor_interface_address.go` and `local_address_test.go`.
+- `docs/architecture/testing/interop.md` (`e3bcb39aaf`, `d40049dc39`): documented `local-address-auto-uses-interface` (UDP 4500 float because Ze offers MOBIKE in `IKE_AUTH`) and updated `fqdn-remote-dynamic-local`, anchored to `internal/le/interoplab/ipsec/local_address_auto.go` and `local_address_auto_test.go`.
+- `docs/architecture/testing/ci-format.md` (`af68981198`): added directory source anchors `test/ipsec` and `test/editor/completion`.
+- `features/ipsec-data-model.md` (`e3bcb39aaf`, `006cfcb0d6`): updated description, `Real-path tests`, and `Doc review` (2026-12-25); `features/ipsec-nat-traversal.md` (`006cfcb0d6`): updated description to `local-address auto` (or a `respond` peer with no `local-address`).
+- `docs/guide/ipsec.md`, `docs/guide/configuration.md`, `docs/guide/migrating-from-vyos.md`, `docs/guide/production-diagnostics.md`, `test/interop-topology/cpe/conversion-record.md` (`af68981198`): updated examples, WAN-address table, VyOS migration rows, and `doctor-ipsec-iface` startup diagnostics.
+- `./le doc check all`: 0 issues on any file touched by this spec (source anchors, documentation hierarchy, documentation coverage baseline, and 3238 digest anchors clean; the 2 drift findings and 1 anchor claim in the full-tree output belong to unrelated dirty files `docs/guide/dataplane-features.md`, `internal/le/cli/catalog/catalog.go`, and `docs/functional-tests.md`).
+- Public pages (`### Public Pages`):
+  - Feature declaration: `features/ipsec-data-model.md` (`e3bcb39aaf`, `006cfcb0d6`), `features/ipsec-nat-traversal.md` (`006cfcb0d6`).
+  - User docs: `docs/guide/ipsec.md`, `docs/guide/configuration.md`, `docs/guide/migrating-from-vyos.md`, `docs/guide/production-diagnostics.md` (`af68981198`).
+  - Website-only: `none` — re-searched `website/` for `site-to-site`; `website/use-cases/site-to-site-vpn/index.md` states `local-address 172.30.0.1;`, and `website/blog/posts/testing-ze-on-my-home-router.md` is a dated blog record.
+  - Comparison: `none` — re-searched `docs/comparison.md`, `website/compare/bgp.md`, and `website/compare/nos.md` for `local-address`; zero hits.
+  - Wiki pages left behind until next wiki sync: `ipsec.md` (`../wiki/` not checked out in this workspace; synced from `docs/guide/ipsec.md` on the next wiki sync).
+
+### Deviations from Plan
+- `cmd/ze/hub/main_reload.go`, `cmd/ze/hub/service_not_started.go`, and `cmd/ze/hub/service_kept_report_test.go` (`d16e53cda7`): added a minimal hub fix outside the three initially listed IPsec directories because `clearKeptServicesNotStarted` was missing for `RegisterClosedBlock` kept leaves and blocked AC-15. `## Subsystems changed` is left untouched to preserve the `Design-approved` digest `5069f31a5fdc`.
+- `test/editor/completion/ipsec-local-address-completes-auto.et` (`af68981198`): written as `.et` under `test/editor/completion/` because `./le test functional editor` discovers `.et` files only.
+- `local-address-auto-uses-interface` (`d40049dc39`): asserts `172.28.0.2[4500]` rather than `[500]` because Ze always offers MOBIKE in `IKE_AUTH` and floats to UDP 4500 even when strongSwan sets `mobike = no`.
+- `docs/guide/ipsec.md` excerpt blocks (`ze-security-initiator`, `ze-security-df`, etc.): left without inline `local-address` because `internal/le/site/examplesecurity.go` (`sitePeerExcerpt`) and `examplecredentials.go` (`siteIPsecInput`) inject literal `local-address` lines automatically.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 1 exported `ValidateLocalAddressValue` in `ipsec/config.go` with only test callers | `config.RegisterSourceAddress` and `parseSiteToSitePeerWithGroups` already perform all validation | Run 1 Review Gate (`code-1`, `./le repo check`) | Removed `ValidateLocalAddressValue` in `006cfcb0d6` and drove `config.ValidateCustomSections` + `ParseIPsecConfig` in `TestLocalAddressForms` |
+| approach | `PeerSession.runInitiator` kept calling `tr.Send(initMsg, remote)` on wildcard sockets | On a wildcard socket without `vpn ipsec interface`, `tr.Send` lets the kernel pick the route source instead of enforcing an unheld literal `local-address` | Run 1 Review Gate (`code-2`) | Changed `runInitiator` to `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)` with `codeDoctorIPsecSendFailed` logging and regression test in `006cfcb0d6` |
+| approach | `features/ipsec-nat-traversal.md` Description still read "a peer with no `local-address`" after Phase 4 | Initiating peers must state `local-address auto`; only `respond` peers may omit it | Run 1 Review Gate (`doc-1`) | Updated `features/ipsec-nat-traversal.md` Description and refreshed `features/ipsec-data-model.md` Doc review in `006cfcb0d6` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Initiating peers require `local-address` (IP literal or `auto`) at validate, commit, reload | Done | `internal/component/ike/ipsec/register_interface_use.go` (`init`), `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` (`leaf local-address`) | Enforced by `zt:source-address-value` and `config.RegisterSourceAddress` |
+| `respond` peers keep `local-address` optional and equal to `auto` | Done | `internal/component/ike/ipsec/config.go` (`parseSiteToSitePeerWithGroups`), `internal/component/ike/ipsec/register_interface_use.go` (`Required`) | `ct != "respond"`; absent parses as `SourceAuto` |
+| `auto` beside `vpn ipsec interface` uses first IPv4 address of interface; alone uses route source | Done | `internal/component/ike/engine/dynamic_wan.go` (`usesAutoLocal`, `planPeers`), `internal/component/ike/engine/cycle_addr.go` (`resolveCyclePair`) | Choice C-1(a) verified against strongSwan 6.1.0 |
+| `ze start` keeps starting and holds only the affected peer | Done | `internal/component/ike/engine/dynamic_wan.go` (`plan.held`), `cmd/ze/hub/service_not_started.go` (`clearKeptServicesNotStarted`) | Closed leaf keeps `vpn ipsec` block, sibling peers, and SPDs |
+| Refuse `0.0.0.0`, `::`, `any`, interface names, and address-family mismatches | Done | `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang`, `internal/component/ike/ipsec/config.go`, `internal/component/ike/ipsec/register_interface_use.go` | Verified in unit and `.ci` suites |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestLocalAddressRequiredWhenInitiating`, `test/parse/ipsec-local-address-required.ci` (seq 1, 2), `test/reload/ipsec-local-address-type-change.ci` | Default and explicit `initiate` refused with exact `set` fix; running tunnel kept on refused reload |
+| AC-2 | Done | `TestLocalAddressRequiredWhenInitiating`, `test/parse/ipsec-local-address-required.ci` (seq 4), `test/ipsec/ipsec-start-holds-peer-without-local-address.ci`, `test/ipsec/ipsec-startup-serves-bindable-peers.ci` | `respond` without `local-address` accepted and answers from arrival address |
+| AC-3 | Done | `test/reload/ipsec-local-address-type-change.ci` | `respond` -> `initiate` and deleting `connection-type` refused without `local-address`, accepted with `auto` |
+| AC-4 | Done | `test/interop-ipsec/scenarios/local-address-auto-uses-interface/`, `internal/le/interoplab/ipsec/local_address_auto.go` | strongSwan 6.1.0 interop PASS at `006cfcb0d6` |
+| AC-5 | Done | `test/interop-ipsec/scenarios/fqdn-remote-dynamic-local/` | strongSwan 6.1.0 interop PASS at `e3bcb39aaf` |
+| AC-6 | Done | `test/ipsec/ipsec-follows-wan-address.ci`, `TestPlanAuto`, `TestInterfaceWaitTextNamesAuto`, `test/interop-ipsec/scenarios/mobike-initiator/` | QEMU XFRM PASS (`d16e53cda7`), MOBIKE interop PASS (`e3bcb39aaf`) |
+| AC-7 | Done | `test/ipsec/ipsec-follows-wan-address.ci`, `TestPlanAuto` | Literal `local-address` untouched by interface address events |
+| AC-8 | Done | `test/ipsec/ipsec-local-address-arrives-later.ci`, `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` | QEMU XFRM PASS (`70554e2bf3`), wildcard `SendFrom` unit test PASS (`006cfcb0d6`) |
+| AC-9 | Done | `TestLocalAddressFamily`, `test/parse/ipsec-local-address-required.ci` (seq 5) | IPv4/IPv6 mismatch refused naming both; DNS accepted |
+| AC-10 | Done | `TestLocalAddressForms`, `TestLocalAddressMustBeLiteral`, `test/parse/ipsec-local-address-required.ci` (seq 6-9), `test/parse/ipsec-local-address-literal-only.ci` | `any`, `eth0`, `0.0.0.0`, `::`, `listener` refused |
+| AC-11 | Done | `TestStartHoldsOnlyThePeerWithoutLocalAddress`, `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | `good-init` and `good-resp` serve; `held-missing` held and reported with exact `set` fix |
+| AC-12 | Done | `TestPlanHoldsUnstatedPeer`, `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | Held peer stays out of `plan.cfg.Peers` and `resolveCyclePair` refuses it |
+| AC-13 | Done | `test/ipsec/ipsec-start-held-peer-keeps-discard.ci` | QEMU XFRM PASS (`e05c69f968`): kernel SPD readback confirms node catch-all discard, `xfrmhold0` exemption, and `if-id 77` catch-all discard |
+| AC-14 | Done | `TestPlanHoldsUnstatedPeer`, `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | `clear vpn ipsec sa all` and address events keep held peer held and reported |
+| AC-15 | Done | `TestClearKeptServicesNotStartedPreservesRestartRequired`, `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | Correcting commit starts held peer, preserves sibling SA, and clears `doctor-service-not-started` |
+| AC-16 | Done | `TestPlanHoldsUnstatedPeer`, `TestStartHoldsOnlyThePeerWithoutLocalAddress`, `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` (seq 3, 4) | (a) `0.0.0.0` and family mismatch held; (b) `local-address any` exits 1 naming `any` and `auto` on fresh store |
+| AC-17 | Done | `TestRespondAutoEqualsAbsent`, `test/reload/ipsec-local-address-type-change.ci` | Adding `local-address auto` to live `respond` peer keeps SA up |
+| AC-18 | Done | `test/editor/completion/ipsec-local-address-completes-auto.et` | `./le test functional editor` 248/248 PASS (`281ms`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestLocalAddressRequiredWhenInitiating` | Done | `internal/component/ike/ipsec/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestLocalAddressForms` | Done | `internal/component/ike/ipsec/local_address_test.go` | PASS (`006cfcb0d6`, drives `ValidateCustomSections` + `ParseIPsecConfig`) |
+| `TestLocalAddressFamily` | Done | `internal/component/ike/ipsec/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestRespondAutoEqualsAbsent` | Done | `internal/component/ike/ipsec/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestPlanAuto` | Done | `internal/component/ike/engine/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestPlanHoldsUnstatedPeer` | Done | `internal/component/ike/engine/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestStartHoldsOnlyThePeerWithoutLocalAddress` | Done | `internal/component/ike/engine/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestInterfaceWaitTextNamesAuto` | Done | `internal/component/ike/engine/local_address_test.go` | PASS (`006cfcb0d6`) |
+| `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` | Done | `internal/component/ike/engine/local_address_test.go` | Added in `006cfcb0d6` (Run 1 `code-2` regression), PASS |
+| `TestClearKeptServicesNotStartedPreservesRestartRequired` | Done | `cmd/ze/hub/service_kept_report_test.go` | Added in `d16e53cda7` (AC-15 hub fix), PASS |
+| `TestLocalAddressAutoUsesInterface*` (4 tests) | Done | `internal/le/interoplab/ipsec/local_address_auto_test.go` | PASS |
+| `ipsec-local-address-required` | Done | `test/parse/ipsec-local-address-required.ci` | PASS on Linux (`d40049dc39`) |
+| `ipsec-local-address-type-change` | Done | `test/reload/ipsec-local-address-type-change.ci` | PASS on Linux (`70554e2bf3`, 6.2s) |
+| `ipsec-start-holds-peer-without-local-address` | Done | `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | PASS on Linux (`006cfcb0d6`, 8.5s) |
+| `ipsec-start-held-peer-keeps-discard` | Done | `test/ipsec/ipsec-start-held-peer-keeps-discard.ci` | PASS on Linux QEMU (`e05c69f968`, 4.5s) |
+| `ipsec-follows-wan-address` | Done | `test/ipsec/ipsec-follows-wan-address.ci` | PASS on Linux QEMU (`d16e53cda7`) |
+| `ipsec-local-address-arrives-later` | Done | `test/ipsec/ipsec-local-address-arrives-later.ci` | PASS on Linux QEMU (`70554e2bf3`) |
+| `ipsec-startup-serves-bindable-peers` | Done | `test/ipsec/ipsec-startup-serves-bindable-peers.ci` | PASS on Linux (`006cfcb0d6`, 2.0s) |
+| `ipsec-local-address-completes-auto` | Done | `test/editor/completion/ipsec-local-address-completes-auto.et` | PASS (`281ms`) |
+| `local-address-auto-uses-interface` | Done | `test/interop-ipsec/scenarios/local-address-auto-uses-interface/` | strongSwan 6.1.0 PASS (`006cfcb0d6`) |
+| `fqdn-remote-dynamic-local` | Done | `test/interop-ipsec/scenarios/fqdn-remote-dynamic-local/` | strongSwan 6.1.0 PASS (`e3bcb39aaf`) |
+| `mobike-initiator` | Done | `test/interop-ipsec/scenarios/mobike-initiator/` | strongSwan 6.1.0 PASS (`e3bcb39aaf`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/ipsec/` (`yang/ze-ipsec-conf.yang`, `types.go`, `config.go`, `register_interface_use.go`, `config_test.go`, `local_address_test.go`, `register_interface_use_test.go`) | Done | Landed across `70e74fd202`, `cf3ae83691`, `af68981198`, `006cfcb0d6` |
+| `internal/component/ike/engine/` (`dynamic_wan.go`, `cycle_addr.go`, `apply.go`, `fsm.go`, `register.go`, `doctor.go`, `doctor_interface_address.go`, `register_doctor_codes.go`, `local_address_test.go`, test fixtures) | Done | Landed across `70e74fd202`, `cf3ae83691`, `af68981198`, `006cfcb0d6` |
+| `internal/le/interoplab/ipsec/` (`checkers.go`, `fqdn.go`, `local_address_auto.go`, `local_address_auto_test.go`) | Done | Landed in `e3bcb39aaf`, `d40049dc39` |
+| `cmd/ze/hub/` (`main_reload.go`, `service_not_started.go`, `service_kept_report_test.go`) | Changed | Deviation recorded above: required to clear kept-block doctor reports on strict reload (AC-15, `d16e53cda7`) |
+| Functional, editor, interop, topology configs, and docs (`test/`, `docs/`, `features/`) | Done | Landed across `70e74fd202..006cfcb0d6`; news fragment added at closure |
+
+### Audit Summary
+- **Total items:** 5 Task requirements, 18 Acceptance Criteria, 22 Tests/Scenarios, 5 Subsystem/Artifact groups
+- **Done:** 49
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`cmd/ze/hub/` bug fix for AC-15, recorded in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Validate, commit, and reload refuse an initiating peer with no `local-address` (and refuse `0.0.0.0`, `::`, `any`, interface names, and family mismatches) | functional + unit | `test/parse/ipsec-local-address-required.ci` (Linux `./le test functional parse` PASS), `test/reload/ipsec-local-address-type-change.ci` (Linux `./le test functional reload` PASS, 6.2s), `TestLocalAddressRequiredWhenInitiating`, `TestLocalAddressForms`, `TestLocalAddressFamily` (`./le test unit pkg path ./internal/component/ike/ipsec/` PASS, 1.504s) |
+| `local-address auto` selects the interface's first IPv4 address when `vpn ipsec interface` is set, and the route source when unset | interop + functional | strongSwan 6.1.0 `local-address-auto-uses-interface` PASS at `006cfcb0d6` (`rc=0`), `fqdn-remote-dynamic-local` PASS (`rc=0`), `mobike-initiator` PASS (`rc=0`), QEMU `ipsec-follows-wan-address.ci` PASS (`rc=0`) |
+| `ze start` keeps starting with an old file and holds only the affected peer while preserving sibling tunnels, SPD `unmatched discard`, and XFRM interface SPDs, and clears its report on the correcting commit | functional (QEMU XFRM + daemon) + unit | Linux `ipsec-start-holds-peer-without-local-address.ci` PASS at `006cfcb0d6` (8.5s), QEMU XFRM `ipsec-start-held-peer-keeps-discard.ci` PASS at `e05c69f968` (4.5s), `TestStartHoldsOnlyThePeerWithoutLocalAddress`, `TestClearKeptServicesNotStartedPreservesRestartRequired` PASS |
+| A stated literal `local-address` not yet held by the router is accepted, logged with peer and address, never falls back to the route source on a wildcard socket, and connects once the address arrives | functional (QEMU) + unit | QEMU `ipsec-local-address-arrives-later.ci` PASS (`70554e2bf3`, `rc=0`), `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` (`./le test unit pkg path ./internal/component/ike/engine/` PASS at `006cfcb0d6`) |
+| Editor completion offers `auto` after `local-address` | functional (editor) | `test/editor/completion/ipsec-local-address-completes-auto.et` (`./le test functional editor` 248/248 PASS, 281ms) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All Task goals, AC-1 through AC-18, conversion census, interop scenarios, and documentation updates are complete | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded by main thread via `./le spec review record` over the full `Spec-work: ipsec-local-address-explicit` population |
+| `./le spec review check` | Executed by main thread as owed command before closure commit |
+| Rounds | 2 (Run 1 found `code-1`, `code-2`, `doc-1`; fixed in `006cfcb0d6`; Run 2 independent pass CLEAN) |
+| Reviewer lenses used | Run 1 (`1c73f1e6`): wiring, logic/security/edge-cases, docs, spec completeness; Run 2 (`d499efe2`): independent verification of Run 1 fixes + full 10-commit logic, wiring, guards, design-documents, RFC compliance, style pass (`ze-go-style.md`), and spec completeness |
+
+### Run 1
+- Independent review (`1c73f1e6`) over commits `70e74fd202..e05c69f968` reported 2 BLOCKER (`code-1`, `code-2`), 1 ISSUE (`doc-1`), and 3 NOTEs (`note-1..3`: stale comments in `dynamic_wan.go`, `register_doctor_codes.go`, `ipsec-7-ikev2-engine.md`, and `Doc review` date in `features/ipsec-data-model.md`).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `code-1` | BLOCKER | Exported `ValidateLocalAddressValue` had zero non-test callers (`./le repo check`) | `internal/component/ike/ipsec/config.go` | `006cfcb0d6`: removed `ValidateLocalAddressValue`, updated `TestLocalAddressForms` to drive `config.ValidateCustomSections` + `ParseIPsecConfig`, updated `docs/architecture/ike/ipsec-3-data-model.md` |
+| `code-2` | BLOCKER | `PeerSession.runInitiator` called `tr.Send(initMsg, remote)` instead of `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)`, allowing a wildcard IKE socket to substitute the route source when a configured literal `local-address` was not held | `internal/component/ike/engine/fsm.go` (`PeerSession.runInitiator`) | `006cfcb0d6`: switched to `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)` with `codeDoctorIPsecSendFailed` warning naming `peer` and `local-address`; added regression test `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` |
+| `doc-1` | ISSUE | `features/ipsec-nat-traversal.md` Description still described "a peer with no `local-address`" | `features/ipsec-nat-traversal.md` | `006cfcb0d6`: updated to `local-address auto` (or a `respond` peer with no `local-address`); refreshed `features/ipsec-data-model.md` Doc review to `2026-12-25` and cleaned `note-1..3` |
+
+### Run 2
+- Independent review (`d499efe2`) over `006cfcb0d6` and the complete 10-commit diff (`70e74fd202..006cfcb0d6`):
+  - `code-1`: **resolved** (`git grep ValidateLocalAddressValue` empty; `./le repo check` reports 0 issues in `internal/component/ike/`, `cmd/ze/hub/`, `internal/le/interoplab/ipsec/`; `TestLocalAddressForms` drives `config.ValidateCustomSections` + `ParseIPsecConfig`).
+  - `code-2`: **resolved** (`internal/component/ike/engine/fsm.go`, `PeerSession.runInitiator` uses `tr.SendFrom(initMsg, sa.localSendAddr(tr), remote)` and logs `codeDoctorIPsecSendFailed` with `peer` and `local-address`; `git grep 'tr\.Send(' internal/component/ike/engine/` confirms zero remaining initiator/established `tr.Send` calls; `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` passes).
+  - `doc-1`: **resolved** (`features/ipsec-nat-traversal.md` Description updated; `features/ipsec-data-model.md` `Doc review` refreshed to 2026-12-25; `./le doc check all` clean for all spec files).
+  - Style pass (`docs/contributing/ze-go-style.md`): ran across all 14 modified Go files (`./le go style check`: `OK`; no peer-reachable `panic`, bounded loops/retries, clean domain names, synchronized `LocalSource`/`SetLocalSource`, minimal return types).
+  - Design-documents lens: every `agrees` row holds; the one `departs` row (`docs/architecture/ike/ipsec-7-ikev2-engine.md`, "Following a dynamic WAN address") is updated in the diff.
+  - Verdict: **CLEAN** (0 BLOCKER, 0 ISSUE, 0 new NOTE).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/ike/ipsec/local_address_test.go` | Yes | `ls -l`: 13366 bytes (`25 Dec 00:51`) |
+| `internal/component/ike/engine/local_address_test.go` | Yes | `ls -l`: 16689 bytes (`25 Dec 01:08`) |
+| `internal/le/interoplab/ipsec/local_address_auto.go` | Yes | `ls -l`: 6081 bytes (`24 Dec 23:08`) |
+| `internal/le/interoplab/ipsec/local_address_auto_test.go` | Yes | `ls -l`: 5164 bytes (`24 Dec 23:09`) |
+| `test/parse/ipsec-local-address-required.ci` | Yes | `ls -l`: 5891 bytes (`24 Dec 22:11`) |
+| `test/reload/ipsec-local-address-type-change.ci` | Yes | `ls -l`: 5198 bytes (`24 Dec 23:38`) |
+| `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | Yes | `ls -l`: 6527 bytes (`25 Dec 00:19`) |
+| `test/ipsec/ipsec-start-held-peer-keeps-discard.ci` | Yes | `ls -l`: 2605 bytes (`25 Dec 00:34`) |
+| `test/ipsec/ipsec-local-address-arrives-later.ci` | Yes | `ls -l`: 3373 bytes (`25 Dec 00:19`) |
+| `test/ipsec/ipsec-follows-wan-address.ci` | Yes | `ls -l`: 7051 bytes (`24 Dec 22:02`) |
+| `test/ipsec/ipsec-startup-serves-bindable-peers.ci` | Yes | `ls -l`: 5996 bytes (`24 Dec 22:02`) |
+| `test/editor/completion/ipsec-local-address-completes-auto.et` | Yes | `ls -l`: 1183 bytes (`24 Dec 22:09`) |
+| `test/interop-ipsec/scenarios/local-address-auto-uses-interface/ze.conf` | Yes | `ls -l`: 1561 bytes (`24 Dec 22:42`) |
+| `test/interop-ipsec/scenarios/local-address-auto-uses-interface/swanctl.conf` | Yes | `ls -l`: 991 bytes (`24 Dec 23:09`) |
+| `website/changes/fragments/ipsec-local-address-explicit.md` | Yes | Created at closure with HEAD `newsKeys` and six fixed headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Initiating peer without `local-address` refused at validate/commit/reload | `internal/component/ike/ipsec/register_interface_use.go` (`config.RegisterSourceAddress`, `Required: ct != "respond"`); `TestLocalAddressRequiredWhenInitiating` PASS; Linux `ipsec-local-address-required.ci` + `ipsec-local-address-type-change.ci` PASS |
+| AC-2 | `respond` peer without `local-address` accepted and answers from arrival address | `internal/component/ike/ipsec/config.go` (`parseSiteToSitePeerWithGroups`, `ConnectionRespond` -> `SourceAuto`); `test/parse/ipsec-local-address-required.ci` seq 4 PASS; `test/ipsec/ipsec-startup-serves-bindable-peers.ci` PASS (`006cfcb0d6`, 2.0s) |
+| AC-3 | `respond` -> `initiate` or deleting `connection-type` without `local-address` refused; with `auto` accepted | `test/reload/ipsec-local-address-type-change.ci` PASS on Linux (`70554e2bf3`, 6.2s) |
+| AC-4 | `interface` + `local-address auto` uses first IPv4 address of interface over route source | `internal/component/ike/engine/dynamic_wan.go` (`planPeers`); strongSwan 6.1.0 `local-address-auto-uses-interface` PASS at `006cfcb0d6` (`rc=0`) |
+| AC-5 | `local-address auto` without `interface` uses route source | `internal/component/ike/engine/cycle_addr.go` (`resolveCyclePair`); strongSwan 6.1.0 `fqdn-remote-dynamic-local` PASS (`e3bcb39aaf`, `rc=0`) |
+| AC-6 | `auto` with interface appearing, moving, and leaving; MOBIKE survives move | `test/ipsec/ipsec-follows-wan-address.ci` QEMU PASS (`d16e53cda7`, `rc=0`); strongSwan `mobike-initiator` PASS (`e3bcb39aaf`, `rc=0`); `TestInterfaceWaitTextNamesAuto` PASS |
+| AC-7 | Stated literal `local-address` unaffected by interface changes | `planPeers` (`literalHosts` separate pair); `test/ipsec/ipsec-follows-wan-address.ci` PASS; `TestPlanAuto` PASS |
+| AC-8 | Unheld literal `local-address` accepted, logs peer + address, uses `SendFrom`, connects when address arrives | `internal/component/ike/engine/fsm.go` (`PeerSession.runInitiator` -> `tr.SendFrom`), `apply.go` (`logUnboundPeers`), `dynamic_wan.go` (`followAddress`); `TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket` PASS (`006cfcb0d6`); QEMU `ipsec-local-address-arrives-later.ci` PASS (`70554e2bf3`) |
+| AC-9 | Family mismatch refused naming both; DNS accepted | `TestLocalAddressFamily` PASS (`006cfcb0d6`); `test/parse/ipsec-local-address-required.ci` seq 5 PASS |
+| AC-10 | `any`, interface name, `0.0.0.0`, `::` refused | `ze-ipsec-conf.yang` (`zt:source-address-value`), `TestLocalAddressForms` PASS (`006cfcb0d6`), `test/parse/ipsec-local-address-required.ci` seq 6-9 PASS, `test/parse/ipsec-local-address-literal-only.ci` PASS |
+| AC-11 | `ze start` serves complete peers and holds missing initiating peer with `doctor-service-not-started` + `set` fix | `TestStartHoldsOnlyThePeerWithoutLocalAddress` PASS (`006cfcb0d6`); Linux `ipsec-start-holds-peer-without-local-address.ci` PASS (`006cfcb0d6`, 8.5s) |
+| AC-12 | Held peer sends nothing and answers nothing | `planPeers` puts `!IsStated()` in `plan.held` (excluded from `plan.cfg.Peers`), `resolveCyclePair` refuses `!IsStated()`; `TestPlanHoldsUnstatedPeer` + `ipsec-start-holds-peer-without-local-address.ci` PASS |
+| AC-13 | Held peer keeps `unmatched discard` and bound XFRM interface SPD in kernel | `s.applied` feeds `planXFRMInterfaceEntries`; QEMU XFRM `ipsec-start-held-peer-keeps-discard.ci` PASS (`e05c69f968`, 4.5s) asserting real kernel `show vpn ipsec dataplane policy | json` |
+| AC-14 | Interface event and `clear vpn ipsec sa all` leave held peer held and reported | `reCtx` stores `plan.cfg`; `TestPlanHoldsUnstatedPeer` + `ipsec-start-holds-peer-without-local-address.ci` PASS |
+| AC-15 | Correcting commit starts held peer, keeps sibling SA, clears `doctor-service-not-started` | `cmd/ze/hub/service_not_started.go` (`clearKeptServicesNotStarted`), `TestClearKeptServicesNotStartedPreservesRestartRequired` PASS (`3.405s`), `ipsec-start-holds-peer-without-local-address.ci` PASS |
+| AC-16 | (a) `0.0.0.0`/family mismatch held at start; (b) `local-address any` exits 1 naming `any` and `auto` on fresh store | `ipsec-start-holds-peer-without-local-address.ci` seq 3 & seq 4 PASS (`006cfcb0d6`, 8.5s) |
+| AC-17 | Adding `local-address auto` to live `respond` peer keeps tunnel up | `TestRespondAutoEqualsAbsent` PASS; Linux `ipsec-local-address-type-change.ci` PASS (`70554e2bf3`, 6.2s) |
+| AC-18 | Editor completion after `local-address` offers `auto` | `test/editor/completion/ipsec-local-address-completes-auto.et` PASS (`248/248`, 281ms) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` -> `config.RegisterSourceAddress` (`ike-ipsec-local-address`) | `test/parse/ipsec-local-address-required.ci` | Read file in full; seq 1-9 invoke `ze config validate -` for absent default/explicit initiate, `auto`, `respond` absent, family mismatch, `any`, `eth0`, `0.0.0.0`, `::`; PASS on Linux |
+| `ze start` with an old file -> closed leaf + `plan.held` + `clearKeptServicesNotStarted` | `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` | Read file in full; starts `ze start ipsec-start-holds.conf` with `good-init`, `good-resp`, `held-missing`, `held-zero`, `held-mismatch`, verifies doctor, `clear vpn ipsec sa all`, correcting commit, and `bad-any.conf` exit 1; PASS at `006cfcb0d6` (8.5s) |
+| A connection attempt with `auto` -> `planPeers` + interface address watch | `test/ipsec/ipsec-follows-wan-address.ci` | Verified `peer wan` sets `local-address auto`; QEMU XFRM PASS (`d16e53cda7`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestStartHoldsOnlyThePeerWithoutLocalAddress` (`internal/component/ike/engine/local_address_test.go`, PASS) and `test/ipsec/ipsec-start-holds-peer-without-local-address.ci` (PASS) confirm closed leaf `vpn/ipsec/site-to-site/peer[*]/local-address` wins over `vpn/ipsec` and keeps the block |
+| A-2 | confirmed | `validateIPsecConfigTree` (`internal/component/ike/engine/config.go`) returns `nil` for absent, `0.0.0.0`, `::`, and family-mismatched `local-address`, verified by `TestStartHoldsOnlyThePeerWithoutLocalAddress` (PASS) |
+| A-3 | confirmed | `config.RegisterSourceAddress` `Required` callback inspects original tree before defaults (`ct != "respond"`), verified by `TestLocalAddressRequiredWhenInitiating` (PASS) and `test/parse/ipsec-local-address-required.ci` seq 1 (PASS) |
+| A-4 | confirmed | `TestRespondAutoEqualsAbsent` (`internal/component/ike/ipsec/local_address_test.go`, PASS) and `test/reload/ipsec-local-address-type-change.ci` (PASS) confirm `respond` absent parses equal to `respond auto` and restarts no tunnel |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/ipsec-data-model.md`, `features/ipsec-nat-traversal.md`) | Read both files against `ipsec/config.go`, `ipsec/register_interface_use.go`, `engine/dynamic_wan.go`, `engine/cycle_addr.go`; `Doc review` refreshed to 2026-12-25 | Yes |
+| User guides (`docs/guide/ipsec.md`, `configuration.md`, `migrating-from-vyos.md`, `production-diagnostics.md`) | Inspected commit `af68981198` diffs and ran initiating-peer census across `test/` and `docs/guide/` (only refusal tests and site-wrapper excerpts omit `local-address`) | Yes |
+| Architecture docs (`ipsec-3-data-model.md`, `ipsec-7-ikev2-engine.md`, `ipsec-10-cli-diag.md`, `testing/interop.md`, `testing/ci-format.md`) | Read updated sections and ran `./le doc check all` (0 anchor or coverage issues on spec files) | Yes |
+| Comparison pages (`docs/comparison.md`, `website/compare/bgp.md`, `website/compare/nos.md`) | `git grep -n 'local-address' docs/comparison.md website/compare/bgp.md website/compare/nos.md` -> 0 hits | Yes |
+| Website-only pages (`website/`) | `git grep -n 'site-to-site' website/` -> `website/use-cases/site-to-site-vpn/index.md` already sets `local-address 172.30.0.1;` | Yes |
+| CLI/API/RPC/Plugin SDK/Wire/RFC status/Metrics/Inventory | No commands, RPCs, plugins, wire formats, RFC requirements, or metrics added or changed (`git show --stat 70e74fd202..006cfcb0d6`) | Yes |

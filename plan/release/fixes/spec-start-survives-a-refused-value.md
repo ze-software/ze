@@ -495,7 +495,7 @@ One wire changes: the plugin protocol. The Stage 2 configure input gains the opt
 |----------|--------|
 | What breaks if this is wrong? | A dynamic group could refuse a valid neighbor, or accept a neighbor it must refuse. A service could start on less than the file says, or a deny rule could be lost. A commit could lose a statement. Container data could be offered for deletion |
 | How is it reverted? | One revert for each landed change, the newest first. AC-1 to AC-4 with AC-9, AC-5, AC-6 with AC-7, and AC-8 each land on their own |
-| Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` (the walk and the start-time blocks), `spec-outbound-source-address-explicit` and `plan/release/fixes/spec-ipsec-local-address-explicit.md` (closed leaves) |
+| Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` (the walk and the start-time blocks), `spec-outbound-source-address-explicit` and `spec-ipsec-local-address-explicit` (closed leaves) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -796,7 +796,7 @@ The whole block goes, never the one value. A service without its refused value w
 
 The refusal of an unknown name carries only its line today. The work adds the path of the block the parser was in.
 
-**Closed leaves.** One exception to the rule that the whole block is left out comes from `spec-outbound-source-address-explicit` and `plan/release/fixes/spec-ipsec-local-address-explicit.md`:
+**Closed leaves.** One exception to the rule that the whole block is left out comes from `spec-outbound-source-address-explicit` and `spec-ipsec-local-address-explicit`:
 
 > When the refused value sits in a leaf registered as a closed block (`RegisterClosedBlock`), the start keeps the entry that holds it and every other value of the entry, treats that leaf as not stated and never as its default, and records the entry in `ExcludedBlocks` with its `KeptEffect` and the parser's own refusal and fix, not as a missing leaf; this is the one exception to the rule that the whole block is left out.
 
