@@ -46,6 +46,16 @@ const SubsystemName = "l2tp"
 // nothing on its own.
 var newSubsystemKernelWorkerFn = newSubsystemKernelWorker
 
+// codeDoctorServiceNotStarted is the doctor code cmd/ze/hub registers for a
+// service that did not start with ze.
+const codeDoctorServiceNotStarted = "doctor-service-not-started"
+
+// warnAwaitsRestart logs that a reload was accepted while L2TP stays down.
+func warnAwaitsRestart(logger *slog.Logger, listeners string) {
+	logger.Warn("l2tp reload: L2TP did not start with ze and stays down: it starts only when ze starts",
+		"code", codeDoctorServiceNotStarted, "listeners", listeners, "fix", privilege.RestartRemedy())
+}
+
 // errKernelDataPlaneDisabled is the data-plane state the
 // ze.l2tp.disable-kernel-dataplane knob leaves.
 var errKernelDataPlaneDisabled = errors.New("disabled by ze.l2tp.disable-kernel-dataplane")
@@ -61,11 +71,15 @@ type Subsystem struct {
 	params Parameters
 	logger *slog.Logger
 
-	mu        sync.Mutex
-	started   bool
-	startGen  uint64
-	listeners []*UDPListener
-	reactors  []*l2tpReactor
+	mu      sync.Mutex
+	started bool
+	// startRefused says that Start answered an error and released what it had
+	// opened. Reload then checks a configuration and leaves it for the restart
+	// that starts L2TP (reloadRefused), instead of refusing every reload.
+	startRefused bool
+	startGen     uint64
+	listeners    []*UDPListener
+	reactors     []*l2tpReactor
 	// Old generations remain owning roots until every original physical
 	// cleanup receipt is confirmed. Start refuses replacement while pending.
 	retiredReactors []*l2tpReactor
@@ -168,11 +182,16 @@ func (s *Subsystem) tunnelDefaults() TunnelDefaults {
 // of the tunnel work wires the actual UDP listener.
 //
 // MUST be called before Stop/Reload.
-func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvider) error {
+func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvider) (err error) {
 	s.mu.Lock()
 	var observerStartErr error
 	var lateHandle *lateMetricsHandle
 	defer func() {
+		// A second Start of a running subsystem is refused too, and leaves it
+		// running.
+		if !s.started {
+			s.startRefused = err != nil
+		}
 		s.mu.Unlock()
 		if observerStartErr != nil {
 			reportObserverStartFailure(s.logger, observerStartErr)
@@ -276,7 +295,9 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 		ln.setSourceAccess(s.params.SourceAccess)
 		if err := ln.Start(ctx); err != nil {
 			s.unwindLocked()
-			return fmt.Errorf("l2tp: bind %s: %w", addr, err)
+			return opererr.Wrap(err, "L2TP cannot listen on "+addr.String(),
+				"Most often, the address is not on this host, or another program holds the port.",
+				"delete environment l2tp server "+listenName(&s.params, index))
 		}
 		reactor := newL2TPReactor(ln, s.logger, reactorParams{
 			LCP:              s.params.LCP,

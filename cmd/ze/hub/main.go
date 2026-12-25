@@ -1365,7 +1365,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// apiServer implements ze.EventBus via its Emit/Subscribe methods, so the
 	// engine, plugins, and subsystems all share one namespaced pub/sub
 	// backbone. The standalone bus in internal/component/bus/ is gone.
-	eng := engine.NewEngine(apiServer, configProvider, pm)
+	eng := engine.NewEngine(apiServer, configProvider, serverStopsPlugins{PluginManager: pm, stopServer: stopAPI})
 
 	var webPortalServices []webPortalService
 

@@ -410,6 +410,7 @@ whose first line stays `<subsystem>: subsystem not running`:
 | Phase | Why | Fix |
 |-------|-----|-----|
 | Step 2 still running | ze is still starting its subsystems; a configured subsystem answers once started, so run the command again | The subsystem's status command (`show l2tp`, `show pppoe`) |
+| Every subsystem started, and this one refused to start | It is configured and could not start; `ze doctor` reports why and names the fix | `ze doctor` |
 | Every subsystem started | The subsystem's own reason: not configured, idle, its block refused at start (`ze doctor` names why), or ze stopping | The config that enables it (`set l2tp enabled true`, then a restart; `set pppoe enabled true`) |
 | No server to ask | ze cannot tell the two apart, then the subsystem's reason | The config that enables it |
 
@@ -418,10 +419,17 @@ is enabled. The engine publishes a service before it releases the hold, so a
 handler can read no service just before the publish and the phase just after
 the release. The answer therefore reads the service again once the phase says
 started, and a service found then is answered as a start still settling.
+
+The mark behind the second row and the finding of `ze doctor` are cleared
+together when the hub starts again in the same process, so no answer sends the
+operator to an empty report.
 <!-- source: internal/component/plugin/server/subsystem_absence.go -- SubsystemsStarting, SubsystemPhaseOf, SubsystemAbsence -->
+<!-- source: internal/component/plugin/server/subsystem_refusal.go -- SetSubsystemStartRefused, SubsystemStartRefused, ResetSubsystemStartRefused -->
+<!-- source: cmd/ze/hub/service_not_started.go -- resetServicesNotStarted -->
 <!-- source: internal/component/l2tp/service_absence.go -- serviceAbsence, ServiceUnavailableResponse -->
 <!-- source: internal/component/l2tp/pppoe/cmd/pppoe.go -- serviceAbsence -->
 <!-- test: internal/component/plugin/server/subsystem_absence_test.go TestSubsystemAbsenceWhileStartingNamesTheStatusCommand -->
+<!-- test: internal/component/plugin/server/subsystem_absence_test.go TestSubsystemAbsenceAfterRefusedStartNamesDoctor -->
 <!-- test: internal/component/l2tp/cmd/l2tp_unavailable_test.go TestL2TPCommandWhileStartingNamesTheStatusCommand -->
 
 ### Store ownership and configuration authority
@@ -643,6 +651,18 @@ can return 75 for an intentional in-place restart or 0 for an ordinary stop.
 <!-- source: cmd/ze/hub/api_infra.go -- apiServerHandle -->
 The same once-only stop owner joins every built API transport before stopping
 the plugin server, including a startup that fails after acquiring a transport.
+A start that fails at a subsystem runs it from the engine's own cleanup
+(`serverStopsPlugins`), so the plugins stop in order there as well. L2TP and
+PPPoE never fail the start: one that refuses stays down, ze runs with the
+others, and the log, the terminal and `ze doctor` report it under
+`doctor-service-not-started` with its reason and its fix. A `pppoe` block that
+validation refuses at start is reported the same way, but PPPoE then starts idle
+and the engine knows of no refusal. The hub itself drops that finding when an
+accepted reload leaves PPPoE running.
+<!-- source: cmd/ze/hub/bng_start_refused.go -- subsystemAvailability, startRefused, clearStartedPPPoE -->
+<!-- test: cmd/ze/hub/bng_trial_revert_test.go TestAcceptedReloadClearsFindingOfStartedPPPoE -->
+<!-- test: cmd/ze/hub/bng_start_refused_test.go TestBNGStartRefusalLeavesZeRunning -->
+<!-- source: cmd/ze/hub/plugin_stop_order.go -- serverStopsPlugins -->
 
 The supervisor restarts exit 75; the generated systemd unit marks it successful
 and forces restart,

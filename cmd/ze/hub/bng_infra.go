@@ -25,3 +25,8 @@ import (
 // l2tp/pppoe config cannot load in that build and skipping the call drops
 // nothing silently.
 var bngRegister func(loadTree *zeconfig.Tree, configTree map[string]any, configPath string, eng *engine.Engine) ([]webPortalService, []serviceNotStarted)
+
+// bngReloadAccepted drops the report of a subsystem that an accepted reload
+// started. runReloadContext calls it once the reload can no longer be given up.
+// nil when ze_l2tp is off: no such subsystem exists in that build.
+var bngReloadAccepted func()

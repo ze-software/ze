@@ -130,11 +130,12 @@ func TestRollbackReloadRestoresProviderOnSubsystemFailure(t *testing.T) {
 		"bgp": map[string]any{"marker": "bad"},
 	})
 
-	err = eng.Reload(context.Background())
+	subsystems := eng.BeginReload()
+	err = subsystems.Apply(context.Background())
 	require.Error(t, err)
 	assert.Equal(t, []string{"bad"}, probe.seen)
 
-	err = rollbackReload(context.Background(), nil, eng, cp, prior, nil)
+	err = rollbackReload(context.Background(), nil, subsystems, cp, prior, nil)
 	require.NoError(t, err)
 
 	bgpRoot, err := cp.Get("bgp")

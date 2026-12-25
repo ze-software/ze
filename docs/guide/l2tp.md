@@ -59,7 +59,24 @@ enabled. Set `enabled false` to disable explicitly. Listener endpoints
 use the standard `zt:listener` grouping (`ip`, `port`) with port
 conflict detection via `ze:listener`. If the subsystem is enabled and
 no listener is configured, Ze logs a warning and skips starting it.
+
+If L2TP cannot start, for example because one listener address is not on this
+host, Ze still starts and runs its other services. L2TP stays down as a whole,
+its other listeners included. The log and `ze doctor` say why under
+`doctor-service-not-started`. Correct `environment l2tp server`, commit, then
+restart Ze: a commit alone does not start L2TP, and Ze logs a warning that says
+so. Ze does not try the corrected address before the restart. The reason that
+`ze doctor` shows until then is the one from the start, so it can still name the
+address you corrected.
+
+If you remove `l2tp` instead, or delete its last listener, `ze doctor` stops
+reporting it, and reports it again if a later commit configures L2TP before the
+restart. L2TP needs at least one listener: with `l2tp enabled true` and none, a
+restart starts no L2TP, and Ze logs a warning. To add one, run
+`set environment l2tp server main port 1701`, commit, then restart Ze.
 <!-- source: internal/component/l2tp/subsystem.go -- Subsystem.Start -->
+<!-- source: internal/component/l2tp/subsystem_reload.go -- reloadRefused -->
+<!-- source: cmd/ze/hub/bng_start_refused.go -- l2tpAvailability -->
 
 L2TP programs Linux kernel L2TP/PPP devices only. When an active listener
 (`environment l2tp server`) is configured and `l2tp enabled` is not `false`,

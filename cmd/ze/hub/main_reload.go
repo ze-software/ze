@@ -529,7 +529,7 @@ func closeCommitReloads(window *confirm.Window, gate *reloadGate, fenced chan<- 
 // because the latter is a SUBSTRING of an existing log line,
 // `logger().Info("config reload completed")` (plugin/server/reload.go). That
 // line is emitted INSIDE ReloadConfig -- before applyLoadedTreeToProvider,
-// eng.Reload, and critically before storage.PromoteCandidate writes
+// the subsystem reload, and critically before storage.PromoteCandidate writes
 // meta/config/active and meta/config/rollback. It is suppressed at the default
 // WARN level, so a `contains=reload complete` fence would work today purely by
 // accident; the first .ci raising the level to info would fence on the EARLIER
@@ -1138,17 +1138,24 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	// fixed zefs boot snapshot, so config-over-zefs precedence is identical to
 	// boot without authentication reading ConfigProvider directly.
 	var candidateIdentity *acceptedLocalIdentityState
+	// One attempt for the whole reload. Every rollback below gets it, also the
+	// ones that run before Apply, where it has nothing to undo.
+	var subsystems *engine.ReloadAttempt
+	if eng != nil {
+		origin := transaction.ReloadOriginFrom(ctx)
+		subsystems = eng.BeginTrialReload(origin.Trial, origin.Cause == transaction.ReloadReverts)
+	}
 	if accepted := acceptedLocalIdentity.Load(); accepted != nil {
 		if accepted.resolveCandidateUsers == nil {
 			err := fmt.Errorf("reload: resolve candidate local identity: %w", errNoLiveConfigProvider)
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(err,
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
 		candidateUsers, candidateErr := accepted.resolveCandidateUsers()
 		if candidateErr != nil {
 			err := fmt.Errorf("reload: resolve candidate local identity: %w", candidateErr)
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(err,
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
@@ -1158,7 +1165,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			candidateStore, authzErr = infra.ExtractAuthzStore(parsedTree)
 			if authzErr != nil {
 				err := fmt.Errorf("reload: candidate authorization config: %w", authzErr)
-				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 				return withUnwind(err,
 					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 			}
@@ -1173,7 +1180,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			candidateAPI, _, apiErr := resolveAPIListeners(parsedTree)
 			if apiErr != nil {
 				err := fmt.Errorf("reload: resolve candidate API identity: %w", apiErr)
-				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 				return withUnwind(err,
 					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 			}
@@ -1231,16 +1238,16 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			// reload keeps the running one, and reports the refusal through
 			// `ze config commit` rather than through a log line nobody reads.
 			err := fmt.Errorf("reload: rebuild aaa bundle: %w", buildErr)
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(err,
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
 		candidateBundle = built
 	}
 
-	if eng != nil {
-		if err := eng.Reload(reloadCtx); err != nil {
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+	if subsystems != nil {
+		if err := subsystems.Apply(reloadCtx); err != nil {
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(fmt.Errorf("subsystem reload: %w", err),
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
@@ -1334,7 +1341,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			restoreCertificates = priorCertificates.restoreOn(lm, true)
 		}
 		if err != nil {
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(fmt.Errorf("reload: %w", err),
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
@@ -1344,7 +1351,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			undo, err := lm.reloadListenersExcludingSSH(reloadCtx, parsedTree)
 			restoreListeners = undo
 			if err != nil {
-				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 				return withUnwind(fmt.Errorf("reload: listener migration: %w", err),
 					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 			}
@@ -1353,7 +1360,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			undo, err := lm.reloadListeners(reloadCtx, parsedTree)
 			restoreListeners = undo
 			if err != nil {
-				rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+				rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 				return withUnwind(fmt.Errorf("reload: listener migration: %w", err),
 					unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 			}
@@ -1366,7 +1373,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		// restoreLGNextHopRanges.
 		restore, err := lm.updateLGNextHopRanges(lgNextHopRanges)
 		if err != nil {
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(fmt.Errorf("reload: %w", err),
 				unwindStep{unwindRollback, rollbackErr}, unwindStep{unwindCandidateCleanup, clearCandidate()})
 		}
@@ -1385,6 +1392,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		applyResolvConf(parsedTree)
 		reloadSmartManager(parsedTree)
 		publishNameServers(parsedTree)
+		if bngReloadAccepted != nil {
+			bngReloadAccepted()
+		}
 		if s != nil {
 			if parsedTree != nil {
 				s.SetAcceptedExternalPlugins(zeconfig.ExtractAcceptedExternalPlugins(parsedTree, configPath))
@@ -1428,7 +1438,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					if candidateBundle != nil {
 						closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
 					}
-					rollbackErr := rollbackReload(recoveryReloadCtx, s, eng, cp, priorProvider, priorPKI)
+					rollbackErr := rollbackReload(recoveryReloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 					restoreLGNextHopRanges()
 					certificateErr, listenerErr := restoreCertificates(), restoreListeners()
 					if listenerErr == nil {
@@ -1442,13 +1452,13 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					return filterRestore.abortBackground(filterRestore.recovery, nil)
 				})
 			}
-			rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI)
+			rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 			return withUnwind(err, unwindStep{unwindRollback, rollbackErr})
 		}
 	} else if candidateSet {
 		if err := promoteReloadCandidate(source, store, configPath); err != nil {
 			refusal := promotionRefusal(err)
-			if rollbackErr := rollbackReload(reloadCtx, s, eng, cp, priorProvider, priorPKI); rollbackErr != nil {
+			if rollbackErr := rollbackReload(reloadCtx, s, subsystems, cp, priorProvider, priorPKI); rollbackErr != nil {
 				return withUnwind(refusal, unwindStep{unwindRollback, rollbackErr})
 			}
 			return withUnwind(refusal, unwindStep{unwindCandidateCleanup, clearCandidate()})
@@ -1594,7 +1604,12 @@ func restoreProviderSnapshot(cp *zeconfig.Provider, snapshot map[string]map[stri
 	}
 }
 
-func rollbackReload(ctx context.Context, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, prior map[string]map[string]any, priorPKI *zepki.PKIConfig) error {
+// rollbackReload puts back what a reload that was given up changed: the PKI
+// store, the plugins, the management plane, the provider and the subsystems.
+// subsystems is that reload's own attempt. It undoes only what it applied, so a
+// reload that failed before the subsystems leaves them untouched. Nil means that
+// the daemon has no engine.
+func rollbackReload(ctx context.Context, s *pluginserver.Server, subsystems *engine.ReloadAttempt, cp *zeconfig.Provider, prior map[string]map[string]any, priorPKI *zepki.PKIConfig) error {
 	if prior == nil {
 		if s != nil {
 			return wrapIncompleteRollback(s.RunPendingManagementUndo(ctx))
@@ -1622,8 +1637,8 @@ func rollbackReload(ctx context.Context, s *pluginserver.Server, eng *engine.Eng
 	if cp != nil {
 		restoreProviderSnapshot(cp, prior)
 	}
-	if eng != nil && cp != nil {
-		if err := eng.Reload(ctx); err != nil {
+	if subsystems != nil && cp != nil {
+		if err := subsystems.Rollback(ctx); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("subsystem rollback: %w", err))
 		}
 	}

@@ -54,7 +54,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "Ze could not use a definition or start a service. A listener can fail to start if its address is invalid. " +
 			"A service can also name a definition that Ze left out. In that case, both findings give the same fix. " +
 			"Ze can also keep a block that it cannot use as written. The finding then says what the block does. " +
-			"A reload with the same error is refused. Apply the fix, then restart ze, or commit where the fix says so.",
+			"A reload with the same error is refused, except when L2TP could not start: ze then accepts the reload and L2TP waits for a restart. " +
+			"Apply the fix, and commit it if it changes the configuration. Then restart ze, unless the finding says that a commit or a reload starts the service.",
 		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
 	{

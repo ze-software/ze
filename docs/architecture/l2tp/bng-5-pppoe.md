@@ -341,7 +341,22 @@ configuration and leases. A kept access retains its lease and namespace; a
 live change to the selected backend or discovery namespace is refused. A
 cleanup failure is reported after the removed access stops serving sessions.
 Disabling stops discovery and leaves the subsystem started and idle, so a
-later reload can start it again.
+later reload can start it again. A subsystem whose `Start` was refused is down,
+and each reload tries that start again (`startRefused`). A refused start
+releases each prepared access once: a release that fails is joined into the
+refusal, and `Stop` does not retry it. With the kernel backend no Linux
+interface is changed. With VPP the control mapping stays in VPP, and Ze keeps
+its record and reports it. The next preparation of the same access takes the
+mapping over, and its later release retries the removal. When the interface
+leaves the configuration instead, the mapping stays until VPP exits, and an
+access that overlaps it is refused.
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/access_map.go -- controlMapOwners.acquire, controlMapOwners.remove -->
+
+A revert of a `commit confirmed` is refused like any reload when PPPoE ran
+before that commit. When the commit itself brought PPPoE up, the Engine stops
+PPPoE and lets the revert go on
+([component boundaries](../plugin/component-boundaries.md)).
+<!-- test: cmd/ze/hub/bng_trial_revert_test.go TestConfirmedCommitThatRaisedPPPoEIsReverted -->
 
 **Session state is per interface.** Each interface holds its own session table
 with an independent session id space over the range 1 to 65534: 0 is the
@@ -430,7 +445,8 @@ and the event consumer would otherwise both close it.
 **A PPPoE session reads its RADIUS rate profile from the shared session
 metadata store, not from a PPPoE-specific path.** The RADIUS auth handler stores
 the Access-Accept attributes under the canonical subscriber ID the PPP auth
-request carried (`StoreSessionMetadata` in `authradius/handler.go`). For PPPoE
+request carried (`StoreSessionMetadata` in `authradius/handler.go`), and only
+while that login still waits for its answer. For PPPoE
 that ID is built from the complete interface index and the PPPoE session ID,
 and `onSessionUp` reads the metadata back under the same ID. So the subscriber's Filter-Id rates reach
 `subscriber.Session` with no new plumbing and no second attribute path. The two
@@ -463,6 +479,13 @@ PADR carried none. accel-ppp's PADO carries none when nothing is configured
 and the PADI carried none; its PADS already matches Ze.
 
 <!-- source: internal/component/l2tp/pppoe/discovery.go -- BuildPADO, BuildPADS -->
+
+**Ze does not echo a client's PPP-Max-Payload tag.** RFC 4638 Section 4 has a
+server echo it in the PADO and the PADS when it supports an MRU above 1492
+octets. Ze's LCP never goes above 1492, so the echo would promise a payload the
+session cannot carry, and neither packet has it.
+
+<!-- source: internal/component/l2tp/pppoe/discovery.go -- BuildPADO, BuildPADS, TagPPPMaxPayload -->
 
 **Every discovery refusal increments `ze_pppoe_discovery_refusals_total`,
 labelled by `reason`.** A PADI refused for an unoffered service name gives no

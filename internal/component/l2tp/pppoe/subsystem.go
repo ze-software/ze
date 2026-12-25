@@ -35,6 +35,11 @@ var errPppoeSubsystemAlreadyStarted = errors.New("pppoe: subsystem already start
 
 var _ ze.Subsystem = (*Subsystem)(nil)
 
+// openDiscoverySocketFn opens the discovery socket. Production uses
+// openDiscoverySocketInNamespace. It is a var so that a test with no
+// CAP_NET_RAW can start the real subsystem on a socket of its own.
+var openDiscoverySocketFn = openDiscoverySocketInNamespace
+
 const SubsystemName = "pppoe"
 
 // configRoot is the top-level configuration container the PPPoE access
@@ -57,13 +62,16 @@ type Subsystem struct {
 	discoveryPaused bool
 	mu              sync.Mutex
 	started         bool
-	discFD          int
-	servers         map[int]*InterfaceServer
-	accesses        *accessConfiguration
-	backend         dataplane.Backend
-	pppDriver       *ppp.Driver
-	readDone        chan struct{}
-	eventDone       chan struct{}
+	// startRefused says that Start answered an error and released what it had
+	// opened. Reload then starts the subsystem instead of refusing.
+	startRefused bool
+	discFD       int
+	servers      map[int]*InterfaceServer
+	accesses     *accessConfiguration
+	backend      dataplane.Backend
+	pppDriver    *ppp.Driver
+	readDone     chan struct{}
+	eventDone    chan struct{}
 	// relayWake is a coalesced hint; tables own every pending end.
 	relayWake  chan struct{}
 	drainDones []<-chan struct{}
@@ -120,6 +128,7 @@ func (s *Subsystem) Start(ctx context.Context, bus ze.EventBus, _ ze.ConfigProvi
 
 	s.bus = bus
 	if err := s.startLocked(ctx); err != nil {
+		s.startRefused = true
 		return err
 	}
 	s.started = true
@@ -159,7 +168,7 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 			err = errors.Join(err, closeAccessConfiguration(accesses.accesses, nil))
 		}
 	}()
-	fd, err := openDiscoverySocketInNamespace(accesses.namespace)
+	fd, err := openDiscoverySocketFn(accesses.namespace)
 	if err != nil {
 		return opererr.Wrap(err, "PPPoE discovery socket could not be opened", "The selected access control devices cannot receive discovery traffic.", "ze doctor")
 	}

@@ -21,4 +21,4 @@ Owns the protocol-agnostic top-level `Engine` supervisor implementing `pkg/ze.En
 
 | Package | Responsibility |
 |---------|----------------|
-| `.` | Protocol-agnostic `Engine` supervisor implementing `ze.Engine` (`RegisterSubsystem`, `OnStarted`, `Start`, `Reload`, `Stop`) |
+| `.` | Protocol-agnostic `Engine` supervisor implementing `ze.Engine` (`RegisterSubsystem`, `RegisterOptionalSubsystem`, `OnStarted`, `Start`, `Reload`, `BeginReload`, `BeginTrialReload`, `Stop`) and the `ReloadAttempt` the hub applies and rolls back (`Apply`, `Rollback`) |

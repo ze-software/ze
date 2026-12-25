@@ -50,10 +50,86 @@ diagnosis. A repeated Stop performs no cleanup and returns nil.
 `Engine.Reload` calls every registered subsystem once, in registration order,
 with the same context and config provider. A subsystem failure does not prevent
 later subsystems from reloading. The returned error retains each failure with
-its subsystem name and is nil only when every reload succeeds. The hub rejects
-a failed reload and calls the Engine again with the restored provider, so that
-rollback also reaches every registered subsystem.
-<!-- source: internal/component/engine/engine.go -- Reload -->
+its subsystem name and is nil only when every reload succeeds. A stopped Engine
+refuses a reload.
+
+The hub reloads through `Engine.BeginReload`, which returns one `ReloadAttempt`:
+`Apply` reloads the subsystems and `Rollback` undoes that attempt alone. The hub
+rejects a failed reload and calls `Rollback` once the provider holds the prior
+configuration, so the rollback also reaches every subsystem that runs. A
+`Rollback` does nothing when its attempt was never applied, and is refused when
+a later attempt was applied, so it never undoes the work of another reload.
+
+The registration says whether the boot depends on a subsystem, and the Engine
+knows no name. `RegisterSubsystem` is for one that holds the boot: its refusal
+fails `Start`. `RegisterOptionalSubsystem` is for one that can stay down, as
+L2TP and PPPoE can. When it refuses, `Start` goes on, the started callback
+still runs, and the Engine hands the refusal to the callback given at
+registration, which the hub uses to report the service. A canceled start is
+rolled back in either case. While such a subsystem is down:
+
+| Call | Result |
+|------|--------|
+| `Reload` answers nil | It is up, and the callback gets nil |
+| `Reload` answers `ze.ErrSubsystemNotConfigured` | It stays down, the reload is not refused, and the callback gets nil: nothing asks for it |
+| `Reload` answers `ze.ErrSubsystemAwaitsRestart` | It stays down, and the reload is not refused. The callback gets the refusal again if it last got nil |
+| `Reload` answers another error | It stays down, and the reload is refused |
+| `ReloadAttempt.Rollback` | It is left alone, and the report returns to what it was before the attempt. One that this attempt brought up is stopped and reported down again. One that this attempt stopped is brought up again, and when it refuses it stays down and is reported with that refusal. One that an earlier reload brought up keeps running |
+| `Stop` | It is stopped too, because it can hold a cleanup its start could not finish |
+
+A `Stop` that fails still leaves the subsystem down. `Rollback` answers its
+error once, and the Engine's own `Stop` calls the subsystem again.
+
+The revert of a `commit confirmed` is the one reload that a refusal of such a
+subsystem does not always refuse. The configuration from before the trial can
+be the one the subsystem could not start on, and the operator can need the
+revert to reach the router again. The hub says so with
+`Engine.BeginTrialReload`, which takes the number of the trial and whether this
+reload takes it back:
+
+| The subsystem before the trial | A revert it refuses |
+|--------------------------------|---------------------|
+| Down, and the trial brought it up | It is stopped and reported down with the new refusal, and the revert goes on |
+| Down, and it still is | It stays down and is reported with the new refusal, and the revert goes on |
+| Running | The revert is refused, it keeps running, and the window tries again |
+
+The last row holds because stopping a subsystem that ran before the trial would
+end its sessions and would not restore the state from before the trial either.
+
+When a revert, or the undo of one, leaves such a subsystem down, the report
+gives the refusal of the configuration then in force, because its fix is a
+command on that configuration. The callback can therefore get a second refusal
+with no nil between, and the hub replaces the finding of `ze doctor` instead of
+adding one. A subsystem that waits for a restart, as L2TP does, is not tried
+again before it: its report keeps the refusal from the start, whatever
+configuration is in force.
+
+When the window has used its retries, a restart of Ze reverts the commit before
+it reads the configuration, and the boot leaves down only what cannot start.
+
+Every other way back to an older configuration is an ordinary reload, and a
+refusal refuses it: the commit of a revision that `rollback <N>` or `load` put
+into the editor, a restore from a backup and a managed push. The undo of a failed reload is
+`ReloadAttempt.Rollback`, in the table above.
+
+A `Start` that answers an error has tried to release everything it opened. A
+release that failed is in the error or in the log. L2TP keeps the tunnels and
+sessions whose kernel cleanup is not finished, and `Stop` retries them. PPPoE
+releases each access once and does not retry it.
+<!-- source: internal/component/engine/engine.go -- BeginTrialReload, registration.staysDown, registration.putDown -->
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/l2tp/session_retirement.go -- retainStoppedReactorsLocked -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestTrialRevertPutsRaisedSubsystemBackDown, TestTrialRevertKeepsSubsystemThatRanBefore, TestFailedStopLeavesSubsystemDownAndIsTold -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestTrialRevertGoesOnWhileSubsystemIsDown, TestRollbackThatCannotStartReportsConfigInForce, TestRollbackPutsBackReplacedRefusal -->
+<!-- source: cmd/ze/hub/bng_start_refused.go -- subsystemAvailability, replaceServiceNotStarted -->
+<!-- test: cmd/ze/hub/bng_start_refused_test.go TestSubsystemAvailabilityReplacesEarlierRefusal -->
+<!-- test: cmd/ze/hub/bng_trial_revert_test.go TestConfirmedCommitThatRaisedPPPoEIsReverted, TestEarlyReloadFailureKeepsRaisedPPPoE -->
+<!-- source: internal/component/engine/engine.go -- RegisterOptionalSubsystem, Start, Reload, BeginReload, ReloadAttempt -->
+<!-- source: pkg/ze/subsystem.go -- Subsystem, ErrSubsystemAwaitsRestart, ErrSubsystemNotConfigured -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestRollbackKeepsSubsystemOfEarlierReload -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestReloadReportsDownSubsystemOnlyWhileConfigured -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestOptionalRefusalKeepsTheStart -->
+<!-- test: internal/component/engine/optional_subsystem_test.go TestReloadOfSubsystemThatIsDown -->
 <!-- source: cmd/ze/hub/main_reload.go -- doReload, rollbackReload -->
 
 ## The Bus was deleted, not kept beside the stream system

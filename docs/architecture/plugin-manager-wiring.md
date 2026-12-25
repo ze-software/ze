@@ -69,6 +69,17 @@ cannot delay the seal or owner capture. The server selects the reverse
 selected startup graph; the process manager still owns process cleanup and its
 single deadline. The outer manager cancels its parent only after that cleanup.
 A failed startup cannot cancel providers behind the terminal owner's back.
+
+A subsystem that holds the boot and refuses to start is a whole-daemon stop too.
+L2TP and PPPoE do not hold it: the engine leaves either one down and keeps the
+plugins running (`docs/architecture/plugin/component-boundaries.md`). For a
+start that does fail, the engine calls `StopAll` itself, before the hub stops
+the server. The hub therefore gives the engine `serverStopsPlugins`, whose
+`StopAll` stops the server first. The plugins stop in order, and each one reads
+`registry.DaemonStopping` as true.
+<!-- source: cmd/ze/hub/plugin_stop_order.go -- serverStopsPlugins -->
+<!-- source: internal/component/engine/engine.go -- rollbackStart -->
+<!-- test: cmd/ze/hub/plugin_stop_order_test.go TestRefusedSubsystemStartIsADaemonStopToThePlugins -->
 <!-- source: internal/component/plugin/types.go -- ProcessSpawner -->
 <!-- source: internal/component/plugin/manager/shutdown.go -- SealProcessAdmission, prepareProcessManager -->
 <!-- source: internal/component/plugin/manager/manager.go -- GetProcessManager -->

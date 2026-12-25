@@ -114,3 +114,19 @@ func TestL2TPCommandAfterStartNamesTheEnableFix(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: the answer gives the command that adds a listener only for a
+// configuration that has none, together with the one that enables L2TP, and
+// sends a refused block to `ze doctor`.
+// PREVENTS: an operator overwriting a listener port that is already right, or
+// restarting ze twice to start L2TP.
+// MUTATION: dropping the condition on the server, or giving the command in place
+// of the change instead of beside it, turns this red.
+func TestL2TPCommandAfterStartKeepsConfiguredListener(t *testing.T) {
+	why := runUnavailable(t, unavailableServer(t, false), l2tpUnavailableCases[0])[1]
+	const command = "`set environment l2tp server main port 1701`"
+	require.Equal(t, 1, strings.Count(why, command))
+	require.Contains(t, why, "if environment l2tp has no server, also run "+command+", which listens on every IPv4 address.")
+	require.Contains(t, why, "If l2tp is enabled and has a server, change nothing.")
+	require.Contains(t, why, "If `ze doctor` reports the L2TP subsystem, do what it says")
+}

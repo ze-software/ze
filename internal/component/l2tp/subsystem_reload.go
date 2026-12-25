@@ -50,6 +50,8 @@ var (
 // Reload never tears down a live tunnel simply because the config text
 // changed. Operator-visible WARN lines name the rejected field.
 //
+// After a refused Start nothing runs to apply a change to: see reloadRefused.
+//
 // MUST be called after Start; calling before Start is a programmer
 // error and returns ErrSubsystemNotStarted.
 func (s *Subsystem) Reload(_ context.Context, cfg ze.ConfigProvider) error {
@@ -57,6 +59,9 @@ func (s *Subsystem) Reload(_ context.Context, cfg ze.ConfigProvider) error {
 	defer s.mu.Unlock()
 
 	if !s.started {
+		if s.startRefused {
+			return s.reloadRefused(cfg)
+		}
 		return ErrSubsystemNotStarted
 	}
 
@@ -312,6 +317,31 @@ func (s *Subsystem) Reload(_ context.Context, cfg ze.ConfigProvider) error {
 		s.logger.Debug("l2tp reload: no changes detected")
 	}
 	return nil
+}
+
+// reloadRefused answers a Reload after a refused Start. L2TP binds its
+// listeners only at Start, so a configuration that still serves L2TP is
+// answered with ze.ErrSubsystemAwaitsRestart once it can be read. Neither the
+// bind nor the kernel is tried: a listen address that still does not bind is
+// accepted, as a running L2TP accepts one. A configuration that no longer
+// serves L2TP is answered with ze.ErrSubsystemNotConfigured. The subsystem
+// stays not started in both cases, so Stop finishes what Start could not.
+//
+// MUST be called with mu held.
+func (s *Subsystem) reloadRefused(cfg ze.ConfigProvider) error {
+	next, err := extractFromProvider(cfg)
+	if err != nil {
+		return fmt.Errorf("l2tp reload: %w", err)
+	}
+	if err := checkDialSources(next.Remotes, next.ListenAddrs, next.ListenNames); err != nil {
+		return fmt.Errorf("l2tp reload: %w", err)
+	}
+	if next.Enabled && len(next.ListenAddrs) > 0 {
+		warnAwaitsRestart(s.logger, formatListenAddrs(next.ListenAddrs))
+		return ze.ErrSubsystemAwaitsRestart
+	}
+	s.logger.Info("l2tp reload: the configuration no longer serves L2TP; nothing is left to start")
+	return ze.ErrSubsystemNotConfigured
 }
 
 // extractFromProvider pulls Parameters out of a ConfigProvider.

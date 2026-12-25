@@ -104,8 +104,18 @@ func (a *SubsystemAbsence) Error(phase SubsystemPhase) *opererr.Error {
 // whose handler found no published service. A service published since that
 // read, after the engine announced its subsystems started, is answered as a
 // start still settling: running the command again reaches it.
+//
+// A subsystem that is down because it refused to start is answered with ze
+// doctor, which names the reason and its fix: it is configured already, so the
+// configuration that enables it corrects nothing.
 func (a *SubsystemAbsence) Response(ctx *CommandContext) *plugin.Response {
-	return plugin.OperatorErrorResponse(a.Error(a.phase(ctx)))
+	phase := a.phase(ctx)
+	if phase == SubsystemPhaseStarted && SubsystemStartRefused(a.Subject) {
+		return plugin.OperatorErrorResponse(opererr.New(a.Problem,
+			a.Subject+" is configured and could not start. ze doctor reports why and names the fix",
+			"ze doctor"))
+	}
+	return plugin.OperatorErrorResponse(a.Error(phase))
 }
 
 // phase answers SubsystemPhaseOf(ctx), read before Published so that a

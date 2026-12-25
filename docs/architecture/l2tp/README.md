@@ -5,6 +5,21 @@ Parent: [Architecture Documentation](../README.md)
 Design notes for L2TPv2, PPPoE, RADIUS subscriber profiles, quality observation, and the unified subscriber session model.
 <!-- source: internal/component/l2tp/yang -- the L2TP configuration and API schema modules -->
 
+## Reload and the listeners
+
+L2TP binds its listeners only when ze starts. A reload therefore does not try a
+listener address: it accepts the change, logs a warning with the restart
+command, and the next start decides. This holds for a running L2TP and for one
+that refused to start. `ze doctor` reports an address that did not bind.
+
+PPPoE differs: its reload starts, changes and stops discovery, so a reload that
+PPPoE cannot serve is refused. See [bng-5-pppoe.md](bng-5-pppoe.md).
+<!-- source: internal/component/l2tp/subsystem_reload.go -- Reload, reloadRefused -->
+<!-- source: internal/component/l2tp/subsystem.go -- Start, warnAwaitsRestart -->
+<!-- source: internal/component/l2tp/pppoe/subsystem_reload.go -- Reload -->
+
+## Documents
+
 | Document | Summary |
 |----------|---------|
 | [bng-1-radius-attributes.md](bng-1-radius-attributes.md) | Routing RADIUS Access-Accept subscriber profile attributes to consumers |

@@ -30,6 +30,7 @@ import (
 	"sync"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -102,10 +103,12 @@ var servicesNotStarted struct {
 	list []serviceNotStarted
 }
 
-// resetServicesNotStarted empties the record. The start path MUST call it
-// before it decides any service, so that a second start in one process (an
-// in-place restart, a test) reports only its own decisions.
+// resetServicesNotStarted empties the record, and with it the marks that send a
+// `show` command to it. The start path MUST call it before it decides any
+// service, so that a second start in one process (an in-place restart, a test)
+// reports only its own decisions.
 func resetServicesNotStarted() {
+	pluginserver.ResetSubsystemStartRefused()
 	servicesNotStarted.Lock()
 	defer servicesNotStarted.Unlock()
 	servicesNotStarted.list = nil
@@ -126,7 +129,12 @@ func reportServiceNotStarted(log *slog.Logger, console io.Writer, down serviceNo
 	servicesNotStarted.Lock()
 	servicesNotStarted.list = append(servicesNotStarted.list, down)
 	servicesNotStarted.Unlock()
+	announceServiceNotStarted(log, console, down)
+}
 
+// announceServiceNotStarted writes the log line and the console line of
+// reportServiceNotStarted. The caller MUST have recorded down first.
+func announceServiceNotStarted(log *slog.Logger, console io.Writer, down serviceNotStarted) {
 	if down.code == zeconfig.CodeDoctorDataPlaneMismatch {
 		log.LogAttrs(context.Background(), slog.LevelError, down.problem.Problem(),
 			down.problem.LogAttrs(slog.String("code", zeconfig.CodeDoctorDataPlaneMismatch),

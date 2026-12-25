@@ -25,6 +25,7 @@ const (
 
 func init() {
 	bngRegister = registerBNGSubsystems
+	bngReloadAccepted = clearStartedPPPoE
 }
 
 // registerBNGSubsystems extracts the L2TP and PPPoE parameters and registers
@@ -32,7 +33,8 @@ func init() {
 // for it (Enabled or at least one listener configured) and PPPoE always (it
 // starts idle when the config does not enable it). A parse or registration
 // error in one subsystem records it in the returned not-started slice and never
-// prevents the other from registering.
+// prevents the other from registering. Neither subsystem holds the boot: one
+// that refuses to start stays down, and bng_start_refused.go reports it.
 func registerBNGSubsystems(loadTree *zeconfig.Tree, configTree map[string]any, configPath string, eng *engine.Engine) ([]webPortalService, []serviceNotStarted) {
 	var portals []webPortalService
 	var down []serviceNotStarted
@@ -65,7 +67,7 @@ func registerL2TPSubsystem(loadTree *zeconfig.Tree, configPath string, eng *engi
 	if !l2tpParams.Enabled && len(l2tpParams.ListenAddrs) == 0 {
 		return nil, nil
 	}
-	if regErr := eng.RegisterSubsystem(l2tp.NewSubsystem(&l2tpParams)); regErr != nil {
+	if regErr := eng.RegisterOptionalSubsystem(l2tp.NewSubsystem(&l2tpParams), l2tpAvailability()); regErr != nil {
 		d := notStarted(serviceNameL2TP, buildFailed(serviceNameL2TP, bngBlockL2TP, regErr))
 		return nil, &d
 	}
@@ -84,7 +86,7 @@ func registerPPPoESubsystem(configTree map[string]any, configPath string, eng *e
 		d := notStarted(serviceNamePPPoE, blockUnservable(serviceNamePPPoE, bngBlockPPPoE, configPath, pppoeErr))
 		return &d
 	}
-	if regErr := eng.RegisterSubsystem(pppoe.NewSubsystem(pppoeParams)); regErr != nil {
+	if regErr := eng.RegisterOptionalSubsystem(pppoe.NewSubsystem(pppoeParams), pppoeAvailability()); regErr != nil {
 		d := notStarted(serviceNamePPPoE, buildFailed(serviceNamePPPoE, bngBlockPPPoE, regErr))
 		return &d
 	}

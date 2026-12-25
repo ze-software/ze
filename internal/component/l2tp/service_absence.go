@@ -19,9 +19,13 @@ var serviceAbsence = pluginserver.SubsystemAbsence{
 	Problem:       "l2tp: subsystem not running",
 	Subject:       "L2TP",
 	StatusCommand: "show l2tp",
-	NotRunningWhy: "ze started without the L2TP subsystem (no l2tp block, or l2tp enabled false), " +
-		"ze refused the l2tp block at start (ze doctor names why), or ze is stopping. " +
-		"Commit the change below, then restart ze: L2TP starts only when ze starts",
+	NotRunningWhy: "ze started without the L2TP subsystem (no l2tp block, l2tp enabled false, or no listener " +
+		"under environment l2tp server), ze refused the l2tp block at start, or ze is stopping. " +
+		"If `ze doctor` reports the L2TP subsystem, do what it says instead of the change below. " +
+		"L2TP also needs a listener: if environment l2tp has no server, also run " +
+		"`set environment l2tp server main port 1701`, which listens on every IPv4 address. " +
+		"If l2tp is enabled and has a server, change nothing. " +
+		"Commit any change, then restart ze: L2TP starts only when ze starts",
 	NotRunningFix: "set l2tp enabled true",
 	Published:     func() bool { return LookupService() != nil },
 }

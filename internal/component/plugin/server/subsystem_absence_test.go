@@ -44,6 +44,38 @@ func TestSubsystemAbsencePublishedAtTheReleaseIsStarting(t *testing.T) {
 	require.Equal(t, "fix: show demo", lines[2])
 }
 
+// VALIDATES: a subsystem that is configured and refused to start is answered
+// with ze doctor, and with the configuration fix again once the record is
+// cleared. Another subsystem's record changes nothing.
+// PREVENTS: an operator told to enable a service that is enabled and cannot
+// start.
+// MUTATION: dropping the SubsystemStartRefused case of Response turns this red.
+func TestSubsystemAbsenceAfterRefusedStartNamesDoctor(t *testing.T) {
+	s, err := NewServer(&ServerConfig{}, nil)
+	require.NoError(t, err)
+	const other = "another demo"
+	t.Cleanup(func() {
+		SetSubsystemStartRefused(testAbsence.Subject, false)
+		SetSubsystemStartRefused(other, false)
+	})
+	absence := testAbsence
+	absence.Published = func() bool { return false }
+
+	SetSubsystemStartRefused(other, true)
+	lines := absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	require.Equal(t, "fix: "+testAbsence.NotRunningFix, lines[2])
+
+	SetSubsystemStartRefused(testAbsence.Subject, true)
+	lines = absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	require.Equal(t, "demo: subsystem not running", lines[0])
+	require.Contains(t, lines[1], "could not start")
+	require.Equal(t, "fix: ze doctor", lines[2])
+
+	SetSubsystemStartRefused(testAbsence.Subject, false)
+	lines = absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	require.Equal(t, "fix: "+testAbsence.NotRunningFix, lines[2])
+}
+
 // absenceLines splits an operator error answer into its three lines:
 // problem, why, fix.
 func absenceLines(t *testing.T, resp *plugin.Response) []string {

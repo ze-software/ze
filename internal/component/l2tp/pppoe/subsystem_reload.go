@@ -36,6 +36,8 @@ var (
 //     is ended with a PADT and its PPP session stopped.
 //   - enabled true, or a first interface, starts an idle subsystem; enabled
 //     false, or no interface left, ends every session and stops it.
+//   - a subsystem whose Start was refused is brought up the same way. While
+//     the configuration still cannot be served, the reload is refused.
 //
 // Preparation errors refuse the reload before anything changes. Cleanup
 // errors after removing a served access are reported after its sessions stop.
@@ -49,7 +51,16 @@ func (s *Subsystem) Reload(ctx context.Context, cfg ze.ConfigProvider) error {
 	defer s.lifecycleMu.Unlock()
 
 	if !s.started {
-		return errPppoeReloadNotStarted
+		if !s.startRefused {
+			return errPppoeReloadNotStarted
+		}
+		// The start of ze left the subsystem down. This configuration starts
+		// it, or leaves it down when it cannot be served either.
+		if err := s.reloadIdle(ctx, next, next.Enabled && len(next.Interfaces) > 0); err != nil {
+			return err
+		}
+		s.started = true
+		return nil
 	}
 	if s.retainedStop {
 		if err := s.stopLocked(ctx); err != nil {
