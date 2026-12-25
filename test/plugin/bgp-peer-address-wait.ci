@@ -54,7 +54,6 @@ stdin=refused-peer:terminator=EOF_REFUSED_PEER
 option=tcp_connections:value=1
 option=asn:value=65001
 option=open:value=inspect-open-message
-option=remote_close:value=true
 # NOTIFICATION Cease (6) / Connection Rejected (5) with no data.
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030605
 EOF_REFUSED_PEER
