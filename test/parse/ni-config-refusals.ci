@@ -185,21 +185,31 @@ network {
 }
 EOF_BLOCK_BGP
 
+# An instance does have an ospf block. It omits filter import (default-only).
 stdin=block-ospf:refused=config-parse:terminator=EOF_BLOCK_OSPF
 network {
 	instance red {
 		table 1001;
 		ospf {
+			filter {
+				import {
+				}
+			}
 		}
 	}
 }
 EOF_BLOCK_OSPF
 
+# An instance does have an isis block. It omits filter import (default-only).
 stdin=block-isis:refused=config-parse:terminator=EOF_BLOCK_ISIS
 network {
 	instance red {
 		table 1001;
 		isis {
+			filter {
+				import {
+				}
+			}
 		}
 	}
 }
@@ -360,13 +370,11 @@ expect=stdout:pattern=(?s)line 4: unknown field in instance: bgp\b.*\binterface\
 
 cmd=foreground:seq=15:exec=ze config validate -:stdin=block-ospf
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: ospf\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: ospf\b.*\binterface\b
+expect=stdout:pattern=(?s)line 6: unknown field in filter: import\b.*\bexport\b
 
 cmd=foreground:seq=16:exec=ze config validate -:stdin=block-isis
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: isis\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: isis\b.*\binterface\b
+expect=stdout:pattern=(?s)line 6: unknown field in filter: import\b.*\bexport\b
 
 cmd=foreground:seq=17:exec=ze config validate -:stdin=block-static
 expect=exit:code=1
