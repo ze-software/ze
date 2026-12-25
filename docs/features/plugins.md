@@ -18,11 +18,11 @@ per peer, per group, or globally:
 ```text
 filter {
     import {
-        filters [ rpki:validate ];
+        filters [ bgp-filter-community:ingress ];
         final accept;
     }
     export {
-        filters [ community:scrub ];
+        filters [ bgp-filter-community:egress ];
         final accept;
     }
 }
@@ -42,9 +42,9 @@ Three filter categories:
 
 | Category | Behavior | Example |
 |----------|----------|---------|
-| Mandatory | Always on, cannot be overridden | `rfc:otc` (RFC 9234) |
-| Default | On by default, can be overridden per-peer | `rfc:no-self-as` (loop prevention) |
-| User | Only present when explicitly configured | `rpki:validate`, `community:scrub` |
+| Mandatory | Ze inserts it when the peer's configuration needs it, and a chain cannot name, move or deactivate it | `bgp-role:otc-ingress` (RFC 9234), on a peer with `role import` |
+| Default | Ze inserts it, and a peer's chain can turn it off with `inactive:` | `bgp-rs:transparency` (RFC 7947), toward a route-server client |
+| User | Only present when explicitly configured | `bgp-filter-community:ingress`, `bgp-filter-community:egress` |
 
 <!-- source: internal/component/plugin/registry/registry.go -- FilterTypes and the mandatory/default/user filter categories -->
 

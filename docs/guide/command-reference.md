@@ -3828,8 +3828,11 @@ ze cli -c "show system reload | history | limit operation <id>"    # Filter to o
 Returns `entries` (newest-first, bounded to 32) and `count`, recording
 `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`,
 `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`,
-`rolled-back`, or `no-op`), per-plugin `plugins` steps (`verify-ms`,
-`apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`.
+`rolled-back`, or `no-op`), per-plugin `plugins` steps (`plugin`,
+`network-instance`, `verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`),
+and optional top-level `error`. A step has `network-instance` only for a copy of
+a plugin that serves a named network instance. Every plugin serves the default
+one today, so you do not see that field yet.
 Accepts the command-owned `| limit operation <id>` pipe filter (over MCP:
 `pipe: [{"name": "limit", "args": ["operation", "<id>"]}]`) and never acquires
 `Server.txLock`.

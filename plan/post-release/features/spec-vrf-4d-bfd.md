@@ -8,7 +8,7 @@
 | Subsystem | bfd-vrrp |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`). This is child 4d of Phase 4: BGP (4e-2) and OSPF (4f) in an instance need the BFD sessions that it builds. |
 | RFC gaps | RFC5880-6.8.1-13 |
-| Depends | spec-vrf-4a-instance-base-and-static.md, spec-yang-feature-opt-in-missing-build-refusal.md |
+| Depends | spec-vrf-4a-instance-base-and-static, spec-yang-feature-opt-in-missing-build-refusal.md |
 | Phase | 4d |
 | Handoff | - |
 | Updated | 2026-12-24 |
@@ -43,7 +43,7 @@ A session that lives through such a gap needs two things that Ze does not have. 
   → Constraint: a metric is pushed by the code that owns the state. Nothing runs at a scrape.
 - [ ] `docs/architecture/api/json-format.md` - the keys of the JSON
   → Constraint: a key is in kebab-case, and only a listed abbreviation is a short word.
-- [ ] `plan/post-release/features/spec-vrf-4a-instance-base-and-static.md` - D-1, D-8, and the route of an instance
+- [ ] `spec-vrf-4a-instance-base-and-static` (closed) - D-1, D-8, and the route of an instance
   → Decision: 4a refuses BFD on a route only until 4d. D-8 gave the follower a clock, so it works without an event bus.
 
 ### RFC Summaries (Scope: protocol)
@@ -829,7 +829,7 @@ Each phase is one commit, and Ze works after each of them.
 - A commit that gives a running loop another interface, or changes `bind-v6`, still needs a restart. `plan/post-release/features/spec-doctor-coverage-13-routing-protocols.md` owns that, and can use the replaceable sockets of this child.
 - BGP peers and OSPF interfaces in an instance: 4e-2 and 4f of the parent.
 - A static plugin or a BFD plugin in a process of its own: a client reaches BFD only in the same process, in every instance. This is the boundary of today.
-- `SessionRoute`, which the hub gives to a plugin that checks a commit, keeps its key `vrf`. The field is not only the name of an instance: `resolveVRFName` in `internal/component/iface/verify_risk.go` writes the number of the routing table when no instance has it. No operator sees the field, and `spec-commit-verify-risk-protocol` owns the message.
+- `SessionRoute`, which the hub gives to a plugin that checks a commit, keeps its key `vrf`. The field is not only the name of an instance: `resolveVRFName` in `internal/component/iface/verify_risk.go` writes the number of the routing table when no instance has it. No operator sees the field, and `plan/release/features/spec-commit-verify-risk-protocol.md` owns the message.
 - The first `bfd.XmitAuthSeq` of a session is 0 or the stored number, and not random (RFC5880-6.8.1-11, a gap that the summary records). This design does not depend on it, because a kept session does not start again.
 
 ## RFC Documentation (Scope: protocol)

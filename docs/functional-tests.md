@@ -5463,6 +5463,47 @@ Usage: `le dns query --server 127.0.0.1:5353 --name web.example.test --rd --wait
 <!-- source: internal/test/dnsquery/query.go -- parseArgs, exchange, writeReply -->
 <!-- source: internal/le/dns/query/register.go -- le dns query registration -->
 
+### Observing unconfigured outbound queries (`default-config-contacts-nobody`)
+
+To prove that a router with a default configuration contacts no built-in
+external service, a functional test runs the daemon in a Linux test network
+namespace with a recording stub DNS server on loopback port 53 and pairs every
+negative assertion with a positive control:
+
+1. Declare `option=needs-linux:caps=net-bind` and
+   `option=exclusive:group=dns-stub-port-53`, then start
+   `le mock dns --port 53 --log-queries` in the background (`ready=le mock dns: listening on port`)
+   and point the daemon at it with `system { name-server 127.0.0.1 { source-address auto; } dns { resolv-conf-path ""; } }`.
+2. Start a sink BGP peer (`le test peer --mode sink --port $PORT`) and `ze`
+   with only default services enabled (one BGP peer, open looking glass, and no
+   `system irr`, `system peeringdb`, `system rir`, `system asn-lookup`,
+   `environment ntp`, `ddos flowtriq`, or `container registry` entries).
+3. Exercise every surface that could emit a hidden lookup: fetch `/lg/peers`
+   (asserting HTTP 200 and the peer's AS number) and run `ze doctor`.
+4. Send a positive-control query with
+   `le dns query --server 127.0.0.1:53 --name v4only.example.test --type A --rd`
+   and assert both `rcode NOERROR` and `le mock dns: query v4only.example.test. A`
+   on stderr, so a dead or unreached recorder cannot make the negative checks pass.
+5. Reject any query naming an unconfigured external service
+   (`reject=stderr:contains=` for `pool.ntp.org`, `asn.cymru.com`,
+   `whois.radb.net`, `peeringdb.com`, `flowtriq.com`, and `docker.io`).
+
+Companion source-address and zero-contact tests use `--peer-log <file>` on
+`le mock irr`, `le mock peeringdb`, `le mock httpd`, and the `container/registry`
+fixture, `--zone` and `--log-queries` on `le mock cymru`, and the
+`flowtriq/server` and `ntp/mock-server` fixtures to observe exact client source
+IPs and confirm zero requests when a service is unconfigured or closed at start.
+
+<!-- source: internal/test/mock/dns/dns.go -- le mock dns --log-queries -->
+<!-- source: internal/test/mock/dns/server.go -- LogQueries -->
+<!-- source: internal/test/mock/cymru/cymru.go -- --zone, --log-queries -->
+<!-- source: internal/test/mock/irr/irr.go -- --peer-log -->
+<!-- source: internal/test/mock/peeringdb/peeringdb.go -- --peer-log -->
+<!-- source: internal/test/cli/cmd_static_http.go -- --peer-log -->
+<!-- source: internal/test/fixture/register_container_registry.go -- peer-log -->
+<!-- source: internal/test/fixture/register_flowtriq_server.go -- flowtriq/server -->
+<!-- source: internal/test/fixture/register_ntp_mock.go -- ntp/mock-server -->
+
 ### Security
 
 - Path traversal protection on `option:file:` fixture paths

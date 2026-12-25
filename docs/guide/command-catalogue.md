@@ -10204,10 +10204,9 @@ Usage: `update serve stop`
 
 ### `update system firmware apply`
 
-Runs the complete update cycle in one command where Ze owns the update
-lifecycle (direct Linux installs). A gokrazy appliance refuses the command,
-because gokrazy manages its image updates. On DEB, RPM, and Homebrew
-installs, package-manager ownership applies: in-place binary mutations
+Runs the complete update cycle in one command on platforms where Ze owns
+the update lifecycle (direct Linux installs and gokrazy). On DEB, RPM, and
+Homebrew installs, package-manager ownership applies: in-place binary mutations
 are refused and the host package-manager upgrade command is returned.
 
 Mode: daemon | Wire: `ze-update:system-firmware-apply`
@@ -10218,9 +10217,8 @@ Usage: `update system firmware apply`
 ### `update system firmware check`
 
 Bypasses the scheduled interval timer and contacts the update server
-immediately on direct installs. A gokrazy appliance refuses the check, because
-gokrazy manages its image updates. Package-managed DEB, RPM, and Homebrew
-installs keep package-manager ownership, refuse the check, and return
+immediately on direct or gokrazy installs. Package-managed DEB, RPM, and
+Homebrew installs keep package-manager ownership, refuse the check, and return
 the host package-manager upgrade command. Compare with 'show system update'.
 
 Mode: daemon | Wire: `ze-update:system-firmware-check`
@@ -10242,9 +10240,8 @@ Usage: `update system firmware download`
 
 ### `update system firmware restart`
 
-Activates an already-staged version on direct installs without
-downloading. A gokrazy appliance refuses the command, because gokrazy manages
-its image updates. Package-managed DEB, RPM, and Homebrew installs keep
+Activates an already-staged version on direct or appliance installs
+without downloading. Package-managed DEB, RPM, and Homebrew installs keep
 package-manager ownership, refuse in-place restart mutations, and return the
 host package-manager upgrade command.
 
