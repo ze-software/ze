@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/plugins/ospf/wire"
@@ -30,6 +32,7 @@ const (
 	addrQueueDepth      = 64
 	socketsPerInterface = 2
 	dropMalformedIPv4   = "malformed-ipv4"
+	familyIPv4          = "ipv4"
 )
 
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -198,10 +201,22 @@ func (t *Transport) OnInterfaceUp(fn func(ifindex int, name string)) {
 func (t *Transport) Receive() <-chan RawPacket { return t.deliver }
 
 func (t *Transport) SubscribeIfaceEvents(eb ze.EventBus) func() {
-	return t.subscribeIfaceEventsWithRescan(eb, rescanInterval)
+	return t.subscribeIfaceEventsForTableWithRescan(eb, ni.DefaultTableID, rescanInterval)
+}
+
+// SubscribeIfaceEventsForTable wires link and address events for one routing
+// table. The default table (0 or 254) subscribes to default-instance
+// addr-added/addr-removed; a named instance table (1000..1999) subscribes
+// strictly to instance-addr-added/instance-addr-removed filtered by table.
+func (t *Transport) SubscribeIfaceEventsForTable(eb ze.EventBus, table uint32) func() {
+	return t.subscribeIfaceEventsForTableWithRescan(eb, table, rescanInterval)
 }
 
 func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time.Duration) func() {
+	return t.subscribeIfaceEventsForTableWithRescan(eb, ni.DefaultTableID, interval)
+}
+
+func (t *Transport) subscribeIfaceEventsForTableWithRescan(eb ze.EventBus, table uint32, interval time.Duration) func() {
 	if eb == nil {
 		return func() {}
 	}
@@ -221,13 +236,26 @@ func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time
 	addrQueue := make(chan addrEvent, addrQueueDepth)
 	stopAddr := make(chan struct{})
 	t.wg.Go(func() { t.addrWorker(addrQueue, stopAddr) })
-	unsubAddr := []func(){
-		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrRemoved, events.AsString(func(data string) {
-			enqueueAddrEvent(addrQueue, data, true)
-		})),
-		eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrAdded, events.AsString(func(data string) {
-			enqueueAddrEvent(addrQueue, data, false)
-		})),
+	named := table != 0 && table != ni.DefaultTableID
+	var unsubAddr []func()
+	if named {
+		unsubAddr = []func(){
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrRemoved, events.AsString(func(data string) {
+				enqueueInstanceAddrEvent(addrQueue, table, data, true)
+			})),
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrAdded, events.AsString(func(data string) {
+				enqueueInstanceAddrEvent(addrQueue, table, data, false)
+			})),
+		}
+	} else {
+		unsubAddr = []func(){
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrRemoved, events.AsString(func(data string) {
+				enqueueAddrEvent(addrQueue, data, true)
+			})),
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventAddrAdded, events.AsString(func(data string) {
+				enqueueAddrEvent(addrQueue, data, false)
+			})),
+		}
 	}
 
 	stopRescan := make(chan struct{})
@@ -318,13 +346,42 @@ func enqueueAddrEvent(queue chan<- addrEvent, data string, removed bool) {
 		logger().Warn("ospf/transport: interface address event names no device")
 		return
 	}
-	if p.Family != "ipv4" {
+	if p.Family != familyIPv4 {
 		return
 	}
 	select {
 	case queue <- addrEvent{name: p.Name, removed: removed}:
 	default:
 		logger().Warn("ospf/transport: address event queue full, event dropped; the periodic rescan re-opens the interface", "interface", p.Name)
+	}
+}
+
+// enqueueInstanceAddrEvent decodes a named-instance iface address event and
+// queues IPv4 changes belonging strictly to table. It runs on the event bus, so
+// it does no socket work and never blocks.
+func enqueueInstanceAddrEvent(queue chan<- addrEvent, table uint32, data string, removed bool) {
+	var p ifaceevents.InstanceAddrPayload
+	if err := json.Unmarshal([]byte(data), &p); err != nil {
+		logger().Warn("ospf/transport: undecodable instance interface address event",
+			"code", diagnostic.CodeDoctorInternalDefect, "table", table, "err", err)
+		return
+	}
+	if p.TableID != table {
+		return
+	}
+	if p.Name == "" {
+		logger().Warn("ospf/transport: instance interface address event names no device",
+			"code", diagnostic.CodeDoctorInternalDefect, "table", table)
+		return
+	}
+	if p.Family != familyIPv4 {
+		return
+	}
+	select {
+	case queue <- addrEvent{name: p.Name, removed: removed}:
+	default:
+		logger().Warn("ospf/transport: instance address event queue full, event dropped; the periodic rescan re-opens the interface",
+			"code", codeDoctorOSPFRawSocket, "interface", p.Name, "table", table)
 	}
 }
 
@@ -381,6 +438,47 @@ func (t *Transport) RescanInterfaces() {
 			logger().Warn("ospf/transport: rescan open interface", "interface", name, "err", err)
 		}
 	}
+}
+
+// CloseOpenInterfaces closes every currently-open interface socket while
+// leaving interfaces enabled so OpenPendingInterfaces or RescanInterfaces can
+// reopen them (for example when a named VRF device disappears or returns with
+// a new ifindex).
+func (t *Transport) CloseOpenInterfaces() error {
+	t.mu.Lock()
+	names := make([]string, 0, len(t.interfaces))
+	for name := range t.interfaces {
+		names = append(names, name)
+	}
+	t.mu.Unlock()
+	var errs []error
+	for _, name := range names {
+		if err := t.HandleLinkDown(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// OpenPendingInterfaces attempts to open every enabled interface that is not
+// currently open, returning any open errors joined so callers such as
+// vrffollow can retry with backoff.
+func (t *Transport) OpenPendingInterfaces() error {
+	t.mu.Lock()
+	pending := make([]string, 0, len(t.enabled))
+	for name := range t.enabled {
+		if _, open := t.interfaces[name]; !open {
+			pending = append(pending, name)
+		}
+	}
+	t.mu.Unlock()
+	var errs []error
+	for _, name := range pending {
+		if err := t.HandleLinkUp(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (t *Transport) HandleLinkUp(name string) error {

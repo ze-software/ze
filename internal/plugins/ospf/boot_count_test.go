@@ -743,9 +743,11 @@ func TestPluginStartsAndReloadsWhileNoBootCountIsSaved(t *testing.T) {
 		rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{{Root: Namespace, Data: added}}})
 	eng.callback(t, ctx, "ze-plugin-callback:config-apply",
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: Namespace, Changed: added}}})
-	requireAsked(t, ctx, asked, "the instance the reload added")
+	// All engines inside the single OSPF process share one bootCounter worker, so
+	// adding another instance while the first increment is still unanswered reuses
+	// the in-flight request rather than issuing a second increment.
 	if len(asked) != 0 {
-		t.Fatal("an engine asked for a second boot count while its first request was unanswered")
+		t.Fatal("OSPF asked for a second boot count while its first request was unanswered")
 	}
 
 	answer, err := eng.mux.CallAnswer(ctx, "ze-plugin-callback:execute-command",

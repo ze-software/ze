@@ -16,9 +16,12 @@ import (
 	"sync"
 
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -28,6 +31,8 @@ import (
 // adding package-level mutable hooks. Zero values take production defaults.
 type ospfRuntimeOptions struct {
 	onRuntime func(*ospfRuntime)
+	vrfLinks  func() (map[string]int, error)
+	vrfClock  clock.Clock
 }
 
 // desiredOSPFVRF is the target configuration of one network instance derived
@@ -54,6 +59,13 @@ type vrfOSPF struct {
 	redistConsumer    *ospfredistribute.Consumer
 	redistSource      *ospfredistribute.Source
 	redistReplayUnsub func()
+
+	vrfFollowMu       sync.Mutex
+	vrfFollowWithdraw func()
+	vrfFollowRetired  bool
+	vrfIndexKnown     bool
+	vrfIndex          int
+	vrfReopenPending  bool
 }
 
 // isNamed reports whether v serves a named network instance rather than the
@@ -163,11 +175,12 @@ func (v *vrfOSPF) detachRedistribution() {
 }
 
 // retire closes v when a config reload or rollback removes this network instance
-// (or replaces its routing table): unregisters its redistribution consumer,
-// drops its replay subscription, and retires every OSPFv2 and OSPFv3 engine so
-// routes are withdrawn from v.table's Loc-RIB or forked sink and sink contexts
-// are closed cleanly.
+// (or replaces its routing table): withdraws from vrffollow, unregisters its
+// redistribution consumer, drops its replay subscription, and retires every
+// OSPFv2 and OSPFv3 engine so routes are withdrawn from v.table's Loc-RIB or
+// forked sink and sink contexts are closed cleanly.
 func (v *vrfOSPF) retire() {
+	v.detachFollower()
 	v.detachRedistribution()
 	if v.instances != nil {
 		v.instances.retireAll()
@@ -180,6 +193,7 @@ func (v *vrfOSPF) retire() {
 // shutdown closes v on plugin process exit, preserving graceful-restart FIB
 // retention across a planned daemon restart.
 func (v *vrfOSPF) shutdown() {
+	v.detachFollower()
 	v.detachRedistribution()
 	if v.instances != nil {
 		v.instances.shutdownAll()
@@ -189,22 +203,183 @@ func (v *vrfOSPF) shutdown() {
 	}
 }
 
+// attachFollower records withdraw for v's vrffollow registration. If v was
+// already retired or already registered, it immediately withdraws the extra
+// handle without leaking it.
+func (v *vrfOSPF) attachFollower(withdraw func()) {
+	if withdraw == nil {
+		return
+	}
+	v.vrfFollowMu.Lock()
+	if v.vrfFollowRetired {
+		v.vrfFollowMu.Unlock()
+		withdraw()
+		return
+	}
+	if v.vrfFollowWithdraw != nil {
+		v.vrfFollowMu.Unlock()
+		withdraw()
+		return
+	}
+	v.vrfFollowWithdraw = withdraw
+	v.vrfFollowMu.Unlock()
+}
+
+// detachFollower marks v retired for vrffollow callbacks (blocking until any
+// in-flight onVRFDevice call completes) and unregisters v from the follower.
+func (v *vrfOSPF) detachFollower() {
+	v.vrfFollowMu.Lock()
+	v.vrfFollowRetired = true
+	withdraw := v.vrfFollowWithdraw
+	v.vrfFollowWithdraw = nil
+	v.vrfFollowMu.Unlock()
+	if withdraw != nil {
+		withdraw()
+	}
+}
+
+// onVRFDevice reacts to vrffollow observations of v's named VRF device ifindex
+// (0 when the device does not exist). When the device disappears, active OSPFv2
+// and OSPFv3 sockets close cleanly. When the device appears with a new ifindex,
+// any stale sockets from the prior index close and all enabled OSPFv2 and
+// OSPFv3 interfaces reopen (retrying via vrffollow backoff on transient errors)
+// without disturbing default or any other VRF (spec-vrf-4f AC-6 / parent AC-10).
+func (v *vrfOSPF) onVRFDevice(index int) error {
+	v.vrfFollowMu.Lock()
+	defer v.vrfFollowMu.Unlock()
+	if v.vrfFollowRetired {
+		return nil
+	}
+	if index == 0 {
+		if !v.vrfIndexKnown || v.vrfIndex != 0 {
+			v.vrfIndexKnown = true
+			v.vrfIndex = 0
+			v.vrfReopenPending = false
+			if err := v.closeOpenInterfaces(); err != nil {
+				logger().Warn("ospf: close transports after VRF device disappeared",
+					"code", diagnostic.CodeDoctorInternalDefect, "instance", v.name, "error", err)
+			}
+		}
+		return nil
+	}
+	if !v.vrfIndexKnown {
+		v.vrfIndexKnown = true
+		v.vrfIndex = index
+		if err := v.openPendingInterfaces(); err != nil {
+			v.vrfReopenPending = true
+			return err
+		}
+		return nil
+	}
+	changed := v.vrfIndex != index
+	if changed {
+		if err := v.closeOpenInterfaces(); err != nil {
+			logger().Warn("ospf: close transports before VRF device reopen",
+				"code", diagnostic.CodeDoctorInternalDefect, "instance", v.name, "old-index", v.vrfIndex, "index", index, "error", err)
+		}
+		v.vrfIndex = index
+		v.vrfReopenPending = true
+	}
+	if !v.vrfReopenPending {
+		return nil
+	}
+	if err := v.openPendingInterfaces(); err != nil {
+		return err
+	}
+	v.vrfReopenPending = false
+	logger().Info("ospf: reopened transports on VRF device", "instance", v.name, "index", index)
+	return nil
+}
+
+// closeOpenInterfaces closes every open OSPFv2 and OSPFv3 interface socket
+// owned by v while keeping interfaces enabled for reopening.
+func (v *vrfOSPF) closeOpenInterfaces() error {
+	var errs []error
+	if v.instances != nil {
+		for _, id := range v.instances.sortedIDs() {
+			if eng, ok := v.instances.engineFor(id); ok && eng.transport != nil {
+				if err := eng.transport.CloseOpenInterfaces(); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	if v.v6set != nil {
+		for _, af := range v.v6set.runningAFs() {
+			if eng, ok := v.v6set.engineFor(af); ok && eng.transport != nil {
+				if err := eng.transport.CloseOpenInterfaces(); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// openPendingInterfaces opens every enabled-but-closed OSPFv2 and OSPFv3
+// interface owned by v, returning joined errors so vrffollow retries with
+// backoff.
+func (v *vrfOSPF) openPendingInterfaces() error {
+	var errs []error
+	if v.instances != nil {
+		for _, id := range v.instances.sortedIDs() {
+			if eng, ok := v.instances.engineFor(id); ok && eng.transport != nil {
+				if err := eng.transport.OpenPendingInterfaces(); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	if v.v6set != nil {
+		for _, af := range v.v6set.runningAFs() {
+			if eng, ok := v.v6set.engineFor(af); ok && eng.transport != nil {
+				if err := eng.transport.OpenPendingInterfaces(); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // ospfRuntime owns every configured network instance's vrfOSPF container inside
-// the single `ospf` plugin process (Option B2).
+// the single `ospf` plugin process (Option B2), together with one process-wide
+// RFC 7474 bootCounter and a lazy vrffollow.Follower shared across named VRFs.
 type ospfRuntime struct {
-	plugin *sdk.Plugin
+	plugin      *sdk.Plugin
+	bootCounter *bootCounter
+	vrfLinks    func() (map[string]int, error)
+	vrfClock    clock.Clock
 
 	mu        sync.Mutex
 	instances map[string]*vrfOSPF
 	started   bool
 	activated bool
+
+	followerMu      sync.Mutex
+	follower        *vrffollow.Follower
+	followerStop    func()
+	followerStopped bool
+	lastLookErr     string
 }
 
-// newOSPFRuntime constructs an empty multi-VRF OSPF runtime container.
-func newOSPFRuntime(p *sdk.Plugin) *ospfRuntime {
+// newOSPFRuntimeWithOptions constructs an empty multi-VRF OSPF runtime
+// container honoring optional test hooks in opts.
+func newOSPFRuntimeWithOptions(p *sdk.Plugin, opts ospfRuntimeOptions) *ospfRuntime {
+	links := opts.vrfLinks
+	if links == nil {
+		links = vrffollow.LinkIndexes
+	}
+	clk := opts.vrfClock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
 	return &ospfRuntime{
-		plugin:    p,
-		instances: make(map[string]*vrfOSPF),
+		plugin:      p,
+		bootCounter: newSharedBootCounter(p),
+		vrfLinks:    links,
+		vrfClock:    clk,
+		instances:   make(map[string]*vrfOSPF),
 	}
 }
 
@@ -217,32 +392,38 @@ func (rt *ospfRuntime) wireV4Engine(instance string, table uint32) (*engine, err
 		return nil, err
 	}
 	e.state = rt.plugin
+	if rt.bootCounter != nil {
+		e.bootCounter.stop()
+		e.bootCounter = rt.bootCounter
+	}
 	log := logger()
+	// Register the RFC 3623 Grace-LSA opaque consumer (Opaque type 3, link scope)
+	// for EVERY network instance (default and named VRFs). The consumer is
+	// engine-independent ((*engine).graceOnReceive, opaqueInstanceAll), so
+	// ErrOpaqueTypeRegistered on subsequent engines is expected.
+	if err := registerGraceConsumer(e); err != nil && !errors.Is(err, ErrOpaqueTypeRegistered) {
+		log.Warn("ospf: Graceful Restart opaque consumer registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
+	}
 	if !isNamedInstanceName(instance) {
-		// Register the RFC 3630 / RFC 5392 TE opaque consumers (Opaque type 1 + 6) for the IPv4
-		// engine (spec-ospf-ext-2). Default instance only (P-11).
-		if err := registerTEConsumer(e); err != nil {
+		// Register the RFC 3630 / RFC 5392 TE opaque consumers (Opaque type 1 + 6) for
+		// default-instance OSPFv2 engines (spec-ospf-ext-2, default only per P-11).
+		if err := registerTEConsumer(e); err != nil && !errors.Is(err, ErrOpaqueTypeRegistered) {
 			log.Warn("ospf: TE opaque consumer registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		}
-		// Register the RFC 7770 Router Information opaque consumer (Opaque type 4) for the IPv4
-		// engine (spec-ospf-ext-3). Default instance only (P-11).
-		if err := registerRIConsumer(e); err != nil {
+		// Register the RFC 7770 Router Information opaque consumer (Opaque type 4) for
+		// default-instance OSPFv2 engines (spec-ospf-ext-3, default only per P-11).
+		if err := registerRIConsumer(e); err != nil && !errors.Is(err, ErrOpaqueTypeRegistered) {
 			log.Warn("ospf: Router Information opaque consumer registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		}
 		// Register the RFC 7684 Extended Prefix (Opaque type 7) and Extended Link (Opaque type
-		// 8) opaque consumers for the IPv4 engine (spec-ospf-ext-4). Default instance only (P-11).
-		if err := registerExtConsumers(e); err != nil {
+		// 8) opaque consumers for default-instance OSPFv2 engines (spec-ospf-ext-4, P-11).
+		if err := registerExtConsumers(e); err != nil && !errors.Is(err, ErrOpaqueTypeRegistered) {
 			log.Warn("ospf: Extended Prefix/Link opaque consumer registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
-		}
-		// Register the RFC 3623 Grace-LSA opaque consumer (Opaque type 3, link scope) for the
-		// IPv4 engine (spec-ospf-ext-9). Per-instance opaque dispatch lands in Phase 3.
-		if err := registerGraceConsumer(e); err != nil {
-			log.Warn("ospf: Graceful Restart opaque consumer registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		}
 		// Register the RFC 8665 Segment Routing TLV builders into the RI (Opaque type
 		// 4) and Extended Prefix/Link (Opaque types 7/8) carriers (spec-ospf-ext-5).
 		// Default instance only (P-11).
-		if err := registerSRConsumer(e); err != nil {
+		if err := registerSRConsumer(e); err != nil && !errors.Is(err, ErrOpaqueTypeRegistered) {
 			log.Warn("ospf: Segment Routing TLV registration", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		}
 	}
@@ -632,7 +813,92 @@ func (rt *ospfRuntime) activateVRF(v *vrfOSPF, cfg ospfConfig) error {
 	if err := v.v6set.start(cfg.v6Families(), cfg.multiAF()); err != nil {
 		return fmt.Errorf("ospf: opening ipv6 interfaces: %w", err)
 	}
+	if v.isNamed() {
+		v.attachFollower(rt.registerFollow(v))
+	}
 	return nil
+}
+
+// registerFollow registers a named vrfOSPF on the shared vrffollow.Follower,
+// lazily starting the follower worker on the first named instance so default-
+// only OSPF runs zero extra goroutines.
+func (rt *ospfRuntime) registerFollow(v *vrfOSPF) func() {
+	rt.followerMu.Lock()
+	if rt.followerStopped {
+		rt.followerMu.Unlock()
+		return nil
+	}
+	if rt.follower == nil {
+		f := vrffollow.NewFollower(vrffollow.FollowerInputs{
+			Bus:    getEventBus(),
+			Clock:  rt.vrfClock,
+			Links:  rt.vrfLinks,
+			Looked: rt.onFollowLooked,
+			Unread: rt.onFollowUnread,
+		})
+		rt.follower = f
+		rt.followerStop = f.Start()
+	}
+	f := rt.follower
+	rt.followerMu.Unlock()
+	return f.Register(v.name, v.onVRFDevice)
+}
+
+// triggerFollowLook triggers an immediate vrffollow look when a follower is
+// running. Used by tests to drive deterministic device-index checks.
+func (rt *ospfRuntime) triggerFollowLook() {
+	rt.followerMu.Lock()
+	f := rt.follower
+	rt.followerMu.Unlock()
+	if f != nil {
+		f.Look()
+	}
+}
+
+// stopFollower stops the shared vrffollow.Follower worker and waits for it to
+// exit. MUST be called without holding rt.mu or any vrfOSPF.vrfFollowMu.
+func (rt *ospfRuntime) stopFollower() {
+	rt.followerMu.Lock()
+	rt.followerStopped = true
+	stop := rt.followerStop
+	rt.followerStop = nil
+	rt.follower = nil
+	rt.followerMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+const ospfDoctorFix = "ze show doctor"
+
+func (rt *ospfRuntime) onFollowLooked(err error) {
+	rt.followerMu.Lock()
+	if err == nil {
+		rt.lastLookErr = ""
+		rt.followerMu.Unlock()
+		return
+	}
+	text := err.Error()
+	same := text == rt.lastLookErr
+	rt.lastLookErr = text
+	rt.followerMu.Unlock()
+	if !same {
+		raiseErr := issueQueue.Load().RaiseError(diagnostic.CodeDoctorInternalDefect, "ospf-vrf-follower-look",
+			"OSPF could not inspect or reopen kernel VRF devices: "+text, ospfDoctorFix,
+			internalDefectRaiseFailed(logger(), "ospf-vrf-follower-look", ospfDoctorFix))
+		logger().Warn("ospf: VRF device follower look failed",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err, "fix", ospfDoctorFix,
+			issuequeue.Outcome(raiseErr))
+	}
+}
+
+func (rt *ospfRuntime) onFollowUnread(err error) {
+	raiseErr := issueQueue.Load().RaiseError(diagnostic.CodeDoctorInternalDefect, "ospf-vrf-follower-unread",
+		"OSPF could not read a link event and checked all VRF devices: "+err.Error(), ospfDoctorFix,
+		internalDefectRaiseFailed(logger(), "ospf-vrf-follower-unread", ospfDoctorFix))
+	logger().Warn("ospf compares the VRF device of every named instance, because it cannot tell which link changed",
+		"code", diagnostic.CodeDoctorInternalDefect, "error", err, "fix", ospfDoctorFix,
+		issuequeue.Outcome(raiseErr))
 }
 
 // drainTargets collects the active drain engines and configured drain wait for
@@ -669,10 +935,16 @@ func (rt *ospfRuntime) sortedInstances() []*vrfOSPF {
 	return out
 }
 
-// shutdownAll stops every network instance cleanly on plugin exit, unregistering
-// all redistribution consumers and replay subscriptions while preserving any
-// graceful-restart FIB retention.
+// shutdownAll stops the shared vrffollow.Follower, stops the shared RFC 7474
+// bootCounter, and shuts down every network instance cleanly on plugin exit,
+// unregistering all redistribution consumers and replay subscriptions while
+// preserving any graceful-restart FIB retention.
 func (rt *ospfRuntime) shutdownAll() {
+	rt.stopFollower()
+	if rt.bootCounter != nil {
+		rt.bootCounter.stop()
+	}
+
 	rt.mu.Lock()
 	names := slices.Sorted(maps.Keys(rt.instances))
 	list := make([]*vrfOSPF, 0, len(names))

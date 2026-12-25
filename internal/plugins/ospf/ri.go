@@ -266,18 +266,18 @@ type riOriginator struct {
 
 func newRIOriginator() *riOriginator { return &riOriginator{prev: map[riOrigKey][]byte{}} }
 
-// registerRIConsumer registers the OSPFv2 RI opaque consumer (Opaque type 4) bound to this
-// engine (RFC 7770 sec 2.1). Production calls it once for the IPv4 engine; the OSPFv3 RI is
+// registerRIConsumer registers the OSPFv2 RI opaque consumer (Opaque type 4) for
+// default-instance engines (RFC 7770 sec 2.1). Production calls it once; the OSPFv3 RI is
 // native (origination_v6_ri.go). The registered default scope is area; a per-origination
 // Scope override selects area/AS/link (RFC 7770 sec 2.7).
-func registerRIConsumer(e *engine) error {
+func registerRIConsumer(_ *engine) error {
 	// spec-ospf-ext-14: wire the RI opaque body decoder into the debug detail registry so
 	// `show ospf database | limit type opaque-area | recursive` renders RI LSAs as their TLV stream.
 	registerOpaqueDetailDecoder(packet.RIOpaqueType, "router-information", func(b []byte) (any, error) {
 		v, err := packet.DecodeRITLVStream(b)
 		return v, err
 	})
-	return registerOpaqueConsumer(packet.RIOpaqueType, OpaqueScopeArea, e.riOriginate, e.riOnReceive)
+	return registerScopedOpaqueConsumer(packet.RIOpaqueType, OpaqueScopeArea, opaqueInstanceDefaultOnly, (*engine).riOriginate, (*engine).riOnReceive)
 }
 
 // riOriginate is the OSPFv2 RI OnOriginate (RFC 5250 sec 3 pull model): each self-LSA pass it

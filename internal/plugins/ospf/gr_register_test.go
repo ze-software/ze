@@ -38,7 +38,7 @@ func TestGraceLSAConsumerRegistered(t *testing.T) {
 	// (No Full neighbor here, so entry is refused, but the callback must run without panic.)
 	x := ospftypes.RouterID{10, 0, 0, 2}
 	body := grV4Body(120, 2, [4]byte{10, 0, 0, 2}, false)
-	c.onReceive(opaqueReceived{
+	c.onReceive(e, opaqueReceived{
 		OpaqueType:        ospfpacket.GraceOpaqueType,
 		Scope:             OpaqueScopeLink,
 		Interface:         "eth0",

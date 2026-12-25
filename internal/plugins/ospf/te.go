@@ -69,11 +69,11 @@ func (e *engine) setTEMetrics(reg metrics.Registry) {
 	e.teDBLinksGauge = newGaugeVecTracker()
 }
 
-// registerTEConsumer registers the TE opaque consumers (Opaque type 1 and type 6) bound to
-// this engine. Production calls it once for the IPv4 engine; tests call it after
+// registerTEConsumer registers the TE opaque consumers (Opaque type 1 and type 6) for
+// default-instance OSPFv2 engines. Production calls it once; tests call it after
 // resetOpaqueConsumers. Type 6 registers with the area scope as its default; a per-link
 // Type 10 vs Type 11 choice overrides it per origination (RFC 5392 sec 3.1.1).
-func registerTEConsumer(e *engine) error {
+func registerTEConsumer(_ *engine) error {
 	// spec-ospf-ext-14: wire the TE opaque body decoder into the debug detail registry so
 	// `show ospf database | limit type opaque-area | recursive` renders TE LSAs as typed sub-TLVs. Registered
 	// here (the TE consumer's own file) so removing TE removes its detail view too.
@@ -85,10 +85,10 @@ func registerTEConsumer(e *engine) error {
 		v, err := packet.DecodeTELSA(b)
 		return v, err
 	})
-	if err := registerOpaqueConsumer(packet.TEOpaqueType, OpaqueScopeArea, e.teOriginateType1, e.teOnReceive); err != nil {
+	if err := registerScopedOpaqueConsumer(packet.TEOpaqueType, OpaqueScopeArea, opaqueInstanceDefaultOnly, (*engine).teOriginateType1, (*engine).teOnReceive); err != nil {
 		return err
 	}
-	return registerOpaqueConsumer(packet.InterAsTEOpaqueType, OpaqueScopeArea, e.teOriginateType6, e.teOnReceive)
+	return registerScopedOpaqueConsumer(packet.InterAsTEOpaqueType, OpaqueScopeArea, opaqueInstanceDefaultOnly, (*engine).teOriginateType6, (*engine).teOnReceive)
 }
 
 // teOnReceive is the RFC 5250 sec 3 reception hook for both TE opaque types. It parses the

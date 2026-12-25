@@ -35,6 +35,8 @@ type Transport interface {
 	DisableInterface(name string)
 	HandleLinkUp(name string) error
 	HandleLinkDown(name string) error
+	CloseOpenInterfaces() error
+	OpenPendingInterfaces() error
 	JoinAllDRouters(name string) error
 	LeaveAllDRouters(name string) error
 	RecordDrop(name, reason string)
@@ -42,6 +44,7 @@ type Transport interface {
 	InterfaceOpen(name string) bool
 	OpenInterfaceCount() int
 	SubscribeIfaceEvents(eb ze.EventBus) func()
+	SubscribeIfaceEventsForTable(eb ze.EventBus, table uint32) func()
 	SetSigner(fn func(name string, payload []byte) []byte)
 	SetMetrics(reg metrics.Registry)
 	OnInterfaceUp(fn func(ifindex int, name string))

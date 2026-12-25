@@ -302,7 +302,7 @@ func interfaceIPv4(name string) ([4]byte, error) {
 		return [4]byte{}, fmt.Errorf("ospf/transport: interface %s addresses: %w", name, err)
 	}
 	for _, addr := range addrs {
-		if addr.Family != "" && addr.Family != "ipv4" {
+		if addr.Family != "" && addr.Family != familyIPv4 {
 			continue
 		}
 		ip, err := netip.ParseAddr(addr.Address)

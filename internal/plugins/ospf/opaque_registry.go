@@ -90,10 +90,37 @@ type opaqueOrigination struct {
 	Scope OpaqueScope
 }
 
+// opaqueInstanceScope declares which network instances an opaque consumer runs in.
+// Keeping this tag on the registration lets the opaque carrier isolate default-only
+// consumers (TE, RI, Extended Prefix/Link, Segment Routing) from per-instance
+// consumers (Grace-LSA) without naming any consumer.
+type opaqueInstanceScope uint8
+
+const (
+	// opaqueInstanceDefaultOnly restricts origination and reception to default-instance
+	// engines.
+	opaqueInstanceDefaultOnly opaqueInstanceScope = iota
+	// opaqueInstanceAll allows both default-instance and named-instance engines to run
+	// the consumer against their own engine state.
+	opaqueInstanceAll
+)
+
+// allowsEngine reports whether a consumer registered with s runs for e.
+func (s opaqueInstanceScope) allowsEngine(e *engine) bool {
+	switch s {
+	case opaqueInstanceDefaultOnly:
+		return !e.isNamedInstance()
+	case opaqueInstanceAll:
+		return true
+	default:
+		panic("BUG: ospf: invalid opaqueInstanceScope")
+	}
+}
+
 // opaqueOriginateFunc returns the set of opaque LSAs a consumer currently wants
-// originated for router. The framework calls it on each self-LSA origination pass; an
-// unchanged return floods nothing (origination is idempotent).
-type opaqueOriginateFunc func(router types.RouterID) []opaqueOrigination
+// originated for router on engine e. The framework calls it on each self-LSA
+// origination pass; an unchanged return floods nothing (origination is idempotent).
+type opaqueOriginateFunc func(e *engine, router types.RouterID) []opaqueOrigination
 
 // opaqueReceived is one received opaque LSA delivered to its registered consumer after a
 // newer install. Body is a view valid only during the callback; a consumer that retains
@@ -121,14 +148,15 @@ type opaqueReceived struct {
 }
 
 // opaqueReceiveFunc is invoked after a newer opaque LSA of the consumer's Opaque Type is
-// installed (RFC 5250 §3). It is never called for an equal or older duplicate.
-type opaqueReceiveFunc func(opaqueReceived)
+// installed on engine e (RFC 5250 §3). It is never called for an equal or older duplicate.
+type opaqueReceiveFunc func(e *engine, r opaqueReceived)
 
 type opaqueConsumer struct {
-	opaqueType  uint8
-	scope       OpaqueScope
-	onOriginate opaqueOriginateFunc
-	onReceive   opaqueReceiveFunc
+	opaqueType    uint8
+	scope         OpaqueScope
+	instanceScope opaqueInstanceScope
+	onOriginate   opaqueOriginateFunc
+	onReceive     opaqueReceiveFunc
 }
 
 var (
@@ -144,13 +172,11 @@ var ErrOpaqueScopeInvalid = errors.New("ospf: invalid opaque scope (must be link
 // another consumer already owns. RFC 5250 §9: an Opaque Type identifies one application.
 var ErrOpaqueTypeRegistered = errors.New("ospf: opaque type already registered")
 
-// registerOpaqueConsumer registers a consumer for one Opaque Type at one flooding scope.
-// A consumer calls it from its own init(); the OSPF engine discovers the registration at
-// startup and invokes onOriginate (self-LSA origination) and onReceive (after a newer
-// install) at the correct times. Registering a duplicate Opaque Type is rejected -- an
-// Opaque Type is owned by exactly one application (RFC 5250 §9). Either callback may be
-// nil (an origination-only or reception-only consumer).
-func registerOpaqueConsumer(opaqueType uint8, scope OpaqueScope, onOriginate opaqueOriginateFunc, onReceive opaqueReceiveFunc) error {
+// registerScopedOpaqueConsumer registers an engine-aware consumer for one Opaque Type at
+// one flooding scope and network-instance scope. The carrier passes the receiving or
+// originating *engine on every callback, keeping the process-global registry free of
+// per-engine closures and consumer-agnostic.
+func registerScopedOpaqueConsumer(opaqueType uint8, scope OpaqueScope, instanceScope opaqueInstanceScope, onOriginate opaqueOriginateFunc, onReceive opaqueReceiveFunc) error {
 	if !scope.valid() {
 		return ErrOpaqueScopeInvalid
 	}
@@ -159,8 +185,34 @@ func registerOpaqueConsumer(opaqueType uint8, scope OpaqueScope, onOriginate opa
 	if _, dup := opaqueConsumers[opaqueType]; dup {
 		return ErrOpaqueTypeRegistered
 	}
-	opaqueConsumers[opaqueType] = opaqueConsumer{opaqueType: opaqueType, scope: scope, onOriginate: onOriginate, onReceive: onReceive}
+	opaqueConsumers[opaqueType] = opaqueConsumer{
+		opaqueType:    opaqueType,
+		scope:         scope,
+		instanceScope: instanceScope,
+		onOriginate:   onOriginate,
+		onReceive:     onReceive,
+	}
 	return nil
+}
+
+// registerOpaqueConsumer registers a default-instance consumer for one Opaque Type at
+// one flooding scope. Registering a duplicate Opaque Type is rejected -- an Opaque Type
+// is owned by exactly one application (RFC 5250 §9). Either callback may be nil (an
+// origination-only or reception-only consumer).
+func registerOpaqueConsumer(opaqueType uint8, scope OpaqueScope, onOriginate func(types.RouterID) []opaqueOrigination, onReceive func(opaqueReceived)) error {
+	var orig opaqueOriginateFunc
+	if onOriginate != nil {
+		orig = func(_ *engine, router types.RouterID) []opaqueOrigination {
+			return onOriginate(router)
+		}
+	}
+	var recv opaqueReceiveFunc
+	if onReceive != nil {
+		recv = func(_ *engine, r opaqueReceived) {
+			onReceive(r)
+		}
+	}
+	return registerScopedOpaqueConsumer(opaqueType, scope, opaqueInstanceDefaultOnly, orig, recv)
 }
 
 // lookupOpaqueConsumer returns the consumer registered for opaqueType.

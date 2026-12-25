@@ -62,11 +62,11 @@ const (
 )
 
 // registerExtConsumers registers the Extended Prefix (Opaque Type 7) and Extended Link (Opaque
-// Type 8) opaque consumers bound to this engine (spec-ospf-ext-4). Production calls it once for
-// the IPv4 engine; tests call it after resetOpaqueConsumers. Type 7 registers with the area
-// scope as its default; a per-origination Type 11 (AS) override selects AS scope for an
-// AS-external prefix (RFC 7684 sec 2). Type 8 is area-scope only (RFC 7684 sec 3).
-func registerExtConsumers(e *engine) error {
+// Type 8) opaque consumers for default-instance engines (spec-ospf-ext-4). Production calls it
+// once; tests call it after resetOpaqueConsumers. Type 7 registers with the area scope as its
+// default; a per-origination Type 11 (AS) override selects AS scope for an AS-external prefix
+// (RFC 7684 sec 2). Type 8 is area-scope only (RFC 7684 sec 3).
+func registerExtConsumers(_ *engine) error {
 	// spec-ospf-ext-14: wire the Extended Prefix/Link body decoders into the debug detail
 	// registry so `show ospf database | limit type opaque-area | recursive` renders them typed.
 	registerOpaqueDetailDecoder(packet.ExtPrefixOpaqueType, "extended-prefix", func(b []byte) (any, error) {
@@ -77,10 +77,10 @@ func registerExtConsumers(e *engine) error {
 		v, err := packet.DecodeExtLinkLSA(b)
 		return v, err
 	})
-	if err := registerOpaqueConsumer(packet.ExtPrefixOpaqueType, OpaqueScopeArea, e.extPrefixOnOriginate, e.extPrefixOnReceive); err != nil {
+	if err := registerScopedOpaqueConsumer(packet.ExtPrefixOpaqueType, OpaqueScopeArea, opaqueInstanceDefaultOnly, (*engine).extPrefixOnOriginate, (*engine).extPrefixOnReceive); err != nil {
 		return err
 	}
-	return registerOpaqueConsumer(packet.ExtLinkOpaqueType, OpaqueScopeArea, e.extLinkOnOriginate, e.extLinkOnReceive)
+	return registerScopedOpaqueConsumer(packet.ExtLinkOpaqueType, OpaqueScopeArea, opaqueInstanceDefaultOnly, (*engine).extLinkOnOriginate, (*engine).extLinkOnReceive)
 }
 
 // validateExtLSA checks understood opaque applications before the LSDB receive

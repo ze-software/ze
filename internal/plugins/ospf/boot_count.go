@@ -44,71 +44,150 @@ const (
 // errBootCountPending refuses a new boot count that the daemon has not saved yet.
 var errBootCountPending = errors.New("the next boot count is not saved yet")
 
-// bootCounter gets an engine's durable boot counts: the first one, and one more each
-// time an interface uses up its low word. A save is a disk write that nobody can cut
-// short, so it runs on one worker, and neither the plugin start, the routing
-// activation, a config apply nor a signer waits for it.
+// bootCounter gets durable RFC 7474 boot counts for one standalone engine or for
+// every OSPFv2 engine in the single OSPF plugin process: the first router-global
+// count on boot, and one more each time an interface uses up its low word. A save
+// is a disk write that nobody can cut short, so it runs on one worker, and neither
+// the plugin start, the routing activation, a config apply nor a signer waits for
+// it.
 //
 // start and next wake the worker, with at most one request unanswered, and the first
-// request starts it. stop ends it. stop does not join the worker, because the write in
-// progress may outlast the shutdown: once stop has returned, the worker does nothing
-// more to the engine, and it exits when that write answers.
+// request starts it. detach drops one engine (stopping the worker as well when
+// standalone); stop ends a shared process-wide worker. Neither joins the worker,
+// because the write in progress may outlast shutdown: once detach or stop has
+// returned, the worker does nothing more to the detached engine(s), and it exits
+// when that write answers.
 //
 // Safe for concurrent use. Lock order: effects, then engine.mu, then authStore.mu,
 // then mu.
-type bootCounter struct {
-	e    *engine
-	wake chan struct{}
-
-	// effects is held for everything the worker does to the engine and to the report
-	// bus, so stop excludes it.
-	effects sync.Mutex
-	stopped bool
+type bootCountWaiter struct {
+	delivered bool
 	// reported is the subject of the warning on the report bus, "" when there is none.
 	reported string
+}
+
+type bootCounter struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	standalone bool
+	wake       chan struct{}
+
+	// effects is held for everything the worker does to engines and to the report
+	// bus, so detach and stop exclude it.
+	effects sync.Mutex
+	stopped bool
+	engines map[*engine]*bootCountWaiter
 	// late says why the count asked for is late, as the warning words it. It is "" while
 	// nothing is late.
 	late string
 
 	mu      sync.Mutex
+	state   stateClient
 	running bool
 	// asked is set while a request is unanswered.
 	asked bool
-	// held is set once the engine has its first count.
+	// held is set once the router-global first count is saved.
 	held bool
+	// current is the latest durably saved boot count when held is set.
+	current uint32
 	// reserve is a saved count the signer has not taken yet, when reserved is set.
 	reserve  uint32
 	reserved bool
 }
 
-func newBootCounter(e *engine) *bootCounter {
-	return &bootCounter{e: e, wake: make(chan struct{}, 1)}
+// newBootCounter constructs a standalone bootCounter owned by a single engine
+// (used by unit tests constructing engines directly outside ospfRuntime).
+func newBootCounter() *bootCounter {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &bootCounter{
+		ctx:        ctx,
+		cancel:     cancel,
+		standalone: true,
+		wake:       make(chan struct{}, 1),
+		engines:    make(map[*engine]*bootCountWaiter),
+	}
 }
 
-// start asks for the engine's first boot count, and does not wait for it. It does
-// nothing when the count is held or asked for already.
+// newSharedBootCounter constructs one process-wide bootCounter shared across all
+// vrfOSPF and RFC 6549 OSPFv2 engines so zefs.KeyOSPFAuthBootCount increments
+// once per router boot (RFC 7474 Section 2, spec-vrf-4f AC-8).
+func newSharedBootCounter(state stateClient) *bootCounter {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &bootCounter{
+		ctx:     ctx,
+		cancel:  cancel,
+		state:   state,
+		wake:    make(chan struct{}, 1),
+		engines: make(map[*engine]*bootCountWaiter),
+	}
+}
+
+// start registers e for the router's durable boot count and does not wait for a
+// disk write. If the count is already held, e receives it immediately; if a write
+// is already in flight, e joins the waiters without sending a second increment.
 //
 // It answers an error when a read of the saved count shows that no save can work: the
 // store is unavailable or unreadable, or the count is corrupt or used up. A save that
 // fails for another reason shows only in the write, so the worker reports it and tries
 // again while the interfaces stay silent.
-func (b *bootCounter) start() error {
-	b.mu.Lock()
-	begun := b.asked || b.held
-	b.mu.Unlock()
-	if begun {
+func (b *bootCounter) start(e *engine) error {
+	b.effects.Lock()
+	if b.stopped {
+		b.effects.Unlock()
 		return nil
 	}
-	err := checkSavedBootCount(b.e.ctx, b.e.state)
+	w := b.engines[e]
+	if w == nil {
+		w = &bootCountWaiter{}
+		b.engines[e] = w
+	}
+	b.mu.Lock()
+	held := b.held
+	current := b.current
+	asked := b.asked
+	if b.state == nil && e.state != nil {
+		b.state = e.state
+	}
+	state := b.state
+	b.mu.Unlock()
+
+	if held {
+		if !w.delivered {
+			w.delivered = true
+			e.auth.setBootCount(current, b.next)
+			e.startHeldInterfaces()
+		}
+		b.effects.Unlock()
+		return nil
+	}
+	if asked {
+		if b.late != "" {
+			b.warnEngine(e, w)
+		}
+		b.effects.Unlock()
+		return nil
+	}
+	b.effects.Unlock()
+
+	if state == nil {
+		state = e.state
+	}
+	err := checkSavedBootCount(b.ctx, state)
 	if err == nil {
-		b.request()
+		b.requestInitial(state)
 		return nil
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		b.request()
+		b.requestInitial(state)
 		b.reportSlowRead()
 		return nil
 	}
+	b.effects.Lock()
+	if existing, ok := b.engines[e]; ok && !existing.delivered {
+		b.clearEngineReport(e, existing)
+		delete(b.engines, e)
+	}
+	b.effects.Unlock()
 	return fmt.Errorf("ospf: initialize durable boot count: %w", err)
 }
 
@@ -146,12 +225,36 @@ func (b *bootCounter) next() (uint32, error) {
 	if ready {
 		return count, nil
 	}
-	b.request()
+	b.requestNext()
 	return 0, errBootCountPending
 }
 
-// request wakes the worker unless a request is unanswered already.
-func (b *bootCounter) request() {
+// requestInitial wakes the worker for the initial router-global boot count unless
+// one is already held or in flight.
+func (b *bootCounter) requestInitial(state stateClient) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.state == nil && state != nil {
+		b.state = state
+	}
+	if b.asked {
+		return
+	}
+	if b.held {
+		return
+	}
+	b.asked = true
+	if !b.running {
+		b.running = true
+		go b.run()
+	}
+	// Never blocks: the worker took the previous wake before it answered that request.
+	b.wake <- struct{}{}
+}
+
+// requestNext wakes the worker for a follow-up boot count (after a low-word wrap)
+// unless a request is unanswered already.
+func (b *bootCounter) requestNext() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.asked {
@@ -166,11 +269,11 @@ func (b *bootCounter) request() {
 	b.wake <- struct{}{}
 }
 
-// run is the worker. It ends when the engine's context does.
+// run is the worker. It ends when the bootCounter's context does.
 func (b *bootCounter) run() {
 	for {
 		select {
-		case <-b.e.ctx.Done():
+		case <-b.ctx.Done():
 			return
 		case <-b.wake:
 		}
@@ -182,17 +285,20 @@ func (b *bootCounter) run() {
 	}
 }
 
-// save gets one new count, and tries again until it has one or the engine ends, which
-// it reports as false. A failed try can have saved a count whose answer was lost. The
-// next try then skips a number, and a skipped number keeps the order RFC 7474 Section
-// 2 asks for.
+// save gets one new count, and tries again until it has one or the bootCounter ends,
+// which it reports as false. A failed try can have saved a count whose answer was lost.
+// The next try then skips a number, and a skipped number keeps the order RFC 7474
+// Section 2 asks for.
 func (b *bootCounter) save() (uint32, bool) {
 	wait := bootCountRetryMin
 	for {
+		b.mu.Lock()
+		state := b.state
+		b.mu.Unlock()
 		slow := time.AfterFunc(bootCountReportAfter, b.reportSlow)
-		count, err := b.e.incrementBootCount()
+		count, err := loadOSPFBootCount(b.ctx, state)
 		slow.Stop()
-		if b.e.ctx.Err() != nil {
+		if b.ctx.Err() != nil {
 			return 0, false
 		}
 		if err == nil {
@@ -200,7 +306,7 @@ func (b *bootCounter) save() (uint32, bool) {
 		}
 		b.reportFailure(err)
 		select {
-		case <-b.e.ctx.Done():
+		case <-b.ctx.Done():
 			return 0, false
 		case <-time.After(wait):
 		}
@@ -208,8 +314,8 @@ func (b *bootCounter) save() (uint32, bool) {
 	}
 }
 
-// deliver hands a saved count to the signer. The first one also starts the interfaces
-// that waited for it.
+// deliver hands a saved count to every waiting engine and starts any interfaces
+// that waited for it. Follow-up saves (for a low-word wrap) also populate reserve.
 func (b *bootCounter) deliver(count uint32) {
 	b.effects.Lock()
 	defer b.effects.Unlock()
@@ -220,30 +326,57 @@ func (b *bootCounter) deliver(count uint32) {
 	b.asked = false
 	first := !b.held
 	b.held = true
+	b.current = count
 	if !first {
 		b.reserve = count
 		b.reserved = true
 	}
 	b.mu.Unlock()
 	b.late = ""
-	if first {
-		b.e.auth.setBootCount(count, b.next)
-		b.e.startHeldInterfaces()
+	for eng, w := range b.engines {
+		if !w.delivered {
+			w.delivered = true
+			eng.auth.setBootCount(count, b.next)
+			eng.startHeldInterfaces()
+		}
+		if w.reported != "" {
+			eng.log.Info("ospf: the boot count is saved, and no interface waits for it any more",
+				"network-instance", eng.networkInstance)
+		}
+		b.clearEngineReport(eng, w)
 	}
-	if b.reported != "" {
-		b.e.log.Info("ospf: the boot count is saved, and no interface waits for it any more")
-	}
-	b.clearReport()
 }
 
-// stop ends the worker's effects on the engine and drops its warning. The caller MUST
-// cancel the engine's context after it, which ends the worker, and MUST NOT hold
-// engine.mu.
+// detach removes e from b and clears any pending warning raised for e. When b is
+// standalone (owned by e alone), detach also stops the worker. Callers MUST NOT
+// hold e.mu.
+func (b *bootCounter) detach(e *engine) {
+	b.effects.Lock()
+	if w, ok := b.engines[e]; ok {
+		b.clearEngineReport(e, w)
+		delete(b.engines, e)
+	}
+	stopWorker := b.standalone
+	if stopWorker {
+		b.stopped = true
+	}
+	b.effects.Unlock()
+	if stopWorker {
+		b.cancel()
+	}
+}
+
+// stop ends the worker's effects on all attached engines, clears their warnings,
+// and cancels the worker context. Callers MUST NOT hold any engine.mu.
 func (b *bootCounter) stop() {
 	b.effects.Lock()
-	defer b.effects.Unlock()
 	b.stopped = true
-	b.clearReport()
+	for eng, w := range b.engines {
+		b.clearEngineReport(eng, w)
+		delete(b.engines, eng)
+	}
+	b.effects.Unlock()
+	b.cancel()
 }
 
 // reportSlow tells the operator that the save in progress takes long.
@@ -279,13 +412,15 @@ func (b *bootCounter) report(cause string) {
 		return
 	}
 	b.late = cause
-	b.warn()
+	for eng, w := range b.engines {
+		b.warnEngine(eng, w)
+	}
 }
 
-// reconfigured brings the warning in line with a config the engine has just applied. A
+// reconfigured brings e's warning in line with a config e has just applied. A
 // reload can take away the last interface that waits for a late count, and add one that
-// does. The caller MUST NOT hold engine.mu.
-func (b *bootCounter) reconfigured() {
+// does. The caller MUST NOT hold e.mu.
+func (b *bootCounter) reconfigured(e *engine) {
 	b.effects.Lock()
 	defer b.effects.Unlock()
 	if b.stopped {
@@ -294,17 +429,21 @@ func (b *bootCounter) reconfigured() {
 	if b.late == "" {
 		return
 	}
-	b.warn()
+	w := b.engines[e]
+	if w == nil {
+		return
+	}
+	b.warnEngine(e, w)
 }
 
-// warn logs at WARN that OSPF holds packets back, and queues the same warning for the
-// daemon's report bus. While no interface waits it takes the warning back instead: a
-// reload asks for the count before the engine has the new config, and reconfigured calls
-// again once it has. Callers MUST hold effects.
-func (b *bootCounter) warn() {
-	silent, graceHold := b.e.silentInterfaces()
+// warnEngine logs at WARN that OSPF holds packets back on e, and queues the same
+// warning for the daemon's report bus. While no interface waits it takes the warning
+// back instead: a reload asks for the count before the engine has the new config, and
+// reconfigured calls again once it has. Callers MUST hold effects.
+func (b *bootCounter) warnEngine(e *engine, w *bootCountWaiter) {
+	silent, graceHold := e.silentInterfaces()
 	if len(silent) == 0 {
-		b.clearReport()
+		b.clearEngineReport(e, w)
 		return
 	}
 	names := strings.Join(silent, ", ")
@@ -313,36 +452,43 @@ func (b *bootCounter) warn() {
 		why = "OSPF announces its graceful restart before it sends anything else, and the signed announcement carries a boot count " +
 			"that ze saves first, so the interfaces that sign nothing wait too, at most until the grace period ends; "
 	}
-	b.e.mu.Lock()
-	instance := b.e.cfg.InstanceID
-	b.e.mu.Unlock()
+	e.mu.Lock()
+	instance := e.cfg.InstanceID
+	e.mu.Unlock()
 	issue := opererr.New("OSPF sends nothing on "+names+", so no adjacency comes up there", why+b.late, "ze doctor")
-	subject := bootCountSubject(instance)
+	subject := bootCountSubject(e.networkInstance, instance)
 	reportErr := issueQueue.Load().RaiseWarning(codeOSPFBootCountPending, subject,
-		issue.Problem()+": "+issue.Why(), issue.Fix(), bootCountReportFailed(b.e.log, subject))
+		issue.Problem()+": "+issue.Why(), issue.Fix(), bootCountReportFailed(e.log, subject))
 	if reportErr == nil {
-		b.reported = subject
+		w.reported = subject
 	}
-	b.e.log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
-		issue.LogAttrs(slog.String("code", codeOSPFBootCountPending), slog.Int("instance", int(instance)),
+	e.log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeOSPFBootCountPending),
+			slog.String("network-instance", e.networkInstance),
+			slog.Int("instance", int(instance)),
 			issuequeue.Outcome(reportErr))...)
 }
 
-// clearReport takes the warning off the report bus. Callers MUST hold effects.
-func (b *bootCounter) clearReport() {
-	if b.reported == "" {
+// clearEngineReport takes e's warning off the report bus. Callers MUST hold effects.
+func (b *bootCounter) clearEngineReport(e *engine, w *bootCountWaiter) {
+	if w.reported == "" {
 		return
 	}
-	failed := bootCountReportFailed(b.e.log, b.reported)
-	if err := issueQueue.Load().ClearWarning(codeOSPFBootCountPending, b.reported, failed); err != nil {
+	failed := bootCountReportFailed(e.log, w.reported)
+	if err := issueQueue.Load().ClearWarning(codeOSPFBootCountPending, w.reported, failed); err != nil {
 		failed(err)
 	}
-	b.reported = ""
+	w.reported = ""
 }
 
-// bootCountSubject names the instance a pending boot count belongs to.
-func bootCountSubject(instance uint8) string {
+// bootCountSubject names the instance a pending boot count belongs to. Default-instance
+// engines preserve "OSPFv2 instance <id>" verbatim; named network instances include
+// their network-instance name so report-bus warnings stay isolated per VRF.
+func bootCountSubject(networkInstance string, instance uint8) string {
 	subject := textbuf.New()
 	defer subject.Release()
+	if isNamedInstanceName(networkInstance) {
+		return subject.Str("OSPFv2 network instance ").Str(networkInstance).Str(" instance ").Uint8(instance).String()
+	}
 	return subject.Str("OSPFv2 instance ").Uint8(instance).String()
 }

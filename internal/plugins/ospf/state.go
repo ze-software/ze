@@ -34,18 +34,10 @@ func (e *engine) initializeState(cfg ospfConfig) error {
 	chains, _ := interfaceChains(cfg)
 	for _, ic := range cfg.activeInterfaces() {
 		if signsCryptographically(chains[ic.Name]) {
-			return e.bootCounter.start()
+			return e.bootCounter.start(e)
 		}
 	}
 	return nil
-}
-
-// incrementBootCount saves a new boot count and answers it. It waits for as long as the
-// disk write takes, so only bootCounter's worker calls it while OSPF runs. It sets no
-// deadline: the daemon finishes the write anyway, and an answer dropped for coming late
-// would only be asked for again.
-func (e *engine) incrementBootCount() (uint32, error) {
-	return loadOSPFBootCount(e.ctx, e.state)
 }
 
 // runningStateFix is the operator's first step when an apply could not put

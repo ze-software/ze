@@ -327,7 +327,7 @@ func newEngineForInstance(t Transport, codec Codec, af addressFamily, instance s
 	// RFC 3623 / RFC 5187 Graceful Restart control plane (spec-ospf-ext-9), shared by both
 	// address families. Inert until the operator enables graceful-restart.
 	e.gr = newGRManager(e)
-	e.bootCounter = newBootCounter(e)
+	e.bootCounter = newBootCounter()
 	db.SetTopology(e.lsdbTopology)
 	e.addressIssueOwner = e
 	// Graceful Restart LSDB seams (spec-ospf-ext-9): suppress the fight-back flush of the
@@ -950,7 +950,7 @@ func (e *engine) subscribeIfaceEvents(eb ze.EventBus) {
 	if eb == nil || e.transport == nil {
 		return
 	}
-	_ = e.transport.SubscribeIfaceEvents(eb)
+	_ = e.transport.SubscribeIfaceEventsForTable(eb, e.routingTable())
 }
 
 type reconcileResult struct {
@@ -1071,7 +1071,7 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	// An interface that waited for the boot count or for a key starts now when the new
 	// config lets it send: it has a key that may sign, or it signs nothing any more.
 	e.startHeldInterfaces()
-	e.bootCounter.reconfigured()
+	e.bootCounter.reconfigured(e)
 	// Converge BFD sessions with the reloaded per-interface config: open for already-Full
 	// neighbors on newly-enabled interfaces (AC-11), release on disabled/removed ones (AC-10),
 	// without bouncing the adjacency.
@@ -1760,7 +1760,7 @@ func (e *engine) shutdown() {
 	// the SPF Computer.Stop run RemoveAll.
 	e.gr.stop()
 	// A boot count that arrives from here on starts no interface.
-	e.bootCounter.stop()
+	e.bootCounter.detach(e)
 	e.stopBGPLS()
 	// RFC 5443 R-7: drop the LDP event subscription and stop every per-interface timer
 	// so no stale handler reads freed engine state during teardown.

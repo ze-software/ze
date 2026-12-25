@@ -4,6 +4,7 @@
 package transport
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/netip"
@@ -13,7 +14,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/plugins/ospf/v3/packet"
@@ -24,6 +29,10 @@ import (
 
 const (
 	rescanInterval = 30 * time.Second
+	// addrQueueDepth bounds named-instance IPv6 address events waiting for the
+	// worker. A full queue drops the event with a warning; the periodic rescan
+	// still re-opens an interface whose link-local address came back.
+	addrQueueDepth = 64
 	// One raw IPv6 PacketConn per interface (the OSPFv2 sibling used two FDs for a
 	// separate RX/TX split; the ipv6.PacketConn serves both directions).
 	socketsPerInterface = 1
@@ -269,10 +278,18 @@ func (t *Transport) Receive() <-chan RawPacket { return t.deliver }
 // SubscribeIfaceEvents wires interface up/down (and addr-added, surfaced as a
 // non-down event) to per-interface open/close, with a periodic rescan backstop.
 func (t *Transport) SubscribeIfaceEvents(eb ze.EventBus) func() {
-	return t.subscribeIfaceEventsWithRescan(eb, rescanInterval)
+	return t.subscribeIfaceEventsForTableWithRescan(eb, ni.DefaultTableID, rescanInterval)
 }
 
-func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time.Duration) func() {
+// SubscribeIfaceEventsForTable wires link and address events for one routing
+// table. The default table (0 or 254) keeps link subscriptions unchanged; a
+// named instance table (1000..1999) also subscribes strictly to
+// instance-addr-added/instance-addr-removed filtered by table.
+func (t *Transport) SubscribeIfaceEventsForTable(eb ze.EventBus, table uint32) func() {
+	return t.subscribeIfaceEventsForTableWithRescan(eb, table, rescanInterval)
+}
+
+func (t *Transport) subscribeIfaceEventsForTableWithRescan(eb ze.EventBus, table uint32, interval time.Duration) func() {
 	if eb == nil {
 		return func() {}
 	}
@@ -285,6 +302,27 @@ func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time
 	t.mu.Unlock()
 	for _, n := range names {
 		t.subscribeIface(n)
+	}
+
+	named := table != 0 && table != ni.DefaultTableID
+	var (
+		unsubAddr []func()
+		stopAddr  chan struct{}
+	)
+	if named {
+		// The queue is never closed, only stopAddr is: a handler racing the
+		// unsubscribe can still send without panicking, and nobody drains it.
+		addrQueue := make(chan addrEvent, addrQueueDepth)
+		stopAddr = make(chan struct{})
+		t.wg.Go(func() { t.addrWorker(addrQueue, stopAddr) })
+		unsubAddr = []func(){
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrRemoved, events.AsString(func(data string) {
+				enqueueInstanceAddrEvent(addrQueue, table, data, true)
+			})),
+			eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventInstanceAddrAdded, events.AsString(func(data string) {
+				enqueueInstanceAddrEvent(addrQueue, table, data, false)
+			})),
+		}
 	}
 
 	stopRescan := make(chan struct{})
@@ -317,6 +355,12 @@ func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time
 			for _, c := range cancels {
 				c()
 			}
+			for _, u := range unsubAddr {
+				u()
+			}
+			if stopAddr != nil {
+				close(stopAddr)
+			}
 			close(stopRescan)
 		})
 	}
@@ -324,6 +368,93 @@ func (t *Transport) subscribeIfaceEventsWithRescan(eb ze.EventBus, interval time
 	t.teardown = append(t.teardown, cleanup)
 	t.mu.Unlock()
 	return cleanup
+}
+
+// addrEvent is one named-instance IPv6 address change reported by the iface monitor.
+type addrEvent struct {
+	name    string
+	address netip.Addr
+	removed bool
+}
+
+// enqueueInstanceAddrEvent decodes a named-instance iface address event and
+// queues IPv6 changes belonging strictly to table. It runs on the event bus, so
+// it does no socket work and never blocks.
+func enqueueInstanceAddrEvent(queue chan<- addrEvent, table uint32, data string, removed bool) {
+	var p ifaceevents.InstanceAddrPayload
+	if err := json.Unmarshal([]byte(data), &p); err != nil {
+		logger().Warn("ospfv3/transport: undecodable instance interface address event",
+			"code", diagnostic.CodeDoctorInternalDefect, "table", table, "err", err)
+		return
+	}
+	if p.TableID != table {
+		return
+	}
+	if p.Name == "" {
+		logger().Warn("ospfv3/transport: instance interface address event names no device",
+			"code", diagnostic.CodeDoctorInternalDefect, "table", table)
+		return
+	}
+	if p.Family != "ipv6" {
+		return
+	}
+	var addr netip.Addr
+	if p.Address != "" {
+		if parsed, err := netip.ParseAddr(p.Address); err == nil {
+			addr = parsed.Unmap()
+		}
+	}
+	select {
+	case queue <- addrEvent{name: p.Name, address: addr, removed: removed}:
+	default:
+		logger().Warn("ospfv3/transport: instance address event queue full, event dropped; the periodic rescan re-opens the interface",
+			"code", codeDoctorOSPFv3RawSocket, "interface", p.Name, "table", table)
+	}
+}
+
+// addrWorker applies queued named-instance IPv6 address changes until stop closes.
+//
+// When a removed IPv6 address matches the open socket's link-local source (or
+// closeMoved detects the source changed), the socket closes and HandleLinkUp
+// retries against any remaining usable link-local (leaving the interface out of
+// OSPFv3 if none remains). Removing an unrelated global unicast address leaves
+// the link-local socket untouched. An added IPv6 address retries HandleLinkUp
+// for an interface that was waiting for its link-local source (IPv6 DAD).
+func (t *Transport) addrWorker(queue <-chan addrEvent, stop <-chan struct{}) {
+	for {
+		var ev addrEvent
+		select {
+		case ev = <-queue:
+		case <-stop:
+			return
+		}
+		t.mu.Lock()
+		_, enabled := t.enabled[ev.name]
+		st, open := t.interfaces[ev.name]
+		t.mu.Unlock()
+		if !enabled {
+			continue
+		}
+		if ev.removed && open {
+			if ev.address.IsValid() && st.source == ev.address {
+				if err := t.linkDown(ev.name, st); err != nil {
+					logger().Warn("ospfv3/transport: close after link-local address removal",
+						"code", codeDoctorOSPFv3RawSocket, "interface", ev.name, "err", err)
+				}
+			} else {
+				t.closeMoved(ev.name)
+			}
+		} else if open {
+			t.closeMoved(ev.name)
+		}
+		// A failed open is how a link with no usable link-local stays out of OSPFv3
+		// until DAD completes or a new link-local is assigned; RescanInterfaces retries.
+		// refuse-by-default: guards RescanInterfaces -- the periodic rescan retries this open and reports its failure at WARN
+		if err := t.HandleLinkUp(ev.name); err != nil {
+			logger().Info("ospfv3/transport: interface stays out of OSPFv3 until it holds a usable IPv6 link-local address",
+				"interface", ev.name, "err", err)
+		}
+	}
 }
 
 func (t *Transport) subscribeIface(name string) {
@@ -382,6 +513,47 @@ func (t *Transport) RescanInterfaces() {
 			logger().Warn("ospfv3/transport: rescan open interface", "interface", name, "err", err)
 		}
 	}
+}
+
+// CloseOpenInterfaces closes every currently-open interface socket while
+// leaving interfaces enabled so OpenPendingInterfaces or RescanInterfaces can
+// reopen them (for example when a named VRF device disappears or returns with
+// a new ifindex).
+func (t *Transport) CloseOpenInterfaces() error {
+	t.mu.Lock()
+	names := make([]string, 0, len(t.interfaces))
+	for name := range t.interfaces {
+		names = append(names, name)
+	}
+	t.mu.Unlock()
+	var errs []error
+	for _, name := range names {
+		if err := t.HandleLinkDown(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// OpenPendingInterfaces attempts to open every enabled interface that is not
+// currently open, returning any open errors joined so callers such as
+// vrffollow can retry with backoff.
+func (t *Transport) OpenPendingInterfaces() error {
+	t.mu.Lock()
+	pending := make([]string, 0, len(t.enabled))
+	for name := range t.enabled {
+		if _, open := t.interfaces[name]; !open {
+			pending = append(pending, name)
+		}
+	}
+	t.mu.Unlock()
+	var errs []error
+	for _, name := range pending {
+		if err := t.HandleLinkUp(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (t *Transport) openFailure(name string) string {

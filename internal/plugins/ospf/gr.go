@@ -175,11 +175,15 @@ func (e *engine) grFamilyLabel() string {
 	return interfaceFamilyIPv4
 }
 
-// grStorageKey is the per-engine NVS restart-fact key suffix, distinct per address family and
-// (for the RFC 6549 IPv4 multi-instance) per instance, so engines in one process do not
-// clobber each other's fact.
+// grStorageKey is the per-engine NVS restart-fact key suffix, distinct per network
+// instance, address family, and (for the RFC 6549 IPv4 multi-instance) per instance ID,
+// so engines in one process do not clobber each other's fact. Default-instance keys stay
+// verbatim (`v4-<id>`, `v6-<af>`).
 func (e *engine) grStorageKey() string {
 	var tb textbuf.Buffer
+	if e.isNamedInstance() {
+		tb.Str(e.networkInstance).Byte('-')
+	}
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
 		return tb.Str("v6-").Str(e.af.String()).String()
 	}
@@ -338,18 +342,19 @@ func v3GraceFromLSA(raw []byte) (gracePeriod uint32, ok bool) {
 	return g.GracePeriod, true
 }
 
-// registerGraceConsumer registers the IPv4 (RFC 3623) Grace-LSA opaque consumer (Opaque Type
-// 3, link scope) bound to this engine. Origination is driven directly by the restarter
-// (prepare/exit), so only the receive hook is wired; the helper reacts in graceOnReceive.
-// Called once per IPv4 engine from register.go.
-func registerGraceConsumer(e *engine) error {
+// registerGraceConsumer registers the IPv4 (RFC 3623) Grace-LSA opaque consumer (Opaque
+// Type 3, link scope) for every network instance (default and named VRFs). Origination is
+// driven directly by the restarter (prepare/exit), so only the receive hook is wired; the
+// carrier passes the receiving *engine into (*engine).graceOnReceive so each VRF's Grace-LSAs
+// drive only its own helper state.
+func registerGraceConsumer(_ *engine) error {
 	// spec-ospf-ext-14: wire the Grace-LSA body decoder into the debug detail registry so
 	// `show ospf database | limit type opaque-link | recursive` renders Grace LSAs typed (RFC 3623).
 	registerOpaqueDetailDecoder(ospfpacket.GraceOpaqueType, "grace", func(b []byte) (any, error) {
 		v, err := ospfpacket.DecodeGraceLSA(b)
 		return v, err
 	})
-	return registerOpaqueConsumer(ospfpacket.GraceOpaqueType, OpaqueScopeLink, nil, e.graceOnReceive)
+	return registerScopedOpaqueConsumer(ospfpacket.GraceOpaqueType, OpaqueScopeLink, opaqueInstanceAll, nil, (*engine).graceOnReceive)
 }
 
 // currentFullNeighbors returns the Router IDs of neighbors currently at Full, used to seed the

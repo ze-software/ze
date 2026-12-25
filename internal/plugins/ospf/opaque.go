@@ -114,10 +114,14 @@ func (e *engine) wireOpaqueDelivery() {
 // dropped (already stored + reflooded by the carrier) -- never delivered (AC-12).
 func (e *engine) deliverOpaque(d ospflsdb.OpaqueDelivery) {
 	consumer, registered := lookupOpaqueConsumer(d.OpaqueType)
+	allowed := registered && consumer.instanceScope.allowsEngine(e)
 	label := opaqueTypeLabel(d.OpaqueType)
-	e.opaque.received.With(label, registeredLabel(registered)).Inc()
+	e.opaque.received.With(label, registeredLabel(allowed)).Inc()
 	e.refreshOpaqueMetrics()
-	if !registered || consumer.onReceive == nil {
+	if !allowed {
+		return
+	}
+	if consumer.onReceive == nil {
 		return
 	}
 	// RFC 5250 Section 5: a Type-11 opaque LSA is usable only if the originating router is
@@ -139,23 +143,27 @@ func (e *engine) deliverOpaque(d ospflsdb.OpaqueDelivery) {
 		Reachable:         reachable,
 		Withdrawn:         d.Withdrawn,
 	}
-	safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { consumer.onReceive(rcv) })
+	safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { consumer.onReceive(e, rcv) })
 }
 
-// originateOpaqueLSAs invokes every registered consumer's OnOriginate and installs +
-// floods the opaque LSAs it returns (RFC 5250 §3). It runs from originateSelfLSAs when
-// opaque capability is enabled. A panicking consumer is isolated and counted.
+// originateOpaqueLSAs invokes every registered consumer's OnOriginate whose instance
+// scope allows this engine and installs + floods the opaque LSAs it returns (RFC 5250 §3).
+// It runs from originateSelfLSAs when opaque capability is enabled. A panicking consumer
+// is isolated and counted.
 func (e *engine) originateOpaqueLSAs(router types.RouterID) {
 	if e.lsdb == nil {
 		return
 	}
 	for _, c := range opaqueConsumerSnapshot() {
+		if !c.instanceScope.allowsEngine(e) {
+			continue
+		}
 		if c.onOriginate == nil {
 			continue
 		}
 		label := opaqueTypeLabel(c.opaqueType)
 		var reqs []opaqueOrigination
-		safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { reqs = c.onOriginate(router) })
+		safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { reqs = c.onOriginate(e, router) })
 		for _, req := range reqs {
 			// A per-origination Scope overrides the consumer's registered scope when set
 			// (RFC 5392 sec 3.1.1 inter-AS TE floods some links Type 10, others Type 11);

@@ -16,7 +16,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/api"
 )
 
-// bfdRequestForNeighborV6 builds the IPv6 (OSPFv3) single-hop request. RFC 5881 sec 6: the
+// bfdRequestForNeighborV6 builds the default-instance IPv6 (OSPFv3) single-hop request.
+func bfdRequestForNeighborV6(neighborLL, interfaceLL netip.Addr, ifname string, cfg bfdInterfaceConfig) api.SessionRequest {
+	return bfdRequestForNeighborV6InVRF(neighborLL, interfaceLL, ifname, "", cfg)
+}
+
+// bfdRequestForNeighborV6InVRF builds the IPv6 (OSPFv3) single-hop request scoped to vrf
+// (empty for the default instance, named instance otherwise). RFC 5881 sec 6: the
 // link-local source/destination pair -- Peer is the neighbor's IPv6 link-local, Local the
 // interface's IPv6 link-local source (from the v3 transport / iface component, never the
 // [4]byte IPv4 InterfaceAddress). RFC 5881 sec 2: this session is DISTINCT from any
@@ -28,6 +34,6 @@ import (
 // session. A8/R-9: Local may be the zero Addr if the interface link-local has not resolved
 // (DAD); the engine then falls back to kernel source selection. In practice DAD completes
 // long before a neighbor reaches Full (Hellos have already flowed).
-func bfdRequestForNeighborV6(neighborLL, interfaceLL netip.Addr, ifname string, cfg bfdInterfaceConfig) api.SessionRequest {
-	return bfdRequestForNeighbor(neighborLL, interfaceLL, ifname, cfg)
+func bfdRequestForNeighborV6InVRF(neighborLL, interfaceLL netip.Addr, ifname, vrf string, cfg bfdInterfaceConfig) api.SessionRequest {
+	return bfdRequestForNeighborInVRF(neighborLL, interfaceLL, ifname, vrf, cfg)
 }

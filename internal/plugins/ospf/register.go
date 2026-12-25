@@ -619,7 +619,7 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		// engine builds its SPF installer. (spec-forked-route-install)
 		clearRouteInstall = setRouteInstallClient(ctx, p)
 
-		rt = newOSPFRuntime(p)
+		rt = newOSPFRuntimeWithOptions(p, opts)
 		got := rt
 		initMu.Unlock()
 		if opts.onRuntime != nil {

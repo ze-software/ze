@@ -238,8 +238,8 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 
 	e.bfdMetrics.Sessions.With(iface, area).Inc()
 	e.log.Info("bfd session opened for ospf neighbor",
-		"interface", iface, "neighbor", id.String(), "peer", peer.String(),
-		"min-tx-us", req.DesiredMinTxInterval, "min-rx-us", req.RequiredMinRxInterval, "mult", req.DetectMult)
+		"instance", e.networkInstance, "interface", iface, "neighbor", id.String(), "peer", peer.String(),
+		"vrf", req.VRF, "min-tx-us", req.DesiredMinTxInterval, "min-rx-us", req.RequiredMinRxInterval, "mult", req.DetectMult)
 	go e.runBFDSubscriber(c, svc)
 }
 
@@ -506,31 +506,52 @@ func (e *engine) reconcileBFD(desired map[string]interfaceConfig) {
 	}
 }
 
+// bfdVRF returns the BFD API VRF name for this engine: empty string for the
+// default instance, or the named network instance otherwise (spec-vrf-4f AC-3).
+func (e *engine) bfdVRF() string {
+	if e.isNamedInstance() {
+		return e.networkInstance
+	}
+	return ""
+}
+
 // bfdRequestForFamily builds the single-hop SessionRequest for a neighbor, dispatching by
-// address family (A-6). The IPv4 (OSPFv2) family uses the interface IPv4 address as Local;
-// the IPv6 (OSPFv3) family uses the interface's IPv6 link-local (never the [4]byte
-// InterfaceAddress). Selected by codec.IsV6().
+// address family (A-6) and tagging VRF from the engine's network instance (AC-18). The
+// IPv4 (OSPFv2) family uses the interface IPv4 address as Local; the IPv6 (OSPFv3) family
+// uses the interface's IPv6 link-local (never the [4]byte InterfaceAddress). Selected by
+// codec.IsV6().
 func (e *engine) bfdRequestForFamily(iface string, peer netip.Addr, cfg bfdInterfaceConfig) api.SessionRequest {
+	vrf := e.bfdVRF()
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
-		return bfdRequestForNeighborV6(peer, interfaceIPv6LinkLocal(iface), iface, cfg)
+		return bfdRequestForNeighborV6InVRF(peer, interfaceIPv6LinkLocal(iface), iface, vrf, cfg)
 	}
 	var local netip.Addr
 	if v4 := interfaceIPv4Address(iface); v4 != ([4]byte{}) {
 		local = netip.AddrFrom4(v4)
 	}
-	return bfdRequestForNeighbor(peer, local, iface, cfg)
+	return bfdRequestForNeighborInVRF(peer, local, iface, vrf, cfg)
 }
 
-// bfdRequestForNeighbor builds the IPv4 (OSPFv2) single-hop request. RFC 5881 sec 6: the
+// bfdRequestForNeighbor builds the default-instance IPv4 (OSPFv2) single-hop request.
+func bfdRequestForNeighbor(peer, local netip.Addr, ifname string, cfg bfdInterfaceConfig) api.SessionRequest {
+	return bfdRequestForNeighborInVRF(peer, local, ifname, "", cfg)
+}
+
+// bfdRequestForNeighborInVRF builds the IPv4 (OSPFv2) single-hop request scoped to vrf
+// (empty for the default instance, named instance otherwise). RFC 5881 sec 6: the
 // on-subnet source/destination pair -- Peer is the neighbor's IPv4 address, Local the
 // interface IPv4 address. RFC 5881 sec 3: both ends Active (Passive left false, the api
 // default) so the session comes up symmetrically with FRR. RFC 5881 sec 4/5: Mode SingleHop
 // binds the session to one egress interface and enforces TTL 255 (GTSM) inside the engine.
-func bfdRequestForNeighbor(peer, local netip.Addr, ifname string, cfg bfdInterfaceConfig) api.SessionRequest {
+func bfdRequestForNeighborInVRF(peer, local netip.Addr, ifname, vrf string, cfg bfdInterfaceConfig) api.SessionRequest {
+	if !isNamedInstanceName(vrf) {
+		vrf = ""
+	}
 	return api.SessionRequest{
 		Peer:                  peer,
 		Local:                 local,
 		Interface:             ifname,
+		VRF:                   vrf,
 		Mode:                  api.SingleHop,
 		DesiredMinTxInterval:  cfg.MinTxUs,
 		RequiredMinRxInterval: cfg.MinRxUs,
