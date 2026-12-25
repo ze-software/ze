@@ -853,14 +853,11 @@ func (m *listenerMigrator) buildSSHChange(tree *zeconfig.Tree) (serviceChange, b
 	if tree == nil {
 		return serviceChange{}, false
 	}
-	sshCfg := infra.ExtractSSHConfig(tree)
-	if !sshCfg.HasConfig {
+	addrs, described := sshReloadAddrs(tree)
+	if !described {
 		return serviceChange{}, false
 	}
-	if len(sshCfg.ListenAddrs) == 0 {
-		return serviceChange{}, false
-	}
-	return m.buildChange(svcSSH, sshSrv, sshCfg.ListenAddrs)
+	return m.buildChange(svcSSH, sshSrv, addrs)
 }
 
 // reloadSSHListener migrates ONLY the SSH listener at the Zone 2 -> 3
@@ -1110,75 +1107,121 @@ func checkServiceExposure(name string, addrs []string, authenticated, known bool
 	)
 }
 
-// buildChanges collects the per-service listen-address change set the reloaded
-// tree asks for: web, looking glass, MCP, REST, gRPC and SSH. A service the
-// tree does not describe keeps its listeners.
+// migratedService is one service whose listeners an accepted reload moves to the
+// addresses of the new configuration.
+type migratedService struct {
+	name string
+	// block is the config block of the service, as zeconfig.ExcludedBlock
+	// names it in ListenerOf.
+	block string
+	// server answers the running server, or nil when the daemon started none.
+	server func(m *listenerMigrator) Reconfigurable
+	// listens answers the addresses tree asks for. A false ok means that tree
+	// does not describe the service, which then keeps its listeners.
+	listens func(m *listenerMigrator, tree *zeconfig.Tree) (addrs []string, ok bool)
+}
+
+// migratedServices is every service a reload moves, in the order it moves them.
+// buildChanges moves these and no other, and migratesListenersOf answers from
+// the same table, so a service that is not here is one that needs a restart.
+var migratedServices = []migratedService{
+	{
+		name: svcWeb, block: blockPathWeb,
+		server: func(m *listenerMigrator) Reconfigurable { return m.web },
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+			cfg, ok := zeconfig.ExtractWebConfig(tree)
+			return endpointsToAddrs(cfg.Servers), ok
+		},
+	},
+	{
+		name: svcLG, block: blockPathLG,
+		server:  func(m *listenerMigrator) Reconfigurable { return m.lg },
+		listens: (*listenerMigrator).lgReloadAddrs,
+	},
+	{
+		name: svcMCP, block: blockPathMCP,
+		server: func(m *listenerMigrator) Reconfigurable { return m.mcp },
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+			cfg, ok := zeconfig.ExtractMCPConfig(tree)
+			return endpointsToAddrs(cfg.Servers), ok
+		},
+	},
+	{
+		name: svcREST, block: blockPathREST,
+		server: func(m *listenerMigrator) Reconfigurable { return m.rest },
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+			cfg, ok := zeconfig.ExtractAPIConfig(tree)
+			return apiListenToAddrs(cfg.REST), ok && cfg.RESTOn
+		},
+	},
+	{
+		name: svcGRPC, block: blockPathGRPC,
+		server: func(m *listenerMigrator) Reconfigurable { return m.grpc },
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+			cfg, ok := zeconfig.ExtractAPIConfig(tree)
+			return apiListenToAddrs(cfg.GRPC), ok && cfg.GRPCOn
+		},
+	},
+	{
+		name: svcSSH, block: blockPathSSH,
+		server: (*listenerMigrator).sshHandle,
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+			return sshReloadAddrs(tree)
+		},
+	},
+}
+
+// migratesListenersOf reports whether an accepted reload moves the listeners of
+// the service whose config block is block.
+func migratesListenersOf(block string) bool {
+	return slices.ContainsFunc(migratedServices, func(service migratedService) bool {
+		return service.block == block
+	})
+}
+
+// lgReloadAddrs answers the addresses the start path would bind for tree
+// (resolveLGListeners). Its one error is an unreadable ze.looking-glass.listen,
+// which the reload has already refused over by the time it migrates
+// (main_reload.go), so here it is reported and the looking glass keeps its
+// listeners. `ze doctor` reports the same value under the same code
+// (lg_doctor.go).
+func (m *listenerMigrator) lgReloadAddrs(tree *zeconfig.Tree) ([]string, bool) {
+	listeners, err := resolveLGListeners(tree)
+	if err != nil {
+		m.log().Warn("looking glass listeners not migrated", "code", codeDoctorLGListenUnreadable, "error", err)
+	}
+	return lgListenerAddrs(listeners), len(listeners) > 0
+}
+
+// sshReloadAddrs answers the SSH listen addresses of tree. A config without an
+// enabled SSH block, or with an empty server list, does not describe the
+// listeners, and the server keeps the ones it has.
+func sshReloadAddrs(tree *zeconfig.Tree) ([]string, bool) {
+	cfg := infra.ExtractSSHConfig(tree)
+	if !cfg.HasConfig {
+		return nil, false
+	}
+	return cfg.ListenAddrs, len(cfg.ListenAddrs) > 0
+}
+
+// buildChanges collects the listen-address change set the reloaded tree asks
+// for, over migratedServices. A service the tree does not describe keeps its
+// listeners.
 func (m *listenerMigrator) buildChanges(tree *zeconfig.Tree) []serviceChange {
 	var changes []serviceChange
-
-	if m.web != nil {
-		if webCfg, ok := zeconfig.ExtractWebConfig(tree); ok {
-			if sc, ok := m.buildChange(svcWeb, m.web, endpointsToAddrs(webCfg.Servers)); ok {
-				changes = append(changes, sc)
-			}
+	for _, service := range migratedServices {
+		server := service.server(m)
+		if server == nil {
+			continue
+		}
+		addrs, described := service.listens(m, tree)
+		if !described {
+			continue
+		}
+		if sc, changed := m.buildChange(service.name, server, addrs); changed {
+			changes = append(changes, sc)
 		}
 	}
-
-	if m.lg != nil {
-		// The addresses the start path would bind for this config
-		// (resolveLGListeners). Its one error is an unreadable
-		// ze.looking-glass.listen, which the reload has already refused over
-		// by the time it migrates (main_reload.go), so here it is reported and
-		// the looking glass keeps its listeners. `ze doctor` reports the same
-		// value under the same code (lg_doctor.go).
-		listeners, err := resolveLGListeners(tree)
-		if err != nil {
-			m.log().Warn("looking glass listeners not migrated", "code", codeDoctorLGListenUnreadable, "error", err)
-		}
-		if len(listeners) > 0 {
-			if sc, ok := m.buildChange(svcLG, m.lg, lgListenerAddrs(listeners)); ok {
-				changes = append(changes, sc)
-			}
-		}
-	}
-
-	if m.mcp != nil {
-		if mcpCfg, ok := zeconfig.ExtractMCPConfig(tree); ok {
-			if sc, ok := m.buildChange(svcMCP, m.mcp, endpointsToAddrs(mcpCfg.Servers)); ok {
-				changes = append(changes, sc)
-			}
-		}
-	}
-
-	if m.rest != nil || m.grpc != nil {
-		if apiCfg, ok := zeconfig.ExtractAPIConfig(tree); ok {
-			if m.rest != nil && apiCfg.RESTOn {
-				if sc, ok := m.buildChange(svcREST, m.rest, apiListenToAddrs(apiCfg.REST)); ok {
-					changes = append(changes, sc)
-				}
-			}
-			if m.grpc != nil && apiCfg.GRPCOn {
-				if sc, ok := m.buildChange(svcGRPC, m.grpc, apiListenToAddrs(apiCfg.GRPC)); ok {
-					changes = append(changes, sc)
-				}
-			}
-		}
-	}
-
-	if sshSrv := m.sshHandle(); sshSrv != nil {
-		// A config without an enabled SSH block, or with an empty server list,
-		// does not describe the listeners, and the server keeps the ones it
-		// has, as every other service here does.
-		sshCfg := infra.ExtractSSHConfig(tree)
-		if sshCfg.HasConfig {
-			if len(sshCfg.ListenAddrs) > 0 {
-				if sc, ok := m.buildChange(svcSSH, sshSrv, sshCfg.ListenAddrs); ok {
-					changes = append(changes, sc)
-				}
-			}
-		}
-	}
-
 	return changes
 }
 

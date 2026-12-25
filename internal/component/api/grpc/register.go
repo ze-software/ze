@@ -19,6 +19,9 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/api-server/grpc", "gRPC API"); err != nil {
 		panic("BUG: api-grpc: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("environment/api-server/grpc/server[*]", "gRPC API listener"); err != nil {
+		panic("BUG: api-grpc: listener block registration: " + err.Error())
+	}
 
 	// A refusal is a programmer error in the declaration beside it -- a
 	// duplicate name, a phase that does not exist, a code without the doctor

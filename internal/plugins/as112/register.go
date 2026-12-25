@@ -216,6 +216,13 @@ func init() {
 	if err := config.RegisterServiceBlock("service/as112", "AS112 DNS service"); err != nil {
 		panic("BUG: as112: service block registration: " + err.Error())
 	}
+	for _, family := range []string{"ipv4-anycast", "ipv6-anycast"} {
+		if err := config.RegisterServiceBlock("service/as112/"+family+"-listener[*]", "AS112 "+family+" listener"); err != nil {
+			panic("BUG: as112: listener block registration: " + err.Error())
+		}
+		config.RegisterListenerDefaultInstanceOnly("service-as112-"+family+"-listener",
+			"it answers on UDP, and Ze opens its UDP listeners in the main router only")
+	}
 
 	command.RegisterShape([]string{cmdShowAS112}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowAS112})

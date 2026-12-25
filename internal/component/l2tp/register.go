@@ -18,6 +18,11 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/l2tp", "L2TP subsystem"); err != nil {
 		panic("BUG: l2tp: environment service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("environment/l2tp/server[*]", "L2TP listener"); err != nil {
+		panic("BUG: l2tp: listener block registration: " + err.Error())
+	}
+	config.RegisterListenerDefaultInstanceOnly(SubsystemName,
+		"the kernel tunnels and the subscriber routes are in the main router")
 	// UDPListener.Start (listener.go) binds every IPv6 listener with
 	// IPV6_V6ONLY, so `0.0.0.0` and `::` on one port both bind. Conflict
 	// validation must know it, or it refuses the pair as a dual-stack overlap.

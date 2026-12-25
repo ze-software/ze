@@ -10,4 +10,7 @@ func init() {
 	if err := config.RegisterServiceBlock("telemetry/prometheus", "prometheus"); err != nil {
 		panic("BUG: exporter: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("telemetry/prometheus/server[*]", "prometheus listener"); err != nil {
+		panic("BUG: exporter: listener block registration: " + err.Error())
+	}
 }

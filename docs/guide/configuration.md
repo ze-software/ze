@@ -5463,6 +5463,46 @@ Binder lifetime rules are uniform across every service:
 <!-- source: internal/component/api/grpc/server.go — GRPCServer.Serve multi-listener bind-and-rollback -->
 <!-- source: cmd/ze/hub/service_mcp.go — startMCPServer multi-listener bind-and-rollback (ze_mcp) -->
 
+#### Network Instance of a Listener
+
+Each listener entry has the setting `network-instance`. It names the
+[network instance](network-instances.md) in which the listener accepts connections. The
+default value is `default`, the main router.
+
+No service can listen in a named instance yet. Ze refuses each entry that names one, also
+when the service is disabled. The refusal names the entry and says why the service cannot
+listen there. To correct the entry, delete the setting:
+
+```
+delete environment ssh server oob network-instance
+```
+
+If no instance has the name that you wrote, the refusal lists the instances of the
+configuration. Correct the name, or add the instance.
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
+<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances -->
+<!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
+
+#### A Listener Entry That Ze Refuses
+
+A commit, a reload and `ze config validate` refuse a configuration with a bad listener entry.
+`ze start` reads the same configuration and does this:
+
+| Problem | What `ze start` does |
+|---------|----------------------|
+| One entry has a bad value, for example a bad address, or an instance in which the service cannot listen | Ze does not start this listener. The service listens on its other entries |
+| Every entry of the service has a bad value | Ze does not start the service. It does not use the default address |
+| An entry names an instance that the configuration does not have | Ze refuses the whole configuration, and runs the last configuration that ran on this router. If there is none, Ze does not start |
+
+For a listener or a service that did not start, `ze show doctor` reports
+`doctor-service-not-started` with the reason and the fix. Correct the entry and commit. The
+listener then starts for SSH, the web interface, the looking glass, MCP, REST and gRPC, if
+the service runs with its other entries. The report of any other listener, and of a whole
+service that did not start, stays until you restart Ze.
+<!-- source: internal/component/config/listener_start_exclusion.go -- settleListenerEntries -->
+<!-- source: cmd/ze/hub/listener_not_started.go -- listenerFollowsReload -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- migratedServices -->
+
 #### Port Conflict Detection
 
 `ze config validate` runs `CollectListeners` over every enabled service and
@@ -5471,6 +5511,8 @@ Wildcard addresses (`0.0.0.0`, `::`) conflict with any address in the same
 family; cross-family entries (`0.0.0.0` vs `::1`) never conflict. The check
 covers `web`, `ssh`, `mcp`, `looking-glass`, `prometheus`, `plugin.hub`,
 `api-server.rest`, and `api-server.grpc`.
+
+Listeners in two different network instances never conflict.
 
 An entry that omits `ip` or `port` is checked with the default the service
 binds. Two entries of one service that both omit `ip` and `port` therefore name

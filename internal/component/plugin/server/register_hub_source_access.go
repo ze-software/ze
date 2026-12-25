@@ -15,4 +15,8 @@ func init() {
 	if err := config.RegisterServiceChildren("bus/hub", "plugin-hub", "server", "allow-from", "deny-from"); err != nil {
 		panic("BUG: plugin server: hub service children registration: " + err.Error())
 	}
+	// The block of one server entry is registered in
+	// internal/component/managed/register.go.
+	config.RegisterListenerDefaultInstanceOnly("bus-hub",
+		"the plugin programs that Ze starts connect to it in the main router")
 }

@@ -298,9 +298,10 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"which refuses true (xfrm xfrm0 7 eth0 ipsec true 1400 xfrm7;); a line of " +
 		"three values or fewer reads the same",
 	"bus/hub/server": "uses zt:listener is declared before secret and certificate, " +
-		"so ip and port take the first two values, where the old rule put the list's " +
-		"own leaves first (secret, certificate, then the client list, which ends the " +
-		"slots) and the grouping's by name after them; old last:port took only a " +
+		"so ip, port and network-instance take the first three values, where the old " +
+		"rule put the list's own leaves first (secret, certificate, then the client " +
+		"list, which ends the slots) and the grouping's by name after them; old " +
+		"last:port took only a " +
 		"bracket, which port's uint16 refused. Refused for every usable old line but " +
 		"one shape: its secret (32 characters at least, minTokenLength) now lands on " +
 		"ip (zt:ip-address), and its certificate name on port (uint16). Accepted with " +
@@ -310,21 +311,35 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"2001:0db8:0000:0000:0000:0000:0000:0001 and certificate 443, and now reads " +
 		"ip 2001:0db8:0000:0000:0000:0000:0000:0001 and port 443 with no secret. " +
 		"server main 10.0.0.1 1790; parses in both orders, but its old reading " +
-		"(secret 10.0.0.1) was refused at load as shorter than 32 characters",
+		"(secret 10.0.0.1) was refused at load as shorter than 32 characters. " +
+		"Under the definition order, and before network-instance joined the grouping, " +
+		"the third value was secret and the fourth certificate. server main 10.0.0.1 " +
+		"1790 <secret>; now gives the secret to network-instance, which takes 1 to 15 " +
+		"characters while a usable secret has at least 32, so the line is refused. The " +
+		"refusal does not print the value (positionalLeaf)",
 	"environment/looking-glass/server": "uses zt:listener is declared before tls, " +
-		"so ip, port, last:tls take the slots where the old rule put the list's own " +
-		"leaf first (tls, ip, last:port). Refused for every usable old line: its " +
+		"so ip, port, network-instance, last:tls take the slots where the old rule put " +
+		"the list's own leaf first (tls, ip, last:port before the grouping held " +
+		"network-instance). Refused for every usable old line: its " +
 		"first value was tls (boolean true/false) and now lands on ip (zt:ip-address), " +
 		"which refuses booleans; a two-value line's second value (ip) lands on port " +
 		"(uint16), which refuses an IP address. Census of 2026-11-25 confirmed no repo " +
-		"config writes a positional server line under environment/looking-glass",
+		"config writes a positional server line under environment/looking-glass. " +
+		"Under the definition order, and before network-instance joined the grouping, " +
+		"the third value was tls: server main 0.0.0.0 8443 false; gave tls false. The " +
+		"parser now reads it as network-instance false, with tls at its default true. " +
+		"The check of the whole configuration then refuses false as an instance the " +
+		"config does not declare. When an instance has that name, the entry is refused " +
+		"because the looking glass listens in the default instance only",
 }
 
 // These lists reuse declarations at their original positions. The old converter
 // would have moved most of the grouped fields behind all direct children, so
-// the comparison with it cannot judge them. Each pin states the slots the list
-// had before it shared a declaration, so moving a uses statement cannot
-// silently change the meaning of an existing positional entry.
+// the comparison with it cannot judge them. Each pin but listenerSlots states
+// the slots the list had before it shared a declaration, so moving a uses
+// statement cannot silently change the meaning of an existing positional entry.
+// The lists of listenerSlots always took their leaves from the grouping, and had
+// the slots "ip last:port" before network-instance joined it.
 var sharedListSlots = map[string]string{
 	"bfd/single-hop-session":                            "peer local interface network-instance profile last:shutdown",
 	"bfd/multi-hop-session":                             "peer local network-instance min-ttl profile last:shutdown",
@@ -332,6 +347,13 @@ var sharedListSlots = map[string]string{
 	"bgp/group/session/capability/add-path/family":      addPathSlots,
 	"bgp/group/peer/session/capability/add-path/family": addPathSlots,
 	"bgp/rpki/cache-server":                             "port preference source-address trusted-network last:tls",
+	"environment/api-server/grpc/server":                listenerSlots,
+	"environment/api-server/rest/server":                listenerSlots,
+	"environment/gnmi/server":                           listenerSlots,
+	"environment/mcp/server":                            listenerSlots,
+	"environment/ssh/server":                            listenerSlots,
+	"environment/web/server":                            listenerSlots,
+	"telemetry/prometheus/server":                       listenerSlots,
 	"bgp/group/bus/send/message":                        "to",
 	"bgp/group/peer/bus/send/message":                   "to",
 	"bgp/peer/bus/send/message":                         "to",
@@ -358,6 +380,10 @@ var sharedListSlots = map[string]string{
 const (
 	addPathSlots       = "direction last:mode"
 	interfaceUnitSlots = "vlan-id description disable route-priority sysctl-profile"
+	// listenerSlots is a list whose leaves all come from the grouping listener.
+	// Its first two values are the ones it had before network-instance joined
+	// the grouping, so a line of two values keeps its meaning.
+	listenerSlots = "ip port last:network-instance"
 )
 
 // TestPositionalListOrderChangesInShippedLists: every shipped keyed list,

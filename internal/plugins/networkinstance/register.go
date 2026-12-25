@@ -41,7 +41,9 @@ func init() {
 		Title: "Network instance refused",
 		Description: "The config declares a network instance that Ze refuses. The finding names the instance, the reason " +
 			"and the command that corrects it: a reserved name, a name an interface has, a table or an interface that " +
-			"two instances use, or an interface that a feature of the default instance also uses. A correct instance on a " +
+			"two instances use, or an interface that a feature of the default instance also uses. It also stands for a " +
+			"listener entry that names an instance the config does not declare, or one its service cannot listen in. A " +
+			"correct instance on a " +
 			"system that is not Linux has the code " + codeConfigOtherSystem + ".",
 		Examples: []string{"ze show config validation ze.conf '|' json", "ze show diagnostic " + codeConfigNetworkInstance},
 	}); err != nil {

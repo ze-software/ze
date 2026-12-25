@@ -19,6 +19,9 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/ssh", "SSH server"); err != nil {
 		panic("BUG: ssh: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("environment/ssh/server[*]", "SSH server listener"); err != nil {
+		panic("BUG: ssh: listener block registration: " + err.Error())
+	}
 	// A refusal is a programmer error in the declaration beside it -- a
 	// duplicate name, a phase that does not exist, a code without the doctor
 	// prefix -- and none of them can be reached from a config or a peer, so it

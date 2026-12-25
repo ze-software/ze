@@ -257,6 +257,7 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |
 | A service, a BGP peer or a protocol that uses an interface of the instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it |
+| A listener entry with `network-instance` and the name of an instance | No service can listen in a named instance yet. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
 | `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |

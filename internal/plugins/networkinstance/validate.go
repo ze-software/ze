@@ -5,6 +5,7 @@
 package networkinstance
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -19,8 +20,9 @@ import (
 const interfaceSection = "interface"
 
 // codeConfigNetworkInstance is the diagnostic code of a refused `network`
-// block. register.go registers its explanation.
-const codeConfigNetworkInstance = "config-network-instance"
+// block, and of a listener entry refused for the instance it names. register.go
+// registers its explanation.
+const codeConfigNetworkInstance = config.CodeConfigNetworkInstance
 
 // codeConfigOtherSystem is the code of a correct instance on a system that is
 // not Linux. The verdict is about this host and not about the config, so it has
@@ -41,7 +43,15 @@ const codeConfigOtherSystem = diagnostic.CodeConfigHostBackend
 // internal/plugins/iface/netlink, asked by internal/component/kernelcap)
 // refuses an instance on a kernel without VRF devices, and the data-plane check
 // refuses one on VPP (dataplane.go).
+//
+// The name a listener entry gives is judged here too, with no `network` block as
+// well. The reference walk refuses the same name, but a start takes a failure of
+// that walk for one of the service and leaves the service out: this check has no
+// block, so the start refuses the text.
 func validateNetworkInstanceTree(tree *config.Tree) error {
+	if err := refuseUnknownListenerInstance(tree); err != nil {
+		return err
+	}
 	if tree.GetContainer(ni.ConfigRoot) == nil {
 		return nil
 	}
@@ -79,6 +89,38 @@ func validateNetworkInstanceTree(tree *config.Tree) error {
 	return nil
 }
 
+// refuseUnknownListenerInstance refuses the first listener entry that names an
+// instance the config does not declare, with the entry, the name and the names
+// there are.
+func refuseUnknownListenerInstance(tree *config.Tree) error {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return opererr.Wrap(err, "the network instances that the listeners name could not be checked",
+			"the compiled config schema is unavailable, so a listener could name an instance that does not exist",
+			"ze doctor")
+	}
+	entries := config.InstanceListeners(tree, schema)
+	if len(entries) == 0 {
+		return nil
+	}
+	declared := networkInstanceReference(tree.ToPluginMap(), nil)
+	for i := range entries {
+		entry := &entries[i]
+		unknown := declared.Check(entry.Instance)
+		if unknown == nil {
+			continue
+		}
+		refusal, ok := errors.AsType[*opererr.Error](unknown)
+		if !ok {
+			return refusedInstance(fmt.Errorf("%s: %w", entry.Path, unknown))
+		}
+		var problem textbuf.Buffer
+		problem.Str(entry.Path).Str(": ").Str(refusal.Problem())
+		return refusedInstance(opererr.New(problem.String(), refusal.Why(), refusal.Fix()))
+	}
+	return nil
+}
+
 // refusedInstance puts codeConfigNetworkInstance on a refusal. Its text stays
 // the refusal's own.
 func refusedInstance(refusal error) error {
@@ -106,6 +148,9 @@ func systemRefusal(system, name string) error {
 // registered use, because the schema says which lists are listeners: a service
 // needs no code of its own to have its addresses judged. A service that is
 // disabled listens nowhere and has none.
+//
+// An endpoint in a named instance is no use of the default one, so it is left
+// out: its address belongs to its own instance.
 func listenAddressUse(tree *config.Tree) (ni.InterfaceUse, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
@@ -119,6 +164,9 @@ func listenAddressUse(tree *config.Tree) (ni.InterfaceUse, error) {
 			values := make([]ni.InterfaceUseValue, 0, len(endpoints))
 			for i := range endpoints {
 				endpoint := &endpoints[i]
+				if endpoint.Device() != "" {
+					continue
+				}
 				address := endpoint.IP.String()
 				if endpoint.Zone != "" {
 					address += "%" + endpoint.Zone

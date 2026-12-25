@@ -29,8 +29,10 @@ type RefusedValue struct {
 	Leaf string
 	// Value is the value as typed.
 	Value string
-	// Secret marks a ze:sensitive or ze:bcrypt leaf: the value slot shows
-	// SecretValuePlaceholder, and no suggestion and no length is computed.
+	// Secret marks a value that is or can be a secret: one on a ze:sensitive or
+	// ze:bcrypt leaf, or one given by position in a list that has such a leaf.
+	// The value slot shows SecretValuePlaceholder, and no suggestion and no
+	// length is computed.
 	Secret bool
 }
 

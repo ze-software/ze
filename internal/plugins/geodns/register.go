@@ -110,6 +110,11 @@ func init() {
 	if err := config.RegisterServiceBlock(geodnsBlock, "GeoDNS service"); err != nil {
 		panic("BUG: geodns: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock(geodnsBlock+"/listener[*]", "GeoDNS listener"); err != nil {
+		panic("BUG: geodns: listener block registration: " + err.Error())
+	}
+	config.RegisterListenerDefaultInstanceOnly("service-geodns-listener",
+		"it answers on UDP, and Ze opens its UDP listeners in the main router only")
 	if err := config.RegisterScopedTreeValidator("geodns-source", geodnsBlock, validateGeoDNSSources); err != nil {
 		panic("BUG: geodns: source validator registration: " + err.Error())
 	}

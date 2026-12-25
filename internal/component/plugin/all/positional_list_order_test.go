@@ -64,12 +64,18 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"container environment entry",
 	},
 	"environment/looking-glass/server": {
-		slots: "tls ip last:port -> ip port last:tls",
-		reason: "The listener grouping is declared before tls. Its ip and port " +
-			"take the first two slots, and tls only takes a value in the last " +
-			"slot. Refused: an old line such as server main true 127.0.0.1; " +
+		slots: "tls ip network-instance last:port -> ip port network-instance last:tls",
+		reason: "The listener grouping is declared before tls. Its ip, port and " +
+			"network-instance take the first three slots, and tls only takes a value " +
+			"in the last slot. Refused: an old line such as server main true 127.0.0.1; " +
 			"now gives the TLS flag to ip and the IP address to port. " +
-			"No repository config uses this positional line",
+			"No repository config uses this positional line. " +
+			"Under the definition order, and before network-instance joined the grouping, " +
+			"the third value was tls: server main 0.0.0.0 8443 false; gave tls false. The " +
+			"parser now reads it as network-instance false, with tls at its default true. " +
+			"The check of the whole configuration then refuses false as an instance the " +
+			"config does not declare. When an instance has that name, the entry is refused " +
+			"because the looking glass listens in the default instance only",
 	},
 	"interface/bond": {
 		slots: "member mode hash-policy min-links primary primary-reselect fail-over-mac " +
@@ -148,9 +154,9 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"xfrm7;); a line of three values or fewer reads the same",
 	},
 	"bus/hub/server": {
-		slots: "secret certificate last:port -> ip port secret certificate",
-		reason: "uses zt:listener is declared before secret and certificate, so ip and " +
-			"port take the first two values, where the old rule put the list's own " +
+		slots: "secret certificate last:port -> ip port network-instance secret certificate",
+		reason: "uses zt:listener is declared before secret and certificate, so ip, port " +
+			"and network-instance take the first three values, where the old rule put the list's own " +
 			"leaves first (secret, certificate, then the client list, which ends the " +
 			"slots) and the grouping's by name after them; old last:port took only a " +
 			"bracket, which port's uint16 refused. Refused for every usable old line " +
@@ -163,7 +169,12 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"now reads ip 2001:0db8:0000:0000:0000:0000:0000:0001 and port 443 with no " +
 			"secret. server main 10.0.0.1 1790; parses in both orders, but its old " +
 			"reading (secret 10.0.0.1) was refused at load as shorter than 32 " +
-			"characters",
+			"characters. Under the definition order, and before network-instance joined " +
+			"the grouping, the third value was secret and the fourth certificate. server " +
+			"main 10.0.0.1 1790 <secret>; now gives the secret to network-instance, which " +
+			"takes 1 to 15 characters while a usable secret has at least 32, so the line " +
+			"is refused. The refusal does not print the value (positionalLeaf in the " +
+			"config package)",
 	},
 	"policy/address-group": {
 		slots: "cidr invert country dns dynamic external refresh-interval retry-interval ttl-floor last:url -> " +
@@ -210,8 +221,8 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 
 // sharedListSlots pins, for each list that takes some of its children from a
 // grouping placed among its own leaves, the slots a positional one-line entry
-// reaches. Each value was read from the YANG as it stood before those children
-// moved into groupings (commit 5916dd6dc3). The previous-order rule puts every
+// reaches. Each value but listenerSlots was read from the YANG as it stood before
+// those children moved into groupings (commit 5916dd6dc3). The previous-order rule puts every
 // grouped child after the list's own, so the census reports these lists although no
 // line changed meaning. Moving a uses statement, or a leaf inside its grouping,
 // fails here with the list named.
@@ -232,7 +243,20 @@ var sharedListSlots = map[string]string{
 	"bus/hub/client":                                             "address port secret source-address last:ca",
 	"bus/participant":                                            "rib receive last:send",
 	"bus/participant/send/message":                               "to",
+	"environment/api-server/grpc/server":                         listenerSlots,
+	"environment/api-server/rest/server":                         listenerSlots,
+	"environment/bmp/server":                                     listenerSlots,
+	"environment/gnmi/server":                                    listenerSlots,
+	"environment/l2tp/server":                                    listenerSlots,
+	"environment/mcp/server":                                     listenerSlots,
+	"environment/ssh/server":                                     listenerSlots,
+	"environment/web/server":                                     listenerSlots,
 	"flow-export/collector":                                      flowCollectorSlots,
+	"service/as112/ipv4-anycast-listener":                        listenerSlots,
+	"service/as112/ipv6-anycast-listener":                        listenerSlots,
+	"service/dns-resolver/listener":                              listenerSlots,
+	"service/geodns/listener":                                    listenerSlots,
+	"telemetry/prometheus/server":                                listenerSlots,
 	"interface/bond/unit":                                        interfaceUnitSlots,
 	"interface/bond/unit/ipv4/vrrp/group":                        vrrpIPv4Slots,
 	"interface/bond/unit/ipv6/vrrp/group":                        vrrpIPv6Slots,
@@ -288,7 +312,11 @@ const (
 		"template-refresh sub-agent-id observation-domain last:agent-address"
 	geoPeerSlots = "latitude longitude retransmission-allowed retention-years ruleset-reference " +
 		"note-well last:non-technical-measures"
-	interfaceUnitSlots   = "vlan-id description disable route-priority sysctl-profile"
+	interfaceUnitSlots = "vlan-id description disable route-priority sysctl-profile"
+	// listenerSlots is a list whose leaves all come from the grouping listener.
+	// Its first two values are the ones it had before network-instance joined
+	// the grouping, so a line of two values keeps its meaning.
+	listenerSlots        = "ip port last:network-instance"
 	ospfInterfaceSlots   = "area enabled network-type cost hello-interval dead-interval poll-interval priority"
 	ospfVirtualLinkSlots = "hello-interval dead-interval retransmit-interval last:transmit-delay"
 	staticHopSlots       = "interface weight last:bfd-profile"
@@ -303,7 +331,9 @@ const (
 // with a ze:row-codec hands the line to its codec instead), sends each value of such a line to the same child
 // under the definition order as under the rule it replaced, or is named in
 // positionalMeaningChangesReviewed with exactly the slots it changes, or is
-// pinned in sharedListSlots to the slots it had before a grouping. Method:
+// pinned in sharedListSlots to the slots it had before a grouping. The lists of
+// listenerSlots are the exception: they always took their leaves from the
+// grouping, and had "ip last:port" before network-instance joined it. Method:
 // walk the production schema beside goyang entries rebuilt independently
 // from the selected modules' exact YANG, then derive each list's previous order
 // from those entries

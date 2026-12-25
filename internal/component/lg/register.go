@@ -39,6 +39,9 @@ func init() {
 	if err := zeconfig.RegisterServiceBlock("environment/looking-glass", "looking glass"); err != nil {
 		panic("BUG: lg: service block registration: " + err.Error())
 	}
+	if err := zeconfig.RegisterServiceBlock("environment/looking-glass/server[*]", "looking glass listener"); err != nil {
+		panic("BUG: lg: listener block registration: " + err.Error())
+	}
 	if err := zeconfig.RegisterServiceBlock("environment/looking-glass/next-hop-range", "looking glass next-hop range names"); err != nil {
 		panic("BUG: lg: next-hop range service block registration: " + err.Error())
 	}

@@ -94,6 +94,11 @@ func init() {
 	if err := config.RegisterServiceBlock(resolverBlock, "DNS resolver"); err != nil {
 		panic("BUG: dnsresolver: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock(resolverBlock+"/listener[*]", "DNS resolver listener"); err != nil {
+		panic("BUG: dnsresolver: listener block registration: " + err.Error())
+	}
+	config.RegisterListenerDefaultInstanceOnly(listenerService,
+		"it answers on UDP and TCP and sends its queries in the main router")
 	if err := config.RegisterScopedTreeValidator("dns-resolver-source-access", resolverBlock, validateResolverAccess); err != nil {
 		panic("BUG: dnsresolver: source access registration: " + err.Error())
 	}

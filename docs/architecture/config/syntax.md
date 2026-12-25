@@ -1606,6 +1606,33 @@ interface outside `red`.
 - An interface that the address of a server names after a `%`, such as `eth0` in
   `environment log destination "[fe80::1%eth0]:514"`, or after `%25` in a URL.
 
+Every entry of a `ze:listener` list that uses `zt:listener` has the leaf
+`network-instance`, for example `environment ssh server oob network-instance mgmt`. A
+value other than `default` is refused on a disabled service too, and in this order:
+
+- A name the config does not declare. The refusal lists the instances there are. A
+  start refuses the whole config text for it, because the operator meant another
+  instance than any Ze could choose.
+- A service that opens its sockets in the default instance only. The refusal names the
+  entry and gives the reason of the service, or a general reason when the service
+  registered none (`config.RegisterListenerDefaultInstanceOnly`). A start leaves out
+  that entry and no other.
+
+Endpoints of two instances never conflict, so neither refusal says that a port is
+used twice. Both have the code `config-network-instance`.
+
+With this leaf, each such list has at least three leaves (`ip`, `port` and
+`network-instance`). The printer writes a list as rows of values only when it has
+at most two ([Container (block)](#container-block)), so every form prints each
+value of a listener entry after its leaf name, inside the block of the entry, and
+never as `server main 127.0.0.1 3443`. The parser still reads such a one-line
+entry, where the third value after the name is `network-instance`.
+<!-- source: internal/component/config/flatten.go -- usesMultiBlockForm -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener -->
+<!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, RegisterListenerDefaultInstanceOnly, InstanceListeners -->
+<!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
+<!-- test: internal/component/config/infra/listener_instance_test.go TestMissingInstanceNamedNotConflict, TestStartKeepsRefusedListenerDown, TestListenerRegistrationsNameAService -->
+
 A unit has no setting `vrf`. A config that writes one is refused, and the message
 says to write `network instance <name> interface <interface>`.
 <!-- source: internal/component/iface/register_unit_vrf.go -- unitVRFLeaf -->
@@ -3011,7 +3038,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:decorate` | name | leaf | Attaches display-time decorator for web UI |
 | `ze:required` | path | list | Descendant field must have value after config inheritance resolution. Path argument is mandatory; bare `ze:required;` is rejected at schema load (use `mandatory true` for leaf-level required). Enforced generically for any list at validate, editor, and startup. |
 | `ze:suggest` | path | list | Field shown in creation form with inherited defaults |
-| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, completes an entry that omits `ip` or `port` from the defaults its list declares, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Endpoints of different network instances never overlap, and the message names an instance that is not `default`. No list declares the `network-instance` leaf yet, so today every configured endpoint is in `default`. Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
+| `ze:listener` | -- | list | Marks a named `list server { key "name"; }` as a network listener. `CollectListeners` walks every enabled service with this extension at parse time, completes an entry that omits `ip` or `port` from the defaults its list declares, appends endpoints from functions registered with `config.RegisterListenerContributor` (in sorted name order), and feeds `ValidateListenerConflicts`, which rejects overlapping `ip:port` bindings or inclusive `EndPort` ranges with a message naming both services. `::` on a service that did not call `config.RegisterListenerV6Only` is dual-stack and overlaps every IPv4 address of its port and protocol; L2TP and web register, because their IPv6 sockets are IPv6-only. Endpoints of different network instances never overlap, and the message names an instance that is not `default`. The leaf `network-instance` of the shared grouping `zt:listener` names the instance, and `default` is its default value. A service that did not call `config.RegisterListenerInstances` refuses every other value, and no service calls it yet ([the listener of an instance](#network-network-instances)). Covers web, ssh, mcp, looking-glass, prometheus, plugin hub, and api-server rest/grpc. |
 <!-- source: internal/component/config/listener.go -- RegisterListenerContributor, conflicts -->
 <!-- source: internal/component/config/listener_instance.go -- InstanceName, Device, RegisterListenerInstances -->
 | `ze:command` | handler | container | Marks a config-false container as executable CLI command |

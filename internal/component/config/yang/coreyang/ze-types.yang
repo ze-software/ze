@@ -6,7 +6,8 @@ module ze-types {
     description "Common types for ZeBGP configuration";
 
     revision 2026-12-25 {
-        description "Add network-instance-label and network-instance-name, moved from ze-network-instance-conf.";
+        description "Add network-instance-label and network-instance-name, moved from ze-network-instance-conf.
+                     Add network-instance to the listener grouping.";
     }
 
     revision 2026-12-24 {
@@ -985,7 +986,7 @@ module ze-types {
         }
     }
 
-    // Grouping for network listener endpoints (ip + port).
+    // Grouping for network listener endpoints (ip, port and network instance).
     // Used by all services that accept inbound connections.
     grouping listener {
         description "Common listener endpoint fields";
@@ -1009,6 +1010,15 @@ module ze-types {
                          listener starts. ze doctor tries to bind each configured endpoint and
                          reports the one the host refuses.";
             ze:help "Listen port. Set 0 for an OS-assigned port.";
+        }
+        leaf network-instance {
+            type network-instance-name;
+            default "default";
+            description "The listener accepts connections in this network instance only. default
+                         names the main router. Any other value names an entry of
+                         network { instance <name> { ... } }, and Ze refuses it for a service
+                         that listens in the default instance only.";
+            ze:help "Network instance this listener answers in.";
         }
     }
 

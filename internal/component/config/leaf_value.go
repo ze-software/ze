@@ -29,7 +29,8 @@ import (
 // *configyang.ValidationError holding the operator error built from the
 // schema: the path, the value (masked on a secret leaf), the accepted values
 // with their help, the bounds or the format, and a set-form fix a surface may
-// replace (WithFix). A type miss keeps its own text.
+// replace (WithFix). A type miss keeps its own text, which quotes the value, and
+// on a secret leaf it answers the same operator error instead (typeRefusal).
 func ValidateLeafValue(node *LeafNode, path []string, value string) error {
 	return validateLeafRestrictions(node, leafSubject(node, path, lastWord(path), value))
 }
@@ -116,7 +117,7 @@ func validateLeafRestrictions(node *LeafNode, subject configyang.RefusedValue) e
 		if len(node.Ranges) > 0 && allDigits(value) {
 			return rangeRefusal(node, subject)
 		}
-		return err
+		return typeRefusal(node, subject, err)
 	}
 	if len(node.Union) > 0 {
 		return validateUnionValue(node.Union, subject)
@@ -133,6 +134,28 @@ func validateLeafRestrictions(node *LeafNode, subject configyang.RefusedValue) e
 		return err
 	}
 	return validateLeafPatterns(node, subject)
+}
+
+// typeRefusal answers the refusal of a value the leaf's type does not take. err
+// quotes the value, so it speaks only for a value that is no secret. A secret
+// gets the operator refusal, which masks it and names the bounds, the words or
+// the type the leaf accepts.
+func typeRefusal(node *LeafNode, subject configyang.RefusedValue, err error) error {
+	if !subject.Secret {
+		return err
+	}
+	if len(node.Ranges) > 0 {
+		return rangeRefusal(node, subject)
+	}
+	// Only a flag and a boolean are written with fixed words.
+	//exhaustive:ignore
+	switch node.Type {
+	case TypeEmpty:
+		return configyang.EnumRefusal(subject, enumValues([]string{configTrue}, nil))
+	case TypeBool:
+		return configyang.EnumRefusal(subject, enumValues([]string{configTrue, configFalse}, nil))
+	}
+	return configyang.PatternRefusal(subject, "", configyang.NewValueFormat("", node.Type.String()), "")
 }
 
 // enumValues pairs each accepted value, in declared order, with its ze:help.
@@ -153,7 +176,7 @@ func enumValues(enums []string, help map[string]string) []suggest.Value {
 func validateDecimal64Leaf(node *LeafNode, subject configyang.RefusedValue) error {
 	number, err := configyang.ParseDecimal64(subject.Value, node.FractionDigits)
 	if err != nil {
-		return err
+		return typeRefusal(node, subject, err)
 	}
 	if len(node.Ranges) == 0 {
 		return nil

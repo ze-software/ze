@@ -263,7 +263,12 @@ func excludedBlockReport(block zeconfig.ExcludedBlock, configPath string) servic
 			return notStarted(block.Service, opererr.New(problem, refusal.Why(), refusal.Fix()))
 		}
 	}
-	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath))
+	if listenerFollowsReload(block) {
+		down := notStarted(block.Service, listenerEntryRefusal(block, path, configPath))
+		down.clearedByReload = true
+		return down
+	}
+	return notStarted(block.Service, serviceBlockRefusal(block, path, configPath, "restart ze"))
 }
 
 // keptBlockRefusal answers the operator error of a block the start kept although
@@ -277,9 +282,10 @@ func keptBlockRefusal(block zeconfig.ExcludedBlock, configPath string) *opererr.
 		"Correct `"+configBlockDisplay(block.Path)+"` as `ze config validate "+configPath+"` reports, then commit.")
 }
 
-// clearKeptServicesNotStarted drops every startup record of a kept/closed block
-// once a strict reload is accepted, because the accepted configuration satisfied
-// the entry checks that held those blocks at start.
+// clearKeptServicesNotStarted drops every startup record of a kept/closed block,
+// and of a listener entry the reload opens (listenerFollowsReload), once a strict
+// reload is accepted, because the accepted configuration satisfied the entry
+// checks that held those blocks at start.
 func clearKeptServicesNotStarted(log *slog.Logger) {
 	servicesNotStarted.Lock()
 	keep := 0
@@ -297,7 +303,7 @@ func clearKeptServicesNotStarted(log *slog.Logger) {
 	if cleared == 0 {
 		return
 	}
-	log.Info("kept configuration blocks now follow the committed configuration", "cleared", cleared)
+	log.Info("configuration blocks refused at start now follow the committed configuration", "cleared", cleared)
 }
 
 func splitExclusionCauses(cause error) []error {
@@ -356,7 +362,10 @@ func endsWithSentencePunctuation(b []byte) bool {
 
 // The text report shows only the message and fix. Keep each validator's
 // public fields there, without exposing errors wrapped by the validator.
-func serviceBlockRefusal(block zeconfig.ExcludedBlock, path, configPath string) *opererr.Error {
+//
+// lastStep is what the operator does with the corrected config, such as
+// "restart ze".
+func serviceBlockRefusal(block zeconfig.ExcludedBlock, path, configPath, lastStep string) *opererr.Error {
 	causes := splitExclusionCauses(block.Cause)
 	var evidence []error
 	var problem, why, fix textbuf.Buffer
@@ -405,7 +414,7 @@ func serviceBlockRefusal(block zeconfig.ExcludedBlock, path, configPath string) 
 		why.Byte('.')
 	}
 	why.Str(" ze never starts a service on an approximation of its configuration. ").
-		Str("After the correction, run `ze config validate ").Str(configPath).Str("`, then restart ze")
+		Str("After the correction, run `ze config validate ").Str(configPath).Str("`, then ").Str(lastStep)
 	return opererr.Wrap(errors.Join(evidence...), problem.String(), why.String(), fix.String())
 }
 

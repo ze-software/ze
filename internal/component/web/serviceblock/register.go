@@ -12,4 +12,7 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/web", "web server"); err != nil {
 		panic("BUG: web: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("environment/web/server[*]", "web server listener"); err != nil {
+		panic("BUG: web: listener block registration: " + err.Error())
+	}
 }

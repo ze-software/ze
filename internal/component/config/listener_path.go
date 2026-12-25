@@ -13,11 +13,17 @@ import (
 // listenerAddressPath answers the config path of the `ip` leaf of the entry
 // called key in svc's server list, such as `environment web server main ip`.
 func listenerAddressPath(svc ListenerService, key string) string {
+	return listenerEntryPath(svc, key) + " ip"
+}
+
+// listenerEntryPath answers the config path of the entry called key in svc's
+// server list, such as `environment web server main`.
+func listenerEntryPath(svc ListenerService, key string) string {
 	var path textbuf.Buffer
 	for _, name := range svc.Containers {
 		path.Str(name).Byte(' ')
 	}
-	return path.Str(svc.ListName).Byte(' ').Str(configtext.QuoteCommandWord(key)).Str(" ip").String()
+	return path.Str(svc.ListName).Byte(' ').Str(configtext.QuoteCommandWord(key)).String()
 }
 
 // splitZone parts an address from its zone, which is empty for most addresses.

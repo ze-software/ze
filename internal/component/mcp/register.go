@@ -31,6 +31,9 @@ func init() {
 	if err := config.RegisterServiceBlock("environment/mcp", "MCP server"); err != nil {
 		panic("BUG: mcp: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock("environment/mcp/server[*]", "MCP server listener"); err != nil {
+		panic("BUG: mcp: listener block registration: " + err.Error())
+	}
 
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
 		Name:    "mcp-oauth-source-address",

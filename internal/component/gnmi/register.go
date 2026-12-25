@@ -17,6 +17,9 @@ func init() {
 	if err := zeconfig.RegisterServiceBlock("environment/gnmi", "gNMI server"); err != nil {
 		panic("BUG: gnmi: service block registration: " + err.Error())
 	}
+	if err := zeconfig.RegisterServiceBlock("environment/gnmi/server[*]", "gNMI server listener"); err != nil {
+		panic("BUG: gnmi: listener block registration: " + err.Error())
+	}
 	if err := zeconfig.RegisterScopedTreeValidator("gnmi-auth-config", "environment/gnmi", validateGNMIAuthConfig); err != nil {
 		panic("BUG: gnmi: auth config validator registration: " + err.Error())
 	}

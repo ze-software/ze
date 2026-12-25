@@ -304,13 +304,18 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 // an inline list or a freeform block. The tree would store the text under the
 // child's name where no printer looks, so `ze config fmt` dropped it and the
 // formatted config lowered to another map (FuzzFormatRoundTrip). tok is the
-// value token, or the `[` of a bracket list.
+// value token, or the `[` of a bracket list. A value for a list that holds a
+// secret can be that secret (positionalLeaf), so it is masked.
 func (p *Parser) refuseInlineSlot(tok token, name, key string, node *ListNode, slot string) error {
 	if inlineSlotTakesValue(node.Get(slot)) {
 		return nil
 	}
+	shown := tok.value
+	if holdsSecretLeaf(node) {
+		shown = SecretDataPlaceholder
+	}
 	return p.errorf(tok, "%s %s: the one-line entry gives %q to %s, which holds no value of its own\n  write the entry as a block: %s %s { %s { ... } }",
-		name, key, tok.value, slot, name, key, slot)
+		name, key, shown, slot, name, key, slot)
 }
 
 // inlineSlotTakesValue reports whether a list child stores the text a one-line
@@ -351,9 +356,11 @@ func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, ch
 	// does not cross, so it is named here.
 	switch child := node.Get(childName).(type) {
 	case *BracketLeafListNode:
-		return prependSyntaxPath(p.storeBracketLeafList(entry, childName, child, parts, tok), childName)
+		member := positionalLeaf(node, child.memberLeaf())
+		return prependSyntaxPath(p.storeBracketMembers(entry, childName, child, member, parts, tok), childName)
 	case *ValueOrArrayNode:
-		return prependSyntaxPath(p.storeValueOrArray(entry, childName, child, parts, tok), childName)
+		member := positionalLeaf(node, child.memberLeaf())
+		return prependSyntaxPath(p.storeValueOrArrayMembers(entry, childName, child, member, parts, tok), childName)
 	}
 
 	// A $9$ key decodes here as it does in the block form (parseLeaf), which
@@ -517,7 +524,13 @@ func (p *Parser) parseBracketLeafList(tree *Tree, name string, node *BracketLeaf
 // `[ a b ]` as the single value "a b" -- which is why a unit could not carry
 // two addresses. An ordered SEQUENCE (ze:ordered) preserves duplicates.
 func (p *Parser) storeBracketLeafList(tree *Tree, name string, node *BracketLeafListNode, items []string, tok token) error {
-	refusal := validateMembers(node.memberLeaf(), []string{name}, items)
+	return p.storeBracketMembers(tree, name, node, node.memberLeaf(), items, tok)
+}
+
+// storeBracketMembers is storeBracketLeafList with the restrictions each item is
+// judged against given by the caller: the node's own, or positionalLeaf's.
+func (p *Parser) storeBracketMembers(tree *Tree, name string, node *BracketLeafListNode, member *LeafNode, items []string, tok token) error {
+	refusal := validateMembers(member, []string{name}, items)
 	if p.refusesValue(refusal) {
 		return p.valueRefusal(tok, refusal, fileFix(name+" [ ", " ];"), nil, "invalid value for %s: %v", name, refusal)
 	}
@@ -607,11 +620,17 @@ func (p *Parser) collectValueOrArrayItems(name string) (items []string, bracket 
 // normalized here into the out-of-band per-member marker: the stored member
 // value is clean and validated clean, so no value ever carries the prefix.
 func (p *Parser) storeValueOrArray(tree *Tree, name string, node *ValueOrArrayNode, items []string, tok token) error {
+	return p.storeValueOrArrayMembers(tree, name, node, node.memberLeaf(), items, tok)
+}
+
+// storeValueOrArrayMembers is storeValueOrArray with the restrictions each item
+// is judged against given by the caller: the node's own, or positionalLeaf's.
+func (p *Parser) storeValueOrArrayMembers(tree *Tree, name string, node *ValueOrArrayNode, judge *LeafNode, items []string, tok token) error {
 	clean, deactivated := stripInactiveMemberPrefix(items)
 
 	// Each member is judged against the leaf-list's enumeration, type and
 	// patterns, the refusal naming the member it refused.
-	refusal := validateMembers(node.memberLeaf(), []string{name}, clean)
+	refusal := validateMembers(judge, []string{name}, clean)
 	if p.refusesValue(refusal) {
 		return p.valueRefusal(tok, refusal, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, refusal)
 	}
@@ -645,7 +664,11 @@ func (p *Parser) storeValueOrArray(tree *Tree, name string, node *ValueOrArrayNo
 		// than silently drop the prepend. A set tolerates a repeated inactive: prefix
 		// on the same value -- the marker is idempotent and the value is unique there.
 		if err := tree.DeactivateMultiValue(name, member); err != nil && node.Ordered {
-			return p.errorf(tok, "invalid value for %s: %v", name, err)
+			reason := err.Error()
+			if LeafHoldsSecret(judge) {
+				reason = MaskSecretInMessage(reason, member)
+			}
+			return p.errorf(tok, "invalid value for %s: %s", name, reason)
 		}
 	}
 	return nil
@@ -673,20 +696,36 @@ func stripInactiveMemberPrefix(items []string) (clean, deactivated []string) {
 
 // validateInlineListChildValue judges the value a one-line list entry gives
 // childName, each member of a leaf-list child on its own.
+//
+// The value was given by position, so the restrictions are positionalLeaf's.
 func validateInlineListChildValue(list *ListNode, childName, value string) error {
 	path := []string{childName}
 	child := list.Get(childName)
 	switch n := child.(type) {
 	case *LeafNode:
-		return ValidateLeafValue(n, path, value)
+		return ValidateLeafValue(positionalLeaf(list, n), path, value)
 	case *MultiLeafNode:
-		return ValidateLeafValue(n.memberLeaf(), path, value)
+		return ValidateLeafValue(positionalLeaf(list, n.memberLeaf()), path, value)
 	case *BracketLeafListNode:
-		return validateMembers(n.memberLeaf(), path, inlineValueItems(value))
+		return validateMembers(positionalLeaf(list, n.memberLeaf()), path, inlineValueItems(value))
 	case *ValueOrArrayNode:
-		return validateMembers(n.memberLeaf(), path, inlineValueItems(value))
+		return validateMembers(positionalLeaf(list, n.memberLeaf()), path, inlineValueItems(value))
 	}
 	return nil
+}
+
+// positionalLeaf answers the restrictions a value given by position is judged
+// against: those of leaf, the child of list it landed on. When any leaf of list
+// holds a secret, a value at the wrong position can be that secret, so the copy
+// answered is marked as a secret leaf and its refusal masks the value. The copy
+// serves the check alone: the value is decoded and stored as leaf says.
+func positionalLeaf(list *ListNode, leaf *LeafNode) *LeafNode {
+	if !holdsSecretLeaf(list) {
+		return leaf
+	}
+	masked := *leaf
+	masked.Sensitive = true
+	return &masked
 }
 
 // validateMembers judges each member of a leaf-list against member, the

@@ -60,6 +60,11 @@ func init() {
 	if err := config.RegisterServiceBlock(configPathReceiver, "bmp-collector"); err != nil {
 		panic("BUG: bgp-bmp: service block registration: " + err.Error())
 	}
+	if err := config.RegisterServiceBlock(configPathReceiver+"/server[*]", "bmp-collector listener"); err != nil {
+		panic("BUG: bgp-bmp: listener block registration: " + err.Error())
+	}
+	config.RegisterListenerDefaultInstanceOnly(protocolBMP,
+		"the routes it receives go into the RIB of the main router")
 	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
 		Name:    "bgp-bmp-sender-collector-source-address",
 		Path:    "bgp/bmp/sender/collector[*]",

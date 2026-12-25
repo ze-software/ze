@@ -1126,6 +1126,27 @@ place of the generic one. An enum leaf written with no value says
 `<path>: needs a value`. On a `ze:sensitive` or `ze:bcrypt` leaf the value slot
 holds `/* SECRET-DATA */`, and neither a suggestion nor a length is computed.
 
+A one-line list entry gives its values by position, so a value one place too
+early lands on another leaf. When any leaf of the list holds a secret, that value
+can be the secret, and every refusal of a value given by position masks it,
+whatever leaf it landed on. `server main 10.0.0.1 1790 <secret>;` under `bus hub`
+answers:
+
+```text
+line 3: bus hub server main network-instance: /* SECRET-DATA */ is outside the accepted length
+network-instance accepts 1..15 characters
+fix: network-instance <1..15 characters>;
+```
+
+A type miss quotes the value in a text of its own (`invalid uint16: "abc"`). For
+a masked value it answers this section's refusal instead, which names the bounds,
+the words or the type the leaf accepts. The key of the entry stays visible,
+because it names the entry. A value written after its leaf name, and a list with
+no secret leaf, keep the quoted value.
+<!-- source: internal/component/config/parser_list.go -- positionalLeaf, validateInlineListChildValue, refuseInlineSlot -->
+<!-- source: internal/component/config/leaf_value.go -- typeRefusal -->
+<!-- test: internal/component/config/parser_list_secret_test.go TestPositionalSecretIsNeverQuoted, TestPositionalSecretMaskedOnEveryLeafKind, TestValueStillQuotedWhereNoSecretCanBe -->
+
 The pattern's format comes from one reader, `LeafValueFormat`: the nearest
 typedef's `ze:help`, else the first sentence of its `description`, else the
 leaf's own `ze:help`; with none of them the why names the typedef
@@ -1810,6 +1831,25 @@ server refusal and removes every configured server. A failure in
 <!-- source: internal/component/config/service_blocks.go -- MatchServiceBlock, groupScopedFailures, excludedAncestor -->
 <!-- source: internal/component/config/service_children_test.go -- TestChildrenBlockEntryPrecedence -->
 
+#### One entry of a listener list
+
+Each service with a `ze:listener` list registers two blocks: its own container, and
+each entry of the list (`environment/ssh` and `environment/ssh/server[*]`). A start
+therefore leaves out the entry that is refused, whatever the reason, and the
+service serves its other entries. When every entry is refused, the start leaves
+out the whole service and one record carries each cause: an empty list would make
+the service listen on its default address, which nobody wrote. A service whose list
+sits in a shared container (`RegisterServiceChildren`) keeps one record per entry.
+<!-- source: internal/component/config/listener_start_exclusion.go -- settleListenerEntries, excludeWholeService -->
+<!-- test: internal/component/config/infra/listener_instance_test.go TestListenerLeafInEveryService, TestListenerRegistrationsNameAService -->
+
+The record of one entry names its service in `ExcludedBlock.ListenerOf`. An
+accepted reload clears that record only when the hub moves the listeners of the
+service, which `migratedServices` in the hub states. The record of an entry of any
+other service stays until a restart, and its fix names one.
+<!-- source: cmd/ze/hub/listener_migrate.go -- migratedServices, migratesListenersOf -->
+<!-- source: cmd/ze/hub/listener_not_started.go -- listenerFollowsReload -->
+
 ### Layer 3: Plugin config verifiers
 
 A plugin declares `InProcessConfigVerifier` on its registration and receives its
@@ -2451,7 +2491,7 @@ from a shared grouping. A combined `"host:port"` string is never used.
 
 | Endpoint kind | Grouping | Fields | Port type |
 |---------------|----------|--------|-----------|
-| Inbound bind (the service listens) | `uses zt:listener` plus the `ze:listener` extension | `ip` (local literal), `port` | `zt:listener-port` (0 means OS-assigned) |
+| Inbound bind (the service listens) | `uses zt:listener` plus the `ze:listener` extension | `ip` (local literal), `port`, `network-instance` (default `default`) | `zt:listener-port` (0 means OS-assigned) |
 | Outbound target (the service connects out) | `uses zt:endpoint` | `address` (IP or hostname), `port` | `zt:port` (1..65535) |
 
 `ip` is a local literal address (`zt:ip-address`); `address` is a remote host

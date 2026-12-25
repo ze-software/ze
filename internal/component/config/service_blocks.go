@@ -25,6 +25,10 @@ type ExcludedBlock struct {
 	// KeptEffect says what a block that stays in the tree does until it is
 	// corrected (RegisterClosedBlock). It is empty for a block the tree lost.
 	KeptEffect string
+	// ListenerOf is the block of the service, such as "environment/ssh", when
+	// this block is one entry of its listener list. It is empty for every other
+	// block.
+	ListenerOf string
 
 	Path       string         // concrete block path, or the shared container for a set of children
 	Service    string         // human name, including the key for a list entry
@@ -796,6 +800,10 @@ func excludeInvalidServiceBlocks(tree *Tree) ([]ExcludedBlock, error) {
 				excluded = slices.Delete(excluded, i, i+1)
 			}
 			excluded = append(excluded, block)
+		}
+		excluded, err = settleListenerEntries(tree, excluded)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return nil, originalErr
