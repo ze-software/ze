@@ -96,7 +96,7 @@ EOF_ACCEPTED
 cmd=foreground:seq=1:exec=ze config validate -:stdin=autoo
 expect=exit:code=1
 expect=stdout:contains=line 9: bgp peer peer1 connection local ip: "autoo" is not an accepted value (did you mean auto?)
-expect=stdout:pattern=ip accepts one of these values:\n +auto  Let the operating system choose the source address of the connection\.\n *or a value of type ip-address\n *fix: ip auto;
+expect=stdout:pattern=ip accepts one of these values:\n +auto  Let the operating system choose the source address\.\n *or a value of type ip-address\n *fix: ip auto;
 reject=stdout:contains=matches no member type
 reject=stdout:contains=or one of
 reject=stdout:contains=invalid enum

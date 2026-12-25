@@ -38,7 +38,7 @@ reject=stderr:pattern=invalid enum
 
 cmd=foreground:seq=2:exec=ze config set offline.conf bgp peer peer1 connection local ip autoo:exit=2
 expect=stderr:contains=error: bgp peer peer1 connection local ip: "autoo" is not an accepted value (did you mean auto?)
-expect=stderr:pattern=ip accepts one of these values:\n  auto  Let the operating system choose the source address of the connection\.\nor a value of type ip-address\nfix: set bgp peer peer1 connection local ip auto\n$
+expect=stderr:pattern=ip accepts one of these values:\n  auto  Let the operating system choose the source address\.\nor a value of type ip-address\nfix: set bgp peer peer1 connection local ip auto\n$
 reject=stderr:pattern=matches no member type
 
 cmd=foreground:seq=3:exec=ze config set offline.conf ospf redistribute bogus nssa-propagate true:exit=2
