@@ -56,7 +56,7 @@ $PORT2
 EOF_INIT
 
 # AC-3: a circuit inside `network instance red isis` naming an interface outside `red` is refused.
-tmpfs=foreign.conf:refused=config-plugin-verify:terminator=EOF_FOREIGN
+tmpfs=foreign.conf:refused=config-network-instance:terminator=EOF_FOREIGN
 interface {
 	backend kernel;
 	ethernet eth0 {
@@ -434,9 +434,11 @@ cmd=stop:seq=18:name=boot-def-v4:signal=term:await=198.51.100.0/24 via 192.0.2.1
 cmd=stop:seq=19:name=boot-def-v6:signal=term:await=2001:db8:100::/48
 
 # AC-1 & AC-2: verify kernel table isolation and per-VRF export filter verdicts.
+# In table 1001, `red`'s own static blackhole for `198.51.101.0/24` (AD 1) wins over IS-IS (AD 115);
+# `rib-red.out` below verifies `default-export` advertised `198.51.101.0/24` into `red`'s IS-IS RIB.
 cmd=foreground:seq=20:exec=ip -4 route show table 1001:exit=0
 expect=stdout:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
-expect=stdout:pattern=(?m)^198\.51\.101\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+expect=stdout:pattern=(?m)^blackhole 198\.51\.101\.0/24 proto 250\b
 cmd=foreground:seq=21:exec=le test fixture runner/run-to-file stdout table1001.v6 run ip -6 route show table 1001:exit=0
 expect=file:path=table1001.v6:contains=2001:db8:113::/48
 expect=file:path=table1001.v6:contains=dev eth0 proto 250
@@ -476,6 +478,7 @@ cmd=foreground:seq=31:exec=le test fixture runner/run-to-file stdout rib-red.out
 expect=file:path=rib-red.out:contains="table":"red"
 expect=file:path=rib-red.out:contains="table-id":1001
 expect=file:path=rib-red.out:contains="203.0.113.0/24"
+expect=file:path=rib-red.out:contains="198.51.101.0/24"
 expect=file:path=rib-red.out:contains="2001:db8:113::/48"
 expect=file:path=rib-red.out:not-contains="table":"default"
 
