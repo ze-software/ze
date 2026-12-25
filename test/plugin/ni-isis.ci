@@ -405,7 +405,7 @@ network {
 EOF_FORKED
 
 # AC-3: offline validation refuses foreign interface inside named instance and accepts valid configs.
-cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stderr foreign.err run ze config validate foreign.conf:exit=1
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout foreign.err run ze config validate foreign.conf:exit=1
 expect=file:path=foreign.err:contains=network instance red isis interfaces interface eth1
 cmd=foreground:seq=2:exec=ze config validate ze-bgp.conf:exit=0
 expect=stdout:contains=configuration valid
