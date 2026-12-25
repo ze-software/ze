@@ -162,37 +162,38 @@ interface {
 	}
 }
 policy {
-	statement red-export {
-		rule allow-v4 {
-			when {
-				prefix 198.51.100.0/24 { }
-			}
-			action accept;
+	prefix-list red-allow {
+		entry v4 {
+			prefix 198.51.100.0/24;
 		}
-		rule allow-v6 {
+		entry v6 {
+			prefix 2001:db8:100::/48;
+		}
+	}
+	prefix-list default-allow {
+		entry v4 {
+			prefix 203.0.113.0/24;
+		}
+		entry v6 {
+			prefix 2001:db8:113::/48;
+		}
+		entry shared {
+			prefix 198.51.101.0/24;
+		}
+	}
+	statement red-export {
+		rule allow {
 			when {
-				prefix 2001:db8:100::/48 { }
+				prefix-list red-allow;
 			}
 			action accept;
 		}
 		default deny;
 	}
 	statement default-export {
-		rule allow-v4 {
+		rule allow {
 			when {
-				prefix 203.0.113.0/24 { }
-			}
-			action accept;
-		}
-		rule allow-v6 {
-			when {
-				prefix 2001:db8:113::/48 { }
-			}
-			action accept;
-		}
-		rule allow-shared {
-			when {
-				prefix 198.51.101.0/24 { }
+				prefix-list default-allow;
 			}
 			action accept;
 		}
@@ -200,14 +201,16 @@ policy {
 	}
 }
 static {
-	route 203.0.113.0/24 {
-		blackhole { }
-	}
-	route 2001:db8:113::/48 {
-		blackhole { }
-	}
-	route 198.51.101.0/24 {
-		blackhole { }
+	table default {
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+		route 2001:db8:113::/48 {
+			blackhole { }
+		}
+		route 198.51.101.0/24 {
+			blackhole { }
+		}
 	}
 }
 isis {
