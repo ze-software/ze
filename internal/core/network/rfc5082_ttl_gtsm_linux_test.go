@@ -38,8 +38,8 @@ var loopbackV4 = net.IPv4(127, 0, 0, 1)
 // GTSM peer's configuration produces.
 //
 // RFC requirement: RFC5082-3-1 positive -- a dialer carrying the GTSM outgoing
-// TTL leaves the connected socket with IP_TTL exactly 255, so every IP packet
-// of the session is transmitted with the value RFC 5082 Section 3 mandates.
+// TTL leaves the connected IPv4 TCP socket with IP_TTL exactly 255, read back
+// with getsockopt; this test captures no packet.
 func TestGTSMDialerSetsOutgoingTTLTo255(t *testing.T) {
 	listener := listenTCPV4(t)
 	defer closeOrLog(t, listener)
@@ -77,7 +77,7 @@ func TestGTSMDialerWithoutOutTTLLeavesTheDefault(t *testing.T) {
 
 // TestGTSMTransmittedTTLArrivesUndecremented calibrates the loopback TTL reader.
 // This is not evidence of local forwarding-plane behavior; the configured
-// egress proof lives in ttl_gtsm_egress_integration_linux_test.go.
+// egress proof lives in rfc5082_ttl_gtsm_egress_integration_linux_test.go.
 func TestGTSMTransmittedTTLArrivesUndecremented(t *testing.T) {
 	receiver, sender := udpPairV4(t)
 	defer closeOrLog(t, receiver)

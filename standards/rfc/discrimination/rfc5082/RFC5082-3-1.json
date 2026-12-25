@@ -4,11 +4,11 @@
     "polarity": "positive",
     "unit": "internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMDialerSetsOutgoingTTLTo255",
     "unit-sha": "221b5b1f6f452c96",
-    "claim-sha": "52d91c831707ddb8",
+    "claim-sha": "9d69d6be41cbb574",
     "route": "revert",
     "producer": "internal/core/network/ttl_linux.go::setIPTTL",
     "producer-sha": "46e81fbdb8c0773f",
-    "break": "body of setIPTTL replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of setIPTTL replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC5082-3-1",
