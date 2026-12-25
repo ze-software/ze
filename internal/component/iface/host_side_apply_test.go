@@ -119,6 +119,38 @@ func TestLinuxNameComesFromTheConfig(t *testing.T) {
 	assert.Equal(t, map[string]string{"GigabitEthernet0": "wan0", "GigabitEthernet0.100": "wan0.100"}, vpp.lcpPairs)
 }
 
+// TestApplyRenamesPortHostSide renames a port entry that stays bound to the same VPP device via
+// os-name, then rolls back a second rename that fails.
+//
+// VALIDATES: renaming an os-name-bound port replaces its Linux device with the new configured name
+// (and its VLAN's), copies existing addresses onto the new Linux device, and rollback restores the
+// earlier Linux device name.
+// PREVENTS: keeping the old TAP name after renaming a port in config (leaving Linux without the new
+// device name and treating Ze's own earlier pair as foreign).
+// MUTATION: key stays in hostSidePass.release only by Interface without comparing HostName.
+func TestApplyRenamesPortHostSide(t *testing.T) {
+	vpp := newHostSideVPP(t, "GigabitEthernet0")
+	first := portWith("wan0", portAddress, vlanAddress)
+	first.OSName = "GigabitEthernet0"
+	running := vppPorts(first)
+	require.Empty(t, applyConfig(running, nil, vpp))
+	require.Equal(t, map[string]string{"GigabitEthernet0": "wan0", "GigabitEthernet0.100": "wan0.100"}, vpp.lcpPairs)
+
+	renamed := portWith("wan1", portAddress, vlanAddress)
+	renamed.OSName = "GigabitEthernet0"
+	next := vppPorts(renamed)
+	require.Empty(t, applyConfig(next, running, vpp))
+	assert.Equal(t, map[string]string{"GigabitEthernet0": "wan1", "GigabitEthernet0.100": "wan1.100"}, vpp.lcpPairs)
+	assert.Equal(t, []string{portAddress}, vpp.linux["GigabitEthernet0"])
+
+	// A failed rename puts the previous Linux device name back.
+	bad := portWith("wan2", lateAddress, "")
+	bad.OSName = "GigabitEthernet0"
+	vpp.addAddressErr = map[string]error{addressErrKey("GigabitEthernet0", lateAddress): errHostSideTest}
+	require.NotEmpty(t, applyConfig(vppPorts(bad), next, vpp))
+	assert.Equal(t, map[string]string{"GigabitEthernet0": "wan1", "GigabitEthernet0.100": "wan1.100"}, vpp.lcpPairs)
+}
+
 // TestApplySkipsPairForMembersAndMirrors starts beside a VPP whose ports all have a pair, one of
 // them a bond member now and one a mirror destination.
 //

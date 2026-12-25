@@ -206,7 +206,7 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 		}
 	}
 
-	stays := make(map[string]bool)
+	stays := make(map[string]string)
 	for i := range p.trees {
 		tree := &p.trees[i]
 		device := tree.side.Interface
@@ -217,7 +217,7 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 		if tree.disabled {
 			continue
 		}
-		stays[device] = true
+		stays[device] = tree.side.HostName
 		for j := range tree.vlans {
 			vlan := &tree.vlans[j]
 			if !p.barred[vlan.side.Interface] {
@@ -229,18 +229,26 @@ func (p *hostSidePass) release(previous *ifaceConfig, devices, previousDevices m
 			}
 		}
 	}
-	// Each tree of a port is in one config or in both, with other VLANs in each. Every VLAN goes
-	// before any parent.
+	// Each tree of a port is in one config or in both, with other VLANs in each. A port whose
+	// configured name changed keeps its VPP device under a new Linux name, so its earlier pair
+	// leaves before give makes the new one. Every VLAN goes before any parent.
 	var leaving []*hostSideTree
-	for _, trees := range [][]hostSideTree{p.trees, earlier} {
-		for i := range trees {
-			tree := &trees[i]
-			if stays[tree.side.Interface] {
-				continue
-			}
-			if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] {
-				leaving = append(leaving, tree)
-			}
+	for i := range p.trees {
+		tree := &p.trees[i]
+		if stays[tree.side.Interface] != "" {
+			continue
+		}
+		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] {
+			leaving = append(leaving, tree)
+		}
+	}
+	for i := range earlier {
+		tree := &earlier[i]
+		if stays[tree.side.Interface] == tree.side.HostName {
+			continue
+		}
+		if tree.side.Kind == HostSidePort || p.barred[tree.side.Interface] {
+			leaving = append(leaving, tree)
 		}
 	}
 	for _, tree := range leaving {
