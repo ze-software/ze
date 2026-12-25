@@ -22,9 +22,9 @@ import (
 // rejectedLCP is the Data of a Protocol-Reject that names LCP.
 var rejectedLCP = []byte{0xc0, 0x21, 1, 1, 0, 4}
 
-// repeatOption concatenates count copies of one encoded option.
-func repeatOption(count int, option ...byte) []byte {
-	return bytes.Repeat(option, count)
+// repeatOption concatenates eleven copies of one encoded option.
+func repeatOption(option ...byte) []byte {
+	return bytes.Repeat(option, 11)
 }
 
 // unknownOptions is 1494 octets of options with six Types no PPP protocol here
@@ -343,7 +343,7 @@ func TestClientWithholdsOversizedLCPReply(t *testing.T) {
 			defer close(n.stop)
 			// MRU 68, then a Magic-Number eleven times: an Ack of 74 octets.
 			n.w.send(ppp.ProtoLCP, ppp.LCPConfigureRequest, 98,
-				append([]byte{1, 4, 0, 68}, repeatOption(11, 5, 6, 0x55, 0x66, 0x77, 0x88)...))
+				append([]byte{1, 4, 0, 68}, repeatOption(5, 6, 0x55, 0x66, 0x77, 0x88)...))
 			n.w.quiet(t)
 			n.w.send(ppp.ProtoLCP, ppp.LCPConfigureAck, n.request[3], n.request[6:])
 			if workerEnded(n.ended) {
@@ -368,7 +368,7 @@ func TestClientWithholdsOversizedLCPReply(t *testing.T) {
 		name string
 		data []byte
 	}{
-		{name: "ack-after-ack", data: append([]byte{1, 4, 0, 68}, repeatOption(11, 5, 6, 0x55, 0x66, 0x77, 0x88)...)},
+		{name: "ack-after-ack", data: append([]byte{1, 4, 0, 68}, repeatOption(5, 6, 0x55, 0x66, 0x77, 0x88)...)},
 		{name: "reject", data: unknownOptions()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -407,8 +407,8 @@ func TestClientWithholdsOversizedIPCPReply(t *testing.T) {
 		name string
 		data []byte
 	}{
-		{name: "ack", data: repeatOption(11, 3, 6, 198, 51, 100, 1)},
-		{name: "reject", data: repeatOption(11, 130, 6, 0, 0, 0, 0)},
+		{name: "ack", data: repeatOption(3, 6, 198, 51, 100, 1)},
+		{name: "reject", data: repeatOption(130, 6, 0, 0, 0, 0)},
 	} {
 		for _, renegotiating := range []bool{false, true} {
 			name := tc.name + "-opened"
@@ -457,7 +457,7 @@ func TestClientWithholdsOversizedIPv6CPReply(t *testing.T) {
 	c.replyMax = 68
 	before := len(w.frames)
 	event, err := c.handle(w, buf, ppp.LCPPacket{Code: ppp.LCPConfigureRequest, Identifier: 104,
-		Data: repeatOption(11, 130, 6, 0, 0, 0, 0)}, slogutil.DiscardLogger())
+		Data: repeatOption(130, 6, 0, 0, 0, 0)}, slogutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("handle: %v", err)
 	}

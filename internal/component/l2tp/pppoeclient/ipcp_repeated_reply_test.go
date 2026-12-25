@@ -19,10 +19,10 @@ import (
 )
 
 // reopenedIPCP runs keepaliveLoop and opens IPCP once more, so the session has
-// a last Configure-Request that the test knows: identifier and options. It
-// comes from an IPCP renegotiation, or from an LCP restart. No Echo-Request
+// a last Configure-Request that the test knows: the identifier it returns and
+// reopenedIPCPOptions. It comes from an IPCP renegotiation, or from an LCP restart. No Echo-Request
 // falls due. The test MUST close stop.
-func reopenedIPCP(t *testing.T, restart bool, logger *slog.Logger) (w *connectedExchange, s *connectedSession, done, stop chan struct{}, identifier uint8, options []byte) {
+func reopenedIPCP(t *testing.T, restart bool, logger *slog.Logger) (w *connectedExchange, s *connectedSession, done, stop chan struct{}, identifier uint8) {
 	t.Helper()
 	w = newConnectedExchange()
 	s, initial := w.session(t)
@@ -37,7 +37,13 @@ func reopenedIPCP(t *testing.T, restart bool, logger *slog.Logger) (w *connected
 	}
 	identifier = w.openIPCP(t, initial.ipcpIdentifier, 0)
 	applyPending(t, s)
-	return w, s, done, stop, identifier, ipcpRequestFor([]byte{3, 6, 198, 51, 100, 2})
+	return w, s, done, stop, identifier
+}
+
+// reopenedIPCPOptions is the options of the last Configure-Request that
+// reopenedIPCP leaves.
+func reopenedIPCPOptions() []byte {
+	return ipcpRequestFor([]byte{3, 6, 198, 51, 100, 2})
 }
 
 // TestClientDiscardsInvalidIPCPReply sends IPCP replies that do not answer the
@@ -70,7 +76,8 @@ func TestClientDiscardsInvalidIPCPReply(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					w, _, done, stop, last, options := reopenedIPCP(t, false, slogutil.DiscardLogger())
+					w, _, done, stop, last := reopenedIPCP(t, false, slogutil.DiscardLogger())
+					options := reopenedIPCPOptions()
 					defer close(stop)
 					if stopped {
 						w.send(ppp.ProtoIPCP, ppp.LCPTerminateRequest, 120, nil)
@@ -131,7 +138,7 @@ func TestClientRenegotiatesOnRepeatedIPCPReply(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					w, s, done, stop, last, _ := reopenedIPCP(t, restart, slogutil.DiscardLogger())
+					w, s, done, stop, last := reopenedIPCP(t, restart, slogutil.DiscardLogger())
 					defer close(stop)
 					w.send(ppp.ProtoIPCP, tc.code, last, tc.data)
 					if tc.want != nil {
@@ -169,7 +176,8 @@ func TestClientRenegotiatesOnRepeatedIPCPReply(t *testing.T) {
 func TestClientBoundsRepeatedIPCPReplies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		w, s, done, stop, last, options := reopenedIPCP(t, false, slog.New(slog.NewTextHandler(&log, nil)))
+		w, s, done, stop, last := reopenedIPCP(t, false, slog.New(slog.NewTextHandler(&log, nil)))
+		options := reopenedIPCPOptions()
 		defer close(stop)
 		for range ncpRepeatsMax {
 			w.send(ppp.ProtoIPCP, ppp.LCPConfigureAck, last, options)
@@ -216,7 +224,7 @@ func TestClientWithheldIPCPReplyTakesBackTheAck(t *testing.T) {
 		request = w.take(t, ppp.ProtoIPCP, ppp.LCPConfigureRequest)
 		w.send(ppp.ProtoIPCP, ppp.LCPConfigureRequest, 121, []byte{3, 6, 198, 51, 100, 1})
 		w.take(t, ppp.ProtoIPCP, ppp.LCPConfigureAck)
-		w.send(ppp.ProtoIPCP, ppp.LCPConfigureRequest, 122, repeatOption(11, 130, 6, 0, 0, 0, 0))
+		w.send(ppp.ProtoIPCP, ppp.LCPConfigureRequest, 122, repeatOption(130, 6, 0, 0, 0, 0))
 		w.quiet(t)
 		w.send(ppp.ProtoIPCP, ppp.LCPConfigureAck, request[3], request[6:])
 		if early := pendingResult(t, s); early.LocalIP.IsValid() {
@@ -250,7 +258,7 @@ func TestClientWithheldIPv6CPReplyTakesBackTheAck(t *testing.T) {
 	c.replyMax = 68
 	before := len(w.frames)
 	if _, err := c.handle(w, buf, ppp.LCPPacket{Code: ppp.LCPConfigureRequest, Identifier: 2,
-		Data: repeatOption(11, 130, 6, 0, 0, 0, 0)}, slogutil.DiscardLogger()); err != nil {
+		Data: repeatOption(130, 6, 0, 0, 0, 0)}, slogutil.DiscardLogger()); err != nil {
 		t.Fatalf("handle oversized request: %v", err)
 	}
 	if c.state != ppp.LCPStateReqSent {

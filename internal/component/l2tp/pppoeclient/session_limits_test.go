@@ -77,8 +77,9 @@ func oneFatalReport(t *testing.T, log string) {
 		t.Fatalf("the warning carries no code %s:\n%s", codePPPoEClientPeerPPP, log)
 	}
 	events := 0
-	for _, issue := range report.Errors(100) {
-		if issue.Code == codePPPoEClientPeerPPP {
+	issues := report.Errors(100)
+	for i := range issues {
+		if issues[i].Code == codePPPoEClientPeerPPP {
 			events++
 		}
 	}

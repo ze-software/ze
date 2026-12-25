@@ -119,6 +119,12 @@ linters:
         linters:
           - misspell
         text: "`recieved`"
+      # RFC 1661 Section 4.3 spells "occurance", and the quotes above the code
+      # and the test it governs are kept verbatim (ai/rules/rfc-compliance.md).
+      - path: "internal/component/l2tp/pppoeclient/(ipv6cp_client|ipv6cp_loop_bound_test)\\.go"
+        linters:
+          - misspell
+        text: "`occurance`"
       # The gNMI specification Section 2.3.1 spells "serialise", and the quote
       # above the code it governs is kept verbatim. Ze's own prose in these
       # files uses the US spelling.
