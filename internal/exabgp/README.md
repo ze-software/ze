@@ -1,6 +1,6 @@
 # ExaBGP Bridge & Migration (`internal/exabgp`)
 
-Runtime ExaBGP process-API protocol translation (`ze exabgp plugin`), ExaBGP configuration and environment migration into Ze YANG configuration (`ze exabgp migrate`), and ExaBGP log-topic mapping. The system plugin entry point that registers `ze exabgp` commands lives in `internal/plugins/exabgp/`, and ExaBGP compatibility test fixtures live under `test/exabgp-compat/`.
+Runtime ExaBGP process-API protocol translation (`ze exabgp plugin`) and ExaBGP configuration and environment migration into Ze YANG configuration (`ze exabgp migrate`). The system plugin entry point that registers `ze exabgp` commands lives in `internal/plugins/exabgp/`, and ExaBGP compatibility test fixtures live under `test/exabgp-compat/`. ExaBGP logging compatibility (`[exabgp.log]` env migration and log-topic mapping) is intentionally dropped while `exabgp.api.ack` and `exabgp.api.version` remain preserved.
 
 ## Primary design document (read first)
 
@@ -26,11 +26,10 @@ No root Go package; all packages live in subdirectories:
 - `bridge` — Runtime ExaBGP process-API translation, command acknowledgements, event encoding, and startup protocol.
 - `migration` — Converts ExaBGP configuration files, environment files, and process stanzas into Ze configuration.
 - `migration/yang` — Generated YANG model glue (`exabgp` schema) used by ExaBGP config parsing and migration.
-- `topics` — Canonical mapping from ExaBGP log topic names to Ze logging subsystems.
 
 `bridge` and `migration` are gated `ze_exabgp` in `feature-gates.txt`, and
 `ze_exabgp requires ze_bgp`: both import BGP packages (`bgp/textparse`,
 `bgp/nlriconfig`) untagged, which `./le arch tier check` accepts because they
 belong to a feature that is only ever linked beside `ze_bgp`
 (`docs/architecture/plugin/feature-gates.md`, "Dependent gates and dependent
-files"). `topics` is an ungated leaf.
+files").

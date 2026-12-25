@@ -24,7 +24,7 @@
 # ze reads one connection on one goroutine in TCP order, so the NOTIFICATION answering U3
 # proves U2 was already judged, and that the session survived U2.
 
-option=env:var=ze.log.bgp.reactor.session:value=debug
+option=env:var=ze.log.bgp.session:value=debug
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=15s

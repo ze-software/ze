@@ -76,7 +76,7 @@ bus {
 		encoding json;
 	}
 }
-environment {
+system {
 	log {
 		level debug;
 	}

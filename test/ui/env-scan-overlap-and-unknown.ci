@@ -1,0 +1,41 @@
+# Test: boot-time ze.* / ZE_* scan reports overlap, unknown, non-overridable, and invalid values
+# VALIDATES: spec-env-cli-layering-and-system-log AC-4, AC-7 --
+# overlapping spellings (ze.system.dns.timeout + ZE_SYSTEM_DNS_TIMEOUT),
+# unrecognized keys (ZE_SYSTEM_DOES_NOT_EXIST, ze.log.nonexistent),
+# non-overridable paths (ze.show.doctor, ze.system.dns), and invalid values
+# (ze.system.dns.cache-size=bad) are reported by `ze config validate --limit environment`
+# with their registered doctor codes and exact fixes, while le.* vars are ignored.
+# PREVENTS: typos in ze.* / ZE_* environment variables failing silently.
+# Why a .ci: verifies the real `ze` binary's environment validation and doctor
+# code reporting end-to-end.
+
+option=env:var=ZE_SYSTEM_DOES_NOT_EXIST:value=1
+option=env:var=ze.log.nonexistent:value=debug
+option=env:var=ze.show.doctor:value=true
+option=env:var=ze.system.dns:value=5
+option=env:var=ze.log.bgp:value=debug
+option=env:var=ze.system.log.subsystem.bgp:value=info
+option=env:var=ze.system.dns.cache-size:value=bad
+option=env:var=le.test.no.build:value=true
+
+# 1. `ze config validate --limit environment` reports all four classes on stderr.
+cmd=foreground:seq=1:exec=ze config validate --limit environment
+expect=exit:code=1
+expect=stderr:contains=unrecognized environment variable ZE_SYSTEM_DOES_NOT_EXIST
+expect=stderr:contains=targets read-only (config false) path show doctor
+expect=stderr:contains=overlapping environment variables for ze.log.bgp
+expect=stderr:contains=has an invalid value: invalid uint32: "bad"
+reject=stderr:pattern=le\.test\.no\.build
+
+# 2. All three new doctor codes are registered and inspectable via `ze show diagnostic`.
+cmd=foreground:seq=2:exec=ze show diagnostic doctor-env-unknown-key
+expect=exit:code=0
+expect=stdout:contains=doctor-env-unknown-key
+
+cmd=foreground:seq=3:exec=ze show diagnostic doctor-env-non-overridable
+expect=exit:code=0
+expect=stdout:contains=doctor-env-non-overridable
+
+cmd=foreground:seq=4:exec=ze show diagnostic doctor-env-key-overlap
+expect=exit:code=0
+expect=stdout:contains=doctor-env-key-overlap

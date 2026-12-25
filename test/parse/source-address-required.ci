@@ -413,20 +413,28 @@ environment {
 EOF_NTPLR
 
 stdin=syslog-missing:terminator=EOF_SLM
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+			}
+		}
 	}
 }
 EOF_SLM
 
 stdin=syslog-auto:terminator=EOF_SLA
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
-		source-address auto;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+				source-address auto;
+			}
+		}
 	}
 }
 EOF_SLA
@@ -522,7 +530,7 @@ expect=exit:code=1
 cmd=foreground:seq=26:exec=ze config validate -:stdin=syslog-missing
 expect=exit:code=1
 expect=stdout:contains=source-address
-expect=stdout:contains=set environment log source-address auto
+expect=stdout:contains=set system log syslog host 192.0.2.60 source-address auto
 cmd=foreground:seq=27:exec=ze config validate -:stdin=syslog-auto
 expect=exit:code=0
 expect=stdout:contains=configuration valid

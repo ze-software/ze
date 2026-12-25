@@ -58,5 +58,5 @@ option=tcp_connections:value=1
 # 2. ze daemon starts with MCP server on $PORT2
 # 3. le test mcp sends commands via MCP HTTP endpoint
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=background:seq=2:exec=ze --mcp $PORT2 --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=2:exec=ze --mcp $PORT2 --mcp-secret mcp-secret-token -:stdin=ze-bgp
 cmd=foreground:seq=3:exec=le test mcp --port $PORT2 --token mcp-secret-token:stdin=mcp:timeout=15s

@@ -12,7 +12,7 @@
 # PREVENTS:  mistaking a next-hop:self reflected route for an originated or
 #            eBGP-learned route and tagging it with 65535:0 / LOCAL_PREF 0.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # E1 (127.0.0.1, eBGP AS 65001): announces 10.1.0.0/24 (NH 192.0.2.1).
 stdin=peer-e1:terminator=EOF_E1

@@ -42,7 +42,7 @@ func TestBGPRuntimeListenerDown(t *testing.T) {
 	assert.Contains(t, row.Message, "address already in use")
 	portCheck := "sudo ss -ltnp 'sport = :" + strconv.Itoa(r.config.Port) + "'"
 	assert.Contains(t, row.Message, portCheck)
-	assert.Equal(t, "ze show log recent | limit component bgp.reactor", row.Fix)
+	assert.Equal(t, "ze show log recent | limit component bgp", row.Fix)
 	assert.ErrorContains(t, err, "\nfix: "+portCheck)
 
 	r.SetListenerFactory(network.RealListenerFactory{})
@@ -149,7 +149,7 @@ func TestBGPRuntimeAddressWatchStopped(t *testing.T) {
 		fix      string
 	}{
 		{"no backend", network.ErrAddressWatchNotRegistered, "run ze on Linux", "ze show interface | summary"},
-		{"subscription failed", errors.New("netlink subscription was interrupted"), "dmesg | grep -i netlink", "ze show log recent | limit component bgp.reactor"},
+		{"subscription failed", errors.New("netlink subscription was interrupted"), "dmesg | grep -i netlink", "ze show log recent | limit component bgp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newIfaceTestReactor(t)

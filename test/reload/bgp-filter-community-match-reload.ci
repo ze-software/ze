@@ -21,7 +21,7 @@
 # the after-reload policy test still answers "action":"accept" and the stage
 # fails (observed 2026-11-01).
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

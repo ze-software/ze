@@ -343,13 +343,9 @@ func (r *Runner) runTest(ctx context.Context, rec *Record, opts *RunOptions) (pa
 	// (record_dut_store.go, dutEnv).
 	clientEnv = rec.dutEnv(clientEnv, rec.WorkDir, rec.WorkDir)
 
-	// Add syslog destination if syslog server is running.
-	// These use the ze.log.backend / ze.log.destination convention from
-	// internal/core/slogutil/slogutil.go. Older code used ze.log.bgp.*
-	// which is not registered and was silently ignored.
+	// Add bootstrap syslog destination if syslog server is running.
 	if syslogSrv != nil {
 		clientEnv = append(clientEnv,
-			"ze.log.backend=syslog",
 			textbuf.StrInt("ze.log.destination=127.0.0.1:", int64(syslogSrv.Port())),
 			"ze.log.source-address=auto",
 		)
@@ -668,7 +664,7 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 
 	// Start test-syslog server if syslog patterns are expected or rejected.
 	// Mirrors the setup in the non-orchestrated path: bound ze process env
-	// gets ze.log.backend=syslog and ze.log.destination=<host:port>.
+	// gets ze.log.destination=<host:port> and ze.log.source-address=127.0.0.1.
 	var syslogSrv *syslog.Server
 	if len(rec.ExpectSyslog) > 0 || len(rec.RejectSyslog) > 0 {
 		syslogSrv = syslog.New(0)
@@ -978,12 +974,10 @@ func (r *Runner) runOrchestrated(ctx context.Context, rec *Record, opts *RunOpti
 		if binName == binNameZe || binName == binNamePeer {
 			proc.Env = append(proc.Env, textbuf.StrInt("ze_test_bgp_port=", int64(rec.Port)))
 		}
-		// Point ze at the test syslog server when one was started. Uses the
-		// ze.log.backend / ze.log.destination convention from slogutil.go.
+		// Point ze at the test syslog server when one was started.
 		// Only applied to ze: ze-peer and helper scripts do not need it.
 		if binName == binNameZe && syslogSrv != nil {
 			proc.Env = append(proc.Env,
-				"ze.log.backend=syslog",
 				textbuf.StrInt("ze.log.destination=127.0.0.1:", int64(syslogSrv.Port())),
 				"ze.log.source-address=auto",
 			)

@@ -40,7 +40,7 @@ func registerSSHConfigUpload(server *zessh.Server, owner *configMutationOwner, r
 		}
 		if recorder != nil {
 			if err := recorder.Record(audit.Entry{Actor: caller.Username, RemoteAddr: caller.RemoteAddr, Surface: audit.SSH, Action: audit.ActionConfigUpload, Detail: "uploaded configuration", Outcome: audit.OutcomeSuccess}); err != nil {
-				slogutil.Logger("hub.ssh").Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionConfigUpload, "user", caller.Username, "error", err)
+				slogutil.Logger("ssh").Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionConfigUpload, "user", caller.Username, "error", err)
 			}
 		}
 		_, err = io.WriteString(channel, configupload.Receipt)

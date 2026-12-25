@@ -65,7 +65,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-secret mcp-secret-token -:stdin=ze-bgp
 cmd=foreground:seq=2:exec=le test mcp --port $PORT --token mcp-secret-token:stdin=mcp:timeout=20s
 # The @ze_execute call ends in a tool error, which le test reports and exits 1.
 expect=exit:code=1

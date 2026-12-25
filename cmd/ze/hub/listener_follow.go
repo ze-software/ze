@@ -32,7 +32,7 @@ var errLinksUnread = errors.New("Ze cannot tell whether the VRF device of a list
 // startListenerFollower starts the one follower of the VRF devices that the listeners of the
 // hub are bound to. The caller MUST call stop after it stopped every server that has it.
 func startListenerFollower(bus ze.EventBus) (follower *vrffollow.Follower, stop func()) {
-	log := slogutil.Logger("hub.listener")
+	log := slogutil.Logger("daemon.reload")
 	follower = vrffollow.NewFollower(vrffollow.FollowerInputs{
 		Bus:    bus,
 		Clock:  clock.RealClock{},

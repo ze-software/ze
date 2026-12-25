@@ -17,10 +17,8 @@ import (
 // while the synthetic mapping fixtures continue to pass.
 func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 	const reactor = "internal/component/bgp/reactor"
-	const slog = "internal/core/slogutil"
 	const diag = "internal/plugins/diag/cmd"
 	const session = "ze-bgp-conf/bgp/group/peer/session/"
-	const backend = "ze-hub-conf/environment/log/backend"
 	const capture = "ze-diag-cmd/show/capture/"
 	const show = "internal/component/cmd/show"
 	const config = "internal/component/config"
@@ -42,8 +40,6 @@ func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 		{reactor + "/config_capabilities.go", "parseAddPathDirection", session + "capability/add-path/direction", token.SWITCH, "dir"},
 		{reactor + "/peer_forward_facts.go", "sendCommunitySuppression", session + "community/send", token.SWITCH, "v"},
 		{reactor + "/peer_settings.go", "prefixReconnectNames", session + "family/prefix/reconnect", token.LBRACK, ""},
-		{slog + "/slogutil.go", "backendStdout", backend, token.CONST, ""},
-		{slog + "/slogutil.go", "validBackends", backend, token.MAP, ""},
 		{diag + "/capture_common.go", "captureRawProtocols", capture + "raw/protocol", token.MAP, ""},
 		{diag + "/capture_common.go", "captureProtocols", capture + "protocol", token.MAP, ""},
 		{diag + "/capture_raw.go", "captureRawActionStart", capture + "raw/action", token.CONST, ""},
@@ -72,7 +68,7 @@ func TestShippedYANGMappingsDetectSchemaDrift(t *testing.T) {
 		}
 	}
 	root := checkoutRoot(t)
-	roots := []string{reactor, slog, diag, show, config, firewall, ifaceCmd, dataplane, policy}
+	roots := []string{reactor, diag, show, config, firewall, ifaceCmd, dataplane, policy}
 	found, err := Check(root, roots, []Corpus{model}, 0)
 	if err != nil {
 		t.Fatal(err)

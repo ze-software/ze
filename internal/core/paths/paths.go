@@ -12,6 +12,12 @@ import (
 
 var _ = env.MustRegister(env.EnvEntry{Key: "ze.config.dir", Type: "string", Description: "Override default config directory"})
 
+// ConfigFileKey is the environment-only bootstrap key selecting the default
+// configuration file beside ze.config.dir. It has no YANG leaf in the config file.
+const ConfigFileKey = "ze.config.file"
+
+var _ = env.MustRegister(env.EnvEntry{Key: ConfigFileKey, Type: env.TypeString, Description: "Override default configuration file name or path"})
+
 // dataDirKey overrides the data directory: where Ze keeps artifacts too large
 // for the state store, such as container images, layers and volumes.
 const dataDirKey = "ze.data.dir"
@@ -178,6 +184,12 @@ func DefaultConfigDir() string {
 	}
 
 	return ConfigDirFromBinary(resolved)
+}
+
+// DefaultConfigFile returns the default configuration file override from
+// ze.config.file (or its automatic --config-file option), or empty when unset.
+func DefaultConfigFile() string {
+	return env.Get(ConfigFileKey)
 }
 
 // DataDirFromBinary returns the data directory for ze based on the binary

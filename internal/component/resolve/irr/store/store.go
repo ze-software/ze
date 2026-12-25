@@ -30,7 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
-var logger = slogutil.LazyLogger("resolve.irr.store")
+var logger = slogutil.LazyLoggerWithDesc("resolve.irr.store", "In-memory IRR prefix store")
 
 var (
 	errEmptyName   = errors.New("irr/store: empty entry name")

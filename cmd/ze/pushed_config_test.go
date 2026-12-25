@@ -30,7 +30,7 @@ func setupPushedConfigTest(t *testing.T) storage.Storage {
 	}
 	t.Cleanup(func() { store.Close() }) //nolint:errcheck // test
 
-	seedConfig := []byte("set environment log level info\n")
+	seedConfig := []byte("set system log level info\n")
 	if err := store.WriteFile(zefs.KeyFileActive.Key("ze.conf"), seedConfig, 0); err != nil {
 		t.Fatalf("write seed config: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestBootWithSeedConfigOnly(t *testing.T) {
 func TestBootWithValidPushedConfig(t *testing.T) {
 	store := setupPushedConfigTest(t)
 
-	pushedData := []byte("set environment log level debug\n")
+	pushedData := []byte("set system log level debug\n")
 	readPushedConfig = func() ([]byte, error) {
 		return pushedData, nil
 	}
@@ -131,7 +131,7 @@ func TestConfigActiveHashWritten(t *testing.T) {
 func TestLastKnownGoodHashVerification(t *testing.T) {
 	store := setupPushedConfigTest(t)
 
-	seedConfig := "set environment log level info\n"
+	seedConfig := "set system log level info\n"
 	h := sha256.Sum256([]byte(seedConfig))
 	lkgHash := fmt.Sprintf("sha256:%x", h)
 	if err := store.WriteFile(zefs.KeyConfigLastKnownGood.Pattern, []byte(lkgHash), 0); err != nil {
@@ -238,7 +238,7 @@ func TestJudgeConfigBeforeBootHandsLoadConfigThePlugins(t *testing.T) {
 		t.Error("judgedAtBoot = true, want false for internal command-line plugin")
 	}
 
-	minimalCandidate := []byte("set environment log level info\n")
+	minimalCandidate := []byte("set system log level info\n")
 	if judgedAtBoot, err := judgeConfigBeforeBoot(minimalCandidate, nil, nil); err != nil || judgedAtBoot {
 		t.Fatalf("minimal candidate without plugins = (judgedAtBoot=%v, err=%v), want (false, nil)", judgedAtBoot, err)
 	}

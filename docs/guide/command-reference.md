@@ -4920,10 +4920,10 @@ Add the HTTPS web interface alongside the BGP daemon. The web server runs on a
 separate port and provides configuration viewing, editing, and admin commands.
 
 ```
-ze start --web 8443                              # Start daemon + web on port 8443
-ze start --web 8443 --insecure-web               # No authentication (forces 127.0.0.1)
-ze start --mcp 9718 --mcp-token mcp-secret-token # Start daemon + MCP server
-ze start --web 8443 --mcp 9718 --mcp-token mcp-secret-token # Both web and MCP
+ze start --web 8443                               # Start daemon + web on port 8443
+ze start --web 8443 --insecure-web                # No authentication (forces 127.0.0.1)
+ze start --mcp 9718 --mcp-secret mcp-secret-value # Start daemon + MCP server
+ze start --web 8443 --mcp 9718 --mcp-secret mcp-secret-value # Both web and MCP
 ```
 
 | Flag | Purpose |
@@ -4932,7 +4932,7 @@ ze start --web 8443 --mcp 9718 --mcp-token mcp-secret-token # Both web and MCP
 | `--web-only` | Start web UI only, no daemon (config editing only, default port 3443) |
 | `--insecure-web` | Disable authentication (forces `127.0.0.1`, requires `--web` or `--web-only`) |
 | `--mcp <port>` | Start MCP server on `127.0.0.1:<port>` (AI control interface). It needs a credential, or Ze does not open it |
-| `--mcp-token <token>` | Shared secret MCP clients send as `Authorization: Bearer <token>`. It is visible in the process arguments; `ZE_MCP_SECRET` or the config keeps it out of them |
+| `--mcp-secret <secret>` | Shared secret MCP clients send as `Authorization: Bearer <secret>` (auto-derived from `ze.mcp.secret`). It is visible in the process arguments; `ZE_MCP_SECRET` or the config keeps it out of them |
 
 The web server uses a self-signed ECDSA P-256 certificate (persisted in zefs) with SANs
 for localhost, 127.0.0.1, ::1, and the listen address.
@@ -5559,7 +5559,7 @@ ze env registered                # List all registered env vars + log subsystems
 ze env registered <key>          # Show details for a specific env var
 ze env list -v                   # List with current effective values
 ze env get <key>                 # Show single env var details
-ze env get ze.log.bgp.reactor    # Inspect a concrete log-subsystem key
+ze env get ze.log.bgp            # Inspect a concrete log-subsystem key
 ```
 
 | Flag | Purpose |

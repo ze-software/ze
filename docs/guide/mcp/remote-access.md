@@ -341,7 +341,7 @@ environment {
 The two exposure rows are the management-listener rule gNMI follows
 ([Remote management listener guard](../authentication.md#remote-management-listener-guard)).
 At `ze start`, Ze applies that rule to the addresses MCP would bind from the
-config, `--mcp`, or `ze.mcp.listen`, and it counts a secret from `--mcp-token`.
+config, `--mcp`, or `ze.mcp.listen`, and it counts a secret from `--mcp-secret`.
 With no credential, no address is started. With a credential and no TLS, only
 the loopback addresses are started. Ze keeps running in both cases. An
 unparseable `ze.mcp.listen` or an inconsistent `environment mcp` block leaves
@@ -370,7 +370,7 @@ and a partial TLS configuration is never ignored.
 - With WireGuard + socat, every peer in `AllowedIPs`, and every user on the
   router, can reach the socat listener. Only the credential keeps them out, so
   use `auth-mode secret-list` to give each caller its own.
-- `ze start --mcp` without `--mcp-token` adds no credential. Set `auth-mode` and
+- `ze start --mcp` without `--mcp-secret` adds no credential. Set `auth-mode` and
   its secret in the configuration, or set `ZE_MCP_SECRET`. Without one, Ze opens
   no MCP listener.
 - Rotate WireGuard keys periodically. Revoke a peer by removing its `[Peer]`

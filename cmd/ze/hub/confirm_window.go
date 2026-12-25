@@ -93,7 +93,7 @@ func (r *announcingRecorder) Clear() error {
 		return err
 	}
 	if recErr := recordRecoveryIfSettled(r.store, r.configPath, nil); recErr != nil {
-		slogutil.Logger("hub").Warn("confirmed commit: could not record recovery config pointer after window ended", "source", r.configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
+		slogutil.Logger("daemon").Warn("confirmed commit: could not record recovery config pointer after window ended", "source", r.configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 	bus := registry.GetEventBus()
 	if bus == nil {
@@ -104,7 +104,7 @@ func (r *announcingRecorder) Clear() error {
 		_, err = bus.Emit(txevents.Namespace, txevents.EventTrialEnded, string(payload))
 	}
 	if err != nil {
-		slogutil.Logger("hub").Warn("confirmed commit: could not tell the components that the window is over", "err", err,
+		slogutil.Logger("daemon").Warn("confirmed commit: could not tell the components that the window is over", "err", err,
 			"code", diagnostic.CodeDoctorInternalDefect)
 		report.RaiseError("hub", diagnostic.CodeDoctorInternalDefect, "confirmed commit",
 			report.FitMessage("could not tell the components that the window of a confirmed commit is over: "+err.Error()))

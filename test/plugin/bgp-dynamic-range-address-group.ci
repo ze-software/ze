@@ -20,7 +20,7 @@ option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT2
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # Active BGP peer inside @branches (127.0.0.2 is in 127.0.0.2/31).
 stdin=peer-inside:terminator=EOF_PEER_INSIDE

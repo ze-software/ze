@@ -812,7 +812,7 @@ var listenersWhenEmptyMu sync.RWMutex
 var listenersWhenEmpty = map[string][]string{}
 
 // listenerDefaultLogger reports a registration that cannot produce an endpoint.
-var listenerDefaultLogger = slogutil.LazyLogger("config.listener")
+var listenerDefaultLogger = slogutil.LazyLoggerWithDesc("config.listener", "Service listener address and exposure validation")
 
 // RegisterListenerWhenListEmpty registers a named ze:listener service that
 // listens although its server list is EMPTY. The schema cannot state that: an

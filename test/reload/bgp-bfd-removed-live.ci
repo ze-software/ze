@@ -25,7 +25,7 @@
 # copying it) the first reload logs "peer restart required ... changed=BFD"
 # and sends Cease subcode 6 on connection 1.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 option=env:var=ze.bfd.test-parallel:value=true
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports

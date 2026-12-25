@@ -38,7 +38,7 @@ func TestSetFormatRejectsUnknownFieldFailClosed(t *testing.T) {
 // TestSetFormatKnownConfigStillParses guards the other direction: the
 // fail-closed check must not reject a valid set-format config.
 func TestSetFormatKnownConfigStillParses(t *testing.T) {
-	if _, err := ParseTreeForValidation("set environment log level warn\n"); err != nil {
+	if _, err := ParseTreeForValidation("set system log level warn\n"); err != nil {
 		t.Fatalf("valid set-format config rejected: %v", err)
 	}
 }

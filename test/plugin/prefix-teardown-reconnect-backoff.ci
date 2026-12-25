@@ -94,7 +94,7 @@ bgp {
 }
 EOF_CONF
 
-option=env:var=ze.log.bgp.reactor.peer:value=debug
+option=env:var=ze.log.bgp.peer:value=debug
 
 # Process orchestration. The reconnect floor is DefaultReconnectMin, 5 seconds
 # (peer.go), and it is not configurable from a peer config, so the second attempt

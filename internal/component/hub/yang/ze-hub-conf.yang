@@ -3,9 +3,12 @@ module ze-hub-conf {
     prefix hub;
 
     import ze-extensions { prefix ze; }
-    import ze-types { prefix zt; }
 
     description "Hub/core configuration for ZeBGP";
+
+    revision 2026-12-25 {
+        description "Move container log (and ze:allow-unknown-fields) from environment to system/log in ze-system-conf.";
+    }
 
     revision 2026-12-24 {
         description "Add source-address under environment log for host syslog destinations.";
@@ -23,7 +26,7 @@ module ze-hub-conf {
             also refuses to overwrite a variable it set itself. A changed leaf therefore reaches the
             runtime at the next daemon start, and not at a reload. The backup directory is an exception:
             it is prepared and selected through successful configuration commits, without being copied into the OS environment.";
-        ze:help "Daemon runtime, logging, CLI, and management service environment settings.";
+        ze:help "Daemon runtime, CLI, and management service environment settings.";
 
         container daemon {
             description "The container holds the PID file path, the user Ze changes to, and whether Ze
@@ -95,134 +98,6 @@ module ze-hub-conf {
                     Removing the leaf restores the platform default unless the OS override is set.";
                 ze:help "Absolute backup folder; apply after a successful commit.";
             }
-        }
-
-        container log {
-            description "A name this container does not declare becomes a subsystem level: bgp.routes debug
-                sets the level of the bgp.routes subsystem alone. Ze reads a subsystem level from the
-                longest matching name to the shortest, so bgp covers bgp.fsm until bgp.fsm is set too.";
-            ze:help "Logging settings";
-
-            // Base log level for all subsystems (ze.log)
-            leaf level {
-                type string;
-                default "INFO";
-                description "warn is the level Ze uses while no config leaf and no environment variable set
-                    one. warning, error and err name the same two levels, and disabled silences every
-                    subsystem. Ze refuses any other word with a warning on stderr and keeps the level it
-                    already has. A subsystem name written beside this leaf overrides it for that
-                    subsystem alone.";
-                ze:help "Base log level for all subsystems: disabled, debug, info, warn, or err (case-insensitive)";
-            }
-
-            // Log output backend
-            leaf backend {
-                type enumeration {
-                    enum stderr { ze:help "Standard error output"; }
-                    enum stdout { ze:help "Standard output"; }
-                    enum syslog { ze:help "Syslog daemon"; }
-                    enum kmsg { ze:help "Linux kernel log"; }
-                }
-                description "syslog uses the address in the destination leaf. kmsg writes to /dev/kmsg.
-                    Ze writes to stderr if the syslog connection fails, if it cannot open /dev/kmsg,
-                    or if no backend is configured.";
-                ze:help "Log output backend (default: stderr)";
-            }
-
-            // Syslog destination address
-            leaf destination {
-                type string;
-                default "stdout";
-                description "An empty value reaches the local syslog daemon. A value that starts with /
-                    names a Unix socket. stdout, stderr, and syslog open no network socket. Any other
-                    value is a host UDP address (such as 127.0.0.1:514) and requires source-address.
-                    Ze writes to stderr when the dial fails or when a host destination lacks a usable
-                    source-address. The crash log reads the same address once at startup.";
-                ze:help "Syslog address when backend is syslog: empty, socket path, or host:port.";
-            }
-
-            // Outbound source address for a host syslog destination (ze.log.source-address)
-            uses zt:source-address {
-                refine source-address {
-                    mandatory false;
-                    description "Outbound source address for a host syslog destination (an IP address or auto).
-                        Required when destination names a host (anything other than empty, a path starting
-                        with /, stdout, stderr, or syslog). Ignored for a local daemon, a Unix socket, or
-                        stdout, stderr, and syslog. The ze.log.source-address environment variable overrides
-                        this leaf, and the crash log reads it alongside destination once at startup.";
-                    ze:help "Source address for host syslog destinations (IP address or auto).";
-                }
-            }
-
-            // Syslog facility per subsystem (any key allowed besides facility)
-            // Syntax: <subsystem-path> <facility>;
-            // Example: bgp local7;
-            // Maps to: ze.log.syslog.bgp=local7
-            container syslog {
-                description "Read only while backend is syslog. A name this container does not declare is a
-                    subsystem, and its value is the facility that subsystem and its children go out on:
-                    bgp local7 sends every bgp subsystem on local7. The name facility is the leaf, so a
-                    subsystem with that name cannot be mapped. Ze reads the longest matching name
-                    first, as it does for levels. Each record carries the severity of its level, so a
-                    collector can select by facility and severity. The level of a facility is the level
-                    of the subsystems it carries. The environment variable ze.log.syslog.<subsystem>
-                    overrides a name here.";
-                ze:help "Syslog facility of each subsystem: <subsystem> <facility>, such as bgp local7";
-
-                leaf facility {
-                    type enumeration {
-                        enum auth { ze:help "Security and authorization messages"; }
-                        enum authpriv { ze:help "Private security and authorization messages"; }
-                        enum cron { ze:help "Clock daemon"; }
-                        enum daemon { ze:help "System daemons"; }
-                        enum ftp { ze:help "FTP daemon"; }
-                        enum kern { ze:help "Kernel messages"; }
-                        enum local0 { ze:help "Local use 0"; }
-                        enum local1 { ze:help "Local use 1"; }
-                        enum local2 { ze:help "Local use 2"; }
-                        enum local3 { ze:help "Local use 3"; }
-                        enum local4 { ze:help "Local use 4"; }
-                        enum local5 { ze:help "Local use 5"; }
-                        enum local6 { ze:help "Local use 6"; }
-                        enum local7 { ze:help "Local use 7"; }
-                        enum lpr { ze:help "Line printer subsystem"; }
-                        enum mail { ze:help "Mail system"; }
-                        enum news { ze:help "Network news subsystem"; }
-                        enum syslog { ze:help "Messages the syslog daemon generates"; }
-                        enum user { ze:help "User-level messages"; }
-                        enum uucp { ze:help "UUCP subsystem"; }
-                    }
-                    description "Every subsystem that no name in this container maps goes out on this
-                        facility. daemon is the facility Ze uses while the leaf is absent. The environment
-                        variable ze.log.syslog.facility overrides it.";
-                    ze:help "Syslog facility of every subsystem not named in this container (default: daemon)";
-                }
-
-                ze:allow-unknown-fields;
-            }
-
-            // Plugin stderr relay level
-            leaf relay {
-                type string;
-                description "A plugin runs as its own process and writes to its own stderr. Ze relays a line
-                    at this level or above into its own log, and drops the rest. warn is the level Ze
-                    uses while the leaf is absent, and disabled silences a plugin's stderr completely.";
-                ze:help "Plugin stderr relay level: disabled, debug, info, warn, or err (case-insensitive)";
-            }
-
-            leaf color {
-                type boolean;
-                description "NO_COLOR and TERM=dumb win over this leaf, and each one removes color whatever
-                    the leaf holds. While neither is set and the leaf is absent, Ze writes color only
-                    when the log writer is a terminal.";
-                ze:help "Force color log output on (true) or off (false). When unset, auto-detected from terminal.";
-            }
-
-            // Subsystem-specific log levels (any key allowed)
-            // Syntax: <subsystem-path> <level>;
-            // Example: bgp.routes debug;
-            // Maps to: ze.log.bgp.routes=debug
-            ze:allow-unknown-fields;
         }
 
         // pprof HTTP server address (top-level leaf under environment).

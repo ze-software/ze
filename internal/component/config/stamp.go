@@ -85,8 +85,10 @@ func firstLine(raw []byte) string {
 // applies only the schema checks. The caller owns environment publication.
 //
 // A nil result with no error means there was no compatible rollback.
+var recoverLog = slogutil.LazyLoggerWithDesc("config.recover", "Configuration boot recovery stamp tracking")
+
 func RecoverConfig(store storage.Storage, configPath string, currentData []byte, cliPlugins []string, admit func(*Tree) bool, publish func([]byte) error) (*LoadConfigResult, error) {
-	logger := slogutil.Logger("config.recover")
+	logger := recoverLog()
 
 	configRelease := ScanStampRelease(currentData)
 	binaryRelease := version.Release()

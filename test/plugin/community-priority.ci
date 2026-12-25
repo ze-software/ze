@@ -15,8 +15,8 @@
 
 # Source peer (ASN 65001) on 127.0.0.1
 option=env:var=ze.log.bgp.filter.community:value=info
-option=env:var=ze.log.bgp.reactor.session:value=debug
-option=env:var=ze.log.bgp.reactor.peer:value=info
+option=env:var=ze.log.bgp.session:value=debug
+option=env:var=ze.log.bgp.peer:value=info
 option=env:var=ze.log.bgp.server:value=info
 option=env:var=ze.log.bgp.plugin:value=info
 stdin=peer:terminator=EOF_PEER

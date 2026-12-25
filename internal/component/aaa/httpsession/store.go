@@ -35,7 +35,7 @@ const (
 )
 
 var (
-	sessionLog = slogutil.Logger("aaa.httpsession")
+	sessionLog = slogutil.LoggerWithDesc("aaa.httpsession", "AAA HTTP session cookie store")
 
 	// errNoLocalUserSource reports that the store was built with no live view of
 	// the local user list, so it cannot say whether a user is still declared.

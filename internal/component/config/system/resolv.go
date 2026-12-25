@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -355,7 +356,7 @@ func (r *Resolvers) expire() {
 	err := r.refresh()
 	r.mu.Unlock()
 	if err != nil {
-		slogutil.Logger("resolv").Warn("resolv.conf write failed after a lease expired", "path", path, "err", err)
+		slogutil.Logger("dns.resolv").Warn("resolv.conf write failed after a lease expired", "code", "doctor-write-destination", "path", path, "err", err)
 	}
 	r.deliver()
 }
@@ -442,7 +443,7 @@ func (r *Resolvers) PublishOn(bus ze.EventBus) (stop func()) {
 	})
 	stopPublications := dnssource.PublicationEvent.Subscribe(bus, func(publication *dnssource.Publication) {
 		if err := r.SetPublication(publication); err != nil {
-			slogutil.Logger("resolv").Warn("system-dns selection not kept", "err", err)
+			slogutil.Logger("dns.resolv").Warn("system-dns selection not kept", "code", diagnostic.CodeDoctorInternalDefect, "err", err)
 		}
 	})
 	return func() {
@@ -512,7 +513,7 @@ func (r *Resolvers) Consumers() []dnssource.Publication {
 // is logged at WARN, and the next change or request publishes again.
 func emitDNSSnapshot(bus ze.EventBus, snapshot *dnssource.Snapshot) {
 	if _, err := dnssource.SnapshotEvent.Emit(bus, snapshot); err != nil {
-		slogutil.Logger("resolv").Warn("system-dns snapshot not published", "sequence", snapshot.Sequence, "err", err)
+		slogutil.Logger("dns.resolv").Warn("system-dns snapshot not published", "code", diagnostic.CodeDoctorInternalDefect, "sequence", snapshot.Sequence, "err", err)
 	}
 }
 
@@ -635,7 +636,7 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 	for _, entry := range entries {
 		addr, err := netip.ParseAddr(strings.TrimSpace(entry.Address))
 		if err != nil {
-			slogutil.Logger("resolv").Warn("resolver server dropped: not an IP address",
+			slogutil.Logger("dns.resolv").Warn("resolver server dropped: not an IP address",
 				"code", codeDoctorServiceNotStarted,
 				"origin", "system name-server", "server", entry.Address, "err", err)
 			continue
@@ -643,21 +644,21 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 		addr = addr.Unmap()
 		src, err := network.ParseSourceAddress(entry.SourceAddress)
 		if err != nil {
-			slogutil.Logger("resolv").Warn("system name-server skipped: unusable source-address",
+			slogutil.Logger("dns.resolv").Warn("system name-server skipped: unusable source-address",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(), "source-address", entry.SourceAddress, "err", err,
 				"fix", "set system name-server "+addr.String()+" source-address auto")
 			continue
 		}
 		if src.IsListener() {
-			slogutil.Logger("resolv").Warn("system name-server skipped: source-address listener is not supported",
+			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address listener is not supported",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(),
 				"fix", "set system name-server "+addr.String()+" source-address auto")
 			continue
 		}
 		if err := network.CheckSourceFamily(src, addr.String()); err != nil {
-			slogutil.Logger("resolv").Warn("system name-server skipped: source-address family mismatch",
+			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address family mismatch",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(), "source-address", src.String(), "err", err,
 				"fix", "set system name-server "+addr.String()+" source-address auto")
@@ -713,7 +714,8 @@ func parseServers(texts []string, origin, iface string) []netip.Addr {
 	for _, text := range texts {
 		addr, err := netip.ParseAddr(strings.TrimSpace(text))
 		if err != nil {
-			slogutil.Logger("resolv").Warn("resolver server dropped: not an IP address",
+			slogutil.Logger("dns.resolv").Warn("resolver server dropped: not an IP address",
+				"code", codeDoctorServiceNotStarted,
 				"origin", origin, "interface", iface, "server", text, "err", err)
 			continue
 		}

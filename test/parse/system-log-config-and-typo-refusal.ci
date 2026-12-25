@@ -1,0 +1,99 @@
+# Test: system { log { ... } } validation, environment/log refusal, and subsystem typo suggestions
+# VALIDATES: spec-env-cli-layering-and-system-log AC-9, AC-10 --
+# Valid system { log { ... } } config with buffer, output sub-blocks, keyed
+# subsystem lists, and multi-host syslog validates cleanly; legacy
+# environment { log { ... } }, misspelled subsystem names, and removed
+# bgp.reactor* names are refused with closest-match suggestions.
+# PREVENTS: environment/log surviving or ze:allow-unknown-fields accepting typos.
+
+tmpfs=valid-system-log.conf:terminator=EOF_VALID
+system {
+	log {
+		level info;
+		relay warn;
+		buffer {
+			max-entries 2048;
+			max-memory 4194304;
+		}
+		subsystem {
+			bgp info;
+			bgp.peer debug;
+		}
+		stderr {
+			enabled true;
+			color false;
+		}
+		stdout {
+			enabled false;
+			color auto;
+		}
+		kmsg {
+			enabled false;
+		}
+		syslog {
+			enabled true;
+			facility daemon;
+			subsystem {
+				bgp local7;
+			}
+			local;
+			socket "/dev/log";
+			host 192.0.2.100 {
+				port 514;
+				source-address 192.0.2.1;
+			}
+			host log.example.net {
+				source-address auto;
+				facility local6;
+			}
+		}
+	}
+}
+EOF_VALID
+
+tmpfs=legacy-env-log.conf:terminator=EOF_LEGACY
+environment {
+	log {
+		level info;
+	}
+}
+EOF_LEGACY
+
+tmpfs=typo-subsystem.conf:terminator=EOF_TYPO
+system {
+	log {
+		subsystem {
+			bgp.reator debug;
+		}
+	}
+}
+EOF_TYPO
+
+tmpfs=removed-reactor.conf:terminator=EOF_REACTOR
+system {
+	log {
+		subsystem {
+			bgp.reactor.peer debug;
+		}
+	}
+}
+EOF_REACTOR
+
+# 1. Valid system { log { ... } } config validates cleanly.
+cmd=foreground:seq=1:exec=ze config validate valid-system-log.conf
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# 2. Legacy environment { log { ... } } is refused.
+cmd=foreground:seq=2:exec=ze config validate legacy-env-log.conf
+expect=exit:code=1
+
+# 3. Misspelled subsystem bgp.reator is refused with suggestion.
+cmd=foreground:seq=3:exec=ze config validate typo-subsystem.conf
+expect=exit:code=1
+expect=stdout:contains=did you mean
+
+# 4. Removed bgp.reactor.peer is refused naming bgp.peer.
+cmd=foreground:seq=4:exec=ze config validate removed-reactor.conf
+expect=exit:code=1
+expect=stdout:contains=bgp.peer

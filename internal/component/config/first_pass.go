@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // FirstPassResult holds the inputs Ze can read before the full config can be
@@ -29,6 +30,9 @@ type FirstPassResult struct {
 	// ExtractEnvironment answers them; nil when the config holds no block.
 	// FirstPass applies none of them to the running process.
 	Environment map[string]map[string]string
+	// SystemLog holds the extracted `system { log { ... } }` settings from
+	// the first-pass subtree so early forked plugins receive matching log env.
+	SystemLog slogutil.SystemLogConfig
 	// ConfigDir is the directory the plugins' work directory resolves
 	// against, the one LoadConfigResult.ConfigDir answers for the same path.
 	ConfigDir   string
@@ -126,6 +130,7 @@ func FirstPass(input, configPath string, cliPlugins []string) (*FirstPassResult,
 		External:    external,
 		Hub:         hub,
 		Environment: ExtractEnvironment(tree),
+		SystemLog:   ExtractSystemLogConfig(tree),
 		ConfigDir:   configDir,
 		earlyConfig: tree,
 	}, nil

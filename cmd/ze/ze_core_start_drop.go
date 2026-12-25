@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 )
@@ -56,24 +57,41 @@ func shouldDeferCrashlogForRootStart(binary string, args []string, uid int) bool
 	if binary != "ze" {
 		return false
 	}
+	table := buildCLIEnvFlagTable()
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		switch arg {
-		case "-f":
+		if arg == "--" {
+			return i+1 < len(args) && args[i+1] == "start"
+		}
+		if arg == "-f" {
 			// `-f <file>` dispatches straight to cmdStart in zeDispatch.
 			return i+1 < len(args)
-		case "--server", "--name", "--token", "--connect-timeout",
-			"--plugin", "--pprof", "--chaos-seed", "--chaos-rate",
-			flagStartMCP, flagStartMCPToken, flagStartWeb:
-			i++
-		case "-d", "--debug", flagStartInsecureWeb, flagStartWebOnly, flagColor, flagNoColor:
-			// Value-less global flags preceding the subcommand.
-		default:
-			if strings.HasPrefix(arg, "-") {
-				return false
-			}
-			return arg == "start"
 		}
+		switch arg {
+		case "-d", "--debug", flagStartInsecureWeb, flagStartWebOnly:
+			continue
+		}
+		if strings.HasPrefix(arg, "--") {
+			name, _, hasEq := strings.Cut(arg, "=")
+			switch name {
+			case flagPlugin, flagStartMCP, flagStartWeb:
+				if !hasEq {
+					i++
+				}
+				continue
+			}
+			if spec, ok := lookupCLIEnvOrConfigFlag(table, name); ok {
+				if spec.typ != env.TypeBool && !hasEq {
+					i++
+				}
+				continue
+			}
+			return false
+		}
+		if strings.HasPrefix(arg, "-") {
+			return false
+		}
+		return arg == "start"
 	}
 	return false
 }

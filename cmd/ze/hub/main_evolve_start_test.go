@@ -44,24 +44,24 @@ const (
 	evolveStartRelease = "26.22.21"
 	evolveStartOld     = "26.18.51"
 	evolveStartName    = "test-start-log-level"
-	evolveStartNotice  = "wrote `environment log level error`; set `environment log level warn` to undo it"
+	evolveStartNotice  = "wrote `system log level err`; set `system log level warn` to undo it"
 	evolveStartWarned  = "config evolution changed behavior"
 	evolveStartSaved   = "saved: the file now states the change"
-	evolveStartBody    = "set environment log level warn\n"
+	evolveStartBody    = "set system log level warn\n"
 )
 
 // errEvolveStartReached ends the start at the BNG registration seam, once the
 // tree and the boot bytes are captured.
 var errEvolveStartReached = errors.New("test: the start reached the BNG registration")
 
-// evolveStartLevel answers the `environment log level` leaf of tree, "" when
+// evolveStartLevel answers the `system log level` leaf of tree, "" when
 // the tree sets none.
 func evolveStartLevel(tree *zeconfig.Tree) string {
-	environment := tree.GetContainer("environment")
-	if environment == nil {
+	system := tree.GetContainer("system")
+	if system == nil {
 		return ""
 	}
-	logging := environment.GetContainer("log")
+	logging := system.GetContainer("log")
 	if logging == nil {
 		return ""
 	}
@@ -74,7 +74,7 @@ func evolveStartLevel(tree *zeconfig.Tree) string {
 
 // registerStartEvolution registers, for the rest of the test, a test-only
 // evolution that changes how the router behaves: it rewrites the log level
-// `warn` into `error`. It is limited to stamped files, as an evolution that
+// `warn` into `err`. It is limited to stamped files, as an evolution that
 // restores an old default is.
 func registerStartEvolution(t *testing.T) {
 	t.Helper()
@@ -88,7 +88,7 @@ func registerStartEvolution(t *testing.T) {
 		},
 		Apply: func(tree *zeconfig.Tree) (*zeconfig.Tree, error) {
 			result := tree.Clone()
-			result.GetOrCreateContainer("environment").GetOrCreateContainer("log").Set("level", "error")
+			result.GetOrCreateContainer("system").GetOrCreateContainer("log").Set("level", "err")
 			return result, nil
 		},
 	})
@@ -170,18 +170,18 @@ func startUntilBNG(t *testing.T, store storage.Storage, configPath string, data 
 // this release's stamp and the evolved leaf, and it warned with the file saved.
 func requireEvolvedStart(t *testing.T, start evolveStart, configPath string) {
 	t.Helper()
-	require.Equal(t, "error", evolveStartLevel(start.tree), "the start runs on the evolved tree")
+	require.Equal(t, "err", evolveStartLevel(start.tree), "the start runs on the evolved tree")
 
 	disk, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	require.Equal(t, evolveStartRelease, zeconfig.ScanStampRelease(disk), "the file is written back re-stamped")
 	saved, err := parseTestConfig(t, string(disk))
 	require.NoError(t, err)
-	require.Equal(t, "error", evolveStartLevel(saved), "the file written back states the evolved leaf")
+	require.Equal(t, "err", evolveStartLevel(saved), "the file written back states the evolved leaf")
 	require.True(t, bytes.Equal(start.booted, disk),
 		"the start boots from the bytes the evolution wrote back:\nbooted:\n%s\ndisk:\n%s", start.booted, disk)
 
-	for _, want := range []string{evolveStartWarned, "evolution=" + evolveStartName, "environment log level error", evolveStartSaved} {
+	for _, want := range []string{evolveStartWarned, "evolution=" + evolveStartName, "system log level err", evolveStartSaved} {
 		require.Contains(t, start.stderr, want)
 	}
 }
@@ -266,7 +266,7 @@ func TestApplyEvolutionsSkipsWriteBackWhenSaveToStoreFalse(t *testing.T) {
 		outcome, evolveErr := applyEvolutions(defaultLevelLogger(&logged), store, configPath, original, tree, evolveStartOld, false)
 		require.NoError(t, evolveErr)
 		require.Equal(t, []string{evolveStartName}, outcome.applied)
-		require.Equal(t, "error", evolveStartLevel(outcome.tree), "the running daemon receives the evolved tree in memory")
+		require.Equal(t, "err", evolveStartLevel(outcome.tree), "the running daemon receives the evolved tree in memory")
 		require.True(t, bytes.Equal(original, outcome.data), "returned bytes stay untouched")
 
 		disk, err := os.ReadFile(configPath)

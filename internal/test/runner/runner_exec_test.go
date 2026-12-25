@@ -18,7 +18,7 @@ func TestZeDaemonConfigArgIndex(t *testing.T) {
 		{name: "stdin config", args: []string{"-"}, want: 0},
 		{name: "plugin flags", args: []string{"--plugin", "ze.bgp-rib", "-"}, want: 2},
 		{name: "web flags", args: []string{"--web", "3443", "--insecure-web", "test.conf"}, want: 3},
-		{name: "mcp flags", args: []string{"--mcp", "8080", "--mcp-token", "secret", "ze.conf"}, want: 4},
+		{name: "mcp flags", args: []string{"--mcp", "8080", "--mcp-secret", "secret", "ze.conf"}, want: 4},
 		{name: "config subcommand", args: []string{"config", "validate", "-"}, want: -1},
 		{name: "doctor subcommand", args: []string{"doctor", "--json", "config", "empty.conf"}, want: -1},
 		{name: "service subcommand", args: []string{"service", "install", "--dry-run"}, want: -1},

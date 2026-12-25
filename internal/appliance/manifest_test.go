@@ -78,7 +78,7 @@ func TestBuildWritesChecksum(t *testing.T) {
 }
 
 func TestConfigHash(t *testing.T) {
-	config := "set environment log level info\n"
+	config := "set system log level info\n"
 	hash := configHash(config)
 	if !strings.HasPrefix(hash, "sha256:") {
 		t.Errorf("hash = %q, want sha256: prefix", hash)

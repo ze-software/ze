@@ -2,7 +2,10 @@
 
 package ppp
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/slogutil"
+)
 
 const (
 	// CodeDoctorPPPCleanup is the doctor diagnostic code "doctor-ppp-cleanup".
@@ -45,6 +48,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 }
 
 func init() {
+	slogutil.RegisterSubsystem("ppp", "PPP subscriber session control plane and counters")
 	for _, meta := range doctorDiagnosticCodes {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: ppp: doctor code registration refused: " + err.Error())

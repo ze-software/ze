@@ -53,7 +53,7 @@ func TestOpenRefusedWarnLine(t *testing.T) {
 // attribute, or empty for a line that names none.
 func openRefusedTestLine(level, peer, state, codes string) string {
 	return "time=2026-10-21T04:00:00Z level=" + level + ` msg="notification received"` +
-		" subsystem=bgp.reactor.session peer=" + peer + state + " " + codes
+		" subsystem=bgp.session peer=" + peer + state + " " + codes
 }
 
 // openRefusedRecordedLine is the WARN line the operation recorders answer for

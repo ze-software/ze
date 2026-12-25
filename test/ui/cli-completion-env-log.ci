@@ -1,5 +1,6 @@
-# Test: ze config completion — environment log fields
-# VALIDATES: Log container shows level, backend, destination
+# Test: ze config completion — system log fields and registered subsystems
+# VALIDATES: system/log container shows level, stderr, syslog, subsystem, buffer,
+# and system/log/subsystem completes registered subsystems from slogutil's catalog.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -12,8 +13,27 @@ bgp {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze config completion --context environment/log --input set+ test.conf
-expect=exit:code=0
+cmd=foreground:seq=1:exec=ze config completion --context system/log --input set+ test.conf:exit=0
 expect=stdout:contains=level
-expect=stdout:contains=backend
-expect=stdout:contains=destination
+expect=stdout:contains=stderr
+expect=stdout:contains=syslog
+expect=stdout:contains=subsystem
+expect=stdout:contains=buffer
+
+cmd=foreground:seq=2:exec=ze config completion --context system/log --input set+subsystem+ test.conf:exit=0
+expect=stdout:contains=bgp
+expect=stdout:contains=bgp.peer
+expect=stdout:contains=daemon
+
+stdin=typo:terminator=EOF_TYPO
+system {
+	log {
+		subsystem {
+			bgp.reator debug;
+		}
+	}
+}
+EOF_TYPO
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=typo:exit=1
+expect=stdout:contains=bgp.reator

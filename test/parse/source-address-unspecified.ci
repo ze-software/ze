@@ -205,11 +205,15 @@ environment {
 EOF_NTP
 
 stdin=syslog:terminator=EOF_SL
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
-		source-address 0.0.0.0;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+				source-address 0.0.0.0;
+			}
+		}
 	}
 }
 EOF_SL
@@ -257,7 +261,7 @@ cmd=foreground:seq=12:exec=ze config validate -:stdin=syslog
 expect=exit:code=1
 expect=stdout:contains=0.0.0.0
 expect=stdout:contains=auto
-expect=stdout:contains=set environment log source-address auto
+expect=stdout:contains=set system log syslog host 192.0.2.60 source-address auto
 
 cmd=foreground:seq=13:exec=ze config validate -:stdin=archive
 expect=exit:code=1

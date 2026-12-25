@@ -47,7 +47,7 @@ func TestServerFixLinesStateSource(t *testing.T) {
 		"system name-server ",
 		"service dns-resolver forward server ",
 		"environment ntp server ",
-		"environment log source-address",
+		"system log syslog host ",
 		"system archive ",
 		"system update-check ",
 		"environment mcp oauth ",

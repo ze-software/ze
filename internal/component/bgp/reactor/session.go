@@ -45,7 +45,7 @@ import (
 )
 
 // sessionLoggerRef holds the session subsystem logger provider (lazy initialization).
-// Controlled by ze.log.bgp.reactor.session environment variable.
+// Controlled by ze.log.bgp.session environment variable.
 //
 // The provider lives behind an atomic.Value so tests can override it (to measure logging
 // cost when Debug is disabled) without racing the cold-path callers on background goroutines
@@ -54,7 +54,7 @@ import (
 // under stress when a test swaps the logger while another session's timer is still firing.
 var sessionLoggerRef = func() *atomic.Pointer[sessionLoggerProvider] {
 	p := new(atomic.Pointer[sessionLoggerProvider])
-	base := sessionLoggerProvider(slogutil.LazyLogger("bgp.reactor.session"))
+	base := sessionLoggerProvider(slogutil.LazyLoggerWithDesc("bgp.session", "BGP session wire protocol handling"))
 	p.Store(&base)
 	return p
 }()

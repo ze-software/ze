@@ -151,13 +151,12 @@ func (c *Completer) Backends(tree *config.Tree) map[string]string {
 // iface backends), so the schema cannot close the set and the leaf has to
 // accept any registered name.
 //
-// The discriminator is load-bearing rather than incidental. environment/log
-// declares the same leaf name over a CLOSED enumeration -- stderr, stdout,
-// syslog -- which names a log destination and no component at all. Every value
-// this function's containers hold reaches backendAllowed, which shows a node
-// annotated ze:backend when some active backend matches it, so admitting the
-// log destination would show a node annotated ze:backend "syslog" to every
-// operator whose log goes there.
+// The discriminator is load-bearing rather than incidental: any container
+// declaring a `backend` leaf over a CLOSED enumeration names a fixed mode
+// rather than an extensible component backend. Every value this function's
+// containers hold reaches backendAllowed, which shows a node annotated
+// ze:backend when some active backend matches it, so admitting closed-enum
+// leaves would leak non-component enum values into active backend matching.
 func (c *Completer) backendRoots() []string {
 	c.backendPathsOnce.Do(func() {
 		var roots []string

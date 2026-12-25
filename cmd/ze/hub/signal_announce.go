@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/daemonevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -39,6 +40,6 @@ func announceSignal(bus ze.EventBus, sig os.Signal) {
 	}
 	received := daemonevents.Received{Number: int(number), Name: unix.SignalName(number)}
 	if _, err := daemonevents.Signal.Emit(bus, received); err != nil {
-		slogutil.Logger("hub").Warn("signal announcement not published", "signal", received.Name, "error", err)
+		slogutil.Logger("daemon").Warn("signal announcement not published", "code", diagnostic.CodeDoctorInternalDefect, "signal", received.Name, "error", err)
 	}
 }

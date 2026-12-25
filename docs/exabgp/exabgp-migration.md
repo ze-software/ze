@@ -134,6 +134,14 @@ ze exabgp migrate --env exabgp.env
 ```
 <!-- source: internal/plugins/exabgp/main.go -- the migrate command's flags and examples -->
 
+ExaBGP logging compatibility (`[exabgp.log]` keys and log-topic mapping) is not
+migrated: `ze exabgp migrate --env` writes
+`# log.<key> = <value> -- no longer supported` comments for every `[exabgp.log]`
+entry while continuing to migrate `api.ack`, `api.version`, `daemon.*`, and
+`bgp.openwait`. Configure Ze logging natively under `system { log { ... } }`
+(see [Logging Guide](../guide/logging.md)).
+<!-- source: internal/exabgp/migration/env.go -- MapEnvToZe -->
+
 The same conversions accept supplied bytes through the daemon on every command
 surface, including the browser's file/paste inspection form:
 

@@ -1,14 +1,16 @@
-# Does the shipped CLI validate and retain kmsg as the configured log backend?
-# VALIDATES: the file passes validation and the config dump contains the selected backend.
-# PREVENTS: the backend working through the environment variable alone. A unit test
-# of slogutil cannot tell which backend the CLI's registered schema will accept.
+# Does the shipped CLI validate and retain kmsg as an enabled log output?
+# VALIDATES: the file passes validation and the config dump contains system log kmsg enabled.
+# PREVENTS: the kmsg output working through environment overrides alone. A unit test
+# of slogutil cannot tell which output block the CLI's registered schema will accept.
 stdin=config:terminator=EOF_CONF
 bgp {
     router-id 192.0.2.1
 }
-environment {
+system {
     log {
-        backend kmsg
+        kmsg {
+            enabled true
+        }
     }
 }
 EOF_CONF
@@ -16,4 +18,5 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config:exit=0
 cmd=foreground:seq=2:exec=ze cli -c "show config dump - | json":stdin=config:exit=0
 expect=exit:code=0
-expect=stdout:pattern="backend": "kmsg"
+expect=stdout:contains="kmsg"
+expect=stdout:pattern="enabled": "true"

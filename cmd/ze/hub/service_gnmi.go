@@ -110,7 +110,7 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		)
 		// refuse-by-default: guards runYANGConfig -- returning nil leaves gNMI unstarted on a source-access policy build failure
 		if policyErr != nil {
-			reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted(serviceNameGNMI, blockUnservable(serviceNameGNMI, "environment gnmi", in.ConfigPath, policyErr)))
+			reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr, notStarted(serviceNameGNMI, blockUnservable(serviceNameGNMI, "environment gnmi", in.ConfigPath, policyErr)))
 			return nil
 		}
 	}

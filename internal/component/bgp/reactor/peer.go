@@ -49,8 +49,8 @@ import (
 )
 
 // peerLogger is the peer subsystem logger (lazy initialization).
-// Controlled by ze.log.bgp.reactor.peer environment variable.
-var peerLogger = slogutil.LazyLogger("bgp.reactor.peer")
+// Controlled by ze.log.bgp.peer environment variable.
+var peerLogger = slogutil.LazyLoggerWithDesc("bgp.peer", "BGP peer lifecycle and FSM transitions")
 
 // PeerState represents the high-level state of a peer.
 type PeerState int32

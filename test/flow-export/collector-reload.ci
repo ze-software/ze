@@ -17,9 +17,11 @@
 # emission is covered by sflow-export.ci / netflow9-export.ci / ipfix-export.ci.
 
 stdin=ze-conf:terminator=EOF_CONF
-environment {
+system {
 	log {
-		flow.export info
+		subsystem {
+			flow.export info;
+		}
 	}
 }
 
@@ -55,9 +57,11 @@ bgp {
 EOF_CONF
 
 tmpfs=config2.conf:terminator=EOF_CONF2
-environment {
+system {
 	log {
-		flow.export info
+		subsystem {
+			flow.export info;
+		}
 	}
 }
 

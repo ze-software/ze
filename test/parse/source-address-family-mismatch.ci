@@ -101,11 +101,15 @@ environment {
 EOF_NTPMM
 
 stdin=syslog-mismatch:terminator=EOF_SLMM
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
-		source-address 2001:db8::1;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+				source-address 2001:db8::1;
+			}
+		}
 	}
 }
 EOF_SLMM

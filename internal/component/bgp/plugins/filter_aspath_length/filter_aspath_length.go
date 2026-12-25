@@ -15,7 +15,7 @@ import (
 
 var errAsPathLengthInvalidBgpConfigJSON = errors.New("filter-aspath-length: invalid bgp config JSON")
 
-var logger = slogutil.LazyLogger("bgp.filter.aspath-length")
+var logger = slogutil.LazyLoggerWithDesc("bgp.filter.aspath.length", "BGP AS_PATH length filter plugin")
 
 const configRootBGP = "bgp"
 

@@ -1,45 +1,103 @@
 # Environment Variables
 
-Ze reads environment variables for daemon-wide settings and BGP protocol
-tuning. Config-backed keys have matching paths under `environment { }`.
-Bootstrap, safety, and test keys can be environment-only.
-<!-- source: internal/component/config/environment.go -- env var registrations; internal/core/paths/paths.go -- ze.config.dir registration -->
+Ze reads environment variables and auto-derived GNU command-line options for
+daemon-wide settings, bootstrap selectors, and schema-driven `ze.<config-path>`
+overrides of writable YANG configuration nodes. Bootstrap, safety, and test
+keys can be environment-only (`ze.config.dir`, `ze.config.file`).
+<!-- source: internal/component/config/environment.go -- env var registrations; internal/core/paths/paths.go -- ze.config.dir, ConfigFileKey; internal/component/config/config_path_override.go -- ApplyConfigPathOverrides -->
 
 See [environment.md](../architecture/config/environment.md) for the
 authoritative list.
 
-## Priority for Config-Backed Keys
+## Priority Order
 
-1. OS environment variable (shell, systemd `EnvironmentFile`, container runtime)
-2. Config file `environment { ... }` block
-3. Built-in default
+Every setting that accepts an environment variable follows one strict order:
 
-An OS env var is never overwritten by a config value.
+1. Command-line option (`--<kebab>` / `--no-<kebab>`, automatically derived from the setting name)
+2. OS environment variable (shell, systemd `EnvironmentFile`, container runtime; dotted spelling beats underscore spelling, canonical beats alias)
+3. Configuration file
+4. Built-in or YANG default
+
+A higher-priority layer is never overwritten by a lower-priority layer. Normal
+cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`) log an
+informational `INFO` message (never echoing secret values) and raise no warning
+or doctor finding.
+
+## Automatic GNU CLI Options
+
+Every registered `ze.*` environment variable automatically gets a matching GNU
+long option on `ze` by stripping `ze.` and replacing `.` / `_` with `-` (plus
+`--no-<kebab>` for booleans). Writable YANG configuration paths accept the same
+`--<config-path>` spelling before the command verb:
+
+```sh
+ze --config-file /etc/ze/edge.conf --system-dns-timeout 3 start
+ze --mcp 9718 --mcp-secret "$SECRET" start
+```
+
+Passing a secret via a CLI option prints a stderr warning about process-list
+visibility without echoing the secret; prefer the environment variable or config
+file in production.
+
+## Config-Path Overrides (`ze.<config-path>`)
+
+Normal configuration settings stay in their own configuration blocks rather than
+moving into `environment { ... }`. Override any writable leaf, leaf-list,
+presence flag, or list with sub-leaves by prepending `ze.` (or `ZE_`):
+
+```sh
+# Scalar leaf under system { dns { timeout ...; } }
+export ZE_SYSTEM_DNS_TIMEOUT=5
+
+# Leaf-list (comma-separated members)
+export ZE_SYSTEM_CONNTRACK_MODULE="ftp,tftp"
+
+# Presence container / flag
+export ZE_SYSTEM_LOG_SYSLOG_LOCAL=true
+
+# List with sub-leaves (comma-separated entries)
+export ZE_SYSTEM_NAME_SERVER="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"
+export ZE_SYSTEM_LOG_SYSLOG_HOST="192.0.2.100 port 514 source-address 192.0.2.1"
+```
+
+## Boot-Time Environment Scan
+
+At startup, Ze scans all `ze.*` / `ZE_*` variables (`le.*` harness variables are
+ignored) and logs a `WARN` line — also reported by `ze show doctor` and
+`ze config validate --limit environment` — for four fault classes:
+
+- **`doctor-env-invalid-value`:** unparsable, out-of-range, or schema-invalid value
+- **`doctor-env-unknown-key`:** unrecognized key (with a "did you mean?" suggestion)
+- **`doctor-env-non-overridable`:** read-only (`config false`) or container-only path
+- **`doctor-env-key-overlap`:** two or more env variables set for the same setting (such as `ze.system.dns.timeout` and `ZE_SYSTEM_DNS_TIMEOUT`; dot still wins and the fix names `unset` for the shadowed variable)
 
 ## Common Variables
 
-| Variable | Purpose |
-|----------|---------|
-| `ze.user` | User to drop to after binding privileged ports |
-| `ze.pid.file` | Path to PID file written at startup, removed at clean shutdown |
-| `ze.pprof` | Bind pprof HTTP server (e.g. `127.0.0.1:6060`). The host must be a loopback address. Empty disables |
-| `ze.hide-version` | Keep the `X-Ze-Version` build banner off every HTTP response. Default false |
-| `ze.bgp.openwait` | Seconds to wait for peer OPEN after TCP connect |
-| `ze.bgp.announce.delay` | Duration to block between reactor Ready and first UPDATE |
-| `exabgp.api.ack` | ExaBGP bridge: emit `done`/`error` ack lines on plugin stdin |
-| `ze.web.certificate` | PKI store entry the web HTTPS listener serves. Empty means self-signed |
-| `ze.gnmi.auth-mode` | gNMI authentication mode: `user` (default) or `secret` |
-| `ze.gnmi.secret` | gNMI shared secret when `auth-mode` is `secret` (replaces `ze.gnmi.token`, no alias) |
-| `ze.looking-glass.auth-mode` | Looking glass authentication mode: `open`, `secret`, or `user` (required when enabled) |
-| `ze.looking-glass.secret` | Looking glass shared secret when `auth-mode` is `secret` (replaces `ze.looking-glass.token`, no alias) |
-| `ze.looking-glass.certificate` | PKI store entry the looking glass serves. Empty means self-signed |
-| `ze.mcp.secret` | MCP shared secret for `auth-mode=secret` (replaces `ze.mcp.token`, no alias) |
-| `ze.api-server.token` | Token of the REST and gRPC API, used when the config sets none |
-| `ze.chaos.mcp.token` | Token of the MCP servers that `./le chaos run` starts. Empty means a random one, printed at start |
+| Variable | CLI Option | Purpose |
+|----------|------------|---------|
+| `ze.config.dir` | `--config-dir` | Override default config directory |
+| `ze.config.file` | `--config-file` | Override default config filename (env/CLI only; no config-file leaf) |
+| `ze.user` | `--user` | User to drop to after binding privileged ports |
+| `ze.pid.file` | `--pid-file` | Path to PID file written at startup, removed at clean shutdown |
+| `ze.pprof` | `--pprof` | Bind pprof HTTP server (e.g. `127.0.0.1:6060`). The host must be a loopback address. Empty disables |
+| `ze.hide-version` | `--hide-version` | Keep the `X-Ze-Version` build banner off every HTTP response. Default false |
+| `ze.bgp.openwait` | `--bgp-openwait` | Seconds to wait for peer OPEN after TCP connect |
+| `ze.bgp.announce.delay` | `--bgp-announce-delay` | Duration to block between reactor Ready and first UPDATE |
+| `exabgp.api.ack` | `--exabgp-api-ack` | ExaBGP bridge: emit `done`/`error` ack lines on plugin stdin |
+| `ze.web.certificate` | `--web-certificate` | PKI store entry the web HTTPS listener serves. Empty means self-signed |
+| `ze.gnmi.auth-mode` | `--gnmi-auth-mode` | gNMI authentication mode: `user` (default) or `secret` |
+| `ze.gnmi.secret` | `--gnmi-secret` | gNMI shared secret when `auth-mode` is `secret` (replaces `ze.gnmi.token`, no alias) |
+| `ze.looking-glass.auth-mode` | `--looking-glass-auth-mode` | Looking glass authentication mode: `open`, `secret`, or `user` (required when enabled) |
+| `ze.looking-glass.secret` | `--looking-glass-secret` | Looking glass shared secret when `auth-mode` is `secret` (replaces `ze.looking-glass.token`, no alias) |
+| `ze.looking-glass.certificate` | `--looking-glass-certificate` | PKI store entry the looking glass serves. Empty means self-signed |
+| `ze.mcp.secret` | `--mcp-secret` | MCP shared secret for `auth-mode=secret` (replaces `--mcp-token` and `ze.mcp.token`, no alias) |
+| `ze.api-server.token` | `--api-server-token` | Token of the REST and gRPC API, used when the config sets none |
+| `ze.chaos.mcp.token` | `--chaos-mcp-token` | Token of the MCP servers that `./le chaos run` starts. Empty means a random one, printed at start |
 
 ## Config Block Syntax
 
-The same knobs can be expressed in the config file:
+Daemon-bootstrap environment knobs live in `environment { ... }` (logging lives
+under `system { log { ... } }`):
 
 ```ze
 environment {
@@ -64,10 +122,6 @@ environment {
     }
     reactor {
         cache-ttl 60
-    }
-    log {
-        level INFO
-        bgp.routes debug
     }
 }
 ```

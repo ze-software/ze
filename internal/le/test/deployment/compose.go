@@ -65,7 +65,7 @@ const (
 
 // composeEditPath is the leaf the operator sets: one deploy/docker/ze.conf does not
 // set, so the committed value there can only come from the commit.
-var composeEditPath = []string{"environment", "log", "level"}
+var composeEditPath = []string{"system", "log", "level"}
 
 // composeProof is one run of the Compose persistence proof.
 type composeProof struct {

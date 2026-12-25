@@ -28,7 +28,8 @@
                 "ze.bgp.api.socketpath=/tmp/ze.socket",
                 "ze.bgp.daemon.drop=false",
                 "ze.log=info",
-                "ze.log.backend=kmsg,stderr",
+                "ze.system.log.kmsg.enabled=true",
+                "ze.system.log.stderr.enabled=true",
                 "ze.gokrazy.enabled=true"
             ]
         }

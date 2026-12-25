@@ -36,7 +36,7 @@ import (
 // visible to an operator, not silently absorbed. Both guards satisfy
 // ai/rules/evidence.md's "fail closed or say something" twice over,
 // by answering the caller with an error AND logging.
-var mrtrLogger = slogutil.Logger("mcp.mrtr")
+var mrtrLogger = slogutil.LoggerWithDesc("mcp.mrtr", "MCP multi-round-trip request manager")
 
 // MRTR wire keys. MCP is camelCase on the wire, so these are literals rather
 // than struct tags. Nothing here is a Ze name.

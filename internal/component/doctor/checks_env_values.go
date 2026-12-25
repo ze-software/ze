@@ -15,6 +15,7 @@ package doctor
 import (
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -45,21 +46,47 @@ var envValuesCheck = diagnostic.DoctorCheck{
 	Component:    doctorOwnComponent,
 	Dependencies: []string{envValuesDependency},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{diagnostic.CodeDoctorEnvInvalidValue},
-	Check:        checkEnvValues,
+	Codes: []string{
+		diagnostic.CodeDoctorEnvInvalidValue,
+		diagnostic.CodeDoctorEnvUnknownKey,
+		diagnostic.CodeDoctorEnvNonOverridable,
+		diagnostic.CodeDoctorEnvKeyOverlap,
+	},
+	Check: checkEnvValues,
 }
 
-// checkEnvValues answers one warning row per value env.InvalidValues lists,
-// sorted by key. A row is a warning: ze runs, on a value the operator did not
-// choose.
+// checkEnvValues answers one warning row per invalid registered env value
+// (env.InvalidValues) and per boot-time environment scan finding
+// (config.ScanEnvironmentFindings: unknown keys, non-overridable paths,
+// overlapping spellings, and invalid config-path values). Normal cross-layer
+// overrides (CLI > env > config) never produce a doctor finding.
 func checkEnvValues(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	values := env.InvalidValues()
-	if len(values) == 0 {
+	findings := config.ScanEnvironmentFindings(nil)
+	if len(values) == 0 && len(findings) == 0 {
 		return nil
 	}
-	diags := make([]diagnostic.Diagnostic, 0, len(values))
+	diags := make([]diagnostic.Diagnostic, 0, len(values)+len(findings))
+	reportedInvalid := make(map[string]bool, len(values))
 	for i := range values {
+		reportedInvalid[env.Normalize(values[i].Key)] = true
 		diags = append(diags, envValueDiagnostic(&values[i]))
+	}
+	for i := range findings {
+		f := &findings[i]
+		if f.Kind == env.ScanFindingInvalidValue && reportedInvalid[env.Normalize(f.Key)] {
+			continue
+		}
+		code := config.ScanFindingCode(f.Kind)
+		if code == "" {
+			continue
+		}
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     code,
+			Severity: diagnostic.SeverityWarning,
+			Message:  f.Detail,
+			Fix:      f.Fix,
+		})
 	}
 	return diags
 }

@@ -37,10 +37,14 @@ bus {
 	}
 }
 
-environment {
+system {
 	log {
-		l2tp debug
+		subsystem {
+			l2tp debug;
+		}
 	}
+}
+environment {
 	l2tp {
 		server main {
 			ip 127.0.0.1

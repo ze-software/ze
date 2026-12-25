@@ -6722,7 +6722,7 @@ exact `set` line to fix it.
 | Update check | `system update-check` (when `url` set) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
 | MCP OAuth | `environment mcp oauth` (when `authorization-server` set) | `source-address` (`<ip>`, `auto`, or `listener`) / `source-listener` | HTTP/HTTPS |
 | Address-group URL | `policy address-group <name>` (with `url`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
-| Syslog / crashlog | `environment log` (host `destination`) | `source-address` (`<ip>` or `auto`) / `ze.log.source-address` | UDP |
+| Syslog / crashlog | `system log syslog host <addr>` (and bootstrap `ze.log.destination`) | `source-address` (`<ip>` or `auto`) / `ze.log.source-address` | UDP |
 | IRR (whois) | `system irr` | `source-address` (`<ip>` or `auto`, required when `server` is set) | TCP |
 | PeeringDB | `system peeringdb` | `source-address` (`<ip>` or `auto`, required when `url` is set) | HTTP/HTTPS |
 | RIR delegation files | `system rir delegation-source <registry>` (with `url`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |

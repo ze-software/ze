@@ -8,7 +8,7 @@
 | Subsystem | config-cli |
 | Release reason | Ze must never use `resolv.conf`, by the ruling of 2026-12-14. Today most names that Ze resolves go through that file, so a server the operator never named to Ze can choose the RADIUS server or the VPN peer |
 | RFC gaps | - |
-| Depends | `spec-outbound-source-address-explicit` (Option A: `source-address listener` / `source-listener <name>` on listener-owning services `service dns-resolver`, `environment mcp`, `l2tp auth radius`; `system name-server` keeps `<ip \| auto>`), then `spec-no-built-in-servers`, then `plan/release/fixes/spec-env-cli-layering-and-system-log.md` (`CLI > env > config` precedence, `ze.<path>` config-path overrides, dot-over-underscore with `WARN` on overlapping env keys and `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags from registered env settings, and `system { log { ... } }` with multi-host syslog and configurable memory `buffer`, dropping ExaBGP logging compatibility), then this spec. This spec owns every name lookup; until it lands, the dialer looks names up as today |
+| Depends | `spec-outbound-source-address-explicit` (Option A: `source-address listener` / `source-listener <name>` on listener-owning services `service dns-resolver`, `environment mcp`, `l2tp auth radius`; `system name-server` keeps `<ip \| auto>`), then `spec-no-built-in-servers`, then `spec-env-cli-layering-and-system-log` (`CLI > env > config` precedence, `ze.<path>` config-path overrides, dot-over-underscore with `WARN` on overlapping env keys and `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags from registered env settings, and `system { log { ... } }` with multi-host syslog and configurable memory `buffer`, dropping ExaBGP logging compatibility), then this spec. This spec owns every name lookup; until it lands, the dialer looks names up as today |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -83,7 +83,7 @@ covering commands an operator runs on their own computer, such as
 - [ ] `spec-outbound-source-address-explicit` - the parent
   → Constraint: a name server with no source address is not asked. A server written as a name is dialed only at addresses of its source's family. Option A (`source-address listener` / `source-listener`) applies only to listener-owning services.
 - [x] `spec-no-built-in-servers` - the sibling: which servers a `ze resolve` command may contact. It leaves the names to this spec
-- [ ] `plan/release/fixes/spec-env-cli-layering-and-system-log.md` - the preceding sibling: owns `CLI > env > config`, `ze.<path>` / `ze.<list-path>` overrides (comma-separated entry specs pending its Choice `C-3`), `ze.config.file` / `--config-file`, automatic CLI flags, and `system { log { ... } }` with multi-host syslog (`host <address> { port <1..65535>; source-address <ip | auto>; facility <fac>; }`), `buffer { max-entries; max-memory; }` (defaults `4096` / `8388608` bytes), and `show log recent | limit state pending | limit host <addr>`
+- [ ] `spec-env-cli-layering-and-system-log` - the preceding sibling: owns `CLI > env > config`, `ze.<path>` / `ze.<list-path>` overrides (comma-separated entry specs pending its Choice `C-3`), `ze.config.file` / `--config-file`, automatic CLI flags, and `system { log { ... } }` with multi-host syslog (`host <address> { port <1..65535>; source-address <ip | auto>; facility <fac>; }`), `buffer { max-entries; max-memory; }` (defaults `4096` / `8388608` bytes), and `show log recent | limit state pending | limit host <addr>`
 
 ### Key insights
 
@@ -494,7 +494,7 @@ covering commands an operator runs on their own computer, such as
 - `newResolvers` - its client is registered as the hub's lookup.
 - `Follower` - gives the container network the servers the router uses.
 - `spec-no-built-in-servers` - lands second, and leaves every name to this spec. It makes `ze resolve irr` and `ze resolve peeringdb` refuse without a server, with a `fix:` line that has no `--system-name-server`. This spec writes the final text of both lines (section 4) and changes that spec's test `resolve-offline-needs-server` to expect them.
-- `plan/release/fixes/spec-env-cli-layering-and-system-log.md` - lands third (before this spec). It delivers `CLI > env > config` precedence, `ze.<path>` overrides, `WARN` on overlapping env keys (dot > underscore), `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags derived from registered env settings, and `system { log { ... } }` with multi-host syslog, configurable memory `buffer`, canonical subsystem names without `reactor`, and no ExaBGP logging compatibility.
+- `spec-env-cli-layering-and-system-log` - lands third (before this spec). It delivers `CLI > env > config` precedence, `ze.<path>` overrides, `WARN` on overlapping env keys (dot > underscore), `INFO` on cross-layer overrides, boot-time warnings on invalid/unrecognized `ze.*` / `ZE_*` vars, `ze.config.file` / `--config-file`, automatic CLI flags derived from registered env settings, and `system { log { ... } }` with multi-host syslog, configurable memory `buffer`, canonical subsystem names without `reactor`, and no ExaBGP logging compatibility.
 - `request fleet disable` and `request fleet enable` - used as they are, in the fix that a managed device prints (section 5).
 - `plan/post-release/features/spec-doctor-coverage-5-appliance.md` - its AC-16 reports a host `resolv.conf` that cannot be read, through a reader that no longer exists. That criterion contradicts the ruling and is to be removed there.
 
@@ -718,7 +718,7 @@ The file is located via `--config-file` (1st) > `ze.config.file` / `ZE_CONFIG_FI
 `internal/core/paths` and `internal/core/resolve`.
 
 Precedence for the DNS server list follows the uniform layering delivered by
-`plan/release/fixes/spec-env-cli-layering-and-system-log.md`:
+`spec-env-cli-layering-and-system-log`:
 
 1. CLI option: `--system-name-server` (written before the command, where `--server` stands today; automatically derived from the setting).
 2. Environment variable: `ze.system.name-server` (dot) or `ZE_SYSTEM_NAME_SERVER` (underscore), with dot winning over underscore.
@@ -910,7 +910,7 @@ written as a name is checked against the secret of the first server.
 
 **Logging (choice C-1, settled 2026-12-24).** Logging configuration moves out of
 `environment { ... }` into `system { log { ... } }` (owned by
-`plan/release/fixes/spec-env-cli-layering-and-system-log.md`), organized by
+`spec-env-cli-layering-and-system-log`), organized by
 output type (`stderr`, `stdout`, `kmsg`, `syslog`), with per-subsystem overrides
 under `subsystem` (canonical names without `reactor`, such as `bgp.session`,
 `bgp.peer`, `bgp.cache`, `bgp.forward`), multiple remote syslog hosts under
@@ -1052,7 +1052,7 @@ from, which `show system dns` shows.
 | A-1 | A Go resolver with its own dial function still opens `/etc/resolv.conf` | Go source, `net/dnsclient_unix.go`, `getSystemDNSConfigNamed` | A smaller change would do | `TestGuardedProgramNeverOpensResolvConf` | unvalidated: read in the source, not run |
 | A-2 | `internal/core/network` can hold the registration without an import cycle | It imports `internal/core/vrfnet` alone, and `pkg/plugin/rpc` already imports core packages | The registration needs a package of its own | The first build of phase 1 | unvalidated |
 | A-3 | The vendored packages of section 2 are the only ones, among those the shipped programs link, that build a resolver or call Go's default one. Of these, a name reaches only the capture filter's and the packer's | A search of the whole of `vendor` for Go's resolver type and lookup functions, and of the shipped code for the callers of each hit | That package needs its own refusal before the call, or an exception with its reason | `TestNameResolutionReadsVendoredPackages` | unvalidated: read in the source, not run |
-| A-4 | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` lands before Phase 4 and Phase 5 with its proposed `system { log { buffer { max-entries; max-memory; } } }` (4096 / 8 MiB defaults), `show log recent \| limit state pending \| limit host <addr>`, and `ze.<list-path>` comma-separated entry syntax (pending Choice `C-3` in that spec) | `plan/release/fixes/spec-env-cli-layering-and-system-log.md` and the 2026-12-24 ruling records | Update `--system-name-server` / `ze.system.name-server` syntax and buffer references to match the final approved form of `spec-env-cli-layering-and-system-log.md` | Completion of `spec-env-cli-layering-and-system-log.md` (`C-3`) before Phase 4 | unvalidated: sibling spec is in `design` status with Choice `C-3` open |
+| A-4 | `spec-env-cli-layering-and-system-log` lands before Phase 4 and Phase 5 with its proposed `system { log { buffer { max-entries; max-memory; } } }` (4096 / 8 MiB defaults), `show log recent \| limit state pending \| limit host <addr>`, and `ze.<list-path>` comma-separated entry syntax (pending Choice `C-3` in that spec) | `spec-env-cli-layering-and-system-log` and the 2026-12-24 ruling records | Update `--system-name-server` / `ze.system.name-server` syntax and buffer references to match the final approved form of `spec-env-cli-layering-and-system-log.md` | Completion of `spec-env-cli-layering-and-system-log.md` (`C-3`) before Phase 4 | unvalidated: sibling spec is in `design` status with Choice `C-3` open |
 | A-5 | A server learned by DHCP arrives after the plugins start, so an early failure is normal and later repaired | `cmdStartManaged` and the hub's start order | A feature that does not retry would stay down | `names-with-learned-server` | unvalidated |
 | A-6 | A daemon that started managed connects again after `request fleet enable`, with no restart and with the configuration committed in between | `internal/component/managed/cmd_fleet.go`, and the command's guide text | The printed fix ends with a restart of Ze | `managed-hub-name-corrected-on-device` | unvalidated: read in the source, not run |
 
@@ -1515,7 +1515,7 @@ Each phase converts its own configurations, tests and pages.
 - When a log setting is deleted from the configuration and Ze then updates itself before a restart, the report ends although the log keeps its old destination. The new Ze finds that destination in its environment alone, as on a router whose log is set by variables. A restart corrects the log.
 - If a remote syslog host never comes online, its bounded memory buffer rotates oldest entries under the configured limit or memory pressure.
 - A managed device that is corrected on the device applies nothing from its hub until the hub adopts its version.
-- `plan/release/fixes/spec-env-cli-layering-and-system-log.md` is in `design` status with Choice `C-3` open for `ze.<list-path>` syntax; this spec assumes its proposed comma-separated entry syntax for `ze.system.name-server` / `--system-name-server` (`A-4`).
+- `spec-env-cli-layering-and-system-log` is in `design` status with Choice `C-3` open for `ze.<list-path>` syntax; this spec assumes its proposed comma-separated entry syntax for `ze.system.name-server` / `--system-name-server` (`A-4`).
 
 ## Review Gate
 

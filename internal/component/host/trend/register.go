@@ -7,6 +7,7 @@ package trend
 import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // The monitor's own codes. A rule's warning code is declared by the rule's
@@ -44,6 +45,7 @@ const notRunningMessage = "The host trend monitor is not running, so Ze does not
 	"for growth that ends in exhaustion. The daemon starts it when it starts, so a restart starts it again."
 
 func init() {
+	slogutil.RegisterSubsystem(trendLogName, "Host kernel memory and resource trend monitor")
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        CodeNotRunning,
 		Title:       "The host trend monitor is not running",

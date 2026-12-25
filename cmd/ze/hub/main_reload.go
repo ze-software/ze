@@ -569,7 +569,7 @@ func recordDaemonReloadAuditWithOp(recorder audit.Recorder, actor, remoteAddr, s
 		Outcome:    audit.OutcomeSuccess,
 		OpID:       opID,
 	}); err != nil {
-		slogutil.Logger("hub.audit").Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionDaemonReload, "error", err)
+		slogutil.Logger("audit").Warn("audit record failed", "code", "doctor-audit-record-failed", "action", audit.ActionDaemonReload, "error", err)
 	}
 }
 
@@ -643,7 +643,7 @@ func promoteReloadCandidate(source reloadSource, store storage.Storage, configPa
 		endRescue(store, daemonConfirmWindow.Load())
 	}
 	if recErr := recordRecoveryIfSettled(store, configPath, daemonConfirmWindow.Load()); recErr != nil {
-		slogutil.Logger("hub.reload").Warn("could not record recovery config pointer after reload", "source", configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
+		slogutil.Logger("daemon.reload").Warn("could not record recovery config pointer after reload", "source", configPath, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 	return nil
 }
@@ -715,11 +715,11 @@ func doReloadContext(ctx context.Context, source reloadSource, s *pluginserver.S
 				Error:        errStr,
 			})
 			if err != nil {
-				slogutil.Logger("hub.reload").WarnContext(ctx, "config reload failed",
+				slogutil.Logger("daemon.reload").WarnContext(ctx, "config reload failed",
 					"code", pluginserver.CodeDoctorConfigReloadRefused,
 					"trigger", trigger, "operation-id", opID, "error", err)
 			} else {
-				slogutil.Logger("hub.reload").InfoContext(ctx, "config reload applied",
+				slogutil.Logger("daemon.reload").InfoContext(ctx, "config reload applied",
 					"trigger", trigger, "operation-id", opID)
 			}
 		}
@@ -1004,14 +1004,14 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			return
 		}
 		if closeErr := txCandidateBundle.Close(); closeErr != nil {
-			slogutil.Logger("hub.aaa").Warn("aaa: abandoned zone-2 reload bundle close error", "error", closeErr, "code", pluginserver.CodeDoctorConfigReloadRefused)
+			slogutil.Logger("aaa").Warn("aaa: abandoned zone-2 reload bundle close error", "error", closeErr, "code", pluginserver.CodeDoctorConfigReloadRefused)
 		}
 	}()
 
 	txCtx := reloadCtx
 	if mgmtChanged {
 		mgmtHook := func(hookCtx context.Context) (func(context.Context) error, error) {
-			aaaLog := slogutil.Logger("hub.aaa")
+			aaaLog := slogutil.Logger("aaa")
 			var priorIdentity *acceptedLocalIdentityState
 			var priorBundle *aaa.Bundle
 			var stagedBundle *aaa.Bundle
@@ -1225,13 +1225,13 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			return
 		}
 		if closeErr := candidateBundle.Close(); closeErr != nil {
-			slogutil.Logger("hub.aaa").Warn("aaa: abandoned reload bundle close error", "error", closeErr)
+			slogutil.Logger("aaa").Warn("aaa: abandoned reload bundle close error", "code", diagnostic.CodeDoctorInternalDefect, "error", closeErr)
 		}
 	}()
 	if !txBundleInstalled && aaaBundle.Load() != nil && parsedTree != nil && aaaAuthenticationChanged(priorProvider, newTree) {
 		// No snapshot users: the local backend prefers LocalUsersFunc, and the
 		// generation this reload publishes is accepted before the swap below.
-		built, buildErr := buildAAABundle(parsedTree, nil, liveAcceptedLocalUsers, slogutil.Logger("hub.aaa"))
+		built, buildErr := buildAAABundle(parsedTree, nil, liveAcceptedLocalUsers, slogutil.Logger("aaa"))
 		if buildErr != nil {
 			// Fail closed. An AAA chain the reloaded config describes and the
 			// daemon cannot build is not a chain to shrug at: refusing the
@@ -1293,7 +1293,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 		}
 		if restoreErr := restoreListeners(); restoreErr != nil {
-			slogutil.Logger("hub.reload").Error("listener rollback failed", "error", restoreErr)
+			slogutil.Logger("daemon.reload").Error("listener rollback failed", "code", diagnostic.CodeDoctorInternalDefect, "error", restoreErr)
 			wrapped := wrapIncompleteRollback(restoreErr)
 			if result == nil {
 				result = wrapped
@@ -1411,15 +1411,15 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		}
 		if txBundleInstalled {
 			_ = finalizeReloadedAAAOrder(candidateIdentity, configOrder)
-			closeRetiredAAABundle(txRetiredBundle, slogutil.Logger("hub.aaa"))
+			closeRetiredAAABundle(txRetiredBundle, slogutil.Logger("aaa"))
 		} else {
 			retired, installed := acceptReloadedAAA(candidateIdentity, candidateBundle, configOrder)
-			closeRetiredAAABundle(retired, slogutil.Logger("hub.aaa"))
+			closeRetiredAAABundle(retired, slogutil.Logger("aaa"))
 			if !installed && candidateBundle != nil {
-				closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+				closeRetiredAAABundle(candidateBundle, slogutil.Logger("aaa"))
 			}
 		}
-		clearKeptServicesNotStarted(slogutil.Logger("hub.config"))
+		clearKeptServicesNotStarted(slogutil.Logger("config"))
 		storeAcceptedConfigTree(parsedTree)
 		return acceptReload(true)
 	}
@@ -1437,7 +1437,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 					return filterRestore.settleBackground()
 				}, func() error {
 					if candidateBundle != nil {
-						closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
+						closeRetiredAAABundle(candidateBundle, slogutil.Logger("aaa"))
 					}
 					rollbackErr := rollbackReload(recoveryReloadCtx, s, subsystems, cp, priorProvider, priorPKI)
 					restoreLGNextHopRanges()

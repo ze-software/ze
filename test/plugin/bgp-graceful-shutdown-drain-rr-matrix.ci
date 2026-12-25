@@ -14,7 +14,7 @@
 #            skipping `next-hop:unchanged` eBGP peers, or dropping LOCAL_PREF 0
 #            on originated / eBGP-learned paths toward iBGP peers.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # E1 (127.0.0.1, eBGP AS 65001): announces 10.1.0.0/24 (NH 192.0.2.1), export rejected.
 stdin=peer-e1:terminator=EOF_E1

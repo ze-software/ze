@@ -1,8 +1,8 @@
-# Test: ze config validate with environment-only config
-# Config with only environment {} and no functional sections is valid YANG.
+# Test: ze config validate with system-only config
+# Config with only system {} and no functional sections is valid YANG.
 # BGP validation only runs when bgp {} is present.
 stdin=config:terminator=EOF_CONF
-environment {
+system {
 	log {
 		level info
 	}

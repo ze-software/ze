@@ -14,7 +14,7 @@
 # PREVENTS:  BGP stop drain failing to replay Adj-RIB-Out, omitting 65535:0,
 #            leaking LOCAL_PREF to eBGP, or tearing down before the drain replay.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

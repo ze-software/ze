@@ -37,7 +37,7 @@ var (
 
 // storeLog is the store's logger. It reports what no caller is waiting for:
 // a store root that could not be prepared when the plugin started.
-var storeLog = slogutil.LazyLogger("container.store")
+var storeLog = slogutil.LazyLoggerWithDesc("container.store", "OCI container image and layer storage")
 
 // Store is the image store of one run of the container plugin.
 //

@@ -51,7 +51,7 @@ func buildSessionModelFactoryWithHooks(
 	reloadWithOrigin func(sourceaccess.CommitOrigin) error,
 	liveVerify liveVerifyFunc,
 ) zessh.SessionModelFactory {
-	log := slogutil.Logger("hub.session")
+	log := slogutil.Logger("cli.session")
 
 	return func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer, request zessh.SessionRequest) (tea.Model, error) {
 		configPath := params.ConfigPath

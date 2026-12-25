@@ -35,7 +35,7 @@ var (
 )
 
 // loaderLogger is the config loader subsystem logger (lazy initialization).
-var loaderLogger = slogutil.LazyLogger("config.loader")
+var loaderLogger = slogutil.LazyLoggerWithDesc("config.loader", "Configuration loader and section extraction")
 
 const loopbackIP = "127.0.0.1"
 
@@ -357,7 +357,7 @@ func (c MCPListenConfig) AnyListenerNonLoopback() bool {
 // configuration, because `--mcp` and ze.mcp.listen start MCP without any block.
 const (
 	MCPAuthFix = "set environment mcp auth-mode secret and set environment mcp secret <secret>, " +
-		"or start ze with --mcp-token <secret> or ZE_MCP_SECRET=<secret>"
+		"or start ze with --mcp-secret <secret> or ZE_MCP_SECRET=<secret>"
 	MCPTLSFix = "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>"
 )
 
@@ -434,7 +434,7 @@ func (a mcpCredentialAdvice) refuse(problem string) error {
 // mcpStartAdvice is the advice of a ze that knows its own start: the daemon, at
 // boot and at each commit.
 var mcpStartAdvice = mcpCredentialAdvice{
-	note: "this ze was started with no --mcp-token and no ZE_MCP_SECRET",
+	note: "this ze was started with no --mcp-secret and no ZE_MCP_SECRET",
 	fix:  MCPAuthFix,
 }
 

@@ -12,7 +12,7 @@ option=env:var=ze.log.bgp.filter.community:value=info
 # separator (core/env/env.go, normalize), so ze.log.bgp.adj-rib-in is the same key;
 # the dotted form is the logger's own name.
 option=env:var=ze.log.bgp.adj.rib.in:value=info
-option=env:var=ze.log.bgp.reactor.session:value=debug
+option=env:var=ze.log.bgp.session:value=debug
 stdin=source:terminator=EOF_SOURCE
 option=tcp_connections:value=1
 option=timeout:value=20s

@@ -213,8 +213,11 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	}
 	// Validators use supplied values and registries, not candidate environment.
 	// Publish only after refusal is impossible at this validation boundary.
+	// Overlay ze.<config-path> first so PublishEnvironment extracts effective
+	// system/log settings after CLI > env > config > default resolution.
 	// refuse-by-default: guards ReadConfig -- a nil publish is the read that applies nothing
 	if publish != nil {
+		ApplyConfigPathOverrides(tree, schema)
 		publish(tree)
 	}
 
@@ -313,21 +316,23 @@ func configDirOf(configPath string) (string, error) {
 // LoadConfig does, so a caller that only reads a config calls
 // ParseTreeForValidation (or ReadConfig) instead.
 func ParseTreeWithYANG(input string, resolved *yang.Resolved) (*Tree, error) {
-	tree, _, err := parseTreeWithYANG(input, resolved)
+	tree, schema, err := parseTreeWithYANG(input, resolved)
 	if err != nil {
 		return nil, err
 	}
 
+	ApplyConfigPathOverrides(tree, schema)
 	PublishEnvironment(tree)
 
 	return tree, nil
 }
 
-// PublishEnvironment pushes the selected tree's environment block into the
-// process's log and environment layers.
+// PublishEnvironment pushes the selected tree's `system { log { ... } }` and
+// `environment { ... }` blocks into the process's logging and env layers.
 func PublishEnvironment(tree *Tree) {
+	sysLog := ExtractSystemLogConfig(tree)
+	slogutil.ApplySystemLogConfig(&sysLog)
 	envValues := ExtractEnvironment(tree)
-	slogutil.ApplyLogConfig(envValues)
 	ApplyEnvConfig(envValues)
 }
 

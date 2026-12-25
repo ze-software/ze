@@ -57,12 +57,12 @@ ZE_CONFIG_DIR=. XDG_DATA_HOME=. ze_mcp_secret="$secret" ./ze start --mcp 9718 la
 `--mcp <port>` is a `ze start` option and binds `127.0.0.1:<port>`. The MCP endpoint is
 `http://127.0.0.1:9718/mcp`. A secret with no `auth-mode` set selects the
 `secret` mode, so every request must carry `Authorization: Bearer <secret>`.
-The `--mcp-token <secret>` flag and the config leaves `environment mcp
+The `--mcp-secret <secret>` flag and the config leaves `environment mcp
 auth-mode secret` and `secret` do the same, but the flag puts the secret in the
-process arguments. Use the same `<config>` for every run in one round, and
-record it in the notes.
+process arguments (emitting a stderr warning without echoing the secret). Use
+the same `<config>` for every run in one round, and record it in the notes.
 
-<!-- source: cmd/ze/ze_core_dispatch.go -- flagStartMCP, flagStartMCPToken -->
+<!-- source: cmd/ze/ze_core_start.go -- flagStartMCP, flagStartMCPSecret -->
 <!-- source: cmd/ze/hub/main.go -- ze.mcp.secret read in runYANGConfig -->
 <!-- source: internal/component/config/environment.go -- ze.mcp.secret registration -->
 <!-- source: internal/component/mcp/streamable.go -- auth-mode inference from Secret -->

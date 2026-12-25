@@ -82,7 +82,14 @@ single bidirectional connection. All messages use the wire format
 
 The protocol is the same for all invocation modes (internal goroutine, external subprocess).
 Internal plugins get a performance optimization via `DirectBridge` after startup.
+Both in-process and forked plugins normalize their logger subsystem name to
+canonical dot-separated form (`slogutil.CanonicalSubsystemName`, called by both
+`inprocess.go` and `slogutil.PluginLogger`) and receive canonical `ZE_*`
+environment spellings through `env.ShellSafe` (including non-secret CLI
+overrides and `ze.<config-path>` overrides).
 <!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge -->
+<!-- source: internal/core/slogutil/slogutil.go -- CanonicalSubsystemName, PluginLogger -->
+<!-- source: internal/core/env/env.go -- ShellSafe -->
 
 The in-process raw BGP observer receives the complete original header and body,
 message type and direction, separately from semantic route callbacks. Receive
@@ -3165,6 +3172,13 @@ whose payload is the ordering contract. Beside `id`, `root`, `owner`, `type`,
 `ResourceRef` values naming what the operation makes available and what it needs
 another operation to have produced. The engine orders by `verb` plus the target's
 kind, and never compares `type`, which is the plugin's own label for the work.
+
+An operation can also carry `owner-instance`, the network instance of the copy of
+`owner` that applies it. An absent key means the copy of the default instance, and
+a present and empty one is refused at planning. It is not `network-instance`,
+which says whose section the operation applies. Every plugin serves the default
+instance today, so Ze sends no `owner-instance` and a plugin has none to write.
+<!-- source: pkg/plugin/rpc/types.go -- ConfigOperation -->
 
 An operation payload that carries no `verb` is refused at planning and the
 transaction aborts, naming the plugin, the root and the operation id.

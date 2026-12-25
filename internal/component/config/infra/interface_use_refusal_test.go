@@ -85,7 +85,7 @@ func TestMemberUseRefused(t *testing.T) {
 		{feature: "RADIUS for L2TP sessions", kind: address, setting: "l2tp auth radius server 203.0.113.10 source-address", value: "192.0.2.1"},
 		{feature: "RPKI", kind: address, setting: "bgp rpki cache-server 203.0.113.1 source-address", value: "192.0.2.1"},
 		{feature: "the NTP client", kind: address, before: "set environment ntp enabled true\n", setting: "environment ntp server t1 source-address", value: "192.0.2.1"},
-		{feature: "syslog", kind: address, before: "set environment log destination 203.0.113.60:514\n", setting: "environment log source-address", value: "192.0.2.1"},
+		{feature: "syslog", kind: address, setting: "system log syslog host 203.0.113.60 source-address", value: "192.0.2.1"},
 		{feature: "config archive uploads", kind: address, before: "set system archive offsite location https://backup.example.net/ze\n", setting: "system archive offsite source-address", value: "192.0.2.1"},
 		{feature: "the system update check", kind: address, before: "set system update-check url https://updates.example.net/ze.json\n", setting: "system update-check source-address", value: "192.0.2.1"},
 		{feature: "an outbound connection to the MCP OAuth authorization server", kind: address, before: "set environment mcp auth-mode oauth\nset environment mcp oauth authorization-server https://as.example.net\n", setting: "environment mcp oauth source-address", value: "192.0.2.1"},
@@ -135,7 +135,7 @@ func TestMemberUseRefused(t *testing.T) {
 		},
 		{
 			feature: "a link-local connection to the syslog server", kind: name,
-			setting: "environment log destination", value: `"[fe80::1%eth0]:514"`,
+			setting: "system log syslog host fe80::1%eth0", value: "source-address auto",
 		},
 		{
 			feature: "a link-local next hop of a static route", kind: name,

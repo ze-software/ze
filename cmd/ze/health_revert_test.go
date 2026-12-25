@@ -24,7 +24,7 @@ func setupHealthRevertTest(t *testing.T) storage.Storage {
 	}
 	t.Cleanup(func() { store.Close() }) //nolint:errcheck // test
 
-	seed := []byte("set environment log level info\n")
+	seed := []byte("set system log level info\n")
 	if err := store.WriteFile(zefs.KeyFileTemplate.Key("ze.conf"), seed, 0); err != nil {
 		t.Fatalf("write seed: %v", err)
 	}
@@ -37,12 +37,12 @@ func setupHealthRevertTest(t *testing.T) storage.Storage {
 func TestAutoRevertOnRuntimeFailure(t *testing.T) {
 	store := setupHealthRevertTest(t)
 
-	newConfig := []byte("set environment log level debug\n")
+	newConfig := []byte("set system log level debug\n")
 	if err := store.WriteFile(zefs.KeyFileActive.Key("ze.conf"), newConfig, 0); err != nil {
 		t.Fatalf("write new config: %v", err)
 	}
 
-	prevConfig := []byte("set environment log level info\n")
+	prevConfig := []byte("set system log level info\n")
 
 	hr := newHealthRevert(store, "ze.conf")
 	hr.Start(prevConfig)
@@ -76,13 +76,13 @@ func TestAutoRevertOnRuntimeFailure(t *testing.T) {
 func TestHealthCheckPassesWithoutFlap(t *testing.T) {
 	store := setupHealthRevertTest(t)
 
-	newConfig := []byte("set environment log level debug\n")
+	newConfig := []byte("set system log level debug\n")
 	if err := store.WriteFile(zefs.KeyFileActive.Key("ze.conf"), newConfig, 0); err != nil {
 		t.Fatalf("write new config: %v", err)
 	}
 
 	hr := newHealthRevert(store, "ze.conf")
-	hr.Start([]byte("set environment log level info\n"))
+	hr.Start([]byte("set system log level info\n"))
 
 	hr.timer.Reset(10 * time.Millisecond)
 
@@ -110,13 +110,13 @@ func TestHealthCheckPassesWithoutFlap(t *testing.T) {
 func TestRevertFallsBackToSeedConfig(t *testing.T) {
 	store := setupHealthRevertTest(t)
 
-	newConfig := []byte("set environment log level debug\n")
+	newConfig := []byte("set system log level debug\n")
 	if err := store.WriteFile(zefs.KeyFileActive.Key("ze.conf"), newConfig, 0); err != nil {
 		t.Fatalf("write new config: %v", err)
 	}
 
 	hr := newHealthRevert(store, "ze.conf")
-	hr.Start([]byte("set environment log level info\n"))
+	hr.Start([]byte("set system log level info\n"))
 
 	// Drop the previous-config snapshot so revert must fall back to the seed
 	// template rather than the stored previous config.
@@ -146,7 +146,7 @@ func TestRevertFallsBackToSeedConfig(t *testing.T) {
 // hub return without writing meta/config/last-known-good-pushed or reverting.
 func TestHealthMonitorEndsWithTheHub(t *testing.T) {
 	store := setupHealthRevertTest(t)
-	preChange := []byte("set environment log level warn\n")
+	preChange := []byte("set system log level warn\n")
 
 	hr := newHealthRevert(store, "ze.conf")
 	hr.Start(preChange)

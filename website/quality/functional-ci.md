@@ -88,7 +88,7 @@ A good `.ci` failure tells you the file, step, line, assertion, process output, 
 
 ```bash
 ./le test bgp plugin 42 -v
-ze.log.bgp.reactor.peer=debug ./le test bgp plugin 42 -v
+ze.log.bgp.peer=debug ./le test bgp plugin 42 -v
 ```
 
 If the failure only reproduces under Linux, rerun it through `./le test qemu run` rather than adding sleeps or Darwin-only skips.

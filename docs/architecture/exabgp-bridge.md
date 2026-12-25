@@ -49,14 +49,15 @@ also remains for operators testing a script by hand.
 | A key that ExaBGP's environment file does not hold keeps its default: `log.enable` is true, and `log.destination` is `stdout`. A key with nothing after the `=`, or with quotes alone, is an empty value and not the default. A boolean is true for `1`, `yes`, `on`, `enable` and `true`, in any letter case, and false for every other text, the empty one included. | https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/configuration/environment.py _env environment.boolean, https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/configuration/setup.py, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/environment/parsing.py boolean, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/environment/setup.py, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/environment/config.py ConfigOption.parse, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/environment/parsing.py | verified: read the defaults and the boolean reader of each version, 4.2 and 5.0 at those commits and 6.0 at the main branch commit 0c8883e95c34128396e9781e57022ad9c18889fb. ExaBGP itself was not run | 2026-12-23 |
 | Only `log.enable` turns ExaBGP's log off. With it false, 4.2 opens no destination, and still prints the lines of the sources that have no topic key to its standard output. 5.0 and 6.0 open it, 6.0 sends nothing its programs log, and 5.0 still sends the lines of the sources that have no topic key. `log.all`, `log.level` and the topic keys choose lines and never turn the whole log off, and `log.all` does not bring back a log that `log.enable` turned off. | https://github.com/Exa-Networks/exabgp b2ae4b7a9cfdf91e08c88b90929c23e8adba1649 lib/exabgp/logger.py Logger.__init__ Logger.restart Logger._report, https://github.com/Exa-Networks/exabgp f53e362b92e65bb7f6d428af8f03630b9cc93ea2 src/exabgp/logger/option.py option.load option.setup option.log_enabled, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/logger/option.py option.load | verified: read which keys each version consults before it writes a line, 4.2 and 5.0 at those commits and 6.0 at the main branch commit 0c8883e95c34128396e9781e57022ad9c18889fb. ExaBGP itself was not run | 2026-12-23 |
 
-As an interim step while keeping migrated output valid under Ze's explicit
-source-address rule, `ze exabgp migrate --env` continues to copy
-`log.destination` and emits `source-address auto;` only when the unquoted
-value is a host destination (non-empty, not starting with `/`, and not
-`stdout`, `stderr`, or `syslog`). What each value means in ExaBGP and the
-final translation belong to `spec-names-never-through-resolv-conf.md`.
-<!-- source: internal/exabgp/migration/env.go -- MapEnvToZe, unquoteEnvValue -->
-<!-- test: internal/exabgp/migration/env_test.go TestExaBGPDestinationStatesSource -->
+ExaBGP logging compatibility (`internal/exabgp/topics` and `[exabgp.log]`
+env-file translation) is dropped: `ze exabgp migrate --env` emits
+`# log.<key> = <value> -- no longer supported` comments for all `[exabgp.log]`
+keys rather than mapping ExaBGP log topics or destinations into Ze's logging
+configuration. Non-logging ExaBGP compatibility keys such as `exabgp.api.ack`
+and `exabgp.api.version` remain preserved (`docs/architecture/config/environment.md`,
+`Design decisions`).
+<!-- source: internal/exabgp/migration/env.go -- MapEnvToZe -->
+<!-- test: internal/exabgp/migration/env_log_drop_wiring_test.go TestMigrateEnvDropsExaBGPLogCompatibility -->
 
 ## The bridge translates in two directions
 

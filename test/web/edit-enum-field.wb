@@ -1,8 +1,8 @@
-# Test: environment log container shows logging-related fields
+# Test: system log container shows logging-related fields
 # VALIDATES: log container from YANG renders its leaf children
 # PREVENTS: nested container leaves not rendering
 
 option=timeout:value=30s
 
-action=open:path=/show/environment/log/
+action=open:path=/show/system/log/
 expect=element:text=level

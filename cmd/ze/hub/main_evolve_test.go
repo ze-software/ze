@@ -14,7 +14,7 @@ import (
 
 // evolveTestSetup stamps the release the evolution tests run under, and
 // isolates the process's base log level: every fixture config sets
-// `environment log level`, which publishes ze.log process-wide.
+// `system log level`, which publishes ze.log process-wide.
 func evolveTestSetup(t *testing.T) func() {
 	t.Helper()
 	isolateBaseLogLevel(t)
@@ -55,7 +55,7 @@ func TestApplyEvolutionsBackupCreated(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestApplyEvolutionsDataUpdated(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestApplyEvolutionsNoEvolutionsNeeded(t *testing.T) {
 	defer cleanup()
 	defer registerTestEvolution(t, "26.14.31", "old-change")()
 
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestApplyEvolutionsStdinConfig(t *testing.T) {
 	defer cleanup()
 	defer registerTestEvolution(t, "26.23.11", "stdin-test")()
 
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestApplyEvolutionsWriteBackMatchesDisk(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}

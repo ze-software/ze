@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,14 +20,17 @@ import (
 // The CLI keyword the handlers accept, which is also the JSON key they answer
 // with. One spelling for each so a rename cannot reach only one of the two.
 const (
-	fieldCount       = "count"
-	fieldLevel       = "level"
-	fieldComponent   = "component"
-	fieldEntries     = "entries"
-	fieldOperationID = "operation-id"
-	fieldTimestamp   = "timestamp"
-	fieldMessage     = "message"
-	fieldAttributes  = "attributes"
+	fieldCount        = "count"
+	fieldLevel        = "level"
+	fieldComponent    = "component"
+	fieldEntries      = "entries"
+	fieldOperationID  = "operation-id"
+	fieldTimestamp    = "timestamp"
+	fieldMessage      = "message"
+	fieldAttributes   = "attributes"
+	fieldPendingCount = "pending-count"
+	fieldDroppedCount = "dropped-count"
+	fieldDescriptions = "descriptions"
 
 	// cmdShowLogRecent is the command path the recent-log display metadata declares.
 	cmdShowLogRecent = "show log recent"
@@ -39,7 +43,10 @@ const (
 	pipeOpFirst       = "first"
 	limitKeyPlugin    = "plugin"
 	limitKeyOperation = "operation"
-	logRecentExample  = "ze show log recent | limit level warn | limit component bgp.reactor | first 20"
+	limitKeyState     = "state"
+	limitKeyHost      = "host"
+	logStatePending   = "pending"
+	logRecentExample  = "ze show log recent | limit level warn | limit component bgp | first 20"
 )
 
 // logRecentLimitNoun names what each `| limit` key of `show log recent`
@@ -58,11 +65,15 @@ var logRecentLimitKeys = map[string]logRecentLimitNoun{
 	fieldComponent:    {withArticle: "a component name", bare: "component name"},
 	limitKeyPlugin:    {withArticle: "a plugin name", bare: "plugin name"},
 	limitKeyOperation: {withArticle: "an operation ID", bare: "operation ID"},
+	limitKeyState:     {withArticle: "a log state (pending)", bare: "log state"},
+	limitKeyHost:      {withArticle: "a syslog target address or socket", bare: "syslog target address or socket"},
 }
 
 // logRecentLimitKeyNames lists the keys of logRecentLimitKeys for the pipe
 // registration, in the order the help text shows them.
-var logRecentLimitKeyNames = []string{fieldLevel, fieldComponent, limitKeyPlugin, limitKeyOperation}
+var logRecentLimitKeyNames = []string{
+	fieldLevel, fieldComponent, limitKeyPlugin, limitKeyOperation, limitKeyState, limitKeyHost,
+}
 
 // logRecentFilter is the selection `show log recent` reads from its pipe
 // chain. An empty string field was not given; limit 0 means every buffered
@@ -72,6 +83,8 @@ type logRecentFilter struct {
 	component string
 	plugin    string
 	opID      string
+	state     string
+	host      string
 	limit     int
 }
 
@@ -92,21 +105,66 @@ var inspectLogPluginFunc = func(
 func RPCs() []pluginserver.RPCRegistration {
 	return []pluginserver.RPCRegistration{
 		{WireMethod: "ze-log:bgp-log-levels", Handler: handleLogLevels},
-		{WireMethod: "ze-log:bgp-log-set", Handler: handleLogSet},
+		{WireMethod: "ze-log:bgp-log-set", Handler: handleLogSet, Complete: completeLogSet},
 		{WireMethod: "ze-log:bgp-log-recent", Handler: handleLogRecent},
 	}
 }
 
 func handleLogLevels(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	levels := slogutil.ListLevels()
+	live := slogutil.ListLevels()
+	subs := slogutil.Subsystems()
+	levels := make(map[string]string, max(len(live), len(subs)))
+	descriptions := make(map[string]string, max(len(live), len(subs)))
+
+	for _, sub := range subs {
+		if lvl, ok := live[sub.Name]; ok {
+			levels[sub.Name] = lvl
+		} else {
+			levels[sub.Name] = slogutil.EffectiveLevel(sub.Name)
+		}
+		descriptions[sub.Name] = sub.Description
+	}
+	for name, lvl := range live {
+		if _, ok := levels[name]; !ok {
+			levels[name] = lvl
+		}
+		if _, ok := descriptions[name]; !ok {
+			descriptions[name] = slogutil.SubsystemDescription(name)
+		}
+	}
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"levels":   levels,
-			fieldCount: len(levels),
+			"levels":          levels,
+			fieldDescriptions: descriptions,
+			fieldCount:        len(levels),
 		},
 	}, nil
+}
+
+func completeLogSet(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+	switch len(completed) {
+	case 0:
+		subs := slogutil.Subsystems()
+		out := make([]pluginserver.Completion, 0, len(subs))
+		for _, sub := range subs {
+			out = append(out, pluginserver.Completion{
+				Value:     sub.Name,
+				ShortHelp: sub.Description,
+			})
+		}
+		return out
+	case 1:
+		levels := slogutil.LevelNames()
+		out := make([]pluginserver.Completion, 0, len(levels))
+		for _, lvl := range levels {
+			out = append(out, pluginserver.Completion{Value: lvl})
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func handleLogSet(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -139,13 +197,44 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 	}
 
 	ring := slogutil.GlobalLogRing()
+	if filter.state != "" {
+		if !strings.EqualFold(filter.state, logStatePending) {
+			return logRecentRefusal(
+				"unknown | limit state "+strconv.Quote(filter.state),
+				"show log recent | limit state accepts only pending",
+			), nil
+		}
+	}
 	if refusal := logRecentUnheldRefusal(ring, filter); refusal != nil {
 		return refusal, nil
 	}
-	entries, err := ring.SnapshotWithOp(filter.limit, filter.level, filter.component, filter.opID)
-	if err != nil {
-		return &plugin.Response{Status: plugin.StatusError, Error: "log recent: " + err.Error()}, nil //nolint:nilerr // the operator's error travels in the Response, the transport succeeded
+
+	pendingMode := filter.state != "" || filter.host != ""
+	var (
+		entries      []slogutil.LogEntry
+		pendingCount int
+		droppedCount uint64
+		targetCount  int
+		err          error
+	)
+	if pendingMode {
+		entries, pendingCount, droppedCount, err = ring.PendingSnapshot(
+			filter.limit, filter.level, filter.component, filter.opID, filter.host,
+		)
+		if err != nil {
+			if errors.Is(err, slogutil.ErrUnknownSyslogTarget) {
+				return unheldLogValueRefusal(limitKeyHost, filter.host, ring.SyslogTargets()), nil
+			}
+			return logRecentRefusal("cannot list recent log entries", err.Error()), nil //nolint:nilerr // the operator's error travels in the Response, the transport succeeded
+		}
+	} else {
+		entries, err = ring.SnapshotWithOp(filter.limit, filter.level, filter.component, filter.opID)
+		if err != nil {
+			return logRecentRefusal("cannot list recent log entries", err.Error()), nil //nolint:nilerr // the operator's error travels in the Response, the transport succeeded
+		}
+		pendingCount, droppedCount, targetCount = ring.AllTargetsStats()
 	}
+
 	out := make([]map[string]any, 0, len(entries))
 	for i := range entries {
 		attributes, err := entries[i].Attributes()
@@ -164,9 +253,17 @@ func handleLogRecent(ctx *pluginserver.CommandContext, validated command.Validat
 		}
 		out = append(out, row)
 	}
+	payload := plugin.Map{fieldEntries: out, fieldCount: len(out)}
+	if pendingMode || targetCount > 0 {
+		payload[fieldPendingCount] = pendingCount
+		payload[fieldDroppedCount] = droppedCount
+	}
+	if filter.host != "" {
+		payload[limitKeyHost] = filter.host
+	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldEntries: out, fieldCount: len(out)},
+		Data:   payload,
 	}, nil
 }
 
@@ -290,6 +387,8 @@ func parseLogRecentPipes(ops []command.PipeOperation) (logRecentFilter, *plugin.
 	filter.component = values[fieldComponent]
 	filter.plugin = values[limitKeyPlugin]
 	filter.opID = values[limitKeyOperation]
+	filter.state = values[limitKeyState]
+	filter.host = values[limitKeyHost]
 	return filter, nil
 }
 
@@ -300,7 +399,7 @@ func logRecentLimitValue(args []string) (key, value string, refusal *plugin.Resp
 	if len(args) == 0 {
 		return "", "", logRecentRefusal(
 			"| limit requires a key and a value",
-			"show log recent narrows by | limit level, component, plugin or operation",
+			"show log recent narrows by | limit level, component, plugin, operation, state or host",
 		)
 	}
 	key = strings.ToLower(strings.TrimSpace(args[0]))
@@ -308,7 +407,7 @@ func logRecentLimitValue(args []string) (key, value string, refusal *plugin.Resp
 	if !known {
 		return "", "", logRecentRefusal(
 			"unknown | limit key "+strconv.Quote(args[0]),
-			"show log recent narrows by | limit level, component, plugin or operation",
+			"show log recent narrows by | limit level, component, plugin, operation, state or host",
 		)
 	}
 	if len(args) > 2 {
@@ -457,7 +556,8 @@ func logPluginServerUnavailableResponse() *plugin.Response {
 }
 
 func setLevel(subsystem, levelStr string) *plugin.Response {
-	if err := slogutil.SetLevel(subsystem, levelStr); err != nil {
+	canonical := slogutil.CanonicalSubsystemName(subsystem)
+	if err := slogutil.SetLevel(canonical, levelStr); err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  err.Error(),
@@ -467,7 +567,7 @@ func setLevel(subsystem, levelStr string) *plugin.Response {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"subsystem": subsystem,
+			"subsystem": canonical,
 			fieldLevel:  levelStr,
 		},
 	}

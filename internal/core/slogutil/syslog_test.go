@@ -15,20 +15,24 @@ import (
 // syslogEnvKeys are the keys the syslog tests set, cleared before each one so
 // a developer's own environment cannot decide the answer.
 var syslogEnvKeys = []string{
-	"ze.log", "ze.log.backend", "ze.log.destination", "ze.log.source-address", envKeySyslogFacility,
+	"ze.log", "ze.log.destination", "ze.log.source-address", envKeySyslogFacility,
 	"ze.log.syslog.bgp", "ze.log.syslog.bgp.server", "ze.log.syslog.web", "ze.log.bgp.server",
 }
 
 // clearSyslogEnv removes every spelling of syslogEnvKeys and sets each to
-// empty through t.Setenv, so a key ApplyLogConfig writes with env.Set is
+// empty through t.Setenv, so a key ApplySystemLogConfig writes with env.Set is
 // restored when the test ends instead of leaking into the next one.
 func clearSyslogEnv(t *testing.T) {
 	t.Helper()
+	ResetSystemLogConfig()
 	resetEnvCache(t, syslogEnvKeys...)
 	for _, key := range syslogEnvKeys {
 		t.Setenv(key, "")
 	}
 	resetEnvCache(t)
+	// Register last so LIFO cleanup stops syslogDispatcher before t.Setenv and
+	// env.ResetCache mutate the process environment cache.
+	t.Cleanup(ResetSystemLogConfig)
 }
 
 // TestFacilityForWalksSubsystemNames proves the facility of a subsystem is
@@ -57,16 +61,21 @@ func TestFacilityForWalksSubsystemNames(t *testing.T) {
 	assert.Equal(t, syslog.LOG_LOCAL5, facilityFor("bgp.server"), "most specific wins, case-insensitive")
 }
 
-// TestApplyLogConfigSyslogFacility proves the environment/log/syslog section
+// TestApplyLogConfigSyslogFacility proves the system/log/syslog section
 // reaches the env keys facilityFor reads, and that a word naming no facility
 // is refused with a warning naming the accepted words.
 func TestApplyLogConfigSyslogFacility(t *testing.T) {
 	clearSyslogEnv(t)
 
 	var warnings bytes.Buffer
-	applyLogConfigTo(map[string]map[string]string{
-		"log.syslog": {"facility": "local3", "bgp": "local7", "web": "nonsense"},
-	}, &warnings)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Syslog.Facility = "local3"
+	cfg.Syslog.Subsystems = map[string]string{
+		"bgp": "local7",
+		"web": "nonsense",
+	}
+	applySystemLogConfigTo(&cfg, &warnings)
 
 	assert.Equal(t, syslog.LOG_LOCAL7, facilityFor("bgp.server"))
 	assert.Equal(t, syslog.LOG_LOCAL3, facilityFor("web.server"), "the refused word was not applied")
@@ -75,8 +84,8 @@ func TestApplyLogConfigSyslogFacility(t *testing.T) {
 	assert.NotContains(t, warnings.String(), `"local7"`, "a valid word is not warned about")
 }
 
-// TestSyslogBackendFacilityAndSeverity proves, through Logger with the
-// syslog backend, that each datagram carries the facility of its subsystem
+// TestSyslogBackendFacilityAndSeverity proves, through Logger with syslog
+// forwarding enabled, that each datagram carries the facility of its subsystem
 // and the severity of its slog level in its PRI field (facility*8+severity,
 // RFC 5424 Section 6.2.1), and that a subsystem's level still decides what is
 // sent.
@@ -89,9 +98,9 @@ func TestSyslogBackendFacilityAndSeverity(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	clearSyslogEnv(t)
+	globalLogRing.Reset()
 	t.Setenv("ze.log", "info")
 	t.Setenv("ze.log.bgp.server", "debug")
-	t.Setenv("ze.log.backend", "syslog")
 	t.Setenv("ze.log.destination", conn.LocalAddr().String())
 	t.Setenv("ze.log.source-address", "auto")
 	t.Setenv("ze.log.syslog.bgp", "local7")
@@ -102,13 +111,17 @@ func TestSyslogBackendFacilityAndSeverity(t *testing.T) {
 	otherLog := Logger("test.syslog")
 
 	bgpLog.Debug("bgp-debug")
+	require.NoError(t, FlushSyslogNow(t.Context()))
 	assert.Equal(t, "<191>", readPRI(t, conn, "bgp-debug"), "local7 debug")
 	bgpLog.Error("bgp-error")
+	require.NoError(t, FlushSyslogNow(t.Context()))
 	assert.Equal(t, "<187>", readPRI(t, conn, "bgp-error"), "local7 err")
 	otherLog.Debug("other-debug") // below info: never sent
 	otherLog.Info("other-info")
+	require.NoError(t, FlushSyslogNow(t.Context()))
 	assert.Equal(t, "<30>", readPRI(t, conn, "other-info"), "daemon info; the debug record before it was not sent")
 	otherLog.Warn("other-warn")
+	require.NoError(t, FlushSyslogNow(t.Context()))
 	assert.Equal(t, "<28>", readPRI(t, conn, "other-warn"), "daemon warning")
 }
 

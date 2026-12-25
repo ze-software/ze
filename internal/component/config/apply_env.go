@@ -40,9 +40,9 @@ type envPlumbing struct {
 	envKey  string
 }
 
-// envPlumbingTable is the authoritative list of YANG-to-env mappings that
-// bypass slogutil.ApplyLogConfig (the log path owns everything under
-// `environment/log/`).
+// envPlumbingTable is the authoritative list of surviving `environment/`
+// YANG-to-env mappings. Logging lives under `system/log` and is applied by
+// slogutil.ApplySystemLogConfig.
 //
 //nolint:gochecknoglobals // Table-driven plumbing.
 var envPlumbingTable = []envPlumbing{
@@ -80,14 +80,13 @@ var envPlumbingTable = []envPlumbing{
 }
 
 // ApplyEnvConfig plumbs surviving `environment/` YANG leaves into Ze env vars.
-// This is the sibling of slogutil.ApplyLogConfig: the log path owns
-// `environment/log/*`, this function owns everything else listed in
-// envPlumbingTable.
 //
-// Priority: OS env var > config file value. A key already present in the OS
-// environment is NOT overwritten -- the operator's explicit setting wins.
+// Priority: CLI > OS env var > config file value > default. A key already
+// present in the CLI or OS environment is NOT overwritten -- the higher layer
+// wins and an INFO log line records the cross-layer override (omitting values
+// for Secret keys).
 //
-// Call immediately after slogutil.ApplyLogConfig during config load.
+// Call immediately after slogutil.ApplySystemLogConfig during config load.
 func ApplyEnvConfig(configValues map[string]map[string]string) {
 	if configValues == nil {
 		return
@@ -99,8 +98,11 @@ func ApplyEnvConfig(configValues map[string]map[string]string) {
 			continue
 		}
 		if existing := env.Get(p.envKey); existing != "" {
-			applyEnvLogger().Debug("apply-env: OS env wins over config",
-				"key", p.envKey, "os", existing, "config", value)
+			winningLayer := layerEnv
+			if env.HasCLI(p.envKey) {
+				winningLayer = layerCLI
+			}
+			recordAndLogConfigOverride(p.envKey, winningLayer, existing, env.IsSecret(p.envKey))
 			continue
 		}
 		_ = env.Set(p.envKey, value)
@@ -110,10 +112,9 @@ func ApplyEnvConfig(configValues map[string]map[string]string) {
 }
 
 // EnvironmentEntries answers the env settings an `environment` block asks
-// for, as "key=value" entries under the dotted env key: the log settings
-// slogutil.ApplyLogConfig applies, then each envPlumbingTable leaf the block
-// sets, in the order LoadConfig applies them to the daemon. configValues is
-// what ExtractEnvironment answers; nil answers no entry.
+// for, as "key=value" entries under the dotted env key, in the order
+// LoadConfig applies them to the daemon. configValues is what
+// ExtractEnvironment answers; nil answers no entry.
 //
 // It applies nothing. It is for the environment of a plugin forked before the
 // full parse, when the daemon has not applied the block to itself: the fork
@@ -121,7 +122,7 @@ func ApplyEnvConfig(configValues map[string]map[string]string) {
 // (env.WithDefaults), with the priority ApplyEnvConfig keeps, so the child
 // reads what it reads when forked after the block was applied.
 func EnvironmentEntries(configValues map[string]map[string]string) []string {
-	entries := slogutil.LogConfigEntries(configValues)
+	var entries []string
 	for _, p := range envPlumbingTable {
 		value, ok := lookupPlumbValue(configValues, p)
 		if !ok {

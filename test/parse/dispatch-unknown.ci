@@ -1,8 +1,8 @@
 # Parse test: config without bgp {} block is valid
-# BGP validation only runs when bgp {} is present. An environment-only
+# BGP validation only runs when bgp {} is present. A system-only
 # config is valid YANG (supports interface-only, fib-only deployments).
 stdin=config:terminator=EOF_CONF
-environment {
+system {
 	log {
 		level info
 	}

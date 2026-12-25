@@ -46,7 +46,7 @@
 # changed=group template", the peer reads Cease subcode 6, and the
 # after-reload policy test finds no peer.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

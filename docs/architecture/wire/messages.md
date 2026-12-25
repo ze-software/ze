@@ -278,7 +278,7 @@ allocates nothing. A session reset logs `RFC 7606 session-reset` at WARN.
 <!-- source: internal/component/bgp/message/rfc7606.go -- RFC7606ValidationResult.AddDiscard -->
 <!-- source: internal/component/bgp/reactor/log_window.go -- logWindow.allow -->
 
-With `ze.log.bgp.reactor.session=debug`, RFC 7606 error records include
+With `ze.log.bgp.session=debug`, RFC 7606 error records include
 `update-wire-hex`: the complete original UPDATE, including its 19-octet header.
 Separate lists identify legacy announcements, legacy withdrawals, MP_REACH NLRI
 and MP_UNREACH NLRI. Prefix families use readable prefixes. Other registered

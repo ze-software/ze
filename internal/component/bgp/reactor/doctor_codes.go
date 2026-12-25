@@ -395,7 +395,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPDrainIncomplete,
 		Title: "BGP graceful-shutdown drain did not tag or replay all routes",
 		Description: "During a BGP graceful-shutdown stop drain (RFC 8326), Adj-RIB-Out replay did not complete (bgp-rib absent, event barrier failed, or drain-replay failed), a destination peer suppressed standard communities, a path had unknown provenance, or a near-maximum UPDATE left no room for GRACEFUL_SHUTDOWN / LOCAL_PREF 0 and went out unchanged. " +
-			"Remedy: inspect the drain log entries with ze show log recent | limit component bgp.reactor and verify bgp-rib and peer send-community settings.",
+			"Remedy: inspect the drain log entries with ze show log recent | limit component bgp and verify bgp-rib and peer send-community settings.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic " + codeDoctorBGPDrainIncomplete},
 	},
 }

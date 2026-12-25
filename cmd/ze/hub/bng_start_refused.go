@@ -46,14 +46,14 @@ const disablePPPoECommand = "set pppoe enabled false"
 // l2tpAvailability answers the callback of the L2TP subsystem. L2TP binds its
 // listeners only when ze starts, so its correction needs a restart.
 func l2tpAvailability() func(refusal error) {
-	return subsystemAvailability(slogutil.Logger("hub.bng"), os.Stderr, serviceNameL2TP,
+	return subsystemAvailability(slogutil.Logger("bng"), os.Stderr, serviceNameL2TP,
 		subjectL2TP, privilege.RestartRemedy())
 }
 
 // pppoeAvailability answers the callback of the PPPoE subsystem, which every
 // reload tries to bring up.
 func pppoeAvailability() func(refusal error) {
-	return subsystemAvailability(slogutil.Logger("hub.bng"), os.Stderr, serviceNamePPPoE, subjectPPPoE, "")
+	return subsystemAvailability(slogutil.Logger("bng"), os.Stderr, serviceNamePPPoE, subjectPPPoE, "")
 }
 
 // subsystemAvailability answers the callback the engine calls with why the
@@ -91,7 +91,7 @@ func clearStartedPPPoE() {
 	if pppoe.LookupService() == nil {
 		return
 	}
-	clearServiceNotStarted(slogutil.Logger("hub.bng"), serviceNamePPPoE)
+	clearServiceNotStarted(slogutil.Logger("bng"), serviceNamePPPoE)
 }
 
 // clearServiceNotStarted drops the records of a service that a later commit

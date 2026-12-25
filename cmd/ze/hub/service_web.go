@@ -272,7 +272,7 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	if powerErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: web power-user auth unavailable: %v\n", powerErr)
 	}
-	localUsersLive := liveLocalUsers(powerUsers, noConfigUsers, slogutil.Logger("hub.web.auth"))
+	localUsersLive := liveLocalUsers(powerUsers, noConfigUsers, slogutil.Logger("web.auth"))
 	webSrv, broker, editors := startWebServer(store, "", listenAddrs, insecureWeb, "", dispatch, commands.Dispatcher().LineResolver(), resolvers, nil, auditLog, nil, powerUsers, localUsersLive, commands.WithArgCompletion, serverOperationalCommand(commands))
 	if webSrv == nil {
 		return 1

@@ -18,9 +18,11 @@
 # installed filter in internal/plugins/flowexport/sampling/*_linux_test.go.
 
 stdin=ze-conf:terminator=EOF_CONF
-environment {
+system {
 	log {
-		flow.export info
+		subsystem {
+			flow.export info;
+		}
 	}
 }
 

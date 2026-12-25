@@ -308,14 +308,13 @@ func zePeerConfig(source interoplab.ScenarioSource, container string) interoplab
 			{Source: filepath.Join(source.Directory, "ze.conf"), Target: configTarget, ReadOnly: true},
 		},
 		Environment: []interoplab.EnvironmentVariable{
-			// ze.log.hub.ssh enables the Info "SSH auth success" line checkers.go
-			// assertAuthSource reads; ze.log.hub.aaa enables the RADIUS admin
+			// ze.log.ssh enables the Info "SSH auth success" line checkers.go
+			// assertAuthSource reads; ze.log.aaa enables the RADIUS admin
 			// authenticator and client logger passed by buildAAABundle;
 			// ze.log.radius covers the radius component's own logger.
 			// ZE_LOG_LEVEL names a subsystem called "level" and leaves every
 			// logger at WARN.
-			{Name: "ze.log.hub.ssh", Value: radiusLogLevelDebug},
-			{Name: "ze.log.hub.aaa", Value: radiusLogLevelDebug},
+			{Name: "ze.log.ssh", Value: radiusLogLevelDebug},
 			{Name: "ze.log.aaa", Value: radiusLogLevelDebug},
 			{Name: "ze.log.radius", Value: radiusLogLevelDebug},
 		},

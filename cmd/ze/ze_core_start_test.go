@@ -13,7 +13,7 @@ import (
 // while never mistaking a flag's value for the path.
 //
 // VALIDATES: startConfigPath returns the first non-flag positional and skips
-// the value of --web/--mcp/--mcp-token.
+// the value of --web/--mcp/--mcp-secret.
 // PREVENTS: A `ze start --web <port>` launch treating the port as a config path,
 // or a config-name-collision file being dropped.
 func TestStartAcceptsConfigPath(t *testing.T) {
@@ -28,7 +28,7 @@ func TestStartAcceptsConfigPath(t *testing.T) {
 		{"web port not mistaken for path", []string{"--web", "3443", "router.conf"}, "router.conf"},
 		{"web port only, no path", []string{"--web", "3443"}, ""},
 		{"cli flag then path", []string{"--cli", "router.conf"}, "router.conf"},
-		{"mcp flags then path", []string{"--mcp", "8080", "--mcp-token", "secret", "x.conf"}, "x.conf"},
+		{"mcp flags then path", []string{"--mcp", "8080", "--mcp-secret", "secret", "x.conf"}, "x.conf"},
 		{"insecure-web then path", []string{"--insecure-web", "--web", "3443", "x.conf"}, "x.conf"},
 		{"web-only no path", []string{"--web-only", "--web", "3443"}, ""},
 		{"no args", nil, ""},

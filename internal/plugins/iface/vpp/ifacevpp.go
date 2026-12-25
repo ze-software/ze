@@ -56,7 +56,7 @@ var liveBackend atomic.Pointer[vppBackendImpl]
 // and it names its own subsystem, as internal/plugins/iface/netlink does.
 // LazyLogger waits for the first log call, so it reads the level the
 // configuration sets.
-var logger = slogutil.LazyLogger("iface.vpp")
+var logger = slogutil.LazyLoggerWithDesc("iface.vpp", "VPP binary-API interface management backend")
 
 func init() {
 	nextBridgeDomainID.Store(1) // BD 0 is reserved

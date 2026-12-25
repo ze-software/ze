@@ -478,7 +478,7 @@ root definition during assembly or an external plugin join.
 ## Assert on the SSH log, not the component log
 
 The daemon log level defaults to WARN, and the TACACS+ authenticator logs its
-success at Info in the `hub.infra` subsystem. The SSH-side line
+success at Info in the `daemon.startup` subsystem. The SSH-side line
 `SSH auth success ... source=tacacs profiles=[...]` is in the `ssh` subsystem
 and is on by default, so it is the robust wiring assertion for a functional
 test and it carries the mapped profiles as proof of the priv-lvl mapping.

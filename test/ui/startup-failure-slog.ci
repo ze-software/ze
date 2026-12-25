@@ -17,7 +17,7 @@
 # (test/draft/ui/start-serves-around-unreadable-listen.ci).
 
 tmpfs=startup-failure-slog.conf:terminator=EOF_CONF
-environment {
+system {
     log {
         level info
     }

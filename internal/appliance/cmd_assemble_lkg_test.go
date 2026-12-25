@@ -11,7 +11,7 @@ import (
 func TestAssembleWritesLastKnownGood(t *testing.T) {
 	dir := assembleTestAppliance(t, "lkg", nil)
 	appDir := filepath.Join(dir, "lkg")
-	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set environment log level info\n"), 0o644) //nolint:errcheck,gosec // test
+	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set system log level info\n"), 0o644) //nolint:errcheck,gosec // test
 
 	code := runAssemble([]string{"--keep", "lkg"})
 	if code != exitOK {
@@ -37,7 +37,7 @@ func TestLastKnownGoodHashMatchesSeedConfig(t *testing.T) {
 	dir := assembleTestAppliance(t, "lkg-hash", nil)
 	appDir := filepath.Join(dir, "lkg-hash")
 
-	seedContent := "set environment log level info\n"
+	seedContent := "set system log level info\n"
 	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte(seedContent), 0o644) //nolint:errcheck,gosec // test
 
 	code := runAssemble([]string{"--keep", "lkg-hash"})
@@ -67,7 +67,7 @@ func TestLastKnownGoodHashMatchesSeedConfig(t *testing.T) {
 func TestBuildWritesLastKnownGood(t *testing.T) {
 	dir := assembleTestAppliance(t, "build-lkg", nil)
 	appDir := filepath.Join(dir, "build-lkg")
-	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set environment log level debug\n"), 0o644) //nolint:errcheck,gosec // test
+	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set system log level debug\n"), 0o644) //nolint:errcheck,gosec // test
 
 	code := runAssemble([]string{"--keep", "build-lkg"})
 	if code != exitOK {
@@ -86,7 +86,7 @@ func TestBuildWritesLastKnownGood(t *testing.T) {
 	}
 
 	cfg, _ := LoadConfig(ConfigPath(dir, "build-lkg"))
-	want := configHash(appendListenerOverrides("set environment log level debug\n", cfg))
+	want := configHash(appendListenerOverrides("set system log level debug\n", cfg))
 	if string(data) != want {
 		t.Errorf("hash = %q, want %q", string(data), want)
 	}

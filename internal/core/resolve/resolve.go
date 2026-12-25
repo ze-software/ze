@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/env"
@@ -40,13 +41,28 @@ func StorageFor(configPath string) (storage.Storage, error) {
 	return storage.Open(StoreDir(configPath))
 }
 
-// DefaultConfig returns the config filename from meta/instance/name, or
-// "ze.conf" when no store is given, the key is absent or blank, or the stored
-// name is not a valid file stem (storage.InstanceConfigName holds that rule,
-// which the store's freeze applies too). A read that fails for any other
-// reason (a CRC mismatch, an I/O error) is an error: answering "ze.conf" for
-// it served the default config on a device whose own name could not be read.
+// DefaultConfig returns the default configuration path or filename in
+// precedence order:
+//  1. ze.config.file / --config-file (absolute paths used as written; relative
+//     paths resolved inside StoreDir("") / paths.DefaultConfigDir()).
+//  2. meta/instance/name from store (validated by storage.InstanceConfigName).
+//  3. "ze.conf" when no store is given, the key is absent or blank, or the
+//     stored name is not a valid file stem.
+//
+// A store read that fails for any reason other than fs.ErrNotExist (a CRC
+// mismatch, an I/O error) is returned as an error: answering "ze.conf" for it
+// would silently serve the default config on a device whose own name could not
+// be read.
 func DefaultConfig(store storage.Storage) (string, error) {
+	if file := strings.TrimSpace(paths.DefaultConfigFile()); file != "" {
+		if filepath.IsAbs(file) {
+			return filepath.Clean(file), nil
+		}
+		if dir := StoreDir(""); dir != "" {
+			return filepath.Join(dir, file), nil
+		}
+		return filepath.Clean(file), nil
+	}
 	if store == nil {
 		return DefaultConfigName, nil
 	}

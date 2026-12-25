@@ -38,13 +38,13 @@ func TestWebBaselineReparseLeavesProcessEnvironment(t *testing.T) {
 		}
 	})
 	const configPath = "ze.conf"
-	if writeErr := store.WriteFile(configPath, []byte("environment {\n\tlog {\n\t\tlevel debug;\n\t}\n}\n"), 0o600); writeErr != nil {
+	if writeErr := store.WriteFile(configPath, []byte("system {\n\tlog {\n\t\tlevel debug;\n\t}\n}\n"), 0o600); writeErr != nil {
 		t.Fatalf("write config: %v", writeErr)
 	}
 
 	tree := committedBaselineTree(store, configPath)
-	if tree.GetContainer("environment") == nil {
-		t.Fatal("baseline tree has no environment block: the parse did not read the committed config, so the test proves nothing")
+	if tree.GetContainer("system") == nil {
+		t.Fatal("baseline tree has no system block: the parse did not read the committed config, so the test proves nothing")
 	}
 	if after := env.Get(levelKey); after != "" {
 		t.Fatalf("the web baseline re-parse set the process's %s to %q from the committed config", levelKey, after)

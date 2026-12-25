@@ -106,7 +106,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorManagedConfigRefused,
 		Title: "Managed client refused its hub's configuration",
 		Description: "The configuration the hub sent this managed client fails validation on this device, so the device applied nothing and keeps its active configuration. " +
-			"The warning names the refused version and never the cause, because the cause can quote the configuration and its secrets: the cause is in this device's log, under component hub.managed. " +
+			"The warning names the refused version and never the cause, because the cause can quote the configuration and its secrets: the cause is in this device's log, under component daemon.managed. " +
 			"Correct this device's configuration on the hub and commit it there. " +
 			"The warning clears when a configuration from the hub next passes validation, or when the hub answers that this device already runs the configuration it holds.",
 		Examples:     []string{exampleShowDoctor, configRefusedFix, "ze show diagnostic doctor-managed-config-refused"},

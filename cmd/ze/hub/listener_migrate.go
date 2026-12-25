@@ -526,7 +526,7 @@ func (m *listenerMigrator) runningAuth(name string) (authenticated, known bool) 
 // and registers any live authentication reporter.
 func newListenerMigrator() *listenerMigrator {
 	return &listenerMigrator{
-		logger: slogutil.Logger("hub.listener"),
+		logger: slogutil.Logger("daemon.reload"),
 	}
 }
 
@@ -542,7 +542,7 @@ func newListenerMigrator() *listenerMigrator {
 // at (ai/rules/principles.md).
 func (m *listenerMigrator) log() *slog.Logger {
 	if m.logger == nil {
-		return slogutil.Logger("hub.listener")
+		return slogutil.Logger("daemon.reload")
 	}
 	return m.logger
 }

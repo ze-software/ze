@@ -5,6 +5,7 @@ package cmd
 
 import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -13,6 +14,7 @@ import (
 const ownedDeviceBusExemptReason = "governed by compile-time iface.MustGrantOwnedDeviceNames prefix grants keyed on compiled registration identity"
 
 func init() {
+	slogutil.RegisterSubsystem("iface", "Interface owned-device and command operations")
 	// ConfigureSafe: an owner may declare its bridges and start what needs a
 	// link from its configure stage, and every handler answers within ctx.
 	for _, operation := range []pluginserver.EngineOperation{

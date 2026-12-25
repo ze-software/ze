@@ -31,7 +31,7 @@ func init() {
 
 // bridgeLog is the bridge's logger for what an encoder leaves out of a
 // script's line, under the subsystem the bridge plugin logs as.
-var bridgeLog = slogutil.LazyLogger("exabgp-bridge")
+var bridgeLog = slogutil.LazyLoggerWithDesc("exabgp.bridge", "ExaBGP script compatibility bridge")
 
 // Version is the ExaBGP 6.0 JSON envelope, which a script held to API 6, and an
 // undecided script whose encoder is json, reads (FormatV6JSON). A script held

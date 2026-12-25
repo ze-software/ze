@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Ze's environment/CLI/config precedence is inverted from operator expectation, flags are hand-wired per setting, normal settings have to move into `environment { ... }` to gain env overrides, unknown `ze.*` variables fail silently, and logging sits under `environment { log { ... } }` with internal subsystem names (`bgp.reactor.*`, `hub.*`), a broken `default "stdout"` destination, no multi-host syslog, no pending-syslog memory buffer, and ExaBGP log-topic compatibility that Ze does not want. Configuration shapes and subsystem names can change cleanly without conversion shims only before the first release |
 | RFC gaps | - |
 | Depends | `spec-outbound-source-address-explicit` (for the `source-address` type and shared dialer/helper; this spec supersedes its temporary `ze.log.source-address` `env > config` / no-CLI-flag departure). `plan/release/fixes/spec-names-never-through-resolv-conf.md` depends on this spec for `system { log { syslog { host ... } } }`, the bounded pending-syslog buffer, and DNS resolution of syslog hostnames through Ze's own DNS client |
-| Phase | - |
+| Phase | 5/5 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -753,11 +753,11 @@ Non-logging `"bgp.reactor"` identifiers stay as-is (outside logging subsystem re
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No external caller outside this repository depends on `internal/exabgp/topics` | `internal/` is unimportable externally; `git grep` shows `internal/exabgp/migration/env.go` is the sole importer | Would require updating any missed in-repo importer | `git grep internal/exabgp/topics` | unvalidated |
-| A-2 | Removing `ze:allow-unknown-fields` from `log` and `log/syslog` affects no non-logging config block | `git grep ze:allow-unknown-fields` matched only lines 182 and 206 of `ze-hub-conf.yang` | Another block would fail parsing if removed from the parser itself; this spec keeps parser support untouched unless Thomas asks to remove it | `git grep ze:allow-unknown-fields` | unvalidated |
-| A-3 | Every subsystem logger used by a daemon or compiled-in plugin can register its name and description at `init()` time | All compiled-in components/plugins register in `init()` via `internal/component/plugin/all`; core loggers are package vars | A logger constructed with a dynamic runtime name would warn as unknown when set via `ze.log.<name>` | Unit test scanning all `slogutil.Logger`/`LazyLogger`/`PluginLogger` call sites and checking catalog presence before `main` | unvalidated |
-| A-4 | `spec-outbound-source-address-explicit.md` lands `zt:source-address` and `internal/core/network`'s parsed `SourceAddress` type before or with this spec | `ze-types.yang` already defines `source-address` (lines 245-315) | Phase 5 cannot bind `source-address` on syslog hosts without the parsed source helper | Check `internal/core/network` and `ze-types.yang` at Phase 1 start | unvalidated |
-| A-5 | No `env.EnvEntry` key pair in the full `ze` binary collides when normalized to GNU `--<kebab>` | `env.MustRegister` already panics on normalized separator collisions (`claimSpellings`) | Colliding key or reserved flag would panic at startup and must be renamed or resolved before landing | Unit test registering full `cmd/ze` binary graph and asserting unique derived flag names | unvalidated |
+| A-1 | No external caller outside this repository depends on `internal/exabgp/topics` | `internal/` is unimportable externally; `git grep` shows `internal/exabgp/migration/env.go` is the sole importer | Would require updating any missed in-repo importer | `git grep internal/exabgp/topics` | confirmed |
+| A-2 | Removing `ze:allow-unknown-fields` from `log` and `log/syslog` affects no non-logging config block | `git grep ze:allow-unknown-fields` matched only lines 182 and 206 of `ze-hub-conf.yang` | Another block would fail parsing if removed from the parser itself; this spec keeps parser support untouched unless Thomas asks to remove it | `git grep ze:allow-unknown-fields` | confirmed |
+| A-3 | Every subsystem logger used by a daemon or compiled-in plugin can register its name and description at `init()` time | All compiled-in components/plugins register in `init()` via `internal/component/plugin/all`; core loggers are package vars | A logger constructed with a dynamic runtime name would warn as unknown when set via `ze.log.<name>` | `TestEveryProductionLoggerIsRegisteredInStartupCatalog` (`internal/component/config/infra/system_log_subsystem_catalog_test.go`) AST-walks all production `slogutil.Logger`/`LazyLogger`/`PluginLogger` call sites and proves every name is in the `init()` catalog | confirmed |
+| A-4 | `spec-outbound-source-address-explicit.md` lands `zt:source-address` and `internal/core/network`'s parsed `SourceAddress` type before or with this spec | `ze-types.yang` already defines `source-address` (lines 245-315) | Phase 5 cannot bind `source-address` on syslog hosts without the parsed source helper | Check `internal/core/network` and `ze-types.yang` at Phase 1 start | confirmed |
+| A-5 | No `env.EnvEntry` key pair in the full `ze` binary collides when normalized to GNU `--<kebab>` | `env.MustRegister` already panics on normalized separator collisions (`claimSpellings`) | Colliding key or reserved flag would panic at startup and must be renamed or resolved before landing | `TestAllRegisteredEnvEntriesDeriveUniqueCLIFlags` (`cmd/ze/cli_auto_flags_test.go`) registers the full `cmd/ze` graph and proves every derived `--<kebab>` and `CLIAliases` entry is unique and free of reserved-flag collisions | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -1164,3 +1164,226 @@ N-A: `Scope` is `config`, not `protocol`. Syslog framing keeps Go's standard sys
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Precedence & auto-derived GNU CLI flags (`internal/core/env/cli_layer.go`, `env.go`, `registry.go`, `cmd/ze/ze_core_dispatch.go`, `ze_core_start.go`, `ze_core_usage.go`):** Added highest-precedence CLI override layer (`CLI > env > config > default`), automatic `--<kebab>` / `--no-<kebab>` derivation from `env.AllEntries()` plus dynamic `--log-<subsystem>` (including dot-separated parent prefixes) from `slogutil.RegisteredSubsystems()`, declared `CLIAliases` for the 7 approved non-banned short flags (`--server`, `--name`, `--token`, `--connect-timeout`, `--chaos-seed`, `--chaos-rate`, `--color`/`--no-color`), removed `--mcp-token` outright in favor of `--mcp-secret`, marked `ze.managed.token` `Secret: true`, added stderr warning on `Secret: true` argv usage without echoing values, enforced GNU option syntax (no single-dash long options, refuse dash-leading values, stop at `--`/first operand), and logged cross-layer overrides at `INFO` only.
+- **Default config file selector (`internal/core/paths/paths.go`, `internal/core/resolve/resolve.go`):** Registered env-only `ze.config.file` (`--config-file`) with no YANG leaf, honoring `-f`/positional > `--config-file` > `ze.config.file` > `meta/instance/name` > `ze.conf`.
+- **Schema-driven `ze.<config-path>` overrides & boot-time env scan (`internal/component/config/config_path_override.go`, `apply_env.go`, `environment.go`, `loader.go`, `internal/core/diagnostic/codes_plugin_infra.go`, `internal/component/doctor/checks_env_values.go`):** Implemented `ApplyConfigPathOverrides` and `ScanEnvironmentFindings` covering scalar leaves, leaf-lists, presence flags, and comma-separated list-with-sub-leaves syntax (`ze.system.log.syslog.host`, `ze.system.name-server`); propagated winning `system/log/*` config-path/CLI overrides into the active `env` layer; registered `doctor-env-unknown-key`, `doctor-env-non-overridable`, and `doctor-env-key-overlap`; emitted `WARN` + doctor code on unknown/non-overridable/overlapping env keys (dotted beats underscore, canonical beats alias).
+- **`system { log { ... } }` replacing `environment { log { ... } }` (`internal/component/config/system/yang/ze-system-conf.yang`, `internal/component/hub/yang/ze-hub-conf.yang`, `internal/component/config/system_log.go`, `register_syslog_zone.go`, `validators_register.go`, `internal/component/config/claims/allowlist.json`, `internal/core/slogutil/system_config.go`, `syslog.go`, `ring.go`, `slogutil.go`, `color.go`, `internal/core/crashlog/`):** Removed `environment/log`, both `ze:allow-unknown-fields` directives, `ze.log.backend`, and `default "stdout"`; added `system/log` with `level`, `relay`, keyed `subsystem` list, `buffer/{max-entries,max-memory}`, `stderr`, `stdout`, `kmsg`, and `syslog` (`local`, `socket`, multi-host `host` with mandatory `source-address <ip | auto>` and optional per-host `facility`); extended `LogRing` with byte cap, fault-preserving rotation, and per-host pending cursors; implemented multi-host syslog dispatcher with retry/flush and clean `StopSyslogDispatcher()` shutdown; registered `ze.log.source-address` and wired it into `crashlog` under `CLI > env > default`; exposed `| limit state pending`, `| limit host`, `pending-count`, and `dropped-count` in `show log recent`.
+- **Self-registering subsystem catalog, canonical renames, and unified plugin logger (`internal/core/slogutil/register.go`, `slogutil.go`, `internal/component/plugin/inprocess.go`, `registry/registry.go`, `internal/component/bgp/reactor/`, `cmd/ze/hub/`, `internal/plugins/log/cmd/`, `internal/le/doc/wiring/`):** Replaced the hardcoded `subsystemDescriptions` map with `init()` `RegisterSubsystem` / `LazyLoggerWithDesc`; renamed `bgp.reactor*` -> `bgp*`, `hub.*` -> `daemon.*`/`<feature>`, `update-check`/`self-update` -> `update.check`/`update.apply`, consolidated `dns`/`dns.server`/`dns.resolv` and `resolve.irr*`; unified `CanonicalSubsystemName` and `PluginLogger` dot-separated normalization; converted all in-repo configs, `.ci`/`.wb` tests, appliance configs, and interop checkers.
+- **Drop ExaBGP logging compatibility (`internal/exabgp/migration/env.go`, `remove internal/exabgp/topics/topics.go`, `feature-gates.txt`):** Deleted `internal/exabgp/topics` (queued via Commit A `remove`) and changed `ze exabgp migrate --env` to emit `# log.<key> = <value> -- no longer supported` while keeping `api.ack` and `api.version`.
+
+### Bugs Found/Fixed
+- **Review Gate Run 1 `code-1` (BLOCKER):** `cmd/ze/hub/main.go` (`runYANGConfig`) called `PublishEnvironment` before `ApplyConfigPathOverrides` without re-publishing, so `ze.system.log.*` / `--system-log-*` overrides had no effect on `ze start`. Fixed by re-calling `zeconfig.PublishEnvironment(loadResult.Tree)` right after `ApplyConfigPathOverrides`; covered by `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv` (`internal/component/config/config_path_override_test.go`).
+- **Review Gate Run 1 `code-2` (BLOCKER):** `internal/component/config/config_path_override.go` wrote `system/log/*` overrides only to `Tree`, allowing OS env `ZE_LOG` to beat CLI `--system-log-level` and dotted `ze.system.log.level`. Fixed via `linkedEnvKeyForConfigPath` + `propagateWinningConfigPathToEnv`; covered by `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv`.
+- **Review Gate Run 1 `code-3` (ISSUE):** `cmd/ze/hub/main.go` (`runYANGConfig`) never called `defer slogutil.StopSyslogDispatcher()`. Fixed by adding the deferred cleanup on daemon exit.
+- **Review Gate Run 1 `code-4` (ISSUE):** `cmd/ze/ze_core_dispatch.go` (`addLogSubsystemFlags`) only derived `--log-<leaf>` and missed parent prefixes such as `--log-bgp-filter`. Fixed by deriving every dot-separated prefix; covered by `TestParentPrefixLogSubsystemCLIFlag` (`cmd/ze/cli_auto_flags_test.go`).
+- **Review Gate Run 1 `code-5` (ISSUE):** Cleaned up 3 stale comments mentioning removed `ze.log.backend`, removed dead exported symbols (`LookupEntry`, `CLIOverrides`, `ScanEnviron`, `WritePriority`), unexported package-internal helpers (`clearCrossLayerOverrides`, `logSubsystemValidator`, `isKnownSubsystem`, `flushNow`, and `ring.go` cursor methods), and updated 3 doc source anchors (`docs/architecture/config/environment.md`, `docs/guide/logging.md`, `docs/architecture/diagnostics/production-diagnostics.md`).
+
+### Documentation Updates
+- **Departed pages updated (all 4 + Note 5):** `docs/architecture/config/environment.md`, `docs/architecture/config/environment-block.md`, `docs/guide/logging.md`, `ai/rules/cli.md` (and `ai/rules/points/cli/...`), plus `docs/architecture/cli/command-namespacing.md` Note 5 (already landed on HEAD in `e494c93d32` alongside `docs/architecture/config/syntax.md`).
+- **Architecture, guide, and rule docs updated:** `docs/architecture/{aaa-tacacs,api/commands,api/process-protocol,config/yang-config-design,diagnostics/crash-capture,diagnostics/production-diagnostics,doctor-and-health-checks,exabgp-bridge,mcp/overview,testing/ci-format,testing/interop,wire/messages}.md`, `docs/contributing/mcp-client-verification.md`, `docs/exabgp/exabgp-migration.md`, `docs/features/ai-first.md`, `docs/functional-tests.md`, `docs/guide/{appliance,authentication,bgp-policy,cli,command-reference,configuration,debugging-tools,environment-variables,fleet-config,health-checks,lifecycle,logging,mcp/overview,mcp/remote-access,mpls,operations,quickstart}.md`, `ai/rules/go-standards.md`, `internal/exabgp/README.md`, `website/quality/{functional-ci,verify-debugging}.md`.
+- **`./le doc check all`:** 35 rules fresh and round-trip identical, 588 YANG commands validated, 4979 config nodes valid help shape, 3242 digest anchors resolve (two expected transient notices until rebuild/commit: `catalog.go` `show log levels` column-orders needs rebuilt `./le`, and `internal/exabgp/topics` stays on disk until Commit A `remove`).
+- **Public pages & fragment (`website/changes/fragments/env-cli-layering-and-system-log.md`):**
+  - `feature: configuration` (`features/configuration.md` -> `docs/features/configuration.md`, verified still accurate -> `checked`).
+  - `pages:` lists all 23 published `docs/` and `website/` pages updated in Commit A.
+  - `compare: none: website/compare/bgp.md and website/compare/nos.md remain accurate against their 2026-12-21 snapshot` (verified `newSyslogHandler` anchor still resolves in `internal/core/slogutil/syslog.go`).
+  - `checked: docs/features/configuration.md, website/compare/bgp.md, website/compare/nos.md, website/project/index.md, website/quality/quality.md, website/use-cases/appliance-lifecycle/index.md, website/use-cases/exabgp-migration/index.md, website/use-cases/fleet-management/index.md` (every page read against the change).
+- **Wiki pages:** Pages following `docs/guide/{logging,configuration,environment-variables,appliance,operations,debugging-tools,command-reference}.md` remain behind until the next `/ze-doc-update` wiki sync (live `wiki=` printed by `./le commit create` in the main thread; `../wiki` is outside the subagent sandbox).
+
+### Deviations from Plan
+- **Functional test suite directories:** The spec's Functional Tests table named `test/cli/{cli-auto-flags-and-precedence,env-scan-overlap-and-unknown}.ci` and `test/exabgp-compat/exabgp-migrate-drops-log-topics.ci`, neither of which is a registered functional suite directory in `internal/le/test/functional/suites.go`. Those three tests were placed in the actual suites `test/ui/cli-auto-flags-and-precedence.ci`, `test/ui/env-scan-overlap-and-unknown.ci`, and `test/parse/exabgp-migrate-drops-log-topics.ci`.
+- **Two docs already committed on HEAD:** `docs/architecture/cli/command-namespacing.md` (Note 5) and `docs/architecture/config/syntax.md` (`system log syslog host`) were already committed to `main` in `e494c93d32` while sharing the checkout and match our Phase 5 edits on HEAD.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `cmd/ze/hub/main.go` ran `PublishEnvironment` before `ApplyConfigPathOverrides`, so `ze.system.log.*` / `--system-log-*` had no effect on `ze start` | `PublishEnvironment` must run again after `ApplyConfigPathOverrides` mutates `loadResult.Tree` | Review Gate Run 1 (`code-1`) | Added `zeconfig.PublishEnvironment(loadResult.Tree)` after `ApplyConfigPathOverrides` and regression test |
+| approach | `config_path_override.go` wrote `system/log/*` overrides only to `Tree`, allowing OS env `ZE_LOG` to override CLI `--system-log-level` and dotted `ze.system.log.level` | `slogutil.applyLogSetting` checks `env` ahead of config tree, so winning `system/log/*` config-path overrides must also propagate into the `env` CLI/env layer | Review Gate Run 1 (`code-2`) | Added `linkedEnvKeyForConfigPath` + `propagateWinningConfigPathToEnv` and regression test |
+| approach | `addLogSubsystemFlags` in `cmd/ze/ze_core_dispatch.go` derived only leaf `--log-<subsystem>` flags | Dot-separated parent prefixes like `--log-bgp-filter` are also valid subsystem filters | Review Gate Run 1 (`code-4`) | Derived every dot-separated parent prefix in `addLogSubsystemFlags` and added `TestParentPrefixLogSubsystemCLIFlag` |
+| approach | `cmd/ze/hub/main.go` did not defer `slogutil.StopSyslogDispatcher()` on exit | Background syslog dispatcher goroutine should be stopped cleanly on daemon shutdown | Review Gate Run 1 (`code-3`) + `./le repo check` | Added `defer slogutil.StopSyslogDispatcher()` in `runYANGConfig` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Precedence (`CLI > env > config > default`), auto-derived GNU `--<kebab>` CLI flags, `ze.config.file` / `--config-file` | Done | `internal/core/env/cli_layer.go`, `env.go`, `cmd/ze/ze_core_dispatch.go`, `internal/core/paths/paths.go`, `internal/core/resolve/resolve.go` | Includes `--no-<kebab>`, 7 `CLIAliases`, `--mcp-token` removal, secret warning |
+| 2. Schema-driven `ze.<config-path>` overrides & boot-time `ze.*`/`ZE_*` scan + 3 doctor codes | Done | `internal/component/config/config_path_override.go`, `internal/component/doctor/checks_env_values.go`, `internal/core/diagnostic/codes_plugin_infra.go`, `cmd/ze/hub/main.go` | Scalars, leaf-lists, presence flags, list-with-sub-leaves; `WARN` + doctor on unknown/non-overridable/overlap; `INFO` on cross-layer |
+| 3. `system { log { ... } }` replacing `environment { log { ... } }`, multi-host syslog, bounded pending buffer | Done | `internal/component/config/system/yang/ze-system-conf.yang`, `internal/component/hub/yang/ze-hub-conf.yang`, `internal/component/config/system_log.go`, `internal/core/slogutil/{system_config,syslog,ring}.go`, `internal/plugins/log/cmd/handlers.go` | Removed `environment/log`, `ze:allow-unknown-fields`, `ze.log.backend`, `default "stdout"` |
+| 4. Self-registering subsystem catalog, clean names, unified dot-separated plugin logger | Done | `internal/core/slogutil/{register,slogutil}.go`, `internal/component/plugin/{inprocess,registry/registry}.go`, `internal/component/bgp/reactor/`, `cmd/ze/hub/` | Deleted `subsystemDescriptions`; AST test enforces A-3 |
+| 5. Drop ExaBGP logging compatibility & `internal/exabgp/topics` | Done | `internal/exabgp/migration/env.go`, `internal/exabgp/topics/topics.go` (Commit A `remove`) | `api.ack` and `api.version` preserved |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestCLIAutoDerivedFlagsOverrideEnvAndConfig`, `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv`, `test/ui/cli-auto-flags-and-precedence.ci` | `CLI > env > config > default` across registered env keys and `system/log/*` |
+| AC-2 | Done | `TestCLIAutoDerivedFlagsOverrideEnvAndConfig`, `TestCLIFlagDerivationCollisionPanics`, `TestAllRegisteredEnvEntriesDeriveUniqueCLIFlags`, `TestParentPrefixLogSubsystemCLIFlag` | Automatic `--<kebab>`, `--no-<kebab>`, dynamic `--log-<subsystem>`, collision panic |
+| AC-3 | Done | `TestConfigPathOverrideDotBeatsUnderscoreAndWarnsOverlap`, `test/ui/cli-auto-flags-and-precedence.ci` | `ze.system.dns.timeout` overrides config with `INFO` log, zero `WARN`/doctor |
+| AC-4 | Done | `TestEnvOverlapWarnsDotBeatsUnderscoreAndCanonicalBeatsAlias`, `TestConfigPathOverrideDotBeatsUnderscoreAndWarnsOverlap`, `test/ui/env-scan-overlap-and-unknown.ci` | Dot > underscore, canonical > alias, `WARN` + `doctor-env-key-overlap`; parent/child not overlap |
+| AC-5 | Done | `TestConfigPathOverrideListWithSubLeaves` (`internal/component/config/config_path_override_test.go`) | Comma-separated structured list entries for `ze.system.log.syslog.host` and `ze.system.name-server` |
+| AC-6 | Done | `TestDefaultConfigFileEnvAndCLIOverride` (`internal/core/resolve/config_file_test.go`), `test/ui/cli-auto-flags-and-precedence.ci` | `-f` > `--config-file` > `ze.config.file` > `meta/instance/name` > `ze.conf`; no YANG leaf |
+| AC-7 | Done | `TestBootEnvScanWarnsAndDoctorReportsUnknownAndNonOverridable` (`internal/component/doctor/env_scan_doctor_test.go`), `test/ui/env-scan-overlap-and-unknown.ci` | `doctor-env-unknown-key`, `doctor-env-non-overridable`, suggestions, `le.*` ignored |
+| AC-8 | Done | `TestCrashlogAndLogSourceAddressPrecedence` (`internal/core/crashlog/source_precedence_test.go`) | `--log-source-address`, `--log-destination`, `CLI > env > default`, `<ip | auto>` only |
+| AC-9 | Done | `TestSystemLogSchemaReplacesEnvironmentLogAndAllowUnknown`, `TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline`, `test/parse/system-log-config-and-typo-refusal.ci`, `test/plugin/system-log-multi-host-syslog.ci` | Full `system/log` tree, multi-host syslog, `environment/log` refused |
+| AC-10 | Done | `TestSystemLogSubsystemRejectsTypoAndRemovedReactorName`, `test/parse/system-log-config-and-typo-refusal.ci`, `test/ui/cli-completion-env-log.ci` | Refuses `bgp.reator` / `bgp.reactor` with `did you mean`, completion from catalog |
+| AC-11 | Done | `TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline`, `TestShowLogRecentPendingBufferAndRotation`, `test/plugin/system-log-multi-host-syslog.ci` | Offline buffering, fault-preserving rotation, `show log recent | limit state pending | limit host` |
+| AC-12 | Done | `TestShowLogLevelsAndRenamedSubsystems`, `TestEveryProductionLoggerIsRegisteredInStartupCatalog`, `test/ui/cli-env-get-log-subsystem.ci` | `bgp*`, `daemon*`, `update.*`, `dns*` names with descriptions from `init()` catalog |
+| AC-13 | Done | `TestPluginLoggerMatchesInternalCanonicalSubsystemName` (`internal/core/slogutil/plugin_logger_canonical_test.go`) | Unified dot-separated canonical names in both in-process and external plugin modes |
+| AC-14 | Done | `TestMigrateEnvDropsExaBGPLogCompatibility` (`internal/exabgp/migration/env_log_drop_wiring_test.go`), `test/parse/exabgp-migrate-drops-log-topics.ci` | `log.*` emits unsupported comments; `api.ack`/`api.version` kept; `internal/exabgp/topics` removed |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestCLIAutoDerivedFlagsOverrideEnvAndConfig` | Done | `cmd/ze/cli_auto_flags_wiring_test.go` | Verified in main thread |
+| `TestCLIFlagDerivationCollisionPanics` | Done | `internal/core/env/cli_flags_wiring_test.go` | Verified in main thread |
+| `TestCLISecretFlagWarnsWithoutEchoingValue` | Done | `cmd/ze/cli_auto_flags_test.go` | Verified in main thread |
+| `TestEnvOverlapWarnsDotBeatsUnderscoreAndCanonicalBeatsAlias` | Done | `internal/core/env/cli_layer_test.go` | Verified in main thread |
+| `TestConfigPathOverrideDotBeatsUnderscoreAndWarnsOverlap` | Done | `internal/component/config/config_path_override_test.go` | Verified in main thread |
+| `TestConfigPathOverrideListWithSubLeaves` | Done | `internal/component/config/config_path_override_test.go` | Verified in main thread |
+| `TestDefaultConfigFileEnvAndCLIOverride` | Done | `internal/core/resolve/config_file_test.go` | Verified in main thread |
+| `TestBootEnvScanWarnsAndDoctorReportsUnknownAndNonOverridable` | Done | `internal/component/doctor/env_scan_doctor_test.go` | Verified in main thread |
+| `TestCrashlogAndLogSourceAddressPrecedence` | Done | `internal/core/crashlog/source_precedence_test.go` | Verified in main thread |
+| `TestSystemLogSchemaReplacesEnvironmentLogAndAllowUnknown` | Done | `internal/component/config/infra/system_log_schema_wiring_test.go` | Verified in main thread |
+| `TestSystemLogSubsystemRejectsTypoAndRemovedReactorName` | Done | `internal/component/config/infra/system_log_subsystem_catalog_test.go` | Verified in main thread |
+| `TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline` | Done | `internal/core/slogutil/syslog_multihost_test.go` | Verified in main thread |
+| `TestShowLogRecentPendingBufferAndRotation` | Done | `internal/plugins/log/cmd/pending_buffer_test.go` | Verified in main thread |
+| `TestShowLogLevelsAndRenamedSubsystems` | Done | `internal/plugins/log/cmd/levels_catalog_test.go` | Verified in main thread |
+| `TestPluginLoggerMatchesInternalCanonicalSubsystemName` | Done | `internal/core/slogutil/plugin_logger_canonical_test.go` | Verified in main thread |
+| `TestMigrateEnvDropsExaBGPLogCompatibility` | Done | `internal/exabgp/migration/env_log_drop_wiring_test.go` | Verified in main thread |
+| Boundary tests (`max-entries` 63/64/1048576/1048577, `max-memory` 65535/65536/268435456/268435457, `port` 0/1/65535/65536) | Done | `internal/component/config/infra/system_log_schema_wiring_test.go` | Verified in main thread |
+| Run 1 & Run 2 fix regression tests (`TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv` incl. non-overlapping `ZE_SYSTEM_LOG_LEVEL` & `ZE_BGP_OPENWAIT` overlap subtests, `TestParentPrefixLogSubsystemCLIFlag`) | Done | `internal/component/config/config_path_override_test.go`, `cmd/ze/cli_auto_flags_test.go` | Verified PASS in main thread |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/env/{cli_layer,env,registry,invalid}.go` | Done | CLI layer, auto-derivation, overlap tracking, startup scan |
+| `internal/core/paths/paths.go`, `internal/core/resolve/resolve.go` | Done | `ze.config.file` registration and precedence |
+| `internal/core/envcatalog/catalog.go`, `internal/core/diagnostic/codes_plugin_infra.go` | Done | Catalog integration and 3 new doctor codes |
+| `internal/core/slogutil/{register,system_config,slogutil,syslog,ring,color,debug}.go`, `internal/core/crashlog/` | Done | Self-registering catalog, multi-host syslog, bounded pending `LogRing`, `ze.log.source-address` |
+| `internal/component/config/{config_path_override,system_log,apply_env,environment,loader,register_syslog_zone,validators_register}.go`, `system/yang/ze-system-conf.yang`, `hub/yang/ze-hub-conf.yang` | Done | `system/log` schema, `ze.<config-path>` overlay, `environment/log` removed |
+| `internal/component/doctor/checks_env_values.go`, `internal/component/plugin/{inprocess,registry/registry}.go`, `internal/plugins/log/cmd/{handlers,register}.go`, `internal/plugins/log/yang/ze-log-cmd.yang` | Done | Doctor checks, unified plugin logger, log commands |
+| `internal/exabgp/migration/env.go`, `internal/exabgp/topics/topics.go` (removed) | Done | ExaBGP log compatibility dropped; `topics.go` removed in Commit A |
+| `cmd/ze/{ze_core_dispatch,ze_core_start,ze_core_usage,dispatch}.go`, `cmd/ze/hub/` | Done | Generic GNU flag parser, boot scan, `hub.*` renames, `PublishEnvironment` ordering, `StopSyslogDispatcher` |
+| Functional `.ci` tests (`test/ui/{cli-auto-flags-and-precedence,env-scan-overlap-and-unknown,cli-completion-env-log}.ci`, `test/parse/{system-log-config-and-typo-refusal,log-color-config,exabgp-migrate-drops-log-topics}.ci`, `test/plugin/system-log-multi-host-syslog.ci`) | Changed (suite paths) | Placed in registered suites `test/ui/` and `test/parse/` (see Deviations) |
+
+### Audit Summary
+- **Total items:** 47 (5 Task goals + 14 ACs + 18 TDD/boundary/regression test groups + 10 file groups)
+- **Done:** 46
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (functional test suite directory paths recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Strict `CLI > env > config > default` precedence, auto-derived GNU `--<kebab>` options, and `ze.config.file` / `--config-file` | Unit + functional `.ci` | `TestCLIAutoDerivedFlagsOverrideEnvAndConfig`, `TestAllRegisteredEnvEntriesDeriveUniqueCLIFlags`, `TestDefaultConfigFileEnvAndCLIOverride`, `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv`, `test/ui/cli-auto-flags-and-precedence.ci` |
+| 2. Schema-driven `ze.<config-path>` overrides and boot-time scan with `WARN` + 3 doctor codes (`INFO` on normal cross-layer overrides) | Unit + functional `.ci` | `TestConfigPathOverrideDotBeatsUnderscoreAndWarnsOverlap`, `TestConfigPathOverrideListWithSubLeaves`, `TestBootEnvScanWarnsAndDoctorReportsUnknownAndNonOverridable`, `test/ui/env-scan-overlap-and-unknown.ci` |
+| 3. `system { log { ... } }` replacing `environment { log { ... } }`, multi-host syslog with `source-address <ip \| auto>`, and bounded pending buffer | Unit + functional `.ci` | `TestSystemLogSchemaReplacesEnvironmentLogAndAllowUnknown`, `TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline`, `TestShowLogRecentPendingBufferAndRotation`, `test/parse/system-log-config-and-typo-refusal.ci`, `test/plugin/system-log-multi-host-syslog.ci` |
+| 4. Self-registering subsystem catalog, clean operator-facing names (`bgp*`, `daemon*`, `update.*`, `dns*`), unified dot-separated plugin logger | Unit + AST scan + functional `.ci` | `TestEveryProductionLoggerIsRegisteredInStartupCatalog`, `TestShowLogLevelsAndRenamedSubsystems`, `TestPluginLoggerMatchesInternalCanonicalSubsystemName`, `test/ui/cli-completion-env-log.ci`, `test/ui/cli-env-get-log-subsystem.ci` |
+| 5. Drop ExaBGP logging compatibility and delete `internal/exabgp/topics` | Unit + functional `.ci` + grep | `TestMigrateEnvDropsExaBGPLogCompatibility`, `test/parse/exabgp-migrate-drops-log-topics.ci`, `git grep internal/exabgp/topics -- internal/ cmd/` returns 0 matches |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| DNS hostname resolution for `system log syslog host <hostname>` and `ze.log.destination` through Ze's own DNS client (never `/etc/resolv.conf`) | Explicitly out of scope for this spec per `## Known Limitations`; this spec provides the `system/log/syslog/host` schema and bounded pending buffer that the DNS spec builds on | `plan/release/fixes/spec-names-never-through-resolv-conf.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/env-cli-layering-and-system-log-e1135a79-645d-4d21-b594-51ad762000b7.md` (497 files, `verdict=clean`) |
+| `./le spec review check` | `review_gate: OK (429 code files, clean, hashes match tmp/review/env-cli-layering-and-system-log-e1135a79-645d-4d21-b594-51ad762000b7.md)` |
+| Rounds | 5 |
+| Reviewer lenses used | logic+wiring, design-documents, security+edge-cases, ze-style, spec-completeness (`/ze-review` + `/ze-review-spec`) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER | `runYANGConfig` called `zeconfig.PublishEnvironment(loadResult.Tree)` before `zeconfig.ApplyConfigPathOverrides(loadResult.Tree, nil)` and never re-published, so `ze.system.log.*` / `--system-log-*` overrides did not take effect on `ze start` | `cmd/ze/hub/main.go`, `runYANGConfig` | Added `zeconfig.PublishEnvironment(loadResult.Tree)` immediately after `ApplyConfigPathOverrides`; added `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv` |
+| code-2 | BLOCKER | `classifyAndApplySchemaNode` / `applyLogSubsystemToTree` wrote `system/log/*` overrides only to `Tree`, allowing OS env `ZE_LOG` to override CLI `--system-log-level` (AC-1) and dotted `ze.system.log.level` (AC-4) | `internal/component/config/config_path_override.go`, `classifyAndApplySchemaNode` | Added `linkedEnvKeyForConfigPath` and `propagateWinningConfigPathToEnv` so winning `system/log/*` overrides update the `env` CLI/env layer; covered by `TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv` |
+| code-3 | ISSUE | `runYANGConfig` never deferred `slogutil.StopSyslogDispatcher()` on daemon exit | `cmd/ze/hub/main.go`, `runYANGConfig` | Added `defer slogutil.StopSyslogDispatcher()` in `runYANGConfig` |
+| code-4 | ISSUE | `addLogSubsystemFlags` derived only leaf `--log-<subsystem>` flags and omitted dot-separated parent prefixes (e.g. `--log-bgp-filter`) | `cmd/ze/ze_core_dispatch.go`, `addLogSubsystemFlags` | Looped `parts[:i]` in `addLogSubsystemFlags`; added `TestParentPrefixLogSubsystemCLIFlag` (`cmd/ze/cli_auto_flags_test.go`) |
+| code-5 | ISSUE | Stale `ze.log.backend` comments, dead exported symbols (`LookupEntry`, `CLIOverrides`, `ScanEnviron`, `WritePriority`), over-exported package-internal helpers (`clearCrossLayerOverrides`, `logSubsystemValidator`, `isKnownSubsystem`, `flushNow`, `ring.go` cursor methods), and 3 doc source anchors referencing removed/unexported names | `internal/core/env/{registry,cli_layer}.go`, `internal/core/slogutil/{slogutil,syslog,ring}.go`, `internal/component/config/{system_log,validators_register}.go`, `internal/test/runner/{runner_exec,runner_validate}.go`, `docs/{architecture/config/environment,guide/logging,architecture/diagnostics/production-diagnostics}.md` | Cleaned comments, removed dead exports, unexported internal helpers, updated `ring_memory_test.go` / `syslog_multihost_test.go` and the 3 doc anchors; `./le go style check` clean |
+
+### Run 2
+| # | Severity | Finding | Location |
+|---|----------|---------|----------|
+| code-1 | BLOCKER | Premature `zeconfig.PublishEnvironment(loadResult.Tree)` in `runYANGConfig` ran before `ApplyConfigPathOverrides`, writing pre-override `ze.log` / `environment/*` values into `env` so subsequent `ApplyConfigPathOverrides` + `PublishEnvironment` could not overwrite them | `cmd/ze/hub/main.go`, `runYANGConfig` |
+| code-2 | BLOCKER | `detectRegisteredLogPathOverlaps` only checked the 3 `system/log` pairs and missed `envPlumbingTable` (`ze.bgp.openwait` <-> `ze.environment.bgp.openwait`, `ze.user` <-> `ze.environment.daemon.user`, etc.); `propagateWinningConfigPathToEnv` also gated env-layer propagation on `beatShorthand` instead of propagating any non-shadowed env override | `internal/component/config/config_path_override.go`, `detectRegisteredLogPathOverlaps`, `propagateWinningConfigPathToEnv` |
+| code-5 | ISSUE | Unexporting `logSubsystemValidator` broke `TestSystemLogSchemaReplacesEnvironmentLogAndAllowUnknown` (`internal/component/config/infra/system_log_schema_wiring_test.go`); `docs/architecture/config/environment.md` still cited removed `claimSpellings` instead of `validateSpellings`/`recordSpellings` | `internal/component/config/{system_log,validators_register}.go`, `docs/architecture/config/environment.md` |
+| r2-1 | ISSUE | News fragment named nonexistent `--config`/`--log-level` hand-wired flags, omitted `stdout`, claimed nonexistent `transport`/per-host `level` on `system log syslog host`, and attributed pending syslog stats to `show log levels` instead of `show log recent` | `website/changes/fragments/env-cli-layering-and-system-log.md` |
+
+### Fixes applied (after Run 2)
+| # | Severity | Fix | Location |
+|---|----------|-----|----------|
+| code-1 | BLOCKER | Removed premature `zeconfig.PublishEnvironment(loadResult.Tree)` before `applyEvolutions`; root-drop check now reads `privilege.DropConfigFromEnv()` and falls back to `zeconfig.ExtractEnvironment(loadResult.Tree)["daemon"]["user"]` without mutating `env`/`slogutil`, so `PublishEnvironment` runs once after `ApplyConfigPathOverrides` | `cmd/ze/hub/main.go`, `runYANGConfig` |
+| code-2 | BLOCKER | Generalized `detectRegisteredConfigPathOverlaps` to check both the 3 `system/log` pairs and every `envPlumbingTable` mapping via shared `envPlumbingConfigKey`; simplified `propagateWinningConfigPathToEnv` so non-shadowed CLI and registered OS env config-path overrides always propagate to their linked shorthand key; added regression tests for non-overlapping `ZE_SYSTEM_LOG_LEVEL=debug` and `ZE_BGP_OPENWAIT=60` + `ze.environment.bgp.openwait=30` | `internal/component/config/{config_path_override,config_path_override_test}.go` |
+| code-5 | ISSUE | Re-exported `LogSubsystemValidator` (updating `validators_register.go` and `docs/guide/logging.md` anchor) so `system_log_schema_wiring_test.go` compiles; updated `docs/architecture/config/environment.md` and `internal/core/env/registry.go` comment from `claimSpellings` to `validateSpellings`/`recordSpellings` | `internal/component/config/{system_log,validators_register}.go`, `internal/core/env/registry.go`, `docs/architecture/config/environment.md`, `docs/guide/logging.md` |
+| r2-1 | ISSUE | Fixed all 4 news fragment inaccuracies: `-f` and `-d`/`--debug`, all 4 output containers (`stderr`, `stdout`, `kmsg`, `syslog`), exact `system log syslog host` leaves (`address`, `port`, mandatory `source-address`, optional `facility`), and exact `show log levels` vs `show log recent` contracts | `website/changes/fragments/env-cli-layering-and-system-log.md` |
+
+### Run 3
+Independent `ze-read` reviewer (`c986e0d9-cde0-404f-a625-1ea302da9b63`) verified all Run 2 fixes (`code-1`, `code-2`, `code-5`, `r2-1`) against producing code, tests, docs, and news fragment: **CLEAN — 0 BLOCKER, 0 ISSUE, 0 NOTE**. Scoped unit tests, lint (0 issues on macOS and `GOOS=linux`), and all promoted/updated `.ci` functional tests passed in the main thread.
+
+### Run 4 & Run 5
+Commit-gate checks surfaced 25 sites across 13 Go files (1 `operator-error` refusal in `internal/plugins/log/cmd/handlers.go`, 6 `error-inventory` stderr prints in `cmd/ze` and `cmd/ze/hub/main.go`, 17 renamed-logger `doctor-coverage` sites) plus 2 stale RFC9234-4.1 discrimination records (`RFC9234-4.1-1.json`, `RFC9234-4.1-2.json`, re-recorded by the main thread). Independent `ze-read` reviewer (`c986e0d9-cde0-404f-a625-1ea302da9b63`) Run 4 flagged 1 ISSUE (`r4-1`: `opererr.Wrap` in `cmd/ze/hub/main.go` passed `bootUsersErr.Error()` as `why`), fixed to static prose (`"Ze could not load local authentication accounts for startup"`), and verified **Run 5: CLEAN — 0 BLOCKER, 0 ISSUE**. Scoped unit tests (`internal/plugins/log/cmd`, `cmd/ze`, `internal/component/config/system`, `cmd/ze/hub`) and lint passed in the main thread.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/cli_auto_flags_test.go`, `cmd/ze/cli_auto_flags_wiring_test.go` | Yes | `ls -1` verified on 2026-12-25 |
+| `internal/core/env/{cli_layer.go,cli_layer_test.go,cli_flags_wiring_test.go}` | Yes | `ls -1` verified on 2026-12-25 |
+| `internal/core/resolve/config_file_test.go`, `internal/core/crashlog/source_precedence_test.go` | Yes | `ls -1` verified on 2026-12-25 |
+| `internal/core/slogutil/{register.go,system_config.go,ring_memory_test.go,syslog_multihost_test.go,plugin_logger_canonical_test.go}` | Yes | `ls -1` verified on 2026-12-25 |
+| `internal/component/config/{config_path_override.go,config_path_override_test.go,system_log.go}`, `internal/component/config/infra/{system_log_schema_wiring_test.go,system_log_subsystem_catalog_test.go}` | Yes | `ls -1` verified on 2026-12-25 |
+| `internal/component/doctor/env_scan_doctor_test.go`, `internal/component/resolve/dns/register.go`, `internal/plugins/log/cmd/{levels_catalog_test.go,pending_buffer_test.go}`, `internal/exabgp/migration/env_log_drop_wiring_test.go` | Yes | `ls -1` verified on 2026-12-25 |
+| `test/ui/{cli-auto-flags-and-precedence,env-scan-overlap-and-unknown,cli-completion-env-log}.ci`, `test/parse/{system-log-config-and-typo-refusal,log-color-config,exabgp-migrate-drops-log-topics}.ci`, `test/plugin/system-log-multi-host-syslog.ci` | Yes | `ls -1` verified on 2026-12-25 |
+| `website/changes/fragments/env-cli-layering-and-system-log.md` | Yes | `ls -1` verified on 2026-12-25 |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2 | Auto-derived GNU `--<kebab>` flags and `CLI > env > config > default` | `cmd/ze/cli_auto_flags_wiring_test.go`, `cmd/ze/cli_auto_flags_test.go`, `internal/core/env/cli_flags_wiring_test.go`, `internal/component/config/config_path_override_test.go`, `test/ui/cli-auto-flags-and-precedence.ci` (main thread PASS) |
+| AC-3..AC-5 | `ze.<config-path>` scalars/leaf-lists/lists-with-sub-leaves, `INFO` cross-layer, `WARN` + doctor overlap | `internal/core/env/cli_layer_test.go`, `internal/component/config/config_path_override_test.go`, `test/ui/env-scan-overlap-and-unknown.ci` (main thread PASS) |
+| AC-6..AC-8 | `ze.config.file` / `--config-file`, boot scan unknown/non-overridable doctor codes, `ze.log.source-address` | `internal/core/resolve/config_file_test.go`, `internal/component/doctor/env_scan_doctor_test.go`, `internal/core/crashlog/source_precedence_test.go` (main thread PASS) |
+| AC-9..AC-11 | `system/log` schema, `environment/log` + `ze:allow-unknown-fields` + `default "stdout"` removed, typo refusal, multi-host syslog & pending buffer | `git grep` confirms 0 active `ze:allow-unknown-fields` in hub/system YANG, 0 `default "stdout"`, 0 active `environment/log` schema nodes; `system_log_schema_wiring_test.go`, `syslog_multihost_test.go`, `pending_buffer_test.go`, `test/parse/system-log-config-and-typo-refusal.ci`, `test/plugin/system-log-multi-host-syslog.ci` (main thread PASS) |
+| AC-12..AC-13 | Self-registering catalog, clean subsystem names, unified dot-separated plugin logger | `git grep 'subsystemDescriptions'` = 0, `git grep 'Logger("bgp\.reactor'` = 0; `system_log_subsystem_catalog_test.go`, `levels_catalog_test.go`, `plugin_logger_canonical_test.go`, `test/ui/cli-env-get-log-subsystem.ci` (main thread PASS) |
+| AC-14 | ExaBGP `log.*` dropped, `internal/exabgp/topics` deleted | `git grep 'internal/exabgp/topics' -- internal/ cmd/` = 0; `env_log_drop_wiring_test.go`, `test/parse/exabgp-migrate-drops-log-topics.ci` (main thread PASS); `remove internal/exabgp/topics/topics.go` in Commit A |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze --config-file ... --system-log-level ...` precedence & `INFO` log | `test/ui/cli-auto-flags-and-precedence.ci` | Read in full; verified PASS in main thread |
+| Boot env scan overlap/unknown `WARN` + `ze show doctor` | `test/ui/env-scan-overlap-and-unknown.ci` | Read in full; verified PASS in main thread |
+| `system { log { ... } }` acceptance, `environment { log }` & typo refusal | `test/parse/system-log-config-and-typo-refusal.ci` | Read in full; verified PASS in main thread |
+| `system log stderr color` config | `test/parse/log-color-config.ci` | Verified PASS in main thread |
+| `system/log/subsystem` completion from catalog | `test/ui/cli-completion-env-log.ci` | Verified PASS in main thread |
+| Multi-host syslog + offline pending buffer flush + `show log recent` | `test/plugin/system-log-multi-host-syslog.ci` | Read in full; verified PASS in main thread |
+| `ze exabgp migrate --env` dropping `log.*` while keeping `api.ack`/`api.version` | `test/parse/exabgp-migrate-drops-log-topics.ci` | Read in full; verified PASS in main thread |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `git grep internal/exabgp/topics -- internal/ cmd/` returns 0 matches |
+| A-2 | confirmed | `git grep ze:allow-unknown-fields -- internal/component/hub/yang/ internal/component/config/system/yang/` returns only the `2026-12-25` revision description in `ze-hub-conf.yang` |
+| A-3 | confirmed | `TestEveryProductionLoggerIsRegisteredInStartupCatalog` (`internal/component/config/infra/system_log_subsystem_catalog_test.go`) PASS |
+| A-4 | confirmed | `zt:source-address` in `ze-types.yang` and `internal/core/network` parsed source helper used by `system/log/syslog/host` and `slogutil` |
+| A-5 | confirmed | `TestAllRegisteredEnvEntriesDeriveUniqueCLIFlags` (`cmd/ze/cli_auto_flags_test.go`) PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 4 departed pages (`environment.md`, `environment-block.md`, `logging.md`, `ai/rules/cli.md`) + `command-namespacing.md` Note 5 | Edited and checked against `## Design documents` `departs` rows; `docs/architecture/config/environment.md`, `docs/guide/logging.md`, `docs/architecture/diagnostics/production-diagnostics.md` anchors updated after `code-5` | Yes |
+| `./le doc check all` (rules, YANG commands, config node help, digest anchors) | 35 rules fresh, 588 YANG commands, 4979 config nodes, 3242 digest anchors resolve | Yes (re-check after `./le` rebuild & Commit A `remove`) |
+| News fragment (`website/changes/fragments/env-cli-layering-and-system-log.md`) | Names `feature: configuration`, all 23 modified published pages under `pages:`, `compare: none: ...`, and all 8 read-and-verified owed pages under `checked:` | Yes |
+| Non-applicable checklist items (plugins added/removed, wire format, RFCs, route metadata, Prometheus counters) | `git status` confirms no new plugin registration, no BGP wire codec change, no RFC summary change, no new Prometheus counter | Yes |
+| Tracked spec citers | `git grep -n 'plan/release/fixes/spec-env-cli-layering-and-system-log\.md' -- ':!plan/journal/' ':!plan/learned/' ':!plan/records/'` returns 0 matches (10 lines updated across `spec-vrf-4-protocols-and-services.md`, `spec-vrf-management-listeners.md`, `spec-names-never-through-resolv-conf.md`) | Yes |

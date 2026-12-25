@@ -1,32 +1,29 @@
 // Design: docs/architecture/config/environment.md — structured logging utilities
 // Detail: color.go — ANSI color formatting for terminal output
+// Detail: system_config.go — system log block configuration and output dispatch
 //
-// Package slogutil provides per-subsystem logging configuration for Ze BGP.
+// Package slogutil provides per-subsystem logging configuration for Ze.
 //
 // Environment variables use hierarchical ze.log.<path> convention:
 //   - ze.log=<level> - base level for all subsystems
 //   - ze.log.bgp=<level> - level for all bgp.* subsystems
-//   - ze.log.bgp.fsm=<level> - level for specific subsystem
-//   - ze.log.backend=<backend> - log output (stderr/stdout/syslog/kmsg)
-//   - ze.log.destination=<addr> - syslog address (when backend=syslog)
+//   - ze.log.bgp.peer=<level> - level for specific subsystem
+//   - ze.log.destination=<addr> - bootstrap syslog address (e.g. 192.0.2.100:514, /dev/log)
 //   - ze.log.source-address=<addr|auto> - outbound source address for host syslog destination
 //   - ze.log.syslog.facility=<facility> - syslog facility (default daemon)
 //   - ze.log.syslog.<subsystem>=<facility> - syslog facility for one subsystem
 //   - ze.log.relay=<level> - plugin stderr relay level
-//   - ze.log.color=<bool> - force color on/off (overrides TTY detection)
+//   - ze.log.color=<bool> - force color on/off (overrides TTY detection and config)
 //
 // Priority (highest to lowest):
-//  1. CLI flag --log-level (plugin processes only)
-//  2. Most specific env var (dot): ze.log.bgp.fsm
-//  3. Most specific env var (underscore): ze_log_bgp_fsm
-//  4. Parent env var (dot): ze.log.bgp
-//  5. Parent env var (underscore): ze_log_bgp
-//  6. ... up to ze.log / ze_log
-//  7. Default: WARN (shows warnings and errors)
+//  1. CLI option (--log, --log-<subsystem>, --log-color, --log-destination, --log-source-address)
+//  2. Environment variable (most specific dotted -> underscore -> parent -> ze.log)
+//  3. Configuration file (`system { log { ... } }`)
+//  4. Default: WARN (shows warnings and errors)
 //
 // To silence all logging: ze.log=disabled
 //
-// Shell-compatible: ze_log_bgp_fsm also works (dot replaced with underscore).
+// Shell-compatible: ze_log_bgp_peer also works (dot replaced with underscore).
 package slogutil
 
 import (
@@ -42,7 +39,6 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/env"
-	"github.com/ze-software/ze/internal/core/stringsx"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -57,9 +53,8 @@ const envKeyBaseLevel = "ze.log"
 // Env var registrations for logging.
 var (
 	_ = env.MustRegister(env.EnvEntry{Key: envKeyBaseLevel, Type: envTypeString, Default: levelWarn, Description: "Base log level for all subsystems"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.<subsystem>", Type: envTypeString, Description: "Log level for specific subsystem (e.g. ze.log.bgp.fsm)", Private: true})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.backend", Type: envTypeString, Default: "stderr", Description: "Log output, one of " + strings.Join(BackendNames(), ", ") + ", or a comma-separated list of them (syslog requires ze.log.destination)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.destination", Type: envTypeString, Description: "Syslog address when backend=syslog (e.g. localhost:514, /dev/log)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.<subsystem>", Type: envTypeString, Description: "Log level for specific subsystem (e.g. ze.log.bgp.peer)", Private: true})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.destination", Type: envTypeString, Description: "Bootstrap syslog destination (e.g. 192.0.2.100:514, /dev/log); remote hosts require ze.log.source-address"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.source-address", Type: envTypeString, Description: "Outbound source address for a host syslog destination (IP address or auto)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.log.relay", Type: envTypeString, Description: "Plugin stderr relay level (disabled/debug/info/warn/err)"})
 )
@@ -73,63 +68,123 @@ type SubsystemInfo struct {
 // subsystemNames tracks all registered subsystem names for ze env listing.
 var subsystemNames sync.Map
 
-// subsystemDescriptions maps subsystem names to human-readable descriptions.
-//
-//nolint:gochecknoglobals // Central registry, intentionally global.
-var subsystemDescriptions = map[string]string{
-	// bgp.* -- BGP protocol subsystem.
-	"bgp.config":           "Configuration parsing and loading",
-	"bgp.filter":           "Route filtering (AS loop, originator-ID)",
-	"bgp.filter.community": "Community-based route filtering plugin",
-	"bgp.gr":               "Graceful restart marker handling",
-	"bgp.reactor":          "Reactor event loop and peer management",
-	"bgp.reactor.cache":    "UPDATE cache gap-based eviction",
-	"bgp.reactor.forward":  "Per-peer forward worker pool",
-	"bgp.reactor.peer":     "Peer lifecycle and FSM transitions",
-	"bgp.reactor.session":  "Session wire protocol handling",
-	"bgp.routes":           "Route processing and announcements",
-	"bgp.server":           "TCP server and connection handling",
-	"bgp.watchdog":         "Watchdog timer plugin",
-	// chaos.* -- Chaos fault injection.
-	"chaos":      "Chaos fault injection orchestration",
-	"chaos.peer": "Chaos testing simulated peers",
-	// cli.* -- CLI and editor.
-	"cli.editor.draft": "Config editor draft persistence",
-	// hub.* -- Hub process management.
-	"hub.managed": "Managed mode client connection",
-	"hub.reload":  "Configuration reload handling",
-	// plugin.* -- Plugin infrastructure.
-	"plugin":             "Plugin process lifecycle and event delivery",
-	"plugin.coordinator": "Plugin startup stage coordination",
-	"plugin.manager":     "Multi-plugin coordination and respawn",
-	"plugin.relay":       "Plugin stderr relay to engine log",
-	"plugin.server":      "Plugin RPC server and stage protocol",
-	// test.* -- Test infrastructure.
-	"test.record": "Test recording infrastructure",
-	"test.runner": "Test runner infrastructure",
-	// web.* -- Web UI.
-	"web.auth":   "Web UI authentication",
-	"web.server": "Web UI HTTP server",
+// registeredCatalog holds subsystem names and operator descriptions registered
+// at init() via RegisterSubsystem. Guarded by catalogMu.
+var (
+	catalogMu         sync.RWMutex
+	registeredCatalog = make(map[string]string)
+)
+
+// CanonicalSubsystemName converts a plugin or subsystem name (e.g. "bgp-gr",
+// "bgp-filter-community", "rsvp-te") into Ze's canonical dot-separated logging
+// subsystem name ("bgp.gr", "bgp.filter.community", "rsvp.te").
+// Idempotent for names that already use dots and no hyphens.
+func CanonicalSubsystemName(name string) string {
+	return strings.ReplaceAll(strings.TrimSpace(name), "-", ".")
 }
 
-// registerSubsystem records a subsystem name for discovery by ze env.
+// RegisterSubsystem records a canonical logging subsystem name and its
+// one-line operator description in the startup subsystem catalog.
+// Normalizes hyphens to dots and lowercases via CanonicalSubsystemName.
+// Safe for concurrent use.
+func RegisterSubsystem(name, description string) {
+	canonical := CanonicalSubsystemName(name)
+	if canonical == "" {
+		return
+	}
+	catalogMu.Lock()
+	if _, exists := registeredCatalog[canonical]; !exists || description != "" {
+		registeredCatalog[canonical] = description
+	}
+	catalogMu.Unlock()
+}
+
+// SubsystemDescription returns the registered operator description for name,
+// or "" if none is registered.
+// Safe for concurrent use.
+func SubsystemDescription(name string) string {
+	canonical := CanonicalSubsystemName(name)
+	if canonical == "" {
+		return ""
+	}
+	catalogMu.RLock()
+	desc := registeredCatalog[canonical]
+	catalogMu.RUnlock()
+	return desc
+}
+
+// isKnownSubsystem reports whether name is registered in the startup catalog,
+// has created a logger, or has an active runtime level entry.
+// Safe for concurrent use.
+func isKnownSubsystem(name string) bool {
+	canonical := CanonicalSubsystemName(name)
+	if canonical == "" {
+		return false
+	}
+	catalogMu.RLock()
+	_, inCatalog := registeredCatalog[canonical]
+	catalogMu.RUnlock()
+	if inCatalog {
+		return true
+	}
+	if _, ok := subsystemNames.Load(canonical); ok {
+		return true
+	}
+	_, ok := levelRegistry.Load(canonical)
+	return ok
+}
+
+// RegisteredSubsystems returns every subsystem registered via RegisterSubsystem,
+// sorted alphabetically by Name.
+// Safe for concurrent use.
+func RegisteredSubsystems() []SubsystemInfo {
+	catalogMu.RLock()
+	infos := make([]SubsystemInfo, 0, len(registeredCatalog))
+	for name, desc := range registeredCatalog {
+		infos = append(infos, SubsystemInfo{
+			Name:        name,
+			Description: desc,
+		})
+	}
+	catalogMu.RUnlock()
+	slices.SortFunc(infos, func(a, b SubsystemInfo) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return infos
+}
+
+// registerSubsystem records a canonical subsystem name for runtime discovery.
 func registerSubsystem(name string) {
-	subsystemNames.Store(name, true)
+	canonical := CanonicalSubsystemName(name)
+	if canonical == "" {
+		return
+	}
+	subsystemNames.Store(canonical, true)
 }
 
 // Subsystems returns all known subsystem info, sorted alphabetically.
-// These are subsystems that have created a logger via Logger() or LazyLogger().
+// Merges the startup catalog (RegisterSubsystem) with any runtime-created
+// loggers (Logger, LazyLogger, PluginLogger).
 func Subsystems() []SubsystemInfo {
-	var infos []SubsystemInfo
+	merged := make(map[string]string)
+	catalogMu.RLock()
+	maps.Copy(merged, registeredCatalog)
+	catalogMu.RUnlock()
 	subsystemNames.Range(func(key, _ any) bool {
 		if name, ok := key.(string); ok {
-			infos = append(infos, SubsystemInfo{
-				Name:        name,
-				Description: subsystemDescriptions[name],
-			})
+			if _, exists := merged[name]; !exists {
+				merged[name] = ""
+			}
 		}
 		return true
 	})
+	infos := make([]SubsystemInfo, 0, len(merged))
+	for name, desc := range merged {
+		infos = append(infos, SubsystemInfo{
+			Name:        name,
+			Description: desc,
+		})
+	}
 	slices.SortFunc(infos, func(a, b SubsystemInfo) int {
 		return strings.Compare(a.Name, b.Name)
 	})
@@ -141,19 +196,12 @@ const (
 	levelDebug    = "debug"
 	levelInfo     = "info"
 	levelWarn     = "warn"
+	levelWarning  = "warning"
 	levelError    = "error"
 )
 
-// enumeration: yang ze-hub-conf/environment/log/backend
-const (
-	backendStdout = "stdout"
-	backendSyslog = "syslog"
-	backendStderr = "stderr"
-	backendKmsg   = "kmsg"
-)
-
 // validLevelNames lists the words parseLevel accepts.
-var validLevelNames = []string{levelDisabled, levelDebug, levelInfo, levelWarn, "warning", "err", levelError}
+var validLevelNames = []string{levelDisabled, levelDebug, levelInfo, levelWarn, levelWarning, "err", levelError}
 
 // LevelNames answers the words ValidateLevel accepts, lower-case, as a copy
 // the caller may keep. It is the one list a command's value kind enumerates
@@ -173,6 +221,10 @@ const disabledLevel = slog.Level(math.MaxInt32)
 // a disabled one included, so a later SetLevel can enable it. A logger created
 // from a word that names no level is not registered.
 var levelRegistry sync.Map // map[string]*slog.LevelVar
+
+// runtimeLevelOverrides records levels explicitly changed via SetLevel so a
+// catalog-registered lazy logger picks up a pre-fire runtime override.
+var runtimeLevelOverrides sync.Map // map[string]slog.Level
 
 // filterRegistry tracks subsystem names to their *filterHandler for runtime filter changes.
 var filterRegistry sync.Map // map[string]*filterHandler
@@ -203,7 +255,7 @@ func getLogEnv(subsystem string) string {
 }
 
 // getSpecialEnv returns a special (non-hierarchical) env var value.
-// Used for backend, destination, relay which don't use hierarchical lookup.
+// Used for destination, source-address, and relay which do not use hierarchical lookup.
 func getSpecialEnv(key string) string {
 	var tb textbuf.Buffer
 	return env.Get(tb.Str("ze.log.").Str(key).String())
@@ -222,6 +274,7 @@ const DefaultLevel = slog.LevelWarn
 // level registry, so SetLevel can change it and ListLevels reports it. A word
 // that names no level gets a discard logger and no registration.
 func Logger(subsystem string) *slog.Logger {
+	subsystem = CanonicalSubsystemName(subsystem)
 	registerSubsystem(subsystem)
 	lvl := DefaultLevel
 	if v := getLogEnv(subsystem); v != "" {
@@ -230,6 +283,11 @@ func Logger(subsystem string) *slog.Logger {
 			return slog.New(discardHandler{})
 		}
 		lvl = parsed
+	}
+	if ov, ok := runtimeLevelOverrides.Load(subsystem); ok {
+		if override, ok := ov.(slog.Level); ok {
+			lvl = override
+		}
 	}
 	lv := &slog.LevelVar{}
 	lv.Set(lvl)
@@ -243,8 +301,13 @@ func Logger(subsystem string) *slog.Logger {
 // PluginLogger returns a logger for plugin processes.
 // Priority: CLI flag → env var hierarchy → WARN (default).
 // If cliLevel is levelDisabled or empty, falls back to env var lookup.
+// Subsystem names are canonicalized via CanonicalSubsystemName (hyphens to dots)
+// so forked and in-process plugins emit identical subsystem attributes and
+// respond to identical ze.log.<subsystem> keys.
 // Plugins ALWAYS write to stderr (stdout = protocol messages).
 func PluginLogger(subsystem, cliLevel string) *slog.Logger {
+	subsystem = CanonicalSubsystemName(subsystem)
+	registerSubsystem(subsystem)
 	// CLI flag takes precedence if it's a valid, enabled level
 	if cliLevel != "" && cliLevel != levelDisabled {
 		lvl, ok := parseLevel(cliLevel)
@@ -292,61 +355,12 @@ func RelayLevel() (slog.Level, bool) {
 	return lvl, ok && lvl != disabledLevel
 }
 
-// createHandler creates a slog.Handler based on ze.log.backend setting.
-// Accepts slog.Leveler so both slog.Level (fixed) and *slog.LevelVar (mutable) work.
-// Uses colorHandler for terminal output (auto-detected), plain TextHandler otherwise.
-// subsystem selects the syslog facility (facilityFor) when the backend is syslog.
-func createHandler(level slog.Leveler, subsystem string) slog.Handler {
-	opts := &slog.HandlerOptions{Level: level}
-	backend := getSpecialEnv("backend")
-
-	// Split on comma: "kmsg,stderr" -> ["kmsg", "stderr"]
-	parts, count := stringsx.SplitCount(strings.ToLower(backend), ",")
-
-	// Single syslog backend (not composable with io.Writer).
-	if len(parts) == 1 && strings.TrimSpace(parts[0]) == backendSyslog {
-		return newBackoffHandler(newRingHandler(newSyslogHandler(opts, subsystem), globalLogRing))
-	}
-
-	writers := make([]io.Writer, 0, count)
-	for _, p := range parts {
-		name := strings.TrimSpace(p)
-		if w := writerForBackend(name); w != nil {
-			writers = append(writers, w)
-		}
-	}
-	if len(writers) == 0 {
-		writers = append(writers, os.Stderr)
-	}
-
-	handlers := make([]slog.Handler, 0, len(writers))
-	for _, w := range writers {
-		if w == os.Stdout || w == os.Stderr {
-			handlers = append(handlers, newConsoleHandler(w, opts))
-		} else {
-			handlers = append(handlers, slog.NewTextHandler(w, opts))
-		}
-	}
-	if len(handlers) == 1 {
-		return newBackoffHandler(newRingHandler(handlers[0], globalLogRing))
-	}
-	return newBackoffHandler(newRingHandler(slog.NewMultiHandler(handlers...), globalLogRing))
-}
-
-// writerForBackend returns an io.Writer for a backend name, or nil if unknown/empty.
-func writerForBackend(name string) io.Writer {
-	switch name {
-	case "":
-		return nil
-	case backendStdout:
-		return os.Stdout
-	case backendStderr:
-		return os.Stderr
-	case backendKmsg:
-		return openKmsg(&kernelLog)
-	}
-	writeWarn(os.Stderr, "warning: unknown log backend %q, ignoring\n", name)
-	return nil
+// createHandler creates a slog.Handler routed through backoff, the shared
+// LogRing (which also feeds the multi-host syslog dispatcher), and the active
+// console/kmsg output streams configured by system { log { ... } }.
+func createHandler(level slog.Leveler, _ string) slog.Handler {
+	reconcileBootstrapSyslog()
+	return newBackoffHandler(newRingHandler(newDynamicOutputHandler(level), globalLogRing))
 }
 
 type kmsgDevice struct {
@@ -372,33 +386,6 @@ func openKmsg(device *kmsgDevice) *os.File {
 	}
 	device.file = f
 	return f
-}
-
-// validBackends supplies the accepted names for both config and environment
-// overrides. It also supplies the names shown in help and validation errors.
-// enumeration: yang ze-hub-conf/environment/log/backend
-var validBackends = map[string]bool{
-	backendStderr: true,
-	backendStdout: true,
-	backendSyslog: true,
-	backendKmsg:   true,
-}
-
-// BackendNames answers every log backend name, sorted: the words a refusal
-// names, and the words a description of ze.log.backend lists.
-func BackendNames() []string {
-	return slices.Sorted(maps.Keys(validBackends))
-}
-
-// validateBackends checks that every comma-separated backend name is known.
-func validateBackends(value string) error {
-	for part := range strings.SplitSeq(strings.ToLower(value), ",") {
-		name := strings.TrimSpace(part)
-		if name != "" && !validBackends[name] {
-			return fmt.Errorf("invalid log backend %q (must be one of %s)", name, strings.Join(BackendNames(), "/"))
-		}
-	}
-	return nil
 }
 
 // writeWarn writes a warning to w, discarding write errors (logger not yet initialized).
@@ -447,129 +434,51 @@ func DiscardLogger() *slog.Logger {
 //	    configLogger().Debug("message")  // Note the () to get the logger
 //	}
 func LazyLogger(subsystem string) func() *slog.Logger {
-	registerSubsystem(subsystem)
+	canonical := CanonicalSubsystemName(subsystem)
+	registerSubsystem(canonical)
 	var logger *slog.Logger
 	var once sync.Once
 	return func() *slog.Logger {
 		once.Do(func() {
-			logger = Logger(subsystem) // Logger() handles registration
+			logger = Logger(canonical) // Logger() handles registration
 		})
 		return logger
 	}
 }
 
-// ApplyLogConfig applies log configuration from config file to environment variables.
-// This allows log levels to be set via config file instead of only OS env vars.
-//
-// Config keys map to env vars:
-//   - "level" → ze.log (base level for all subsystems)
-//   - "bgp.routes" → ze.log.bgp.routes (specific subsystem)
-//   - "backend" → ze.log.backend (output destination)
-//   - "destination" → ze.log.destination (syslog address)
-//   - "source-address" → ze.log.source-address (outbound source for host syslog destination)
-//   - "relay" → ze.log.relay (plugin stderr relay level)
-//   - section "log.syslog": "facility" → ze.log.syslog.facility, and any
-//     other key, a subsystem, → ze.log.syslog.<subsystem> (its facility)
-//
-// Priority: OS env var > config file > default (WARN).
-// If an OS env var is already set, it is NOT overwritten.
-// Invalid log levels generate a warning to stderr.
-//
-// Call this early in main() before loggers are created.
-func ApplyLogConfig(configValues map[string]map[string]string) {
-	applyLogConfigTo(configValues, os.Stderr)
+// LazyLoggerWithDesc registers subsystem and description in the startup
+// subsystem catalog and returns a lazy logger for the canonical subsystem name.
+func LazyLoggerWithDesc(subsystem, description string) func() *slog.Logger {
+	canonical := CanonicalSubsystemName(subsystem)
+	RegisterSubsystem(canonical, description)
+	return LazyLogger(canonical)
 }
 
-// applyLogConfigTo applies log configuration, writing warnings to the given writer.
-// Used by ApplyLogConfig (with os.Stderr) and tests (with a buffer).
-func applyLogConfigTo(configValues map[string]map[string]string, warnWriter io.Writer) {
-	for _, entry := range logConfigEntries(configValues, warnWriter) {
-		envKey, value, _ := strings.Cut(entry, "=")
-		// Priority: OS env var > config file
-		// Only set if not already set by OS (any notation)
-		if env.Get(envKey) == "" {
-			_ = env.Set(envKey, value)
+// LoggerWithDesc registers subsystem and description in the startup subsystem
+// catalog and returns a logger for the canonical subsystem name.
+func LoggerWithDesc(subsystem, description string) *slog.Logger {
+	canonical := CanonicalSubsystemName(subsystem)
+	RegisterSubsystem(canonical, description)
+	return Logger(canonical)
+}
+
+// EffectiveLevel returns the active log level word for subsystem: the live
+// runtime level if registered in levelRegistry, otherwise the level resolved
+// from the ze.log.<subsystem> hierarchy (defaulting to "warn").
+func EffectiveLevel(subsystem string) string {
+	canonical := CanonicalSubsystemName(subsystem)
+	if val, ok := levelRegistry.Load(canonical); ok {
+		if lv, ok := val.(*slog.LevelVar); ok {
+			return levelString(lv.Level())
 		}
 	}
-}
-
-// LogConfigEntries answers the env settings the `log` section of configValues
-// asks for, as "key=value" entries under the dotted ze.log key, sorted by
-// config key, then those of its syslog container. They are the settings
-// ApplyLogConfig gives this process, for a caller that builds the environment
-// of another one (env.WithDefaults holds the same priority: an OS env var
-// wins). A value ApplyLogConfig refuses is absent, and the warning for it is
-// ApplyLogConfig's to write: this answers none.
-func LogConfigEntries(configValues map[string]map[string]string) []string {
-	return logConfigEntries(configValues, io.Discard)
-}
-
-// logConfigEntries is LogConfigEntries with the warning for each refused value
-// written to warnWriter.
-func logConfigEntries(configValues map[string]map[string]string, warnWriter io.Writer) []string {
-	logConfig := configValues["log"]
-	entries := make([]string, 0, len(logConfig))
-
-	for _, key := range slices.Sorted(maps.Keys(logConfig)) {
-		value := logConfig[key]
-		var envKey string
-		isLevel := false
-		var tb textbuf.Buffer
-
-		switch key {
-		case "level":
-			// Base level for all subsystems
-			envKey = envKeyBaseLevel
-			isLevel = true
-		case "backend":
-			if err := validateBackends(value); err != nil {
-				writeWarn(warnWriter, "warning: %v\n", err)
-				continue
-			}
-			envKey = tb.Reset().Str("ze.log.").Str(key).String()
-		case "destination":
-			envKey = tb.Reset().Str("ze.log.").Str(key).String()
-		case "source-address":
-			envKey = tb.Reset().Str("ze.log.").Str(key).String()
-		case "relay":
-			envKey = tb.Reset().Str("ze.log.").Str(key).String()
-			isLevel = true
-		case "color":
-			envKey = "ze.log.color"
-		default:
-			envKey = tb.Reset().Str("ze.log.").Str(key).String()
-			isLevel = true
+	if v := getLogEnv(canonical); v != "" {
+		if parsed, ok := parseLevel(v); ok {
+			return levelString(parsed)
 		}
-
-		// Validate log level values
-		if isLevel {
-			_, valid := parseLevel(value)
-			if !valid {
-				_, _ = fmt.Fprintf(warnWriter, "warning: invalid log level %q for %s (must be disabled/debug/info/warn/err)\n", value, key) //nolint:errcheck // output
-				continue
-			}
-		}
-
-		entries = append(entries, envKey+"="+value)
+		return levelDisabled
 	}
-	return append(entries, syslogConfigEntries(configValues["log.syslog"], warnWriter)...)
-}
-
-// syslogConfigEntries answers the entries of the environment/log/syslog
-// container, sorted by config key: the facility leaf, and one facility per
-// subsystem name. A word that names no facility is warned about and absent.
-func syslogConfigEntries(syslogConfig map[string]string, warnWriter io.Writer) []string {
-	entries := make([]string, 0, len(syslogConfig))
-	for _, key := range slices.Sorted(maps.Keys(syslogConfig)) {
-		value := syslogConfig[key]
-		if err := validateFacility(value); err != nil {
-			writeWarn(warnWriter, "warning: %v for syslog %s\n", err, key)
-			continue
-		}
-		var tb textbuf.Buffer
-		entries = append(entries, tb.Str(envPrefixSyslog).Str(key).Str("=").Str(value).String())
-	}
-	return entries
+	return levelString(DefaultLevel)
 }
 
 // ListLevels returns a map of subsystem names to their current level strings.
@@ -601,20 +510,28 @@ func ValidateLevel(level string) bool {
 // silences the subsystem until a later call sets a level again.
 // Returns an error if the subsystem is unknown or the level word names no level.
 func SetLevel(subsystem, level string) error {
+	subsystem = CanonicalSubsystemName(subsystem)
 	lvl, ok := parseLevel(level)
 	if !ok {
 		return fmt.Errorf("invalid level %q (valid: %s)", level, textbuf.Join(validLevelNames, ", "))
 	}
 
-	val, ok := levelRegistry.Load(subsystem)
-	if !ok {
+	if val, ok := levelRegistry.Load(subsystem); ok {
+		if lv, ok := val.(*slog.LevelVar); ok {
+			runtimeLevelOverrides.Store(subsystem, lvl)
+			setSubsystemLevel(subsystem, lv, lvl)
+			return nil
+		}
+	}
+
+	if !isKnownSubsystem(subsystem) {
 		return fmt.Errorf("unknown subsystem: %s", subsystem)
 	}
 
-	lv, ok := val.(*slog.LevelVar)
-	if !ok {
-		return fmt.Errorf("unknown subsystem: %s", subsystem)
-	}
+	lv := &slog.LevelVar{}
+	lv.Set(lvl)
+	levelRegistry.Store(subsystem, lv)
+	runtimeLevelOverrides.Store(subsystem, lvl)
 	setSubsystemLevel(subsystem, lv, lvl)
 	return nil
 }
@@ -641,7 +558,7 @@ func levelString(level slog.Level) string {
 // ConfigureFilter sets flag and scope filters on a subsystem's filterHandler.
 // Direction filtering uses the scope mechanism: pass "direction" as a scope key.
 func ConfigureFilter(subsystem string, flags []string, scopes map[string]string) {
-	val, ok := filterRegistry.Load(subsystem)
+	val, ok := filterRegistry.Load(CanonicalSubsystemName(subsystem))
 	if !ok {
 		return
 	}
@@ -655,7 +572,7 @@ func ConfigureFilter(subsystem string, flags []string, scopes map[string]string)
 
 // ClearFilter removes all filters from a subsystem's FilterHandler.
 func ClearFilter(subsystem string) {
-	val, ok := filterRegistry.Load(subsystem)
+	val, ok := filterRegistry.Load(CanonicalSubsystemName(subsystem))
 	if !ok {
 		return
 	}
@@ -675,7 +592,7 @@ type FilterState struct {
 // ActiveFilter returns the current filter state for a subsystem.
 // Returns nil if no filters are configured.
 func ActiveFilter(subsystem string) *FilterState {
-	val, ok := filterRegistry.Load(subsystem)
+	val, ok := filterRegistry.Load(CanonicalSubsystemName(subsystem))
 	if !ok {
 		return nil
 	}
@@ -695,6 +612,10 @@ func ActiveFilter(subsystem string) *FilterState {
 func ResetLevelRegistry() {
 	levelRegistry.Range(func(key, _ any) bool {
 		levelRegistry.Delete(key)
+		return true
+	})
+	runtimeLevelOverrides.Range(func(key, _ any) bool {
+		runtimeLevelOverrides.Delete(key)
 		return true
 	})
 	filterRegistry.Range(func(key, _ any) bool {

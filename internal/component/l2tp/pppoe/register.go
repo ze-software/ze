@@ -5,9 +5,11 @@ package pppoe
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/yang"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func init() {
+	slogutil.RegisterSubsystem(SubsystemName, "PPPoE access concentrator and discovery engine")
 	if err := config.RegisterServiceBlock(SubsystemName, "PPPoE subsystem"); err != nil {
 		panic("BUG: pppoe: service block registration: " + err.Error())
 	}

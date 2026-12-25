@@ -22,7 +22,7 @@ const (
 var formatLoggerFunc atomic.Pointer[func() *slog.Logger]
 
 func init() {
-	base := slogutil.LazyLogger("bgp.format")
+	base := slogutil.LazyLoggerWithDesc("bgp.format", "BGP wire message JSON and text formatting")
 	formatLoggerFunc.Store(&base)
 
 	if err := diagnostic.Register(diagnostic.CodeMeta{

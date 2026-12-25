@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var confirmLog = slogutil.Logger("config.confirm")
+var confirmLog = slogutil.LoggerWithDesc("config.confirm", "Confirmed commit timer window management")
 
 var (
 	// ErrPending refuses the owner's `commit now [force]` and a plain nested

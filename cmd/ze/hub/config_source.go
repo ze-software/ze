@@ -55,7 +55,7 @@ func initializeConfigSource(store storage.Storage, path string, content []byte) 
 	// Promotion left rollback where it was; the operator learns which stamp
 	// would not resolve and which file replaced it.
 	if errors.Is(unresolved, storage.ErrActiveUnresolved) {
-		slogutil.Logger("hub.config").Warn("rebuilt active config from explicit file", "unresolved", unresolved.Error(), "source", path)
+		slogutil.Logger("config").Warn("rebuilt active config from explicit file", "code", diagnostic.CodeDoctorStoreIntegrity, "unresolved", unresolved.Error(), "source", path)
 	}
 	return nil
 }
@@ -76,11 +76,11 @@ func recordBootConfig(store storage.Storage, path string, content []byte) error 
 	}
 	err := initializeConfigSource(store, path, content)
 	if err != nil {
-		slogutil.Logger("hub.config").Error("boot configuration not recorded in the store; configuration changes are refused until ze restarts", "source", path, "error", err, "fix", "run `ze data check`, then restart ze")
+		slogutil.Logger("config").Error("boot configuration not recorded in the store; configuration changes are refused until ze restarts", "code", diagnostic.CodeDoctorStoreIntegrity, "source", path, "error", err, "fix", "run `ze data check`, then restart ze")
 		return err
 	}
 	if recErr := recordRecoveryIfSettled(store, path, daemonConfirmWindow.Load()); recErr != nil {
-		slogutil.Logger("hub.config").Warn("could not record recovery config pointer after boot", "source", path, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
+		slogutil.Logger("config").Warn("could not record recovery config pointer after boot", "source", path, "error", recErr, "code", diagnostic.CodeDoctorInternalDefect)
 	}
 	return nil
 }

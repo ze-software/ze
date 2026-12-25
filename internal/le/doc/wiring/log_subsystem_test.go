@@ -27,7 +27,7 @@ import (
 func TestALogKeyIsJudgedInEverySpellingEnvReads(t *testing.T) {
 	const source = "package x\n\n" +
 		"var plugin = \"bgp-filter-prefix\"\n" +
-		"var logger = \"bgp.reactor.session\"\n" +
+		"var logger = \"daemon.managed.server\"\n" +
 		"var literal = \"l2tp-shaper\"\n"
 
 	for _, tc := range []struct {
@@ -36,10 +36,10 @@ func TestALogKeyIsJudgedInEverySpellingEnvReads(t *testing.T) {
 		refused bool
 	}{
 		{"plugin name with hyphens", "bgp-filter-prefix", false},
-		{"dotted logger, hyphenated key", "bgp-reactor-session", false},
+		{"dotted logger, hyphenated key", "daemon-managed-server", false},
 		{"hyphenated logger literal", "l2tp-shaper", false},
 		{"leading run of a plugin name", "bgp-filter", false},
-		{"mixed separators", "bgp.reactor-session", false},
+		{"mixed separators", "daemon.managed-server", false},
 		{"names no subsystem", "bgp-no-such-thing", true},
 		{"a segment past every subsystem", "l2tp-shaper-extra", true},
 	} {
@@ -67,6 +67,47 @@ func TestALogKeyIsJudgedInEverySpellingEnvReads(t *testing.T) {
 			}
 			if strings.Contains(joined, "did you mean") {
 				t.Errorf("the refusal proposes another spelling of the same key as a fix: %s", joined)
+			}
+		})
+	}
+}
+
+// TestRetiredLogSubsystemKeysAreRefused proves that renamed bgp.reactor*,
+// hub.*, update-check, self-update, and removed ze.log.backend keys in .ci
+// tests are refused with their canonical replacement name.
+//
+// VALIDATES: dotted and hyphenated retired subsystem keys are refused even
+// when a non-logging literal still carries the old spelling elsewhere.
+// PREVENTS: .ci drift reintroducing bgp.reactor*, hub.*, or ze.log.backend.
+func TestRetiredLogSubsystemKeysAreRefused(t *testing.T) {
+	const source = "package x\n\nvar keep = \"bgp.reactor\"\n"
+	for _, tc := range []struct {
+		key  string
+		want string
+	}{
+		{"bgp.reactor", "ze.log.bgp"},
+		{"bgp.reactor.peer", "ze.log.bgp.peer"},
+		{"bgp.reactor.session", "ze.log.bgp.session"},
+		{"hub.infra", "ze.log.daemon.startup"},
+		{"hub.ssh", "ze.log.ssh"},
+		{"backend", "system { log"},
+		{"update-check", "ze.log.update.check"},
+		{"self-update", "ze.log.update.apply"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			rel := "test/plugin/retired.ci"
+			root := tree(t, map[string]string{
+				"internal/x/x.go": source,
+				rel:               "option=env:var=ze.log." + tc.key + ":value=debug\n",
+			})
+			g := &checker{root: root, report: Report{Changed: []string{rel}}}
+			result := g.checkLogSubsystemKeys()
+			if !result.Failed {
+				t.Fatalf("ze.log.%s: expected refusal, got pass (%s)", tc.key, result.Message)
+			}
+			joined := strings.Join(result.Violations, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Errorf("refusal for ze.log.%s does not name %q: %s", tc.key, tc.want, joined)
 			}
 		})
 	}

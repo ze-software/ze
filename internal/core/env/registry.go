@@ -28,7 +28,9 @@ type EnvEntry struct {
 	Description string   // One-line description
 	Private     bool     // If true, hidden from "ze env list" and autocomplete
 	Secret      bool     // If true, cleared from OS env after first Get() (value stays in cache)
+	NoCLIFlag   bool     // If true, do not derive a CLI flag (for launcher-only keys like ze.version)
 	Aliases     []string // Alternative keys that resolve to the same entry (e.g. YANG-aligned names)
+	CLIAliases  []string // Additional GNU long flag spellings (e.g. "--server") besides derived --<kebab>
 	Deprecated  string   // If non-empty, warn on first use and suggest this replacement key
 }
 
@@ -65,27 +67,44 @@ func warnDeprecated(key string) {
 
 // spellings maps the normalized spelling of every registered key and alias to
 // the canonical key it reads. Get cannot tell two keys with one normalized
-// spelling apart, so MustRegister refuses the second (claimSpellings).
+// spelling apart, so MustRegister refuses the second (validateSpellings).
 var spellings = make(map[string]string)
+
+// cliFlags maps every derived GNU long option and declared CLI alias to the
+// canonical key that owns it. MustRegister refuses a second key claiming an
+// already-owned flag or a reserved universal/dispatch flag.
+var cliFlags = make(map[string]string)
+
+// reservedCLIFlags lists the universal and dispatch options that no registered
+// EnvEntry may shadow via derived name or CLIAliases.
+var reservedCLIFlags = map[string]bool{
+	"--help":             true,
+	"--version":          true,
+	"--extended-version": true,
+	"--plugin":           true,
+	"--web-only":         true,
+	"--debug":            true,
+	"--file":             true,
+}
 
 // MustRegister adds an env var entry to the registry.
 // Called via package-level var initialization in each component.
-// Panics when the key or an alias reads as the same variable as another key,
-// such as "ze.a.b-c" beside "ze.a.b.c": one value would answer both.
+// Panics when the key or an alias reads as the same variable as another key
+// (such as "ze.a.b-c" beside "ze.a.b.c") or when its derived CLI flag or
+// CLIAliases collide with another entry or a reserved universal flag.
 func MustRegister(e EnvEntry) EnvEntry {
-	// Every spelling is checked before any is recorded, so a refused entry
-	// leaves no trace in the registry.
-	claimSpellings(e)
+	// Validate every spelling, alias, and CLI flag before recording any state,
+	// so a refused entry leaves no trace in the registry.
+	validateSpellings(e)
+	validateAliases(e)
+	flags := entryCLIFlags(e)
+	validateCLIFlags(e, flags)
 
+	recordSpellings(e)
+	recordCLIFlags(e, flags)
 	registered[e.Key] = e
 
 	for _, alias := range e.Aliases {
-		if _, exists := registered[alias]; exists {
-			panic("BUG: env alias collides with registered key")
-		}
-		if prev, exists := aliases[alias]; exists && prev != e.Key {
-			panic("BUG: env alias already registered for another key")
-		}
 		aliases[alias] = e.Key
 	}
 
@@ -97,20 +116,84 @@ func MustRegister(e EnvEntry) EnvEntry {
 	return e
 }
 
-// claimSpellings records that the normalized spelling of e's key and of each
-// alias reads e.Key, and panics, before recording any of them, when one already
-// reads another key. Registering one key twice, or an alias whose normalized
-// form is its own key's, claims nothing new.
-func claimSpellings(e EnvEntry) {
+func validateSpellings(e EnvEntry) {
 	names := append([]string{e.Key}, e.Aliases...)
 	for _, spelling := range names {
-		if owner, claimed := spellings[normalize(spelling)]; claimed && owner != e.Key {
+		owner, claimed := spellings[normalize(spelling)]
+		if !claimed {
+			continue
+		}
+		if owner != e.Key {
 			panic("BUG: env key " + spelling + " reads as the same variable as " + owner +
 				": lookup treats dots, underscores and hyphens as one separator, rename one")
 		}
 	}
+}
+
+func recordSpellings(e EnvEntry) {
+	names := append([]string{e.Key}, e.Aliases...)
 	for _, spelling := range names {
 		spellings[normalize(spelling)] = e.Key
+	}
+}
+
+func validateAliases(e EnvEntry) {
+	for _, alias := range e.Aliases {
+		if _, exists := registered[alias]; exists {
+			panic("BUG: env alias collides with registered key")
+		}
+		prev, exists := aliases[alias]
+		if exists && prev != e.Key {
+			panic("BUG: env alias already registered for another key")
+		}
+	}
+}
+
+const cliFlagNegatePrefix = "--no-"
+
+// entryCLIFlags returns all GNU long flag spellings claimed by e: its derived
+// --<kebab> flag (unless NoCLIFlag or a "<...>" template key), any declared
+// CLIAliases, and the "--no-<name>" negations for TypeBool entries.
+func entryCLIFlags(e EnvEntry) []string {
+	flags := make([]string, 0, 2+len(e.CLIAliases)*2)
+	if !e.NoCLIFlag {
+		if derived := CLIFlagName(e.Key); derived != "" {
+			flags = append(flags, derived)
+			if e.Type == TypeBool {
+				flags = append(flags, cliFlagNegatePrefix+strings.TrimPrefix(derived, "--"))
+			}
+		}
+	}
+	for _, alias := range e.CLIAliases {
+		if alias == "" {
+			continue
+		}
+		flags = append(flags, alias)
+		if e.Type == TypeBool && !strings.HasPrefix(alias, cliFlagNegatePrefix) {
+			flags = append(flags, cliFlagNegatePrefix+strings.TrimPrefix(alias, "--"))
+		}
+	}
+	return flags
+}
+
+func validateCLIFlags(e EnvEntry, flags []string) {
+	for _, flag := range flags {
+		if reservedCLIFlags[flag] {
+			panic("BUG: env key " + e.Key + " CLI flag " + flag + " collides with reserved universal flag")
+		}
+		owner, claimed := cliFlags[flag]
+		if !claimed {
+			continue
+		}
+		if owner != e.Key {
+			panic("BUG: env key " + e.Key + " CLI flag " + flag + " collides with " + owner)
+		}
+	}
+}
+
+func recordCLIFlags(e EnvEntry, flags []string) {
+	for _, flag := range flags {
+		cliFlags[flag] = e.Key
 	}
 }
 

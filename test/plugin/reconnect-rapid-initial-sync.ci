@@ -121,7 +121,7 @@ bgp {
 }
 EOF_CONF
 
-option=env:var=ze.log.bgp.reactor.peer:value=debug
+option=env:var=ze.log.bgp.peer:value=debug
 option=env:var=ze.log.bgp.routes:value=debug
 
 # Three backoff waits on bases 5 s, 10 s and 20 s (jittered to 0.75..1.0): at

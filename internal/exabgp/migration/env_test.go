@@ -6,8 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/component/config"
 )
 
 // TestParseExaBGPEnv verifies INI file parsed into section/key/value triples.
@@ -106,23 +104,20 @@ func TestEnvListenerMapping(t *testing.T) {
 	assert.Contains(t, output, "no longer supported")
 }
 
-// TestEnvLogMapping verifies per-topic booleans mapped to subsystem levels.
-// VALIDATES: AC-6 -- `log.packets = true` -> output contains `bgp.wire debug`.
-// PREVENTS: ExaBGP log booleans lost during env migration.
+// TestEnvLogMapping verifies ExaBGP log topic booleans emit unsupported drop
+// comments rather than environment/log or system/log config blocks (AC-14).
 func TestEnvLogMapping(t *testing.T) {
 	tests := []struct {
-		name    string
-		key     string
-		value   string
-		wantSub string
-		wantLvl string
+		name  string
+		key   string
+		value string
 	}{
-		{"packets true", "packets", "true", "bgp.wire", "debug"},
-		{"packets false", "packets", "false", "bgp.wire", "disabled"},
-		{"bgp rib true", "rib", "true", "plugin.bgp-rib", "debug"},
-		{"configuration true", "configuration", "true", "config", "debug"},
-		{"daemon true", "daemon", "true", "daemon", "debug"},
-		{"processes true", "processes", "true", "plugin", "debug"},
+		{"packets true", "packets", "true"},
+		{"packets false", "packets", "false"},
+		{"bgp rib true", "rib", "true"},
+		{"configuration true", "configuration", "true"},
+		{"daemon true", "daemon", "true"},
+		{"processes true", "processes", "true"},
 	}
 
 	for _, tt := range tests {
@@ -131,8 +126,9 @@ func TestEnvLogMapping(t *testing.T) {
 				{Section: "log", Key: tt.key, Value: tt.value},
 			}
 			output := MapEnvToZe(entries)
-			assert.Contains(t, output, tt.wantSub)
-			assert.Contains(t, output, tt.wantLvl)
+			assert.Contains(t, output, "# log."+tt.key+" = "+tt.value+" -- no longer supported")
+			assert.NotContains(t, output, "environment {")
+			assert.NotContains(t, output, "system {")
 		})
 	}
 }
@@ -263,88 +259,30 @@ func TestEnvDaemonUser(t *testing.T) {
 	assert.Contains(t, output, "nobody")
 }
 
-// TestEnvLogLevel verifies log.level maps to Ze log level.
-// VALIDATES: log.level produces level entry in merged log block.
-// PREVENTS: Log level silently dropped during env migration.
+// TestEnvLogLevel verifies log.level emits an unsupported drop comment (AC-14).
 func TestEnvLogLevel(t *testing.T) {
 	entries := []ExaEnvEntry{
 		{Section: "log", Key: "level", Value: "DEBUG"},
 	}
 	output := MapEnvToZe(entries)
-	assert.Contains(t, output, "level")
-	assert.Contains(t, output, "debug")
+	assert.Contains(t, output, "# log.level = DEBUG -- no longer supported")
+	assert.NotContains(t, output, "environment {")
+	assert.NotContains(t, output, "system {")
 }
 
-// TestEnvLogDestination verifies log.destination maps to Ze config.
-// VALIDATES: log.destination produces destination entry in merged log block.
-// PREVENTS: Log destination silently dropped during env migration.
+// TestEnvLogDestination verifies log.destination emits an unsupported drop comment (AC-14).
 func TestEnvLogDestination(t *testing.T) {
 	entries := []ExaEnvEntry{
 		{Section: "log", Key: "destination", Value: "syslog"},
 	}
 	output := MapEnvToZe(entries)
-	assert.Contains(t, output, "destination")
-	assert.Contains(t, output, "syslog")
+	assert.Contains(t, output, "# log.destination = syslog -- no longer supported")
+	assert.NotContains(t, output, "environment {")
+	assert.NotContains(t, output, "system {")
 }
 
-// TestExaBGPDestinationStatesSource checks AC-37 across all seven log.destination
-// shapes and verifies the emitted Ze config parses cleanly under the compiled
-// YANG schema.
-//
-// VALIDATES: AC-37 -- only a host log.destination receives source-address auto;
-// local, path, quoted/unquoted stream names, syslog, and empty values do not.
-// PREVENTS: migrated env files failing commit on host destinations or emitting
-// spurious source-address lines on non-network destinations.
-func TestExaBGPDestinationStatesSource(t *testing.T) {
-	schema, err := config.YANGSchema()
-	require.NoError(t, err)
-
-	cases := []struct {
-		name       string
-		value      string
-		wantDest   bool
-		wantSource bool
-	}{
-		{name: "host port", value: "192.0.2.60:514", wantDest: true, wantSource: true},
-		{name: "file path", value: "/var/log/exabgp.log", wantDest: true, wantSource: false},
-		{name: "stdout", value: "stdout", wantDest: true, wantSource: false},
-		{name: "quoted stdout", value: "'stdout'", wantDest: true, wantSource: false},
-		{name: "stderr", value: "stderr", wantDest: true, wantSource: false},
-		{name: "syslog", value: "syslog", wantDest: true, wantSource: false},
-		{name: "empty", value: "", wantDest: false, wantSource: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			output := MapEnvToZe([]ExaEnvEntry{
-				{Section: "log", Key: "destination", Value: tc.value},
-			})
-			if tc.wantDest {
-				assert.Contains(t, output, "destination "+tc.value+";")
-			} else {
-				assert.NotContains(t, output, "destination ")
-			}
-			if tc.wantSource {
-				assert.Contains(t, output, "source-address auto;")
-			} else {
-				assert.NotContains(t, output, "source-address ")
-			}
-			if output == "" {
-				return
-			}
-			tree, parseErr := config.NewParser(schema).Parse(output)
-			require.NoError(t, parseErr, "output:\n%s", output)
-			assert.Empty(t, config.ValidateSemantics(tree), "output:\n%s", output)
-			secErrs, customErr := config.ValidateCustomSections(tree)
-			assert.NoError(t, customErr, "output:\n%s", output)
-			assert.Empty(t, secErrs, "output:\n%s", output)
-		})
-	}
-}
-
-// TestEnvFullFile verifies a complete env file produces valid output.
-// VALIDATES: End-to-end env file migration with all key types.
-// PREVENTS: Key interactions causing missing or duplicated output.
+// TestEnvFullFile verifies a complete env file migrates surviving keys and
+// emits unsupported drop comments for dropped keys including [exabgp.log] (AC-14).
 func TestEnvFullFile(t *testing.T) {
 	input := strings.Join([]string{
 		"[exabgp.daemon]",
@@ -370,14 +308,18 @@ func TestEnvFullFile(t *testing.T) {
 	assert.Len(t, entries, 8)
 
 	output := MapEnvToZe(entries)
-	// Should have drop comments for tcp.bind, tcp.port, debug.pdb.
+	// Should preserve surviving daemon.user mapping.
+	assert.Contains(t, output, "user nobody")
+	// Should have drop comments for tcp.bind, tcp.port, debug.pdb, and all log.* keys.
 	assert.Contains(t, output, "# tcp.bind")
 	assert.Contains(t, output, "# tcp.port")
 	assert.Contains(t, output, "# debug.pdb")
-	assert.Contains(t, output, "no longer supported")
-	// Should have subsystem log entries.
-	assert.Contains(t, output, "bgp.wire debug")
-	assert.Contains(t, output, "plugin.bgp-rib disabled")
+	assert.Contains(t, output, "# log.level = INFO -- no longer supported")
+	assert.Contains(t, output, "# log.packets = true -- no longer supported")
+	assert.Contains(t, output, "# log.rib = false -- no longer supported")
+	assert.Contains(t, output, "# log.destination = syslog -- no longer supported")
+	assert.NotContains(t, output, "bgp.wire debug")
+	assert.NotContains(t, output, "plugin.bgp-rib disabled")
 }
 
 // TestEnvPortBoundary verifies port values are validated.

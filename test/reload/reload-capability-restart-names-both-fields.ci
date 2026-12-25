@@ -33,7 +33,7 @@
 # (internal/component/bgp/reactor/peer_settings_negotiation_test.go) drive a real
 # Reload() over a peer with a live negotiated session.
 
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

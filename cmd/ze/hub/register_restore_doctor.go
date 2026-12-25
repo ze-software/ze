@@ -67,7 +67,7 @@ func reportFilterRestoreSettlementFailure(subject, message string, err error) {
 	const why = "If recovery stays pending, stop Ze and then start it again the way it was started so it can reconcile the selected policy."
 	report.RaiseErrorFixOnce(filterRestoreEventSource, codeDoctorFilterRestorePending, subject,
 		report.FitMessage(message+" "+why+" The error was "+err.Error()), filterRestoreRecoveryFix, filterRestoreEventWindow)
-	slogutil.Logger("hub.reload").Error(message, "code", codeDoctorFilterRestorePending, "why", why,
+	slogutil.Logger("daemon.reload").Error(message, "code", codeDoctorFilterRestorePending, "why", why,
 		"fix", filterRestoreRecoveryFix, "error", err)
 }
 
@@ -76,7 +76,7 @@ func reportFilterRestoreDeferredFirewallFailure(err error) {
 	const why = "Ze released the restore's firewall writer. Inspect the applied rules, correct the reported failure, and retry the affected update through its owner."
 	report.RaiseErrorFixOnce(filterRestoreEventSource, codeDoctorFilterRestoreDeferredFirewall, "queued firewall changes",
 		report.FitMessage(message+" "+why+" The error was "+err.Error()), filterRestoreDeferredFirewallFix, filterRestoreEventWindow)
-	slogutil.Logger("hub.reload").Error(message, "code", codeDoctorFilterRestoreDeferredFirewall, "why", why,
+	slogutil.Logger("daemon.reload").Error(message, "code", codeDoctorFilterRestoreDeferredFirewall, "why", why,
 		"fix", filterRestoreDeferredFirewallFix, "error", err)
 }
 

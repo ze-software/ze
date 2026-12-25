@@ -1,19 +1,16 @@
 # Test: Config file log settings
 #
-# Verifies `environment.log { ... }` sets per-subsystem log levels.
+# Verifies `system { log { subsystem { ... } } }` sets per-subsystem log levels.
 # Two paths are exercised end-to-end:
-#   1. Engine-side: `bgp.reactor debug` -> ze.log.bgp.reactor=debug
-#      -> bgp.reactor.* loggers emit DEBUG messages in ze stderr.
+#   1. Engine-side: `bgp debug` -> ze.log.bgp=debug
+#      -> bgp / bgp.* loggers emit DEBUG messages in ze stderr.
 #   2. Plugin-side (in-process runner): `bgp.gr debug`
 #      -> ze.log.bgp.gr=debug -> gr plugin's engine logger emits
 #      DEBUG messages in ze stderr tagged subsystem=bgp.gr.
 #
-# The plugin-side path is made possible by inprocess.go transforming
+# The plugin-side path is made possible by inprocess.go and slogutil transforming
 # the plugin registry name ("bgp-gr", hyphen) to the canonical
-# dot-separated subsystem name ("bgp.gr") before calling the
-# plugin's ConfigureEngineLogger callback. Without that transform,
-# the plugin would register under `subsystem=bgp-gr` and the
-# config-file key would have to be the unintuitive `bgp-gr debug`.
+# dot-separated subsystem name ("bgp.gr") before configuring the logger.
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER
@@ -24,9 +21,9 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101
 # EOR
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 
-# Engine-side subsystem: config sets bgp.reactor debug, so
-# bgp.reactor.* DEBUG messages appear in ze stderr.
-expect=stderr:pattern=level=DEBUG.*subsystem=bgp\.reactor
+# Engine-side subsystem: config sets bgp debug, so
+# bgp / bgp.* DEBUG messages appear in ze stderr.
+expect=stderr:pattern=level=DEBUG.*subsystem=bgp(\.| )
 # Plugin-side subsystem: config sets bgp.gr debug, so the gr
 # plugin's engine logger fires DEBUG messages tagged subsystem=bgp.gr.
 expect=stderr:pattern=level=DEBUG.*subsystem=bgp\.gr
@@ -34,10 +31,12 @@ EOF_PEER
 
 # ze bgp configuration
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
+system {
     log {
-        bgp.reactor debug
-        bgp.gr debug
+        subsystem {
+            bgp debug;
+            bgp.gr debug;
+        }
     }
 }
 

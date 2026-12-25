@@ -1,7 +1,7 @@
 # Test: TACACS+ per-command authorization consumes PASS_ADD and FAIL replies.
 # VALIDATES: AC-9 and AC-10.
 
-option=env:var=ze.log.hub.infra:value=info
+option=env:var=ze.log.daemon.startup:value=info
 stdin=ze-conf:terminator=EOF_CONF
 bgp {
 	router-id 203.0.113.253

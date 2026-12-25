@@ -33,7 +33,7 @@
 
 # The in-place swap is logged at debug (BIRD prints nothing for a successful soft
 # reconfigure and ze mirrors that), so raise the reactor subsystem to see it.
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

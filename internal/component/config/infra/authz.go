@@ -28,7 +28,7 @@ import (
 )
 
 // infraLogger is the daemon-startup config-extraction logger (lazy init).
-var infraLogger = slogutil.LazyLogger("config.infra")
+var infraLogger = slogutil.LazyLoggerWithDesc("config.infra", "Startup configuration infrastructure validation")
 
 // ExtractAuthUsers returns the local user credentials the `system` subtree
 // describes. The subtree is in resolved map form, which is what

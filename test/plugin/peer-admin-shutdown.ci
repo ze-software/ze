@@ -17,7 +17,7 @@
 # The inbound half of the hold (an incoming connection answered Cease 6/5) is
 # test/plugin/peer-admin-shutdown-inbound.ci.
 
-option=env:var=ze.log.bgp.reactor.peer:value=info
+option=env:var=ze.log.bgp.peer:value=info
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=25s

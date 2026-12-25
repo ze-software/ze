@@ -15,7 +15,7 @@ const (
 	// device holds while its hub's configuration fails validation.
 	configRefusedSubject = "hub configuration"
 	// configRefusedFix shows the log line that carries the validation error.
-	configRefusedFix = "ze show log recent | limit level warn | limit component hub.managed"
+	configRefusedFix = "ze show log recent | limit level warn | limit component daemon.managed"
 )
 
 // Handler processes managed config RPCs on the client side.

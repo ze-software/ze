@@ -15,6 +15,7 @@ func validateSubsystem(name string) bool {
 	if name == "all" {
 		return true
 	}
+	name = CanonicalSubsystemName(name)
 	if name == "" || strings.ContainsAny(name, "/\x00") {
 		return false
 	}
@@ -40,6 +41,7 @@ func SubsystemsMatching(name string) []string {
 		}
 		return names
 	}
+	name = CanonicalSubsystemName(name)
 	var tb textbuf.Buffer
 	prefix := tb.Str(name).Byte('.').String()
 	var matches []string
@@ -54,14 +56,18 @@ func SubsystemsMatching(name string) []string {
 // RestoreLevel restores a subsystem's log level to its configured (non-debug) value.
 // Re-derives the level from environment/config, which is the source of truth.
 func RestoreLevel(subsystem string) {
-	v := getLogEnv(subsystem)
+	canonical := CanonicalSubsystemName(subsystem)
+	runtimeLevelOverrides.Delete(canonical)
+	v := getLogEnv(canonical)
 	if v == "" {
-		_ = SetLevel(subsystem, levelWarn)
+		_ = SetLevel(canonical, levelWarn)
+		runtimeLevelOverrides.Delete(canonical)
 		return
 	}
 	lvl, enabled := parseLevel(v)
 	if !enabled {
 		return
 	}
-	_ = SetLevel(subsystem, levelString(lvl))
+	_ = SetLevel(canonical, levelString(lvl))
+	runtimeLevelOverrides.Delete(canonical)
 }

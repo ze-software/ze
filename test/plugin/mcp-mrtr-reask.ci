@@ -65,7 +65,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-secret mcp-secret-token -:stdin=ze-bgp
 cmd=foreground:seq=2:exec=le test mcp --port $PORT --token mcp-secret-token --elicit form:stdin=mcp:timeout=20s
 expect=exit:code=0
 # Two re-asks then a completion, in that order. The ordered match is what proves

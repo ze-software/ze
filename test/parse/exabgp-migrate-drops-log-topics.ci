@@ -1,0 +1,63 @@
+# Test: ze exabgp migrate --env drops ExaBGP logging compatibility while preserving API keys
+# VALIDATES: AC-14 (spec-env-cli-layering-and-system-log) -- [exabgp.log] keys emit
+#   `# log.<key> = <value> -- no longer supported` comments with no environment/log or
+#   system/log block, while [exabgp.api] ack and version still migrate cleanly.
+# PREVENTS: Reintroducing ExaBGP log-topic or log-env compatibility shims.
+
+stdin=config:terminator=EOF_STDIN
+bgp {
+    filter {
+        import {
+            final accept
+        }
+        export {
+            final accept
+        }
+    }
+    router-id 10.0.0.1
+    session {
+        asn {
+            local 65533
+        }
+    }
+    peer peer1 {
+        connection {
+            remote {
+                ip 127.0.0.1
+            }
+            local {
+                ip 127.0.0.1
+            }
+        }
+        session {
+            asn {
+                remote 65534
+            }
+        }
+    }
+}
+EOF_STDIN
+
+tmpfs=exabgp.env:terminator=EOF_ENV
+[exabgp.log]
+packets = true
+rib = false
+level = debug
+destination = 192.0.2.100:514
+
+[exabgp.api]
+ack = false
+version = 6
+EOF_ENV
+
+cmd=foreground:seq=1:exec=ze exabgp migrate --env exabgp.env
+expect=exit:code=0
+expect=stdout:contains=# log.packets = true -- no longer supported
+expect=stdout:contains=# log.rib = false -- no longer supported
+expect=stdout:contains=# log.level = debug -- no longer supported
+expect=stdout:contains=# log.destination = 192.0.2.100:514 -- no longer supported
+expect=stdout:contains=ack false;
+expect=stdout:contains=version 6;
+reject=stdout:contains=bgp.wire
+reject=stdout:contains=plugin.bgp-rib
+reject=stdout:contains=source-address auto;

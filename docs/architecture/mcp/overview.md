@@ -499,7 +499,7 @@ and ze keep running (`mcpMgmtListener`, `filterMgmtListener`), `ze config
 validate`, `ze doctor` and the editor commit report it through one shared check
 (`config.ValidateMCP`: the settings, then `MCPListenConfig.ExposureRefusals`),
 a commit is judged with the credential the running daemon holds, its
-`--mcp-token` included (`SetDaemonMCPSecret`), and
+`--mcp-secret` included (`SetDaemonMCPSecret`), and
 live address migration refuses it (`mcpServerHandle.Reconfigure`). Bind is all-or-nothing: if
 any listener fails, the already-bound listeners are closed. Shutdown calls
 `http.Server.Shutdown`, and the caller must also call `Close` on the handler so

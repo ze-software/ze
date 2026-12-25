@@ -179,12 +179,16 @@ var heredocOpen = regexp.MustCompile(`<<-?\s*(["']?[A-Za-z_][A-Za-z0-9_]*["']?)`
 // Mirrors the value-consuming cases of zeFlags parsing in
 // cmd/ze/ze_core_dispatch.go.
 var zeGlobalFlagWithValue = map[string]bool{
-	"--plugin":    true,
-	"--web":       true,
-	"--mcp":       true,
-	"--mcp-token": true,
-	"--pprof":     true,
-	"-f":          true,
+	"--plugin":             true,
+	"--web":                true,
+	"--mcp":                true,
+	"--mcp-secret":         true,
+	"--pprof":              true,
+	"--config-file":        true,
+	"--config-dir":         true,
+	"--log-destination":    true,
+	"--log-source-address": true,
+	"-f":                   true,
 }
 
 // flagRE matches a CLI flag spelling (`--foo`) in a YANG file.

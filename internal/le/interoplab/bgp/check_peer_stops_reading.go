@@ -390,7 +390,7 @@ func countPeerStopsReadingSessions(zeLogs, birdLogs, address string) peerStopsRe
 // off, which the later counts would then read as "nothing happened".
 func (s peerStopsReadingSessions) openVerdict() error {
 	if s.zeEstablished == 0 {
-		return fmt.Errorf("ze's log holds no %q line although BIRD reports the session Established: ze.conf no longer logs bgp.reactor.peer at info, so the checker cannot count ze's sessions", peerStopsReadingEstablishedLog)
+		return fmt.Errorf("ze's log holds no %q line although BIRD reports the session Established: ze.conf no longer logs bgp.peer at info, so the checker cannot count ze's sessions", peerStopsReadingEstablishedLog)
 	}
 	if s.birdUp == 0 {
 		return fmt.Errorf("BIRD's log holds no %q line although it reports the session Established: bird.conf no longer sets `debug { states }`, so the checker cannot count BIRD's sessions", peerStopsReadingBIRDUpLog)

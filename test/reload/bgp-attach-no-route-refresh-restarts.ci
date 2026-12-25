@@ -22,7 +22,7 @@
 # It must stay a restart: the Route Refresh check (feedCatchUp) keeps it one,
 # because a peer that did not advertise Route Refresh cannot be asked again.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2

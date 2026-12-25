@@ -49,7 +49,7 @@
 # AC-8's "no other process receives either" (the targeted down and up reach
 # bgp-rs only) is that spec's unit test TestOnPeerBoundTargetsNamedProcesses.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 stdin=peerA:terminator=EOF_PEERA
 option=asn:value=65001

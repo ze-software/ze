@@ -100,6 +100,15 @@ system {
 		url "https://updates.example.net/ze.json";
 		source-address 0.0.0.0;
 	}
+	log {
+		syslog {
+			enabled true;
+			host 198.51.100.60 {
+				port 514;
+				source-address 0.0.0.0;
+			}
+		}
+	}
 }
 environment {
 	ntp {
@@ -112,11 +121,6 @@ environment {
 			address 198.51.100.123;
 			source-address 0.0.0.0;
 		}
-	}
-	log {
-		backend syslog;
-		destination 198.51.100.60:514;
-		source-address 0.0.0.0;
 	}
 	mcp {
 		enabled true;

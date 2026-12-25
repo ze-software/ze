@@ -1,4 +1,4 @@
-// Design: docs/architecture/config/environment.md -- environment block publishes log levels to the process
+// Design: docs/architecture/config/environment.md -- system log block publishes log levels to the process
 // Related: main_evolve_test.go -- evolveTestSetup isolates the level for every evolution test
 // Related: config_source_repaired_test.go -- buildRepairedStore isolates it for the repaired-store runs
 // Related: service_web_baseline_test.go -- the baseline test needs the level unset to prove anything
@@ -13,14 +13,14 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 )
 
-// baseLogLevelKey is the base level a config's `environment { log { level } }`
+// baseLogLevelKey is the base level a config's `system { log { level } }`
 // writes into the process (slogutil envKeyBaseLevel).
 const baseLogLevelKey = "ze.log"
 
 // isolateBaseLogLevel gives the test a process with no base log level set, and
 // puts back whatever it found when the test ends.
 //
-// A config whose environment block names a level publishes it process-wide
+// A config whose system log block names a level publishes it process-wide
 // (env.Set of ze.log, written only while the key is unset), so a test that
 // loads such a config leaks the level into every test that runs after it, and
 // a test that asserts the block was not applied needs the key unset to prove

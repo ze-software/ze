@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/environment.md — centralized env var lookup
 // Detail: registry.go — env var registration and entry listing
+// Detail: cli_layer.go -- CLI override layer, derived flag names, and startup env scan
 //
 // Package env provides centralized environment variable lookup for Ze.
 //
@@ -35,12 +36,18 @@ import (
 
 // startupEnviron captures os.Environ() at package init before any Get call
 // can clear Secret keys from the OS environment via clearSecretFromEnv.
-var startupEnviron = os.Environ()
+// ResetCache refreshes it for tests that mutate the environment with t.Setenv.
+var (
+	startupMu      sync.RWMutex
+	startupEnviron = os.Environ()
+)
 
 // StartupEnviron returns a copy of the OS environment captured before the first
 // Get call cleared any Secret variables. It leaves package state unchanged.
 // Safe for concurrent use.
 func StartupEnviron() []string {
+	startupMu.RLock()
+	defer startupMu.RUnlock()
 	return slices.Clone(startupEnviron)
 }
 
@@ -134,6 +141,33 @@ func ShellSafe(environ []string) []string {
 		childEnv[slot] = renamed
 		dotted[norm] = dotted[norm] || hasDot
 	}
+
+	// Overlay non-secret CLI overrides so forked plugins observe the same
+	// CLI > env precedence as the parent daemon without leaking daemon secrets.
+	cliMu.RLock()
+	if len(cliOverrides) > 0 {
+		norms := make([]string, 0, len(cliOverrides))
+		for norm := range cliOverrides {
+			norms = append(norms, norm)
+		}
+		slices.Sort(norms)
+		for _, norm := range norms {
+			canonical := cliCanonicalKeys[norm]
+			if IsSecret(canonical) {
+				continue
+			}
+			spelling := ShellName(canonical)
+			renamed := spelling + "=" + cliOverrides[norm]
+			if slot, seen := slots[norm]; seen {
+				childEnv[slot] = renamed
+				continue
+			}
+			slots[norm] = len(childEnv)
+			childEnv = append(childEnv, renamed)
+		}
+	}
+	cliMu.RUnlock()
+
 	return childEnv
 }
 
@@ -300,7 +334,8 @@ func WithDefaults(environ, defaults []string) []string {
 // Protected by cacheMu.
 var secretCleared = make(map[string]bool)
 
-// Get returns the value of a Ze environment variable.
+// Get returns the effective value of a Ze environment variable under
+// CLI > env precedence.
 // key is the canonical dot-notation form (e.g. "ze.plugin.hub.host").
 // Aliases registered via EnvEntry.Aliases resolve to the canonical key.
 // Matching is case-insensitive and treats dots, underscores and hyphens as equivalent.
@@ -308,20 +343,42 @@ var secretCleared = make(map[string]bool)
 // For vars registered with Secret: true, the first Get() clears the var from the
 // OS environment (removes it from /proc/<pid>/environ). The value stays in cache.
 func Get(key string) string {
+	v, _ := Lookup(key)
+	return v
+}
+
+// Lookup returns the effective value of a Ze environment variable under
+// CLI > env precedence, and whether either layer explicitly set it.
+// Aborts if key was not registered via MustRegister (programming error).
+// For vars registered with Secret: true, the first Lookup clears the var from
+// the OS environment while retaining the value in cache.
+func Lookup(key string) (string, bool) {
 	canonical := resolveAlias(key)
 	mustBeRegistered(canonical)
 	ensureCache()
 
+	if cliVal, ok := lookupCLI(canonical); ok {
+		if IsSecret(canonical) {
+			cacheMu.Lock()
+			if !secretCleared[canonical] {
+				clearSecretFromEnv(canonical)
+				secretCleared[canonical] = true
+			}
+			cacheMu.Unlock()
+		}
+		if cliVal != "" {
+			warnDeprecated(canonical)
+		}
+		return cliVal, true
+	}
+
 	var v string
+	var ok bool
 
 	// For secret vars, use write lock to protect both cache read and secretCleared.
 	if IsSecret(canonical) {
 		cacheMu.Lock()
-		var ok bool
-		v, ok = cache[normalize(canonical)]
-		if !ok && key != canonical {
-			v = cache[normalize(key)]
-		}
+		v, ok = lookupCacheLocked(canonical, key)
 		if !secretCleared[canonical] {
 			clearSecretFromEnv(canonical)
 			secretCleared[canonical] = true
@@ -329,18 +386,33 @@ func Get(key string) string {
 		cacheMu.Unlock()
 	} else {
 		cacheMu.RLock()
-		var ok bool
-		v, ok = cache[normalize(canonical)]
-		if !ok && key != canonical {
-			v = cache[normalize(key)]
-		}
+		v, ok = lookupCacheLocked(canonical, key)
 		cacheMu.RUnlock()
 	}
 
 	if v != "" {
 		warnDeprecated(canonical)
 	}
-	return v
+	return v, ok
+}
+
+func lookupCacheLocked(canonical, rawKey string) (string, bool) {
+	if v, ok := cache[normalize(canonical)]; ok {
+		return v, true
+	}
+	if e, exists := registered[canonical]; exists {
+		for _, alias := range e.Aliases {
+			if v, ok := cache[normalize(alias)]; ok {
+				return v, true
+			}
+		}
+	}
+	if rawKey != canonical {
+		if v, ok := cache[normalize(rawKey)]; ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // Set updates a Ze environment variable in both the cache and os environment.
@@ -493,6 +565,10 @@ func ResetCache() {
 	deprecatedWarnedMu.Lock()
 	deprecatedWarned = make(map[string]bool)
 	deprecatedWarnedMu.Unlock()
+
+	startupMu.Lock()
+	startupEnviron = os.Environ()
+	startupMu.Unlock()
 
 	resetInvalidReads()
 }

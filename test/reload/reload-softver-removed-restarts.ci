@@ -11,7 +11,7 @@
 # PREVENTS:  ze continuing to send a capability the operator removed.
 option=timeout:value=60s
 # The reactor logs each restart decision, with its reason, at info.
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2

@@ -88,7 +88,7 @@ EOF_CONF
 
 option=tcp_connections:value=0
 
-cmd=background:seq=1:exec=ze --mcp $PORT2 --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=1:exec=ze --mcp $PORT2 --mcp-secret mcp-secret-token -:stdin=ze-bgp
 # The acknowledgement did not grow a payload. This replaces a
 # `reject=stdout:contains=code -32021` that could never match: probe prints
 # `code=<n>` (cmd_mcp.go formatProbeResult) and the space-separated form exists

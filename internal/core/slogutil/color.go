@@ -21,9 +21,27 @@ import (
 )
 
 // Env var registration for color control.
-var _ = env.MustRegister(env.EnvEntry{Key: "ze.log.color", Type: "bool", Description: "Force color output on (true) or off (false)"})
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         "ze.log.color",
+	Type:        env.TypeBool,
+	Description: "Force color output on (true) or off (false)",
+	CLIAliases:  []string{"--color"},
+})
 
 const ansiReset = "\033[0m"
+
+// ColorMode selects ANSI color output for a console log stream (`stderr` or
+// `stdout`). NO_COLOR, TERM=dumb, and ze.log.color (CLI > env) always override.
+type ColorMode string
+
+const (
+	// ColorModeAuto enables ANSI color when the destination is a terminal.
+	ColorModeAuto ColorMode = "auto"
+	// ColorModeTrue forces ANSI color on unless NO_COLOR, TERM=dumb, or ze.log.color disables it.
+	ColorModeTrue ColorMode = "true"
+	// ColorModeFalse forces ANSI color off unless ze.log.color enables it.
+	ColorModeFalse ColorMode = "false"
+)
 
 // colorHandler wraps slog.TextHandler to add ANSI colors to terminal output.
 // Keys, timestamps, severity, and structured values have distinct styles.
@@ -35,25 +53,35 @@ type colorHandler struct {
 	palette logPalette
 	// terminal holds the detected terminal state for a console destination.
 	// A nil value selects unconditional color.
-	terminal *bool
+	terminal  *bool
+	colorMode ColorMode
 }
 
 func newColorHandler(w io.Writer, opts *slog.HandlerOptions) *colorHandler {
 	buf := &bytes.Buffer{}
 	return &colorHandler{
-		inner:   slog.NewTextHandler(buf, opts),
-		writer:  w,
-		mu:      &sync.Mutex{},
-		buf:     buf,
-		palette: ansiLogPalette,
+		inner:     slog.NewTextHandler(buf, opts),
+		writer:    w,
+		mu:        &sync.Mutex{},
+		buf:       buf,
+		palette:   ansiLogPalette,
+		colorMode: ColorModeAuto,
 	}
 }
 
 func newConsoleHandler(w io.Writer, opts *slog.HandlerOptions) *colorHandler {
+	return newConsoleHandlerWithMode(w, opts, ColorModeAuto)
+}
+
+func newConsoleHandlerWithMode(w io.Writer, opts *slog.HandlerOptions, mode ColorMode) *colorHandler {
 	handler := newColorHandler(w, opts)
 	terminal := isLogTerminal(w)
 	handler.terminal = &terminal
 	handler.palette = consoleLogPalette()
+	if mode == "" {
+		mode = ColorModeAuto
+	}
+	handler.colorMode = mode
 	return handler
 }
 
@@ -70,7 +98,7 @@ func (h *colorHandler) Handle(ctx context.Context, r slog.Record) error {
 		return err
 	}
 
-	if h.terminal != nil && !useColor(*h.terminal) {
+	if h.terminal != nil && !useColorWithMode(*h.terminal, h.colorMode) {
 		_, err := h.writer.Write(h.buf.Bytes())
 		return err
 	}
@@ -82,23 +110,25 @@ func (h *colorHandler) Handle(ctx context.Context, r slog.Record) error {
 
 func (h *colorHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &colorHandler{
-		inner:    h.inner.WithAttrs(attrs),
-		writer:   h.writer,
-		mu:       h.mu,
-		buf:      h.buf,
-		palette:  h.palette,
-		terminal: h.terminal,
+		inner:     h.inner.WithAttrs(attrs),
+		writer:    h.writer,
+		mu:        h.mu,
+		buf:       h.buf,
+		palette:   h.palette,
+		terminal:  h.terminal,
+		colorMode: h.colorMode,
 	}
 }
 
 func (h *colorHandler) WithGroup(name string) slog.Handler {
 	return &colorHandler{
-		inner:    h.inner.WithGroup(name),
-		writer:   h.writer,
-		mu:       h.mu,
-		buf:      h.buf,
-		palette:  h.palette,
-		terminal: h.terminal,
+		inner:     h.inner.WithGroup(name),
+		writer:    h.writer,
+		mu:        h.mu,
+		buf:       h.buf,
+		palette:   h.palette,
+		terminal:  h.terminal,
+		colorMode: h.colorMode,
 	}
 }
 
@@ -248,6 +278,10 @@ func UseColor(w io.Writer) bool {
 }
 
 func useColor(isTerminal bool) bool {
+	return useColorWithMode(isTerminal, ColorModeAuto)
+}
+
+func useColorWithMode(isTerminal bool, mode ColorMode) bool {
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
 		return false
 	}
@@ -257,7 +291,17 @@ func useColor(isTerminal bool) bool {
 	if v := env.Get("ze.log.color"); v != "" {
 		return env.IsEnabled("ze.log.color")
 	}
-	return isTerminal
+	switch mode {
+	case ColorModeTrue:
+		return true
+	case ColorModeFalse:
+		return false
+	case ColorModeAuto:
+		return isTerminal
+	default:
+		// Unset mode falls back to terminal detection.
+		return isTerminal
+	}
 }
 
 type stderrRelay struct {

@@ -2086,8 +2086,8 @@ line, it raises `doctor-monitor-session-failed` from `ssh-server` on
 operator stopped the monitor, the handler's error arrived after that stop, or
 the temporary `.ze-save-` files of a monitor that failed could not be removed.
 It raises at most once per minute across sessions, without the username or the
-error value, which the `hub.ssh` log line under the same code carries. Its
-command is `ze show log recent | limit level warn | limit component hub.ssh`.
+error value, which the `ssh` log line under the same code carries. Its
+command is `ze show log recent | limit level warn | limit component ssh`.
 <!-- source: cmd/ze/hub/register_ssh_monitor_diagnostic.go -- raiseMonitorSessionFailed -->
 <!-- source: cmd/ze/hub/ssh_monitor_session.go -- handlerMonitorSession.run, handlerMonitorSession.report -->
 
@@ -2810,7 +2810,7 @@ the warning `doctor-managed-config-refused` from `managed`, subject
 configuration. The validation error can quote the configuration and its secrets,
 so only the client's own log line carries it: the warning names the refused
 version, and its fix is the command that shows that line
-(`ze show log recent | limit level warn | limit component hub.managed`). The
+(`ze show log recent | limit level warn | limit component daemon.managed`). The
 warning clears when a configuration from the hub next passes validation, or
 when the hub answers `current`, because the hub then holds the configuration
 the client runs.
@@ -2931,17 +2931,26 @@ An env getter that cannot parse a value answers its caller's default, and the
 report bus replaces a cap set outside its range: either way the daemon runs on a
 value the operator did not export. `internal/core/env` records each case and
 judges every registered entry against its type (`env.InvalidValues`,
-`docs/architecture/config/environment.md`, "Values ze could not use"). The
-`env-values` check, owned by `internal/component/doctor` because env is core
-and has no component, turns each record into one `doctor-env-invalid-value`
-warning naming the key, the value (withheld for a `Secret` key), the type and
-what ze uses instead. Its fix is the export that corrects it, the name in its
-shell spelling. It runs in the `runtime` phase: the daemon's environment is the
-one the daemon runs on.
+`docs/architecture/config/environment.md`, "Values ze could not use"). At
+startup, `config.ScanEnvironmentFindings` also scans `env.StartupEnviron()` for
+every `ze.*` / `ZE_*` variable and classifies unrecognized keys, non-overridable
+(`config false`) YANG paths, and overlapping spellings (dot vs underscore or
+canonical vs alias, where dot/canonical wins). The `env-values` check, owned by
+`internal/component/doctor` because env is core and has no component, turns each
+finding into one warning under four codes — `doctor-env-invalid-value`,
+`doctor-env-unknown-key`, `doctor-env-non-overridable`, and
+`doctor-env-key-overlap` — naming the key (withholding values for `Secret` keys),
+why it did not apply or overlapped, and the exact fix (`export`, `unset`, or the
+closest valid key). Normal cross-layer overrides (`CLI > env > config`) log at
+`INFO` only and raise no doctor finding. It runs in the `runtime` phase: the
+daemon's environment is the one the daemon runs on.
 <!-- source: internal/component/doctor/checks_env_values.go -- envValuesCheck, checkEnvValues, envValueDiagnostic -->
+<!-- source: internal/component/config/config_path_override.go -- ScanEnvironmentFindings, ReportBootEnvironmentScan -->
+<!-- source: internal/core/diagnostic/codes_plugin_infra.go -- CodeDoctorEnvInvalidValue, CodeDoctorEnvUnknownKey, CodeDoctorEnvNonOverridable, CodeDoctorEnvKeyOverlap -->
 <!-- source: internal/core/env/invalid.go -- InvalidValues -->
 <!-- test: internal/component/doctor/checks_env_values_test.go TestEnvValuesCheckReportsUnusableValue -->
 <!-- test: internal/component/doctor/checks_env_values_test.go TestEnvValueDiagnosticWithholdsSecret -->
+<!-- test: internal/component/doctor/env_scan_doctor_test.go TestBootEnvScanWarnsAndDoctorReportsUnknownAndNonOverridable -->
 
 ## Which check a new dependency needs
 
@@ -3014,8 +3023,8 @@ needs no reactor.
 | `doctor-bgp-created-peer-removed` | error | An event, not a state: a revert, an abort or a compensation put back a configuration whose range contains the address of a peer `create bgp peer` added, and the reactor removed the peer. The event names the peer, the group and the range <!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- reportYieldedPeers --> | `ze cli -c "create bgp peer <address> asn <asn>"`, once the range leaves the address out: the peer stays removed until then |
 | `doctor-bgp-rfc8212-no-policy` | warning | An established dynamic member whose OPEN selected EBGP and whose group supplies no import or export policy | The group policy command for the missing direction |
 | `doctor-bgp-default-originate-not-sent` | error | Each family whose latest default-route origination or configured renewal failed on the current session, with the peer address and reason. A renewed default clears the finding when its announcement is written to the session. A working condition intentionally withholding the default also clears it. A filter can become unavailable at replay commit after preparation succeeded | The family's filter command for a filter error, or `ze show bgp peer \| limit ip <address>` for a session or next-hop failure |
-| `doctor-bgp-listener-down` | error | The configured passive endpoint has no accepting socket. The row names the address and port and carries the last bind failure and host guidance | Run `ze show interface` to check all local addresses or `ze show log recent \| limit component bgp.reactor` for other bind failures |
-| `doctor-bgp-address-watch-stopped` | warning | The kernel stopped delivering address changes. The message gives the reason and the backend guidance | Run `ze show interface \| summary` if the backend has no address watch, or `ze show log recent \| limit component bgp.reactor` if the watch failed |
+| `doctor-bgp-listener-down` | error | The configured passive endpoint has no accepting socket. The row names the address and port and carries the last bind failure and host guidance | Run `ze show interface` to check all local addresses or `ze show log recent \| limit component bgp` for other bind failures |
+| `doctor-bgp-address-watch-stopped` | warning | The kernel stopped delivering address changes. The message gives the reason and the backend guidance | Run `ze show interface \| summary` if the backend has no address watch, or `ze show log recent \| limit component bgp` if the watch failed |
 | `doctor-bgp-neighbor-watch-stopped` | warning | The kernel stopped delivering neighbor changes or the last neighbor refresh failed. The message gives the backend guidance | `ze show neighbor ipv6` |
 | `doctor-bgp-bfd-unavailable` | error for strict peers, warning otherwise | The BFD service was absent, the engine refused the named peer's session, or it stopped | `ze show bfd` |
 | `doctor-bgp-plugins-not-ready` | error | A selected startup plugin missed its readiness deadline or a barrier plugin missed a peer-up delivery. The peer list includes successful End-of-RIB writes while the corresponding process was missing | `ze show system subsystem list` |

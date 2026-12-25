@@ -265,8 +265,8 @@ rib = FALSE
 	require.NoError(t, err)
 	require.Len(t, entries, 2)
 	output := MapEnvToZe(entries)
-	assert.Contains(t, output, "bgp.wire debug;")
-	assert.Contains(t, output, "plugin.bgp-rib disabled;")
+	assert.Contains(t, output, "# log.packets = True -- no longer supported")
+	assert.Contains(t, output, "# log.rib = FALSE -- no longer supported")
 }
 
 // TestMigrateTwoAnonymousAPIBlocksInOneNeighbor verifies that a single

@@ -103,7 +103,9 @@ panic detection, not continuously.** A continuous
 
 **Crash syslog reuses `ze.log.destination` and `ze.log.source-address`.**
 Separate `ze.crash.syslog` settings would let the two diverge. Both `Init` and
-`InitSeed` read `ze.log.source-address` beside `ze.log.destination`. Host
+`InitSeed` read `ze.log.source-address` beside `ze.log.destination` under
+`CLI > env > default` precedence (using the auto-derived `--log-destination`
+and `--log-source-address` process options parsed before `crashlog.Init`). Host
 destinations dial through `slogutil.DialSyslogUDP` (using `source.DialUDP`,
 reconnecting with the same source after a failed write). When a host destination
 has no usable source (absent, `0.0.0.0`, `::`, invalid, or `listener`),

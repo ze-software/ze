@@ -7,11 +7,13 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/health"
+	"github.com/ze-software/ze/internal/core/slogutil"
 
 	_ "github.com/ze-software/ze/internal/component/l2tp/yang"
 )
 
 func init() {
+	slogutil.RegisterSubsystem(SubsystemName, "L2TPv2 tunnel and subscriber session engine")
 	if err := config.RegisterServiceBlock(SubsystemName, "L2TP subsystem"); err != nil {
 		panic("BUG: l2tp: service block registration: " + err.Error())
 	}

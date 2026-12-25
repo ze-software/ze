@@ -28,21 +28,37 @@ func TestInterfaceUsesSyslogServer(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
-		name, log string
-		refused   bool
+		name, syslog string
+		wantSetting  string
+		refused      bool
 	}{
-		{"address with a port", `{"backend": "syslog", "destination": "[fe80::1%eth0]:514"}`, true},
-		{"address", `{"backend": "syslog", "destination": "fe80::1%eth0"}`, true},
-		{"another backend", `{"backend": "stderr", "destination": "[fe80::1%eth0]:514"}`, true},
-		{"another link", `{"destination": "[fe80::1%eth1]:514"}`, false},
-		{"no link", `{"destination": "[2001:db8::1]:514"}`, false},
-		{"local socket", `{"destination": "/dev/log"}`, false},
-		{"no destination", `{}`, false},
+		{
+			name:        "address with a port",
+			syslog:      `{"enabled": true, "host": {"[fe80::1%eth0]:514": {"source-address": "auto"}}}`,
+			wantSetting: `system log syslog host "[fe80::1%eth0]:514"`,
+			refused:     true,
+		},
+		{
+			name:        "address",
+			syslog:      `{"enabled": true, "host": {"fe80::1%eth0": {"source-address": "auto"}}}`,
+			wantSetting: `system log syslog host fe80::1%eth0`,
+			refused:     true,
+		},
+		{
+			name:        "syslog disabled still checks host zone",
+			syslog:      `{"enabled": false, "host": {"fe80::1%eth0": {"source-address": "auto"}}}`,
+			wantSetting: `system log syslog host fe80::1%eth0`,
+			refused:     true,
+		},
+		{"another link", `{"host": {"fe80::1%eth1": {"source-address": "auto"}}}`, "", false},
+		{"no link", `{"host": {"2001:db8::1": {"source-address": "auto"}}}`, "", false},
+		{"local socket", `{"socket": {"/dev/log": {}}}`, "", false},
+		{"no host", `{}`, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var root map[string]any
 			require.NoError(t, json.Unmarshal([]byte(`{
-				"environment": {"log": `+tc.log+`},
+				"system": {"log": {"syslog": `+tc.syslog+`}},
 				"interface": {"ethernet": {"eth0": {}, "eth1": {}}}}`), &root))
 
 			err := ni.ValidateInterfaceUses(registry, root, []string{"ethernet"})
@@ -52,7 +68,7 @@ func TestInterfaceUsesSyslogServer(t *testing.T) {
 			}
 			refusal, ok := errors.AsType[*opererr.Error](err)
 			require.True(t, ok, "want an operator refusal, got %v", err)
-			assert.Equal(t, `environment log destination: interface "eth0" belongs to network instance red`, refusal.Problem())
+			assert.Equal(t, tc.wantSetting+`: interface "eth0" belongs to network instance red`, refusal.Problem())
 			assert.Equal(t, "a link-local connection to the syslog server works in the default network instance only", refusal.Why())
 		})
 	}

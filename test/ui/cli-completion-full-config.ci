@@ -9,10 +9,12 @@ bus {
 		internal bgp-rib
 	}
 }
-environment {
+system {
 	log {
 		level info
 	}
+}
+environment {
 	bgp {
 		openwait 60
 	}

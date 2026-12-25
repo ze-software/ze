@@ -59,7 +59,7 @@ const (
 	maxAuthResponse       = 512
 )
 
-var logger = slogutil.LazyLogger("hub.managed")
+var logger = slogutil.LazyLoggerWithDesc("daemon.managed", "Managed-mode fleet client connection")
 
 // ClientConfig holds the configuration for a managed client connection.
 type ClientConfig struct {

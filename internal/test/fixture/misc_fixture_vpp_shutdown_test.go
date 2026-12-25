@@ -149,16 +149,19 @@ func TestVPPShutdownOwnsDiagnosticCapture(t *testing.T) {
 			dir := t.TempDir()
 			socket, receipt := startVPPShutdownSyslog(t)
 			inherited := childEnvironment(os.Environ(), map[string]string{
-				"ZE_LOG":              "disabled",
-				"ZE_LOG_INTERFACE":    "disabled",
-				"ze.log.plugin":       "disabled",
-				"ZE_LOG_VPP":          "disabled",
-				"ze.log.relay":        "disabled",
-				"ze.log.plugin.relay": "disabled",
-				"ZE_LOG_BACKEND":      "syslog",
-				"ze.log.destination":  socket,
+				"ZE_LOG":                       "disabled",
+				"ZE_LOG_INTERFACE":             "disabled",
+				"ze.log.plugin":                "disabled",
+				"ZE_LOG_VPP":                   "disabled",
+				"ze.log.relay":                 "disabled",
+				"ze.log.plugin.relay":          "disabled",
+				"ZE_SYSTEM_LOG_STDERR_ENABLED": valueFalse,
+				envLogDestination:              socket,
 			})
-			disabled := childEnvironment(inherited, map[string]string{"ze.log.backend": "stderr"})
+			disabled := childEnvironment(inherited, map[string]string{
+				envLogStderrEnabled: valueTrue,
+				envLogDestination:   "",
+			})
 			control := startVPPShutdownLoggerChild(t, disabled, question.subsystem, "logger")
 			if err := vppShutdownStopZe(control); err != nil {
 				t.Fatalf("disabled logger control failed before capture: %v", err)
@@ -166,15 +169,15 @@ func TestVPPShutdownOwnsDiagnosticCapture(t *testing.T) {
 			if strings.Contains(control.output.String(), question.failure) {
 				t.Fatalf("hostile logging control unexpectedly captured %s", question.failure)
 			}
-			// Start on stderr to keep package-init loggers out of the sink.
-			// The child's role selects the actual syslog backend immediately
-			// before constructing its actual warning logger.
+			// Disable stderr and route records to the test syslog socket so the
+			// child proves the warning reaches syslog rather than stderr.
 			routed := childEnvironment(inherited, map[string]string{
-				"ze.log":           logLevelInfo,
-				"ze.log.interface": logLevelWarn,
-				"ze.log.plugin":    logLevelWarn,
-				envLogVPP:          logLevelInfo,
-				"ze.log.backend":   "stderr",
+				"ze.log":            logLevelInfo,
+				"ze.log.interface":  logLevelWarn,
+				"ze.log.plugin":     logLevelWarn,
+				envLogVPP:           logLevelInfo,
+				envLogStderrEnabled: valueFalse,
+				envLogDestination:   socket,
 			})
 			syslogChild := startVPPShutdownLoggerChild(t, routed, question.subsystem, "logger-syslog")
 			if err := vppShutdownStopZe(syslogChild); err != nil {
@@ -396,9 +399,22 @@ func TestVPPShutdownChild(t *testing.T) {
 			t.Fatal("logger child needs its subsystem")
 		}
 		if mode == "logger-syslog" {
-			if err := env.Set("ze.log.backend", "syslog"); err != nil {
-				t.Fatal(err)
+			cfg := slogutil.DefaultSystemLogConfig()
+			cfg.Configured = true
+			cfg.Level = logLevelInfo
+			cfg.Stderr = slogutil.StreamOutputConfig{Enabled: false}
+			cfg.Syslog = slogutil.SyslogOutputConfig{
+				Enabled: true,
+				Sockets: []string{env.Get(envLogDestination)},
 			}
+			slogutil.ApplySystemLogConfig(&cfg)
+		} else {
+			cfg := slogutil.DefaultSystemLogConfig()
+			cfg.Configured = true
+			cfg.Stderr = slogutil.StreamOutputConfig{
+				Enabled: !strings.EqualFold(env.LookupIn(os.Environ(), envLogStderrEnabled), valueFalse),
+			}
+			slogutil.ApplySystemLogConfig(&cfg)
 		}
 		switch args[1] {
 		case "interface":
@@ -411,6 +427,12 @@ func TestVPPShutdownChild(t *testing.T) {
 			slogutil.Logger("vpp").Error("vpp manager stopped with an error")
 		default:
 			t.Fatalf("unknown logging subsystem %q", args[1])
+		}
+		if mode == "logger-syslog" {
+			if err := slogutil.FlushSyslogNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			slogutil.StopSyslogDispatcher()
 		}
 		fmt.Println("Ze stopped.")
 	default:

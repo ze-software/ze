@@ -28,10 +28,6 @@ environment {
     }
     pprof "127.0.0.1:6060";
     hide-version true;
-    log {
-        level INFO;
-        bgp.routes debug;
-    }
     exabgp {
         api {
             ack false;
@@ -47,7 +43,13 @@ environment {
 }
 ```
 
-Priority: **OS env > config block > YANG default**.
+Priority: **CLI option > OS env > config block > YANG default**.
+
+Normal configuration settings stay in their own blocks (such as
+`system { log { ... } }` and `system { dns { ... } }`) and accept
+`ze.<config-path>` environment overrides and matching `--<config-path>` CLI
+options rather than moving into `environment { ... }`. `environment { ... }`
+retains only environment-only / daemon-bootstrap settings.
 
 `backup/directory` selects the absolute parent of private backup uploads,
 editor workspaces and download snapshots. The `ze.backup.directory` OS override
@@ -63,16 +65,19 @@ their startup-only behavior.
 <!-- source: internal/component/hub/yang/ze-hub-conf.yang -- backup, directory -->
 <!-- source: internal/component/config/cli/register_artifact_directory.go -- prepareArtifactDirectory -->
 
-The config loader maps `environment/log/*` to env vars via
-`slogutil.ApplyLogConfig` and ordinary non-log settings via `config.ApplyEnvConfig`.
-The live `backup/directory` leaf is excluded from both mappings. Each plumbed
-leaf writes the target env var at startup, with pre-existing OS values taking
-precedence. The daemon reads the active configuration and any rollback
-candidates without publishing these settings, then applies the accepted
-configuration's environment. Read-only callers such as `ze doctor` and
-candidate validation also leave the process's environment untouched.
+The config loader overlays `ze.<config-path>` overrides onto the validated tree,
+extracts `system { log { ... } }` via `config.ExtractSystemLogConfig` into
+`slogutil.ApplySystemLogConfig`, and plumbs surviving `environment/` leaves via
+`config.ApplyEnvConfig`. The live `backup/directory` leaf is excluded from env
+plumbing. Each plumbed leaf writes the target env var at startup only when no
+CLI option or OS env value is already set; higher-layer overrides log at `INFO`
+level. The daemon reads the active configuration and any rollback candidates
+without publishing these settings, then applies the accepted configuration's
+settings. Read-only callers such as `ze doctor` and candidate validation also
+leave the process's environment untouched.
 <!-- source: internal/component/config/apply_env.go -- ApplyEnvConfig, envPlumbingTable -->
-<!-- source: internal/core/slogutil/slogutil.go -- ApplyLogConfig -->
+<!-- source: internal/component/config/system_log.go -- ExtractSystemLogConfig -->
+<!-- source: internal/core/slogutil/system_config.go -- ApplySystemLogConfig -->
 <!-- source: internal/component/config/loader.go -- ReadConfigForStart, ReadConfig, PublishEnvironment -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 
@@ -82,11 +87,6 @@ candidate validation also leave the process's environment untouched.
 |---------|--------|---------|---------|-------|
 | `daemon` | `pid` | `ze.pid.file` | "" | Hub writes the PID file after privilege drop and removes it at clean shutdown. When `daemon/user` is set, the parent directory must be writable by that user (for example `/run/ze/ze.pid`). |
 | `daemon` | `user` | `ze.user` | "" (keeps root) | Drops root privileges early in `ze start`, before crashlog initialization, store open or create, plugin forks, engine start, and PID file creation, retaining Linux `DaemonCapabilities`. Omitting this leaf keeps root (the YANG schema `default "zeuser"` is not materialized when the leaf is absent). The containing config directory and PID directory must be writable by this user. |
-| `log` | `backend` | `ze.log.backend` | stderr | Select one of `stderr`, `stdout`, `syslog`, or `kmsg`. With `kmsg`, Ze writes to the kernel log. If it cannot open `/dev/kmsg` for writing, it uses standard error. |
-| `log` | `level`, `destination`, `source-address`, `relay` | `ze.log.*` | per-leaf | Owned by `slogutil.ApplyLogConfig`; `source-address` is required for host syslog destinations |
-| `log` | `<subsystem>` | `ze.log.<subsystem>` | per-subsystem | `log { bgp.routes debug; }` -> `ze.log.bgp.routes=debug` |
-| `log.syslog` | `facility` | `ze.log.syslog.facility` | daemon | Syslog facility of every subsystem the container does not name |
-| `log.syslog` | `<subsystem>` | `ze.log.syslog.<subsystem>` | -- | `syslog { bgp local7; }` -> `ze.log.syslog.bgp=local7`, longest name first |
 | `bgp` | `openwait` | `ze.bgp.openwait` | 120 | Seconds to wait for peer OPEN (1-3600) |
 | `bgp` | `announce-delay` | `ze.bgp.announce.delay` | 0s | Duration to delay first UPDATE after reactor Ready |
 | `pprof` | (top-level leaf) | `ze.pprof` | "" | pprof HTTP server address, e.g. `127.0.0.1:6060`, loopback only |
@@ -97,7 +97,12 @@ candidate validation also leave the process's environment untouched.
 | `exabgp/api` | `ack` | `exabgp.api.ack` | true | ExaBGP bridge ack emission |
 <!-- source: internal/component/hub/yang/ze-hub-conf.yang -- environment container -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- environment augment -->
-<!-- source: internal/core/slogutil/slogutil.go -- openKmsg -->
+
+Logging configuration moved out of `environment { ... }` into
+`system { log { ... } }` (`internal/component/config/system/yang/ze-system-conf.yang`),
+with output sub-blocks (`stderr`, `stdout`, `kmsg`, `syslog`), keyed `subsystem`
+lists validated against `slogutil`'s catalog, bounded in-memory `buffer`
+settings, and multi-host syslog forwarding. See [logging.md](../../guide/logging.md).
 
 ## Retired Keys
 

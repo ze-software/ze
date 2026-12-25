@@ -34,8 +34,8 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
-const sshUploadBefore = "set environment log level info\nset system dns resolv-conf-path \"\"\n"
-const sshUploadAfter = "set environment log level error\nset system dns resolv-conf-path \"\"\n"
+const sshUploadBefore = "set system log level info\nset system dns resolv-conf-path \"\"\n"
+const sshUploadAfter = "set system log level err\nset system dns resolv-conf-path \"\"\n"
 
 // sshUploadPolicy checks the authenticated connection's identity and the shared
 // edit authorization contract. A successful SSH login alone grants no write.
@@ -149,7 +149,7 @@ func newSSHUploadFixture(t *testing.T, refuseReload bool) *sshUploadFixture {
 		Authorizer: sshUploadPolicy{}, Storage: store, ConfigDir: dir,
 		ConfigPath: path, EphemeralFile: addressFile,
 		ConfigOwner: mutations,
-		Log:         slogutil.Logger("hub.upload-test"),
+		Log:         slogutil.Logger("ssh.upload-test"),
 	})
 	if sshSrv == nil {
 		t.Fatal("production SSH builder did not start")
@@ -281,7 +281,7 @@ func (f *sshUploadFixture) requireState(t *testing.T, content, level string) {
 	if string(file) != content {
 		t.Fatalf("selected file source = %q, want %q", file, content)
 	}
-	root, err := f.provider.Get("environment")
+	root, err := f.provider.Get("system")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestSSHConfigUploadPublishesPersistentAndRunningState(t *testing.T) {
 	if output != "configuration applied\n" {
 		t.Fatalf("upload receipt = %q", output)
 	}
-	f.requireState(t, sshUploadAfter, "error")
+	f.requireState(t, sshUploadAfter, "err")
 }
 
 // TestSSHConfigUploadMovesItsOwnListener drives the actual listener migrator
@@ -343,7 +343,7 @@ func TestSSHConfigUploadMovesItsOwnListener(t *testing.T) {
 	if output != "configuration applied\n" {
 		t.Fatalf("self-migration did not deliver its acceptance receipt: %q", output)
 	}
-	f.requireState(t, content, "error")
+	f.requireState(t, content, "err")
 	if conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", f.address); err == nil {
 		_ = conn.Close() //nolint:errcheck // Report the unexpected accepting old listener.
 		t.Fatal("upload reported migration success while its former listener still accepted connections")
@@ -410,7 +410,7 @@ func TestSSHConfigUploadBodyLimit(t *testing.T) {
 				if status != 0 {
 					t.Fatal("configuration at the four-MiB limit was refused")
 				}
-				f.requireState(t, content, "error")
+				f.requireState(t, content, "err")
 				return
 			}
 			if status == 0 {

@@ -57,7 +57,7 @@ func TestServicesShowOnlyTheirOwnEnvVars(t *testing.T) {
 func TestServiceEnvVarsMatchesTheGroupOnly(t *testing.T) {
 	keys := []string{
 		"ze.web.enabled", "ze.gnmi.listen", "ze.gnmi.enabled",
-		"ze.metrics.interval", "ze.log", "ze.log.backend", "ze.gnmi-extra.token",
+		"ze.metrics.interval", "ze.log", "ze.log.destination", "ze.gnmi-extra.token",
 	}
 	if got := serviceEnvVars("bmp", keys); len(got) != 0 {
 		t.Errorf("bmp, which has no env group, listed %v", got)
@@ -68,8 +68,8 @@ func TestServiceEnvVarsMatchesTheGroupOnly(t *testing.T) {
 	if got := serviceEnvVars("gnmi", keys); !slices.Equal(got, []string{"ze.gnmi.enabled", "ze.gnmi.listen"}) {
 		t.Errorf("gnmi listed %v, want its two keys sorted", got)
 	}
-	if got := serviceEnvVars("log", keys); !slices.Equal(got, []string{"ze.log", "ze.log.backend"}) {
-		t.Errorf("log listed %v, want ze.log and ze.log.backend", got)
+	if got := serviceEnvVars("log", keys); !slices.Equal(got, []string{"ze.log", "ze.log.destination"}) {
+		t.Errorf("log listed %v, want ze.log and ze.log.destination", got)
 	}
 }
 

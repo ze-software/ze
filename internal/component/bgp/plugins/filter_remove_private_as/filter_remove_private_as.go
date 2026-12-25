@@ -26,7 +26,7 @@ var (
 // names (policy.FieldASPath on the wire).
 const fieldASPath = "as-path"
 
-var logger = slogutil.LazyLogger("bgp.filter.remove-private-as")
+var logger = slogutil.LazyLoggerWithDesc("bgp.filter.remove.private.as", "BGP remove-private-AS filter plugin")
 
 var defsByName atomic.Pointer[map[string]*removePrivateASDef]
 

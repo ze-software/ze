@@ -4,7 +4,7 @@
 // Related: validate_semantic.go -- the `ze doctor` route to these answers
 //
 // A configuration does not hold every MCP credential: ze also takes one from
-// --mcp-token and from ze.mcp.secret. This file answers what a configuration
+// --mcp-secret and from ze.mcp.secret. This file answers what a configuration
 // check may know of those two, so a commit is judged with the credential the
 // running daemon holds, and an offline check says what it cannot see.
 
@@ -21,16 +21,16 @@ import (
 
 const (
 	// mcpOfflineAuthFix is MCPAuthFix without the flag: an operator who adds
-	// --mcp-token to the start command still gets this refusal from a check that
+	// --mcp-secret to the start command still gets this refusal from a check that
 	// runs outside the daemon.
 	mcpOfflineAuthFix = "set environment mcp auth-mode secret and set environment mcp secret <secret>, " +
 		"or run this check and ze with ZE_MCP_SECRET=<secret>"
 	// mcpOfflineAuthNote is the reason that fix names no flag.
-	mcpOfflineAuthNote = "this check cannot see --mcp-token, " +
+	mcpOfflineAuthNote = "this check cannot see --mcp-secret, " +
 		"so the secret has to be in the configuration or in ZE_MCP_SECRET"
 )
 
-// daemonMCPSecret is the --mcp-token this process runs with as a daemon, empty
+// daemonMCPSecret is the --mcp-secret this process runs with as a daemon, empty
 // when it was started without one. Nil means this process is no daemon.
 var daemonMCPSecret atomic.Pointer[string]
 
@@ -44,7 +44,7 @@ func SetDaemonMCPSecret(secret string) (restore func()) {
 	return func() { daemonMCPSecret.Store(previous) }
 }
 
-// startMCPSecret answers the recorded --mcp-token, empty when there is none.
+// startMCPSecret answers the recorded --mcp-secret, empty when there is none.
 func startMCPSecret() string {
 	recorded := daemonMCPSecret.Load()
 	if recorded == nil {
@@ -63,7 +63,7 @@ func mcpProcessTarget() ValidationContext {
 }
 
 // MCPEffectiveSettings answers cfg as a ze that holds secret from its start runs
-// it. secret is --mcp-token or ze.mcp.secret, and it overrides the configured
+// it. secret is --mcp-secret or ze.mcp.secret, and it overrides the configured
 // one. An explicit auth-mode always wins, and a blank one with a secret infers
 // secret. Boot, reload and every configuration check read this one precedence.
 func MCPEffectiveSettings(cfg MCPListenConfig, secret string) MCPListenConfig {
@@ -79,7 +79,7 @@ func MCPEffectiveSettings(cfg MCPListenConfig, secret string) MCPListenConfig {
 }
 
 // ForTarget answers c as the ze that vctx describes runs it. Its secret comes
-// from --mcp-token when vctx is a daemon started with one, then from
+// from --mcp-secret when vctx is a daemon started with one, then from
 // ze.mcp.secret, then from the configuration. Validate MUST judge this answer
 // and not c, or it refuses an auth-mode whose secret the daemon already holds.
 func (c MCPListenConfig) ForTarget(vctx ValidationContext) MCPListenConfig {
@@ -187,7 +187,7 @@ func (c MCPListenConfig) KeepCredentialFix() string {
 //
 // It reads the servers the configuration names (clamped to 127.0.0.1 unless
 // bind-remote is set) and the credential ForTarget answers. A check outside the
-// daemon cannot see --mcp-token, so its refusal says where the secret has to be.
+// daemon cannot see --mcp-secret, so its refusal says where the secret has to be.
 // A daemon started with `--mcp` or ze.mcp.listen binds those addresses as well,
 // and the boot guard judges that resolved listener.
 func (c MCPListenConfig) ExposureRefusals(vctx ValidationContext) []*opererr.Error {

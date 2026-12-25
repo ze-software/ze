@@ -35,7 +35,7 @@ const queryRestart = "nothing restarts: this query drew no reply, its client ret
 //
 // A test may replace it before building a handler and restore it after: each
 // wrapper declares its task on queryGuard when it is built.
-var queryGuard = taskguard.New("dns", slogutil.Logger("dns.server"))
+var queryGuard = taskguard.New("dns", slogutil.LoggerWithDesc("dns.server", "Authoritative and recursive DNS server harness"))
 
 // describeQuery names the query a contained panic ended: the client address
 // and the first question, which is all a standard query carries. It runs only

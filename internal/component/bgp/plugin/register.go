@@ -107,6 +107,23 @@ func bgpBusReceives() []rpc.MessageReceiveDecl {
 }
 
 func init() {
+	// Register BGP engine logging subsystems at init() under the ze_bgp build
+	// gate so catalog validation, completion, and `show log levels` know every
+	// BGP subsystem before lazy loggers fire.
+	slogutil.RegisterSubsystem("bgp", "BGP protocol event loop and peer management")
+	slogutil.RegisterSubsystem("bgp.cache", "BGP UPDATE cache gap-based eviction")
+	slogutil.RegisterSubsystem("bgp.capture", "BGP protocol event capture and replay")
+	slogutil.RegisterSubsystem("bgp.config", "BGP configuration parsing and loading")
+	slogutil.RegisterSubsystem("bgp.filter", "BGP route filtering and policy statements")
+	slogutil.RegisterSubsystem("bgp.forward", "BGP per-peer forward worker pool")
+	slogutil.RegisterSubsystem("bgp.gr", "BGP graceful restart marker handling")
+	slogutil.RegisterSubsystem("bgp.peer", "BGP peer lifecycle and FSM transitions")
+	slogutil.RegisterSubsystem("bgp.plugin", "BGP plugin lifecycle coordinator")
+	slogutil.RegisterSubsystem("bgp.routes", "BGP route processing and announcements")
+	slogutil.RegisterSubsystem("bgp.server", "BGP TCP server and connection handling")
+	slogutil.RegisterSubsystem("bgp.session", "BGP session wire protocol handling")
+	slogutil.RegisterSubsystem("chaos", "Chaos fault injection orchestration")
+
 	// The "bgp import" and "bgp export" filter attachments are declared by
 	// internal/component/bgp/config/register.go, beside the check that reads
 	// them (validateChainNames).

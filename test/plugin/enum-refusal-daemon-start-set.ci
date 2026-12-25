@@ -23,7 +23,7 @@
 #   for`, `invalid enum`, a fix in the file form, or a start that reaches the
 #   peers.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=setform:terminator=EOF_SETFORM
 set bgp router-id 203.0.113.253

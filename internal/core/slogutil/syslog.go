@@ -1,5 +1,6 @@
-// Design: docs/architecture/config/environment.md — structured logging utilities
-// Related: slogutil.go — createHandler selects this handler for backend syslog
+// Design: docs/architecture/config/environment.md -- structured logging utilities and multi-host syslog
+// Related: ring.go -- shared bounded LogRing and per-target pending cursors
+// Related: system_config.go -- system log syslog configuration and target building
 
 package slogutil
 
@@ -7,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"log/syslog"
 	"maps"
@@ -17,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
@@ -29,12 +32,63 @@ import (
 const envKeySyslogFacility = "ze.log.syslog.facility"
 
 // envPrefixSyslog is the prefix of the per-subsystem facility keys. The
-// config container environment/log/syslog maps onto it: the facility leaf to
-// envKeySyslogFacility, and any other name to ze.log.syslog.<subsystem>.
+// config container system/log/syslog maps onto it: the facility leaf to
+// envKeySyslogFacility, and each subsystem entry to ze.log.syslog.<subsystem>.
 const envPrefixSyslog = "ze.log.syslog."
 
 // syslogFacilityDefault is the facility used while no key names one.
 const syslogFacilityDefault = "daemon"
+
+const (
+	syslogLocalTargetID    = "local"
+	syslogStreamStdout     = "stdout"
+	syslogStreamStderr     = "stderr"
+	syslogStreamSyslog     = "syslog"
+	syslogFlushBatchSize   = 128
+	syslogFlushPassesMax   = 64
+	syslogRetryBackoffInit = 100 * time.Millisecond
+	syslogRetryBackoffMax  = 30 * time.Second
+	syslogDefaultHostname  = "localhost"
+)
+
+// ErrSyslogHostnameUnresolved is returned when a syslog host specifies a
+// hostname rather than an IP literal and no Ze DNS resolver is registered or
+// DNS cannot resolve it yet. Records remain buffered in LogRing until online.
+var ErrSyslogHostnameUnresolved = errors.New("syslog hostname unresolved; records buffered until Ze DNS resolves it")
+
+// SyslogResolver resolves a remote syslog hostname using Ze's own DNS client
+// (wired by spec-names-never-through-resolv-conf; never /etc/resolv.conf).
+type SyslogResolver func(ctx context.Context, host string) ([]netip.Addr, error)
+
+var (
+	syslogResolverMu sync.RWMutex
+	syslogResolverFn SyslogResolver
+)
+
+// SetSyslogResolver installs or clears the DNS resolver used for remote syslog
+// hostnames. Safe for concurrent use.
+func SetSyslogResolver(fn SyslogResolver) {
+	syslogResolverMu.Lock()
+	syslogResolverFn = fn
+	syslogResolverMu.Unlock()
+}
+
+func resolveSyslogHostname(ctx context.Context, host string) ([]netip.Addr, error) {
+	syslogResolverMu.RLock()
+	fn := syslogResolverFn
+	syslogResolverMu.RUnlock()
+	if fn == nil {
+		return nil, fmt.Errorf("%w: %s", ErrSyslogHostnameUnresolved, host)
+	}
+	addrs, err := fn(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrSyslogHostnameUnresolved, host, err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrSyslogHostnameUnresolved, host)
+	}
+	return addrs, nil
+}
 
 var (
 	_ = env.MustRegister(env.EnvEntry{Key: envKeySyslogFacility, Type: envTypeString, Default: syslogFacilityDefault, Description: "Syslog facility for every subsystem no ze.log.syslog.<subsystem> key maps, one of " + strings.Join(FacilityNames(), ", ")})
@@ -43,11 +97,8 @@ var (
 
 // syslogFacilities is the one place Go names the syslog facilities an
 // operator can choose: each word selects the facility bits of the priority
-// the syslog writer sends. The environment/log/syslog/facility leaf of
-// ze-hub-conf.yang offers the same words, and internal/component/config holds
-// the two together in TestLogSyslogFacilityLeafMatchesSlogutil, because this
-// package sits under the model and cannot read it (ai/rules/principles.md).
-// enumeration: gated by internal/component/config:TestLogSyslogFacilityLeafMatchesSlogutil.
+// the syslog writer sends. The system/log/syslog/facility leaf of
+// ze-system-conf.yang offers the same words.
 var syslogFacilities = map[string]syslog.Priority{
 	"kern":     syslog.LOG_KERN,
 	"user":     syslog.LOG_USER,
@@ -92,20 +143,46 @@ func validateFacility(value string) error {
 	return fmt.Errorf("invalid syslog facility %q (must be one of %s)", value, strings.Join(FacilityNames(), "/"))
 }
 
-// facilityFor answers the facility a subsystem's records go out on. It walks
-// ze.log.syslog.<subsystem> from the most specific name to the shortest, the
-// way getLogEnv walks levels, so bgp covers bgp.server until bgp.server is
-// named too, and answers ze.log.syslog.facility when no name matches. A word
-// ApplyLogConfig would refuse can still arrive from the OS environment: the
-// warning names it and the walk goes on to the next, shorter key.
-func facilityFor(subsystem string) syslog.Priority {
+// facilityForSubsystem walks ze.log.syslog.<subsystem> from the most specific
+// name to the shortest without falling back to ze.log.syslog.facility.
+func facilityForSubsystem(subsystem string) (syslog.Priority, bool) {
+	if subsystem == "" {
+		return 0, false
+	}
 	parts := strings.Split(subsystem, ".")
 	var tb textbuf.Buffer
 	for i := len(parts); i > 0; i-- {
 		key := tb.Reset().Str(envPrefixSyslog).Join(parts[:i], ".").String()
 		if facility, ok := facilityFromEnv(key); ok {
-			return facility
+			return facility, true
 		}
+	}
+	return 0, false
+}
+
+// facilityFor answers the facility a subsystem's records go out on. It walks
+// ze.log.syslog.<subsystem> from the most specific name to the shortest, the
+// way getLogEnv walks levels, so bgp covers bgp.server until bgp.server is
+// named too, and answers ze.log.syslog.facility when no name matches.
+func facilityFor(subsystem string) syslog.Priority {
+	if facility, ok := facilityForSubsystem(subsystem); ok {
+		return facility
+	}
+	if facility, ok := facilityFromEnv(envKeySyslogFacility); ok {
+		return facility
+	}
+	return syslog.LOG_DAEMON
+}
+
+// facilityForTarget selects the syslog facility for a record sent to a target:
+// per-subsystem override wins if present, then per-host facility override, then
+// global syslog facility (ze.log.syslog.facility), then daemon.
+func facilityForTarget(subsystem string, hostOverride syslog.Priority, hasHostOverride bool) syslog.Priority {
+	if facility, ok := facilityForSubsystem(subsystem); ok {
+		return facility
+	}
+	if hasHostOverride {
+		return hostOverride
 	}
 	if facility, ok := facilityFromEnv(envKeySyslogFacility); ok {
 		return facility
@@ -154,7 +231,7 @@ func ClassifySyslogDestination(addr string) SyslogDestinationKind {
 		return SyslogDestUnix
 	}
 	switch addr {
-	case backendStdout, backendStderr, backendSyslog:
+	case syslogStreamStdout, syslogStreamStderr, syslogStreamSyslog:
 		return SyslogDestIgnore
 	default:
 		return SyslogDestHost
@@ -206,7 +283,7 @@ func DialSyslogUDP(addr string, src source.SourceAddress, priority syslog.Priori
 	}
 	hostname, err := os.Hostname()
 	if err != nil {
-		hostname = "localhost"
+		hostname = syslogDefaultHostname
 	}
 	return &SyslogUDPWriter{
 		addr:     addr,
@@ -259,16 +336,11 @@ func (w *SyslogUDPWriter) Close() error {
 
 func (w *SyslogUDPWriter) write(severity syslog.Priority, msg string) error {
 	pri := (w.priority &^ 7) | (severity & 7)
-	var tb textbuf.Buffer
-	tb.Byte('<').Int(int64(pri)).Byte('>').
-		Str(time.Now().Format(time.Stamp)).Byte(' ').
-		Str(w.hostname).Byte(' ').
-		Str(w.tag).Byte('[').Int(int64(w.pid)).Str("]: ").
-		Str(msg)
-	if !strings.HasSuffix(msg, "\n") {
-		tb.Byte('\n')
-	}
-	packet := []byte(tb.String())
+	return w.writePacket(pri, msg)
+}
+
+func (w *SyslogUDPWriter) writePacket(pri syslog.Priority, msg string) error {
+	packet := formatRFC3164Packet(pri, time.Now(), w.hostname, w.tag, w.pid, msg)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -292,6 +364,22 @@ func (w *SyslogUDPWriter) write(severity syslog.Priority, msg string) error {
 	return nil
 }
 
+func formatRFC3164Packet(pri syslog.Priority, ts time.Time, hostname, tag string, pid int, msg string) []byte {
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	var tb textbuf.Buffer
+	tb.Byte('<').Int(int64(pri)).Byte('>').
+		Str(ts.Format(time.Stamp)).Byte(' ').
+		Str(hostname).Byte(' ').
+		Str(tag).Byte('[').Int(int64(pid)).Str("]: ").
+		Str(msg)
+	if !strings.HasSuffix(msg, "\n") {
+		tb.Byte('\n')
+	}
+	return []byte(tb.String())
+}
+
 func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) {
 	host, portText, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -299,11 +387,7 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 	}
 	port, err := strconv.Atoi(portText)
 	if err != nil {
-		var r net.Resolver
-		port, err = r.LookupPort(context.Background(), "udp", portText)
-		if err != nil {
-			return nil, fmt.Errorf("syslog destination %q: invalid port %q: %w", addr, portText, err)
-		}
+		return nil, fmt.Errorf("syslog destination %q: invalid port %q: %w", addr, portText, err)
 	}
 	if port < 1 {
 		return nil, fmt.Errorf("syslog destination %q: port %d out of range", addr, port)
@@ -313,38 +397,22 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 	}
 
 	if dst, parseErr := netip.ParseAddr(host); parseErr == nil {
-		unmapped := dst.Unmap()
-		if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
-			return nil, err
-		}
-		nw := "udp4"
-		if unmapped.Is6() {
-			nw = "udp6"
-		}
-		return source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+		return dialSyslogAddr(dst, port, src)
 	}
 
-	ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
+	addrs, err := resolveSyslogHostname(context.Background(), host)
 	if err != nil {
-		return nil, fmt.Errorf("syslog destination %q: resolve %q: %w", addr, host, err)
+		return nil, fmt.Errorf("syslog destination %q: %w", addr, err)
 	}
 	var lastErr error
 	matched := 0
-	for _, resolved := range ips {
-		dst, ok := netip.AddrFromSlice(resolved.IP)
-		if !ok {
-			continue
-		}
+	for _, dst := range addrs {
 		unmapped := dst.Unmap()
 		if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
 			continue
 		}
 		matched++
-		nw := "udp4"
-		if unmapped.Is6() {
-			nw = "udp6"
-		}
-		conn, dialErr := source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+		conn, dialErr := dialSyslogAddr(unmapped, port, src)
 		if dialErr == nil {
 			return conn, nil
 		}
@@ -357,6 +425,18 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 	return nil, lastErr
 }
 
+func dialSyslogAddr(dst netip.Addr, port int, src source.SourceAddress) (net.Conn, error) {
+	unmapped := dst.Unmap()
+	if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
+		return nil, err
+	}
+	nw := "udp4"
+	if unmapped.Is6() {
+		nw = "udp6"
+	}
+	return source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+}
+
 // syslogSeverityWriter is implemented by both *syslog.Writer and *SyslogUDPWriter.
 type syslogSeverityWriter interface {
 	Debug(m string) error
@@ -365,12 +445,10 @@ type syslogSeverityWriter interface {
 	Err(m string) error
 }
 
-// newSyslogHandler creates the syslog handler for one subsystem. It reads
-// ze.log.destination for the address, ze.log.source-address for a host
-// destination, and facilityFor for the facility, and gives each record the
-// syslog severity of its slog level. It opens no network socket for a host
-// destination without a usable source and falls back to stderr when dialing
-// fails or the source is unusable.
+// newSyslogHandler creates a direct syslog handler for one subsystem from
+// ze.log.destination and ze.log.source-address. It opens no network socket for
+// a host destination without a usable source and falls back to stderr when
+// dialing fails or the source is unusable.
 func newSyslogHandler(opts *slog.HandlerOptions, subsystem string) slog.Handler {
 	addr := getSpecialEnv("destination")
 	prio := syslog.LOG_INFO | facilityFor(subsystem)
@@ -394,7 +472,6 @@ func newSyslogHandler(opts *slog.HandlerOptions, subsystem string) slog.Handler 
 		w, err = DialSyslogUDP(addr, src, prio, "ze")
 	}
 	if err != nil {
-		// Fall back to stderr on error.
 		return slog.NewTextHandler(os.Stderr, opts)
 	}
 
@@ -402,13 +479,7 @@ func newSyslogHandler(opts *slog.HandlerOptions, subsystem string) slog.Handler 
 }
 
 // severityHandler sends each record at the syslog severity of its slog level.
-// A syslog writer's Write sends at the one priority it was dialed with, so a
-// handler that wrote every record through it reported an error as info, and a
-// collector that selects by severity could not tell them apart. It holds one
-// text handler per severity, each writing through the writer method of that
-// severity, and Handle picks the one for the record's level. Safe for
-// concurrent use: each text handler serializes its own writes, and the
-// syslog writer serializes the connection.
+// Safe for concurrent use.
 type severityHandler struct {
 	debug slog.Handler
 	info  slog.Handler
@@ -476,4 +547,503 @@ func (h severityHandler) WithGroup(name string) slog.Handler {
 		warn:  h.warn.WithGroup(name),
 		err:   h.err.WithGroup(name),
 	}
+}
+
+// =============================================================================
+// Multi-host buffered syslog dispatcher
+// =============================================================================
+
+type syslogTargetKind uint8
+
+const (
+	syslogTargetLocal syslogTargetKind = iota
+	syslogTargetSocket
+	syslogTargetHost
+)
+
+type syslogTargetSpec struct {
+	id                  string
+	kind                syslogTargetKind
+	path                string
+	host                string
+	hostKey             string
+	port                uint16
+	src                 source.SourceAddress
+	facilityOverride    syslog.Priority
+	hasFacilityOverride bool
+}
+
+type syslogTargetRuntime struct {
+	spec       syslogTargetSpec
+	udpConn    net.Conn
+	unixConn   net.Conn
+	localSock  *syslog.Writer
+	backoff    time.Duration
+	nextRetry  time.Time
+	lastPri    syslog.Priority
+	hasLastPri bool
+}
+
+func (t *syslogTargetRuntime) closeConn() {
+	if t.udpConn != nil {
+		_ = t.udpConn.Close()
+		t.udpConn = nil
+	}
+	if t.unixConn != nil {
+		_ = t.unixConn.Close()
+		t.unixConn = nil
+	}
+	if t.localSock != nil {
+		_ = t.localSock.Close()
+		t.localSock = nil
+		t.hasLastPri = false
+	}
+}
+
+// syslogDispatcher runs one long-lived worker goroutine that drains pending
+// entries from a LogRing to every configured syslog target (`local`, `socket`,
+// `host[*]`) in chronological order with bounded exponential backoff on failure.
+//
+// Lifecycle: Start MUST be called once after creation; Stop MUST be called to
+// shut down the worker and close sockets before discarding the dispatcher.
+// Safe for concurrent use.
+type syslogDispatcher struct {
+	ring      *LogRing
+	hostname  string
+	pid       int
+	retryInit time.Duration
+	retryMax  time.Duration
+	dialHost  func(addr string, src source.SourceAddress) (net.Conn, error)
+	targets   []*syslogTargetRuntime
+	notify    chan struct{}
+	flushReq  chan chan struct{}
+	stop      chan struct{}
+	done      chan struct{}
+	stopOnce  sync.Once
+	started   atomic.Bool
+}
+
+func newSyslogDispatcher(ring *LogRing, specs []syslogTargetSpec) *syslogDispatcher {
+	hostname, err := os.Hostname()
+	if err != nil {
+		hostname = syslogDefaultHostname
+	}
+	targets := make([]*syslogTargetRuntime, 0, len(specs))
+	ids := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		targets = append(targets, &syslogTargetRuntime{spec: spec})
+		ids = append(ids, spec.id)
+	}
+	ring.syncSyslogTargets(ids)
+	return &syslogDispatcher{
+		ring:      ring,
+		hostname:  hostname,
+		pid:       os.Getpid(),
+		retryInit: syslogRetryBackoffInit,
+		retryMax:  syslogRetryBackoffMax,
+		dialHost:  dialSyslogUDPConn,
+		targets:   targets,
+		notify:    make(chan struct{}, 1),
+		flushReq:  make(chan chan struct{}, 1),
+		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
+	}
+}
+
+// Start launches the single long-lived worker goroutine. MUST be paired with Stop.
+func (d *syslogDispatcher) Start() {
+	if !d.started.CompareAndSwap(false, true) {
+		return
+	}
+	d.ring.setOnAppend(d.Notify)
+	go d.run()
+	d.Notify()
+}
+
+// Notify wakes the worker without blocking the logging hot path.
+func (d *syslogDispatcher) Notify() {
+	select {
+	case d.notify <- struct{}{}:
+	default:
+	}
+}
+
+// flushNow triggers an immediate flush pass across all targets (ignoring retry
+// timers for targets that are now reachable) and waits for it to finish.
+func (d *syslogDispatcher) flushNow(ctx context.Context) error {
+	if !d.started.Load() {
+		return nil
+	}
+	reply := make(chan struct{})
+	select {
+	case d.flushReq <- reply:
+	case <-d.stop:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-reply:
+		return nil
+	case <-d.stop:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Stop signals the worker goroutine to exit and waits until all target sockets
+// are closed. MUST be called after Start.
+func (d *syslogDispatcher) Stop() {
+	d.stopOnce.Do(func() {
+		d.ring.setOnAppend(nil)
+		close(d.stop)
+		if d.started.Load() {
+			<-d.done
+		}
+	})
+}
+
+func (d *syslogDispatcher) run() {
+	defer close(d.done)
+	defer d.closeAllTargets()
+
+	timer := time.NewTimer(d.retryMax)
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	defer timer.Stop()
+
+	resetTimer := func(wait time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		if wait > 0 {
+			timer.Reset(wait)
+		}
+	}
+
+	for {
+		select {
+		case <-d.stop:
+			return
+		case <-d.notify:
+			wait := d.flushAll(false)
+			resetTimer(wait)
+		case <-timer.C:
+			wait := d.flushAll(false)
+			resetTimer(wait)
+		case reply := <-d.flushReq:
+			wait := d.flushAll(true)
+			close(reply)
+			resetTimer(wait)
+		}
+	}
+}
+
+func (d *syslogDispatcher) closeAllTargets() {
+	for _, target := range d.targets {
+		target.closeConn()
+	}
+}
+
+func (d *syslogDispatcher) flushAll(forceRetry bool) time.Duration {
+	now := time.Now()
+	var soonest time.Duration
+	for _, target := range d.targets {
+		if !forceRetry && !target.nextRetry.IsZero() && now.Before(target.nextRetry) {
+			rem := target.nextRetry.Sub(now)
+			if soonest == 0 || rem < soonest {
+				soonest = rem
+			}
+			continue
+		}
+		if err := d.flushTarget(target, now); err != nil {
+			if errors.Is(err, ErrUnknownSyslogTarget) {
+				continue
+			}
+			rem := max(target.nextRetry.Sub(now), d.retryInit)
+			if soonest == 0 || rem < soonest {
+				soonest = rem
+			}
+		}
+	}
+	return soonest
+}
+
+func (d *syslogDispatcher) flushTarget(target *syslogTargetRuntime, now time.Time) error {
+	for range syslogFlushPassesMax {
+		entries, ok := d.ring.PendingFor(target.spec.id, syslogFlushBatchSize)
+		if !ok {
+			return fmt.Errorf("%w: %s", ErrUnknownSyslogTarget, target.spec.id)
+		}
+		if len(entries) == 0 {
+			return nil
+		}
+		for i := range entries {
+			if err := d.sendEntry(target, &entries[i]); err != nil {
+				target.closeConn()
+				d.recordTargetFailure(target, now)
+				return err
+			}
+			target.backoff = 0
+			target.nextRetry = time.Time{}
+			d.ring.AdvanceCursor(target.spec.id, entries[i].Seq)
+		}
+		if len(entries) < syslogFlushBatchSize {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (d *syslogDispatcher) recordTargetFailure(target *syslogTargetRuntime, now time.Time) {
+	if target.backoff <= 0 {
+		target.backoff = d.retryInit
+	} else {
+		target.backoff *= 2
+		if target.backoff > d.retryMax {
+			target.backoff = d.retryMax
+		}
+	}
+	target.nextRetry = now.Add(target.backoff)
+}
+
+func (d *syslogDispatcher) sendEntry(target *syslogTargetRuntime, entry *LogEntry) error {
+	sev := syslogSeverityForLevel(entry.Level)
+	fac := facilityForTarget(entry.Component, target.spec.facilityOverride, target.spec.hasFacilityOverride)
+	pri := (fac &^ 7) | (sev & 7)
+	msg := formatSyslogEntry(entry)
+
+	switch target.spec.kind {
+	case syslogTargetLocal:
+		return d.sendLocal(target, pri, sev, msg)
+	case syslogTargetSocket:
+		return d.sendSocket(target, pri, entry.Timestamp, msg)
+	case syslogTargetHost:
+		return d.sendHost(target, pri, entry.Timestamp, msg)
+	}
+	panic("BUG: slogutil: unknown syslogTargetKind")
+}
+
+func (d *syslogDispatcher) sendLocal(target *syslogTargetRuntime, pri, sev syslog.Priority, msg string) error {
+	fac := pri &^ 7
+	if target.localSock == nil || !target.hasLastPri || target.lastPri != fac {
+		target.closeConn()
+		w, err := syslog.Dial("", "", syslog.LOG_INFO|fac, "ze")
+		if err != nil {
+			return err
+		}
+		target.localSock = w
+		target.lastPri = fac
+		target.hasLastPri = true
+	}
+	return writeSeverity(target.localSock, sev, msg)
+}
+
+func (d *syslogDispatcher) sendSocket(target *syslogTargetRuntime, pri syslog.Priority, ts time.Time, msg string) error {
+	packet := formatRFC3164Packet(pri, ts, d.hostname, "ze", d.pid, msg)
+	if target.unixConn == nil {
+		conn, err := dialUnixSyslogSocket(target.spec.path)
+		if err != nil {
+			return err
+		}
+		target.unixConn = conn
+	}
+	if _, err := target.unixConn.Write(packet); err != nil {
+		target.closeConn()
+		conn, dialErr := dialUnixSyslogSocket(target.spec.path)
+		if dialErr != nil {
+			return dialErr
+		}
+		target.unixConn = conn
+		if _, retryErr := target.unixConn.Write(packet); retryErr != nil {
+			target.closeConn()
+			return retryErr
+		}
+	}
+	return nil
+}
+
+func dialUnixSyslogSocket(path string) (net.Conn, error) {
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(context.Background(), "unixgram", path)
+	if err == nil {
+		return conn, nil
+	}
+	return dialer.DialContext(context.Background(), "unix", path)
+}
+
+func (d *syslogDispatcher) sendHost(target *syslogTargetRuntime, pri syslog.Priority, ts time.Time, msg string) error {
+	packet := formatRFC3164Packet(pri, ts, d.hostname, "ze", d.pid, msg)
+	if target.udpConn == nil {
+		conn, err := d.dialHost(target.spec.id, target.spec.src)
+		if err != nil {
+			return err
+		}
+		target.udpConn = conn
+	}
+	if _, err := target.udpConn.Write(packet); err != nil {
+		target.closeConn()
+		conn, dialErr := d.dialHost(target.spec.id, target.spec.src)
+		if dialErr != nil {
+			return dialErr
+		}
+		target.udpConn = conn
+		if _, retryErr := target.udpConn.Write(packet); retryErr != nil {
+			target.closeConn()
+			return retryErr
+		}
+	}
+	return nil
+}
+
+func writeSeverity(w syslogSeverityWriter, sev syslog.Priority, msg string) error {
+	// Only the four slog severities (debug, info, warning, err) are emitted.
+	//exhaustive:ignore
+	switch sev {
+	case syslog.LOG_DEBUG:
+		return w.Debug(msg)
+	case syslog.LOG_INFO:
+		return w.Info(msg)
+	case syslog.LOG_WARNING:
+		return w.Warning(msg)
+	default:
+		return w.Err(msg)
+	}
+}
+
+func syslogSeverityForLevel(level string) syslog.Priority {
+	switch strings.ToLower(level) {
+	case levelDebug:
+		return syslog.LOG_DEBUG
+	case levelInfo:
+		return syslog.LOG_INFO
+	case levelWarn, levelWarning:
+		return syslog.LOG_WARNING
+	default:
+		return syslog.LOG_ERR
+	}
+}
+
+func formatSyslogEntry(entry *LogEntry) string {
+	var tb textbuf.Buffer
+	if !entry.Timestamp.IsZero() {
+		tb.Str("time=").Str(entry.Timestamp.UTC().Format(time.RFC3339)).Byte(' ')
+	}
+	tb.Str("level=").Str(strings.ToUpper(entry.Level))
+	tb.Str(" msg=").Str(strconv.Quote(entry.Message))
+	attrs, err := entry.Attributes()
+	if err == nil && len(attrs) > 0 {
+		for _, k := range slices.Sorted(maps.Keys(attrs)) {
+			tb.Byte(' ').Str(k).Byte('=').Str(formatAttrScalar(attrs[k]))
+		}
+	} else if entry.Component != "" {
+		tb.Str(" subsystem=").Str(entry.Component)
+	}
+	return tb.String()
+}
+
+func formatAttrScalar(v any) string {
+	switch val := v.(type) {
+	case string:
+		if strings.ContainsAny(val, " \t\n\"=") {
+			return strconv.Quote(val)
+		}
+		return val
+	default:
+		return fmt.Sprint(val)
+	}
+}
+
+// =============================================================================
+// Global syslog dispatcher lifecycle
+// =============================================================================
+
+var (
+	globalSyslogMu         sync.Mutex
+	globalSyslogDisp       *syslogDispatcher
+	globalBootstrapDest    string
+	globalBootstrapSrc     string
+	globalBootstrapApplied bool
+)
+
+func reconcileSyslogDispatcher(cfg *SystemLogConfig, warnWriter io.Writer) {
+	specs := buildSyslogTargets(cfg, warnWriter)
+	globalSyslogMu.Lock()
+	old := globalSyslogDisp
+	globalSyslogDisp = nil
+	globalBootstrapDest = strings.TrimSpace(getSpecialEnv("destination"))
+	globalBootstrapSrc = strings.TrimSpace(getSpecialEnv("source-address"))
+	globalBootstrapApplied = true
+	if len(specs) > 0 {
+		next := newSyslogDispatcher(globalLogRing, specs)
+		globalSyslogDisp = next
+		globalSyslogMu.Unlock()
+		if old != nil {
+			old.Stop()
+		}
+		next.Start()
+		return
+	}
+	globalLogRing.syncSyslogTargets(nil)
+	globalSyslogMu.Unlock()
+	if old != nil {
+		old.Stop()
+	}
+}
+
+// reconcileBootstrapSyslog ensures a CLI/env ze.log.destination override works
+// even before ApplySystemLogConfig is called (for early boot and unit tests).
+func reconcileBootstrapSyslog() {
+	dest := strings.TrimSpace(getSpecialEnv("destination"))
+	src := strings.TrimSpace(getSpecialEnv("source-address"))
+
+	globalSyslogMu.Lock()
+	if globalBootstrapApplied && dest == globalBootstrapDest && src == globalBootstrapSrc {
+		globalSyslogMu.Unlock()
+		return
+	}
+	cfg := activeLogConfig.Load()
+	globalSyslogMu.Unlock()
+
+	if dest == "" && (cfg == nil || !cfg.Syslog.Enabled) {
+		return
+	}
+	reconcileSyslogDispatcher(cfg, os.Stderr)
+}
+
+// FlushSyslogNow forces an immediate flush pass on the global syslog
+// dispatcher and waits for completion. Safe for concurrent use.
+func FlushSyslogNow(ctx context.Context) error {
+	globalSyslogMu.Lock()
+	disp := globalSyslogDisp
+	globalSyslogMu.Unlock()
+	// refuse-by-default: guards ApplySystemLogConfig -- when no syslog target is configured there is no active dispatcher and nothing queued to flush.
+	if disp == nil {
+		return nil
+	}
+	return disp.flushNow(ctx)
+}
+
+// StopSyslogDispatcher cleanly stops the global syslog dispatcher and closes
+// its sockets. Safe for concurrent use.
+func StopSyslogDispatcher() {
+	globalSyslogMu.Lock()
+	old := globalSyslogDisp
+	globalSyslogDisp = nil
+	globalBootstrapDest = ""
+	globalBootstrapSrc = ""
+	globalBootstrapApplied = false
+	globalSyslogMu.Unlock()
+	if old != nil {
+		old.Stop()
+	}
+	globalLogRing.syncSyslogTargets(nil)
 }

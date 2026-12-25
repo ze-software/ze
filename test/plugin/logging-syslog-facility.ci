@@ -4,8 +4,8 @@
 # from a config proves the environment block reaches the loggers that BGP
 # creates, and that the datagram a collector receives carries the PRI field.
 #
-# The runner starts the syslog collector and sets ze.log.backend=syslog and
-# ze.log.destination. The config sets bgp.server to debug and maps bgp to
+# The runner starts the syslog collector and sets ze.log.destination and
+# ze.log.source-address=auto. The config sets bgp.server to debug and maps bgp to
 # local7, so a bgp.server debug record has PRI 23*8+7 = 191 (RFC 5424 Section
 # 6.2.1). No bgp.server record may arrive with a PRI from 20 to 39, the range
 # that holds every daemon PRI (24 to 31), where it went before this feature.
@@ -25,11 +25,19 @@ expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
+system {
     log {
-        bgp.server debug
+        subsystem {
+            bgp.server debug;
+        }
+        stderr {
+            enabled false;
+        }
         syslog {
-            bgp local7
+            enabled true;
+            subsystem {
+                bgp local7;
+            }
         }
     }
 }

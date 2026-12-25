@@ -138,7 +138,7 @@ func attrForFilter(attrs *attribute.AttributesWire, code attribute.AttributeCode
 // A miss degrades to the encoded path and MUST NOT drop the route: the dry run
 // still answers and explains the fallback in its result. Each diagnostic
 // also goes through fwdLogger, so
-// ze.log.bgp.reactor.forward damps a peer that repeats a malformed AS4_PATH.
+// ze.log.bgp.forward damps a peer that repeats a malformed AS4_PATH.
 func asPathForFilter(attrs *attribute.AttributesWire, parsed attribute.Attribute) (attribute.Attribute, string) {
 	present, err := attrs.Has(attribute.AttrAS4Path)
 	if err != nil {
@@ -245,7 +245,7 @@ func appendSingleAttr(buf []byte, attr attribute.Attribute, first bool) ([]byte,
 		// runs to a verdict. Degrade and SPEAK, for the reason asPathForFilter
 		// states above: silence puts the wrong display on the branch nobody
 		// looks at, and nothing else would ever report it. Every line goes
-		// through fwdLogger, so ze.log.bgp.reactor.forward damps it.
+		// through fwdLogger, so ze.log.bgp.forward damps it.
 		//
 		// No compile-time exhaustiveness check can replace this. The switch is
 		// over an interface, and any package can implement attribute.Attribute.

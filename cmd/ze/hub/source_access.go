@@ -425,7 +425,7 @@ func planWebStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, webList
 			plan.certificate = webSettings.Certificate
 		}
 		if plan.enabled && webSettings.Insecure && !plan.insecure && !plan.authFollowsConfig {
-			slogutil.Logger("hub.web").Warn(
+			slogutil.Logger("web").Warn(
 				"environment.web insecure not honored: this leaf removes authentication. The block decides web authentication only when it starts the server and names the listen address",
 				"code", codeDoctorServiceNotStarted,
 				"leaf", "environment.web.insecure",

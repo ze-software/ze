@@ -136,6 +136,7 @@ func TestHubClientEndpointOverrides(t *testing.T) {
 // rather than falling back to the default.
 func TestConnectTimeoutFlag(t *testing.T) {
 	t.Cleanup(func() {
+		env.ClearCLI()
 		if err := env.Set("ze.managed.connect.timeout", ""); err != nil {
 			t.Errorf("clear ze.managed.connect.timeout: %v", err)
 		}

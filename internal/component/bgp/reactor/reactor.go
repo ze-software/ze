@@ -83,16 +83,16 @@ type pluginServerFactory func(*pluginserver.ServerConfig, plugin.ReactorLifecycl
 // ze.metrics.interval) are centralized in
 // internal/component/config/environment.go.
 
-const reactorLogComponent = "bgp.reactor"
+const reactorLogComponent = "bgp"
 const reactorLogInspection = "ze show log recent | limit component " + reactorLogComponent
 
-// reactorLogger is the reactor subsystem logger (lazy initialization).
-// Controlled by ze.log.bgp.reactor environment variable.
-var reactorLogger = slogutil.LazyLogger(reactorLogComponent)
+// reactorLogger is the BGP engine subsystem logger (lazy initialization).
+// Controlled by ze.log.bgp environment variable.
+var reactorLogger = slogutil.LazyLoggerWithDesc(reactorLogComponent, "BGP protocol event loop and peer management")
 
 // routesLogger is the routes subsystem logger (lazy initialization).
 // Controlled by ze.log.bgp.routes environment variable.
-var routesLogger = slogutil.LazyLogger("bgp.routes")
+var routesLogger = slogutil.LazyLoggerWithDesc("bgp.routes", "BGP route processing and announcements")
 
 // Reactor errors.
 var (

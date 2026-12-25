@@ -25,12 +25,12 @@ import (
 // worker scheduling and an ever-growing capture buffer cannot mask selection.
 func BenchmarkReactorForwardRSMixedRetry(b *testing.B) {
 	fwdLogger()
-	level := slogutil.ListLevels()["bgp.reactor.forward"]
-	if err := slogutil.SetLevel("bgp.reactor.forward", "disabled"); err != nil {
+	level := slogutil.ListLevels()["bgp.forward"]
+	if err := slogutil.SetLevel("bgp.forward", "disabled"); err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() {
-		if err := slogutil.SetLevel("bgp.reactor.forward", level); err != nil {
+		if err := slogutil.SetLevel("bgp.forward", level); err != nil {
 			b.Error(err)
 		}
 	})

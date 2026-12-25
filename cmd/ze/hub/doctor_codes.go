@@ -46,7 +46,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorConfigEvolved,
 		Title:       "Config rewritten at start changed behavior",
 		Description: "The config was written for an older release, and a schema evolution rewrote it at start in a way that changes how the router behaves. The log line names the evolution, what it wrote and why, and whether the file was saved. Review the change; to keep the old behavior, write the setting the line names explicitly.",
-		Examples:    []string{"ze show log recent | limit level warn | limit component hub.evolve", "ze config migrate --dry-run <file>"},
+		Examples:    []string{"ze show log recent | limit level warn | limit component daemon.startup", "ze config migrate --dry-run <file>"},
 	},
 	{
 		Code:  codeDoctorServiceNotStarted,
@@ -64,7 +64,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A monitor started from an interactive SSH or ze cli session failed after the operator could no longer see it: " +
 			"the files its | save named could not be written once the operator stopped the monitor, " +
 			"its handler's error arrived after the operator stopped it, or the temporary .ze-save- files of a failed monitor could not be removed. " +
-			"The hub.ssh log line names the user and the error. Read it, remove any .ze-save- file left beside the save destination, and run the monitor again.",
+			"The ssh log line names the user and the error. Read it, remove any .ze-save- file left beside the save destination, and run the monitor again.",
 		Examples: []string{monitorSessionFailedFix, "ze show diagnostic doctor-monitor-session-failed"},
 	},
 	{
@@ -89,7 +89,7 @@ func registerDoctorCodes() {
 // monitorSessionFailedFix is the command that shows the log lines of
 // codeDoctorMonitorSessionFailed: the raise carries neither the username nor
 // the error, and the line does.
-const monitorSessionFailedFix = "ze show log recent | limit level warn | limit component hub.ssh"
+const monitorSessionFailedFix = "ze show log recent | limit level warn | limit component ssh"
 
 // showDoctorCommand is the command that lists every doctor finding, named as
 // the fix or the example of a finding.

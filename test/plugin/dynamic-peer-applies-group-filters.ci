@@ -29,7 +29,7 @@
 # "dynamic peer created" is an Info line and the daemon's base level is warn
 # (ze.log, internal/core/slogutil/slogutil.go). The filter plugin's decision
 # lines are Info on their own subsystem.
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 option=env:var=ze.log.bgp.filter.prefix:value=info
 
 stdin=peer:terminator=EOF_PEER

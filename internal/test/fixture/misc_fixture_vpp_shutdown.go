@@ -73,9 +73,14 @@ func vppShutdownDriver(ctx context.Context, args []string) error {
 	return nil
 }
 
+const (
+	envLogStderrEnabled = "ze.system.log.stderr.enabled"
+	envLogDestination   = "ze.log.destination"
+)
+
 // vppShutdownEnvironment owns the diagnostic producers this fixture observes.
-// A caller's disabled subsystem or syslog backend must not hide a cleanup
-// failure from the captured stderr used by vppShutdownStopZe.
+// A caller's disabled subsystem, disabled stderr, or syslog destination must
+// not hide a cleanup failure from the captured stderr used by vppShutdownStopZe.
 func vppShutdownEnvironment(dir, readyPath string) map[string]string {
 	return map[string]string{
 		envConfigDir:          dir,
@@ -87,7 +92,8 @@ func vppShutdownEnvironment(dir, readyPath string) map[string]string {
 		"ze.log.plugin":       logLevelWarn,
 		"ze.log.relay":        logLevelWarn,
 		"ze.log.plugin.relay": logLevelWarn,
-		"ze.log.backend":      "stderr",
+		envLogStderrEnabled:   valueTrue,
+		envLogDestination:     "",
 	}
 }
 

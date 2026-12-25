@@ -24,7 +24,7 @@
 # and observable in a unit test but puts nothing on the wire to distinguish from
 # no hold at all. The second peer, which nothing is listening for, makes
 # convergence unreachable, so only max-delay can end this hold.
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

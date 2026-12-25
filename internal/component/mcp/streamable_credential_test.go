@@ -26,7 +26,7 @@ func TestNewStreamableRefusesAModeWithNoSecret(t *testing.T) {
 			server, err := NewStreamable(cfg)
 			require.Error(t, err)
 			assert.Nil(t, server)
-			for _, words := range []string{"no credential to check", "--mcp-token", "ZE_MCP_SECRET", "then restart ze: "} {
+			for _, words := range []string{"no credential to check", "--mcp-secret", "ZE_MCP_SECRET", "then restart ze: "} {
 				assert.Contains(t, err.Error(), words)
 			}
 		})

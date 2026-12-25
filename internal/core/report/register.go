@@ -3,9 +3,13 @@
 
 package report
 
-import "github.com/ze-software/ze/internal/core/health"
+import (
+	"github.com/ze-software/ze/internal/core/health"
+	"github.com/ze-software/ze/internal/core/slogutil"
+)
 
 func init() {
+	slogutil.RegisterSubsystem("report", "Operational report bus for warnings and errors")
 	// The bus itself has no failure mode beyond being linked in; a healthy
 	// row proves `show health` consults it.
 	health.Register("report-bus", func() (health.Status, string) {

@@ -39,7 +39,7 @@ import (
 // CodeDoctorBGPFilterFailing identifies a live filter whose on-error policy decides a route.
 const CodeDoctorBGPFilterFailing = "doctor-bgp-filter-failing"
 
-var chainLogger = slogutil.LazyLogger("bgp.policy.chain")
+var chainLogger = slogutil.LazyLoggerWithDesc("bgp.policy.chain", "BGP policy filter chain compiler and evaluator")
 
 // Decision is one member's verdict on one route.
 type Decision uint8

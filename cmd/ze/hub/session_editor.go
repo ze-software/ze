@@ -149,7 +149,7 @@ func attachedConsoleEditorWithHooks(
 	}
 	ed, err := newSessionEditorWithHooks(store, configPath, attachedConsoleUser(), sessionOriginLocal, reloadFn, reloadWithOrigin, cli.LiveVerifyHook(liveVerify))
 	if err != nil {
-		slogutil.Logger("hub.cli").Warn("attached console config mode unavailable", "error", err)
+		slogutil.Logger("cli").Warn("attached console config mode unavailable", "code", codeDoctorServiceNotStarted, "error", err)
 		return nil
 	}
 	return ed

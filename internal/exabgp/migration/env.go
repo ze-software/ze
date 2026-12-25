@@ -10,14 +10,11 @@ package migration
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
-	"github.com/ze-software/ze/internal/exabgp/topics"
 )
 
 // sectionLog is the section name for ExaBGP logging config.
@@ -96,76 +93,28 @@ func ParseExaBGPEnv(input string) ([]ExaEnvEntry, error) {
 	return entries, nil
 }
 
-// envTopicToSubsystem is the canonical ExaBGP topic-to-Ze-subsystem mapping.
-var envTopicToSubsystem = topics.TopicToSubsystem
-
 // MapEnvToZe converts parsed ExaBGP env entries to Ze configuration output.
 // Returns a string with Ze config lines and comments for unsupported keys.
-// All log-related output (subsystem levels, level, destination) is merged into
-// a single `environment { log { ... } }` block.
+// ExaBGP logging compatibility is dropped: every `[exabgp.log]` key emits a
+// `# log.<key> = <value> -- no longer supported` comment while surviving keys
+// such as `api.ack`, `api.version`, `daemon.*`, and `bgp.openwait` still
+// migrate to Ze configuration blocks.
 func MapEnvToZe(entries []ExaEnvEntry) string {
 	var b textbuf.Buffer
 	var tb textbuf.Buffer
-
-	// Collect subsystem levels (debug wins over disabled for duplicates).
-	subsystems := make(map[string]string)
-	// Collect log.level and log.destination for merged output.
-	var logLevel, logDestination string
 	var configLines []string
 
 	for _, e := range entries {
 		fullKey := tb.Reset().Str(e.Section).Byte('.').Str(e.Key).String()
 
-		// Topic booleans have dynamic keys, check first.
-		if e.Section == sectionLog && isEnvLogTopic(e.Key) {
-			subsystem := envTopicToSubsystem[e.Key]
-			level := "disabled"
-			if strings.EqualFold(e.Value, configTrue) {
-				level = "debug"
-			}
-			if existing, exists := subsystems[subsystem]; exists {
-				if existing == "debug" {
-					continue
-				}
-			}
-			subsystems[subsystem] = level
-			continue
-		}
-
-		// Collect log.level and log.destination for merged block.
-		logLevelKey := tb.Reset().Str(sectionLog).Str(".level").String()
-		logDestKey := tb.Reset().Str(sectionLog).Str(".destination").String()
-		if fullKey == logLevelKey {
-			logLevel = strings.ToLower(e.Value)
-			continue
-		}
-		if fullKey == logDestKey {
-			logDestination = e.Value
+		if e.Section == sectionLog {
+			b.Str("# ").Str(fullKey).Str(" = ").Str(e.Value).Str(" -- no longer supported\n")
 			continue
 		}
 
 		if !mapEnvKnownKey(fullKey, e.Value, &b, &configLines) {
 			b.Str("# ").Str(fullKey).Str(" = ").Str(e.Value).Str(" -- unknown ExaBGP setting\n")
 		}
-	}
-
-	// Emit a single merged log block with subsystem levels, level, and destination.
-	hasLogContent := len(subsystems) > 0 || logLevel != "" || logDestination != ""
-	if hasLogContent {
-		b.Str("environment {\n    ").Str(sectionLog).Str(" {\n")
-		if logLevel != "" {
-			b.Str("        level ").Str(logLevel).Str(";\n")
-		}
-		if logDestination != "" {
-			b.Str("        destination ").Str(logDestination).Str(";\n")
-			if slogutil.ClassifySyslogDestination(unquoteEnvValue(logDestination)) == slogutil.SyslogDestHost {
-				b.Str("        source-address auto;\n")
-			}
-		}
-		for _, sub := range sortedMapKeys(subsystems) {
-			b.Str("        ").Str(sub).Byte(' ').Str(subsystems[sub]).Str(";\n")
-		}
-		b.Str("    }\n}\n")
 	}
 
 	for _, line := range configLines {
@@ -182,9 +131,6 @@ func MapEnvToZe(entries []ExaEnvEntry) string {
 // keys emit `# <key> = <value> -- no longer supported` so the operator can
 // audit the file.
 func mapEnvKnownKey(fullKey, value string, b *textbuf.Buffer, configLines *[]string) bool {
-	var tb textbuf.Buffer
-	logPrefix := tb.Str(sectionLog).Byte('.').String()
-
 	// Surviving keys -- emit YANG under `environment { ... }`.
 	switch fullKey {
 	case "daemon.user":
@@ -217,11 +163,6 @@ func mapEnvKnownKey(fullKey, value string, b *textbuf.Buffer, configLines *[]str
 		return true
 	}
 
-	// Log-level + destination are handled by the merged log block in MapEnvToZe.
-	if fullKey == logPrefix+"level" || fullKey == logPrefix+"destination" {
-		return true
-	}
-
 	// Dropped keys -- explain to the operator.
 	dropped := map[string]bool{
 		"tcp.bind": true, "tcp.port": true, "tcp.attempts": true, "tcp.acl": true, "tcp.once": true, "tcp.connections": true,
@@ -230,7 +171,6 @@ func mapEnvKnownKey(fullKey, value string, b *textbuf.Buffer, configLines *[]str
 		"daemon.drop": true, "daemon.daemonize": true, "daemon.umask": true,
 		"cache.attributes": true, "cache.nexthops": true,
 		"api.chunk": true, "api.encoder": true, "api.compact": true, "api.respawn": true, "api.terminate": true, "api.cli": true,
-		tb.Reset().Str(logPrefix).Str("enable").String(): true, tb.Reset().Str(logPrefix).Str("all").String(): true, tb.Reset().Str(logPrefix).Str("short").String(): true,
 	}
 	if dropped[fullKey] {
 		b.Str("# ").Str(fullKey).Str(" = ").Str(value).Str(" -- no longer supported\n")
@@ -267,35 +207,4 @@ func isSectionTrailingComment(trailing string) bool {
 		return true
 	}
 	return trailing[0] == ';'
-}
-
-// isEnvLogTopic returns true if the key is a known ExaBGP topic boolean.
-func isEnvLogTopic(key string) bool {
-	_, ok := envTopicToSubsystem[key]
-	return ok
-}
-
-// unquoteEnvValue strips one pair of matching surrounding single or double
-// quotes so log.destination is classified the same way configuration reads it.
-func unquoteEnvValue(s string) string {
-	if len(s) >= 2 {
-		first, last := s[0], s[len(s)-1]
-		if first == '"' && last == '"' {
-			return s[1 : len(s)-1]
-		}
-		if first == '\'' && last == '\'' {
-			return s[1 : len(s)-1]
-		}
-	}
-	return s
-}
-
-// sortedMapKeys returns map keys in sorted order.
-func sortedMapKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

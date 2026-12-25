@@ -131,7 +131,7 @@ func bootstrapSSHServer(t *testing.T, store storage.Storage, configured []authz.
 		ConfigDir:     dir,
 		ConfigOwner:   &configMutationOwner{},
 		EphemeralFile: addressFile,
-		Log:           slogutil.Logger("hub.ssh.bootstrap-key-test"),
+		Log:           slogutil.Logger("ssh.bootstrap-key-test"),
 	})
 	if sshSrv == nil {
 		t.Fatal("daemon SSH builder did not start")

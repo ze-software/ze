@@ -100,7 +100,7 @@ func newResolvers(tree *zeconfig.Tree, sc *system.SystemConfig) (resolvers *reso
 			if i < len(snapshot.Router.ServerSources) && snapshot.Router.ServerSources[i] != "" {
 				parsed, err := network.ParseSourceAddress(snapshot.Router.ServerSources[i])
 				if err != nil {
-					slogutil.Logger("hub").Warn("router DNS server source-address is invalid",
+					slogutil.Logger("daemon").Warn("router DNS server source-address is invalid",
 						"code", codeDoctorServiceNotStarted,
 						"server", addr.String(), "source", snapshot.Router.ServerSources[i], "err", err)
 					src = network.SourceAddress{}
@@ -365,7 +365,7 @@ func applyResolvConf(parsedTree *zeconfig.Tree) {
 	sc := system.ExtractSystemConfig(parsedTree)
 	// Removing every name-server hands selection back to dynamically learned leases.
 	if err := system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource); err != nil {
-		slogutil.Logger("hub").Warn("DNS resolver configuration failed (reload)", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", err)
+		slogutil.Logger("daemon").Warn("DNS resolver configuration failed (reload)", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", err)
 	}
 }
 
@@ -527,7 +527,7 @@ var (
 func startBackend(cfg system.UpdateCheckConfig, action string) system.UpdateBackend {
 	platform, err := detectPlatform()
 	if err != nil {
-		slogutil.Logger("update-check").Warn("platform detection failed", "error", err)
+		slogutil.Logger("update.check").Warn("platform detection failed", "code", codeDoctorServiceNotStarted, "error", err)
 		platform = &host.PlatformInfo{Type: host.PlatformUnknown}
 	}
 	platformType := platform.Type
@@ -545,7 +545,7 @@ func startBackend(cfg system.UpdateCheckConfig, action string) system.UpdateBack
 		CLIPlugins:        slices.Clone(authority.cliPlugins),
 	})
 	if err != nil {
-		slogutil.Logger("update-check").Warn("invalid config", "error", err)
+		slogutil.Logger("update.check").Warn("invalid config", "code", codeDoctorServiceNotStarted, "error", err)
 		return nil
 	}
 	if platformType != host.PlatformGokrazy && cfg.URL == "" {
@@ -559,7 +559,7 @@ func startBackend(cfg system.UpdateCheckConfig, action string) system.UpdateBack
 	backend.Start(context.Background())
 	system.SetActiveBackend(backend)
 
-	slogutil.Logger("update-check").Info(action,
+	slogutil.Logger("update.check").Info(action,
 		"backend", backend.Name(), "url", cfg.URL, "interval", cfg.Interval)
 	return backend
 }

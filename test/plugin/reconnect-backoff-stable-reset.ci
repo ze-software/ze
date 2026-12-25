@@ -125,7 +125,7 @@ bgp {
 }
 EOF_CONF
 
-option=env:var=ze.log.bgp.reactor.peer:value=debug
+option=env:var=ze.log.bgp.peer:value=debug
 
 # The 180 s ceiling covers the fixed daemon (about 85 to 115 s) and the unfixed
 # one (its cycle 3 wait is 15 to 20 s instead of 3.75 to 5 s), so a red run

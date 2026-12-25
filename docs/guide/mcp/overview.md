@@ -130,7 +130,7 @@ way to start the listener. Keep the authentication settings in your
 configuration. A port flag alone supplies no credential, and Ze opens no MCP
 listener without one, on `127.0.0.1` either. Each setting below therefore needs
 [authentication](#authentication) in the configuration, or a shared secret from
-`ZE_MCP_SECRET` or `--mcp-token`.
+`ZE_MCP_SECRET` or `--mcp-secret`.
 <!-- source: cmd/ze/hub/source_access.go -- planMCPStartup -->
 <!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
 
@@ -237,11 +237,11 @@ environment {
 
 The `secret` leaf is sensitive and masked in `show config`. A secret
 without an explicit mode selects `secret`. With neither setting, and no
-secret from outside the file, Ze opens no MCP listener. The flag `--mcp-token`
+secret from outside the file, Ze opens no MCP listener. The flag `--mcp-secret`
 and `ZE_MCP_SECRET` (the shell spelling of `ze.mcp.secret`) override the file's
-shared secret. A token in a flag can appear in process arguments.
+shared secret. A secret in a flag can appear in process arguments.
 
-A daemon started with `--mcp-token` counts that token when it judges a commit, so
+A daemon started with `--mcp-secret` counts that secret when it judges a commit, so
 the configuration needs no secret of its own. A check that runs outside the
 daemon cannot see the flag. It refuses an enabled MCP block that has no
 credential, unless `ZE_MCP_SECRET` is set in the environment you run it in.

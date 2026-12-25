@@ -24,7 +24,7 @@ import (
 
 var errNewKeyMustDifferFromCurrent = errors.New("new key must differ from current key")
 
-var draftLogger = slogutil.Logger("cli.editor.draft")
+var draftLogger = slogutil.LoggerWithDesc("cli.editor.draft", "Config editor draft persistence")
 
 // ConflictType is a type alias of contract.ConflictType.
 type ConflictType = contract.ConflictType

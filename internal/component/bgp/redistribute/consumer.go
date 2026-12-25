@@ -24,7 +24,7 @@ const updateRouteTimeout = 10 * time.Second
 
 // logger is the redistribution subsystem's logger. The bare default slog
 // printed nothing under any ze.log key, so the consumer's lines were lost.
-var logger = slogutil.LazyLogger("bgp.redistribute")
+var logger = slogutil.LazyLoggerWithDesc("bgp.redistribute", "BGP route redistribution consumer")
 
 // BGPConsumer implements redistribute.RedistConsumer for the BGP protocol.
 // It translates redistributed routes into text-form update-route commands

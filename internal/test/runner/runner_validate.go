@@ -281,8 +281,8 @@ func checkObserverSentinel(stderr string) error {
 // observerSentinelInSyslog scans the captured syslog messages for the
 // ZE-OBSERVER-FAIL sentinel and returns a descriptive error if found. This is
 // the syslog counterpart to checkObserverSentinel: the runner starts ze with
-// ze.log.backend=syslog whenever a syslog server is active (runner_exec.go), so
-// the relayed sentinel lands in syslog rather than the client's stderr. Without
+// ze.log.destination whenever a syslog server is active (runner_exec.go), so
+// the relayed sentinel lands in syslog rather than only the client's stderr. Without
 // this, an observer's runtime_fail would be invisible to the stderr-only check.
 func observerSentinelInSyslog(syslogSrv *syslog.Server) error {
 	if syslogSrv == nil {

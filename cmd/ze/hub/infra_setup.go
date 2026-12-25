@@ -212,7 +212,7 @@ func (m *hubManagementOwner) AttachReactor(params infra.HookParams) {
 // lists, and starts the unified SSH server through the sshBuild compile-out
 // seam. Never waits for firewall or routing protocols.
 func startHubManagement(owner *pluginserver.Server, cfg hubManagementConfig, callbacks *hubReactorCallbacks) sshServer {
-	log := slogutil.Logger("hub.infra")
+	log := slogutil.Logger("daemon.startup")
 
 	// Warn on every ze:bcrypt canonical leaf that holds a non-bcrypt value.
 	if cfg.ConfigTree != nil {

@@ -15,7 +15,7 @@
 # PREVENTS:  a missing bgp-rib causing a silent untagged stop or crashing the
 #            drain before live writes can be tagged.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

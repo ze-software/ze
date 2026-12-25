@@ -28,7 +28,7 @@ func TestLogDaemonCapabilitiesNeverWarns(t *testing.T) {
 	logDaemonCapabilities(nil, errors.New("CapEff not found in /proc/self/status"))
 	logDaemonCapabilities(nil, nil)
 
-	entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "hub")
+	entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "daemon")
 	if err != nil {
 		t.Fatal(err)
 	}

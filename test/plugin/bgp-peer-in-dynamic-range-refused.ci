@@ -24,7 +24,7 @@ option=env:var=ze.ssh.password:value=testpass
 # "dynamic peer created" and "session established" are Info lines and the base
 # level is warn, so the rejects of the start step would hold against a daemon
 # that logged nothing.
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=init-answers:terminator=EOF_INIT
 admin

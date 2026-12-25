@@ -22,9 +22,15 @@ func TestConsoleDestinationsSelectColorIndependently(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	t.Setenv("COLORFGBG", "")
 	t.Setenv("ze.log.color", "")
-	t.Setenv("ze.log.backend", "stderr,stdout")
 	env.ResetCache()
 	t.Cleanup(env.ResetCache)
+	t.Cleanup(ResetSystemLogConfig)
+
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Stderr.Enabled = true
+	cfg.Stdout.Enabled = true
+	ApplySystemLogConfig(&cfg)
 
 	master, terminal, err := pty.Open()
 	require.NoError(t, err)

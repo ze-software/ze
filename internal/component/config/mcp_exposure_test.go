@@ -99,7 +99,7 @@ func TestMCPListenConfigRefusalsRequireTLSOffLoopback(t *testing.T) {
 
 // VALIDATES: a secret supplied by ze.mcp.secret satisfies the offline check of a
 // block that names none, and the check refuses the same block without it, from
-// the `ze doctor` route. The refusal says that the check cannot see --mcp-token
+// the `ze doctor` route. The refusal says that the check cannot see --mcp-secret
 // and where the secret has to be, and its fix does not offer the flag.
 // PREVENTS: an enabled MCP block with no credential passing `ze doctor`, one
 // whose secret is in the environment being refused, and a fix that leaves the
@@ -109,7 +109,7 @@ func TestValidateSemanticsReportsMCPWithoutCredential(t *testing.T) {
 	found := mcpFindings(mcpTree(loopbackIP, "", "", false))
 	require.Len(t, found, 1, "an enabled loopback MCP block with no credential must be refused once")
 	assert.Contains(t, found[0].Message, `"127.0.0.1:8443" without authentication`)
-	assert.Contains(t, found[0].Help, "this check cannot see --mcp-token, "+
+	assert.Contains(t, found[0].Help, "this check cannot see --mcp-secret, "+
 		"so the secret has to be in the configuration or in ZE_MCP_SECRET")
 	assert.Equal(t, "set environment mcp auth-mode secret and set environment mcp secret <secret>, "+
 		"or run this check and ze with ZE_MCP_SECRET=<secret>", found[0].Fix)

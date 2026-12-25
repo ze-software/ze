@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	zeversion "github.com/ze-software/ze/internal/core/version"
 
@@ -78,16 +79,20 @@ var (
 // cmdHelp is the root "help" command name, used both when normalizing the
 // -h/--help flags to the help verb and when registering the handler.
 const (
-	cmdHelp     = "help"
-	flagColor   = "--color"
-	flagNoColor = "--no-color"
+	cmdHelp          = "help"
+	flagColor        = "--color"
+	flagNoColor      = "--no-color"
+	flagPlugin       = "--plugin"
+	cliFlagNegPrefix = "--no-"
+	booleanTextFalse = "false"
+	envKeyMCPSecret  = "ze.mcp.secret" //nolint:gosec // G101 false positive: env var key name, not a credential
 )
 
 var (
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.server", Type: typeNameString, Description: "Override hub address (host:port) for managed mode"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.name", Type: typeNameString, Description: "Override client name for managed mode"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.token", Type: typeNameString, Description: "Override auth token for managed mode"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.connect.timeout", Type: "duration", Default: "5s", Description: "Time allowed to reach the managed hub on each connection: the dial and the TLS handshake, and at first boot the authentication too. The configuration fetch has its own 30s bound"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.server", Type: typeNameString, Description: "Override hub address (host:port) for managed mode", CLIAliases: []string{"--server"}})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.name", Type: typeNameString, Description: "Override client name for managed mode", CLIAliases: []string{"--name"}})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.token", Type: typeNameString, Description: "Override auth token for managed mode", Secret: true, CLIAliases: []string{"--token"}})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.connect.timeout", Type: "duration", Default: "5s", Description: "Time allowed to reach the managed hub on each connection: the dial and the TLS handshake, and at first boot the authentication too. The configuration fetch has its own 30s bound", CLIAliases: []string{"--connect-timeout"}})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.managed.tls.insecure", Type: "bool", Default: "false", Description: "Skip TLS certificate verification for hub connection (INSECURE)"})
 )
 
@@ -147,148 +152,353 @@ func zeSetup(args []string) ([]string, int) {
 	return zeParseGlobalFlags(args)
 }
 
+// cliEnvFlag describes one GNU long option automatically derived from an
+// env.EnvEntry, dynamically from slogutil's subsystem catalog, or from a
+// writable YANG configuration path (--<config-path>).
+type cliEnvFlag struct {
+	key        string
+	typ        string
+	secret     bool
+	negate     bool
+	configPath bool
+}
+
+// lookupCLIEnvOrConfigFlag resolves a GNU long option from the registered env
+// flag table first, then falls back to writable YANG configuration paths via
+// config.LookupCLIConfigFlag (e.g. --system-dns-timeout).
+func lookupCLIEnvOrConfigFlag(table map[string]cliEnvFlag, name string) (cliEnvFlag, bool) {
+	if spec, ok := table[name]; ok {
+		return spec, true
+	}
+	cfgFlag, ok := config.LookupCLIConfigFlag(name)
+	if !ok {
+		return cliEnvFlag{}, false
+	}
+	typ := env.TypeString
+	if cfgFlag.IsBool {
+		typ = env.TypeBool
+	}
+	return cliEnvFlag{
+		key:        cfgFlag.EnvKey,
+		typ:        typ,
+		secret:     cfgFlag.Secret,
+		negate:     cfgFlag.Negate,
+		configPath: true,
+	}, true
+}
+
+// buildCLIEnvFlagTable derives the GNU long-option table from env.AllEntries()
+// (including declared CLIAliases and --no-<name> negations for TypeBool) plus
+// dynamic --log-<subsystem> flags from slogutil's subsystem catalog.
+func buildCLIEnvFlagTable() map[string]cliEnvFlag {
+	entries := env.AllEntries()
+	table := make(map[string]cliEnvFlag, len(entries)*2)
+	for _, e := range entries {
+		if !e.NoCLIFlag {
+			if derived := env.CLIFlagName(e.Key); derived != "" {
+				table[derived] = cliEnvFlag{key: e.Key, typ: e.Type, secret: e.Secret}
+				if e.Type == env.TypeBool {
+					table[cliFlagNegPrefix+strings.TrimPrefix(derived, "--")] = cliEnvFlag{
+						key:    e.Key,
+						typ:    e.Type,
+						secret: e.Secret,
+						negate: true,
+					}
+				}
+			}
+		}
+		for _, alias := range e.CLIAliases {
+			if alias == "" {
+				continue
+			}
+			table[alias] = cliEnvFlag{key: e.Key, typ: e.Type, secret: e.Secret}
+			if e.Type == env.TypeBool && !strings.HasPrefix(alias, cliFlagNegPrefix) {
+				table[cliFlagNegPrefix+strings.TrimPrefix(alias, "--")] = cliEnvFlag{
+					key:    e.Key,
+					typ:    e.Type,
+					secret: e.Secret,
+					negate: true,
+				}
+			}
+		}
+	}
+
+	// Choice C-4: derive --log-<subsystem> dynamically from registered subsystems.
+	addLogSubsystemFlags(table, slogutil.RegisteredSubsystems())
+	addLogSubsystemFlags(table, slogutil.Subsystems())
+	return table
+}
+
+func addLogSubsystemFlags(table map[string]cliEnvFlag, subs []slogutil.SubsystemInfo) {
+	for _, sub := range subs {
+		if sub.Name == "" {
+			continue
+		}
+		parts := strings.Split(sub.Name, ".")
+		for i := 1; i <= len(parts); i++ {
+			prefix := strings.Join(parts[:i], ".")
+			key := "ze.log." + prefix
+			flag := env.CLIFlagName(key)
+			if flag == "" {
+				continue
+			}
+			if _, exists := table[flag]; exists {
+				continue
+			}
+			table[flag] = cliEnvFlag{key: key, typ: env.TypeString}
+		}
+	}
+}
+
+func warnSecretCLIFlag(flagName, envKey string) {
+	shellKey := env.ShellName(envKey)
+	var tb textbuf.Buffer
+	tb.Str("warning: passing secret via CLI option ").Str(flagName).
+		Str(" exposes it to other local users in process listings; set ").
+		Str(shellKey).Str(" in the environment or configure it in the config file instead\n").
+		StdErr() //nolint:errcheck // CLI security diagnostic
+}
+
+func parseCLIBool(s string) bool {
+	switch strings.ToLower(s) {
+	case "true", "1", "yes", "on", "enable", "enabled",
+		"false", "0", "no", "off", "disable", "disabled":
+		return true
+	}
+	return false
+}
+
+func consumeOptionValue(args []string, name, eqVal string, hasEq bool) (val string, consumed int, ok bool) {
+	if hasEq {
+		if eqVal == "" {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" has an empty value",
+				"the option requires a non-empty value after '='", "ze "+name+"=<value> start").Error())
+			return "", 0, false
+		}
+		if strings.HasPrefix(eqVal, "-") {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" value "+strconv.Quote(eqVal)+" must not start with '-'",
+				"GNU option values cannot begin with a leading dash", "ze "+name+" <value> start").Error())
+			return "", 0, false
+		}
+		return eqVal, 1, true
+	}
+	if len(args) < 2 {
+		fmt.Fprintln(os.Stderr, opererr.New(name+" has no value",
+			"the option requires a value argument", "ze "+name+" <value> start").Error())
+		return "", 0, false
+	}
+	if strings.HasPrefix(args[1], "-") {
+		fmt.Fprintln(os.Stderr, opererr.New(name+" value "+strconv.Quote(args[1])+" must not start with '-'",
+			"GNU option parsing rejects dash-leading tokens as option values", "ze "+name+" <value> start").Error())
+		return "", 0, false
+	}
+	return args[1], 2, true
+}
+
+func validateEnvFlagValue(name, key, typ, val string) bool {
+	switch typ {
+	case env.TypeDuration:
+		if _, err := time.ParseDuration(val); err != nil {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not a duration",
+				"the value needs a number and a time unit", "ze "+name+" 5s start").Error())
+			return false
+		}
+	case env.TypeInt:
+		if _, err := strconv.Atoi(val); err != nil {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not an integer",
+				"the option expects a whole number", "ze "+name+" 10 start").Error())
+			return false
+		}
+	case env.TypeInt64:
+		if _, err := strconv.ParseInt(val, 10, 64); err != nil {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is not a 64-bit integer",
+				"the option expects a whole number", "ze "+name+" 42 start").Error())
+			return false
+		}
+	}
+	if key == "ze.bgp.chaos.rate" {
+		if !validChaosRate(val) {
+			fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" must be a number between 0.0 and 1.0",
+				"chaos fault probability must lie within 0.0 to 1.0", "ze "+name+" 0.1 start").Error())
+			return false
+		}
+	}
+	return true
+}
+
+func validChaosRate(val string) bool {
+	f, err := strconv.ParseFloat(val, 64)
+	if err != nil {
+		return false
+	}
+	if f < 0 {
+		return false
+	}
+	return f <= 1.0
+}
+
+func syncEnvCLIOptionsToFlags() {
+	if zeFlags.chaosSeed == 0 && env.HasCLI("ze.bgp.chaos.seed") {
+		zeFlags.chaosSeed = env.GetInt64("ze.bgp.chaos.seed", 0)
+	}
+	if zeFlags.chaosRate < 0 && env.HasCLI("ze.bgp.chaos.rate") {
+		if f, err := strconv.ParseFloat(env.Get("ze.bgp.chaos.rate"), 64); err == nil {
+			zeFlags.chaosRate = f
+		}
+	}
+	if zeFlags.mcpToken == "" && env.HasCLI(envKeyMCPSecret) {
+		zeFlags.mcpToken = env.Get(envKeyMCPSecret)
+	}
+}
+
 func zeParseGlobalFlags(args []string) ([]string, int) {
-	for len(args) > 0 && (strings.HasPrefix(args[0], "--") || args[0] == "-d" || args[0] == "-V" || args[0] == "-f") {
-		switch args[0] {
+	table := buildCLIEnvFlagTable()
+	for len(args) > 0 {
+		arg := args[0]
+		if arg == "--" {
+			syncEnvCLIOptionsToFlags()
+			return args[1:], 0
+		}
+		if arg == "-" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			break
+		}
+
+		// Non-env dispatch and universal options.
+		switch arg {
 		case "-f":
 			if len(args) < 2 {
 				fmt.Fprintf(os.Stderr, "error: -f requires a file path\n")
 				return nil, 1
 			}
+			if args[1] != "-" && strings.HasPrefix(args[1], "-") {
+				fmt.Fprintln(os.Stderr, opererr.New("invalid -f value "+strconv.Quote(args[1]), "the -f file path must not start with '-'", "ze -f /etc/ze/ze.conf start").Error())
+				return nil, 1
+			}
 			zeFlags.fileOverride = args[1]
 			args = args[2:]
-		case "--server":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --server requires host:port\n")
-				return nil, 1
-			}
-			_ = env.Set("ze.managed.server", args[1])
-			args = args[2:]
-		case "--name":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --name requires client name\n")
-				return nil, 1
-			}
-			_ = env.Set("ze.managed.name", args[1])
-			args = args[2:]
-		case "--token":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --token requires auth token\n")
-				return nil, 1
-			}
-			_ = env.Set("ze.managed.token", args[1])
-			args = args[2:]
-		case "--connect-timeout":
-			if len(args) < 2 {
-				fmt.Fprintln(os.Stderr, opererr.New("--connect-timeout has no value",
-					"the flag takes the time allowed to reach the hub", "ze --connect-timeout 5s start").Error())
-				return nil, 1
-			}
-			if _, err := time.ParseDuration(args[1]); err != nil {
-				fmt.Fprintln(os.Stderr, opererr.New("--connect-timeout "+strconv.Quote(args[1])+" is not a duration",
-					"the value needs a number and a time unit", "ze --connect-timeout 5s start").Error())
-				return nil, 1
-			}
-			_ = env.Set("ze.managed.connect.timeout", args[1])
-			args = args[2:]
+			continue
 		case "-d", "--debug":
-			_ = env.Set("ze.log", "debug")
-			_ = env.Set("ze.log.relay", "debug")
+			env.SetCLI("ze.log", "debug")
+			env.SetCLI("ze.log.relay", "debug")
 			args = args[1:]
-		case "--plugin":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --plugin requires an argument\n")
-				return nil, 1
-			}
-			zeFlags.plugins = append(zeFlags.plugins, args[1])
-			args = args[2:]
-		case "--pprof":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --pprof requires an address (e.g. :6060)\n")
-				return nil, 1
-			}
-			zeFlags.pprofAddr = args[1]
-			args = args[2:]
-		case "--chaos-seed":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --chaos-seed requires an argument\n")
-				return nil, 1
-			}
-			n, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: invalid --chaos-seed: %v\n", err)
-				return nil, 1
-			}
-			zeFlags.chaosSeed = n
-			args = args[2:]
-		case "--chaos-rate":
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --chaos-rate requires an argument\n")
-				return nil, 1
-			}
-			f, err := strconv.ParseFloat(args[1], 64)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: invalid --chaos-rate: %v\n", err)
-				return nil, 1
-			}
-			if f < 0 || f > 1.0 {
-				fmt.Fprintf(os.Stderr, "error: --chaos-rate must be 0.0-1.0, got %.2f\n", f)
-				return nil, 1
-			}
-			zeFlags.chaosRate = f
-			args = args[2:]
-		case flagStartMCP:
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --mcp requires a port\n")
-				return nil, 1
-			}
-			if !validPort(args[1]) {
-				fmt.Fprintf(os.Stderr, "error: --mcp port must be 1-65535, got %q\n", args[1])
-				return nil, 1
-			}
-			var tb textbuf.Buffer
-			zeFlags.mcpAddr = tb.Str("127.0.0.1:").Str(args[1]).String()
-			args = args[2:]
-		case flagStartMCPToken:
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --mcp-token requires a value\n")
-				return nil, 1
-			}
-			zeFlags.mcpToken = args[1]
-			args = args[2:]
-		case flagStartWeb:
-			if len(args) < 2 {
-				fmt.Fprintf(os.Stderr, "error: --web requires a port\n")
-				return nil, 1
-			}
-			if !validPort(args[1]) {
-				fmt.Fprintf(os.Stderr, "error: --web port must be 1-65535, got %q\n", args[1])
-				return nil, 1
-			}
-			zeFlags.webPort = args[1]
-			args = args[2:]
+			continue
 		case flagStartInsecureWeb:
 			zeFlags.insecureWeb = true
 			args = args[1:]
+			continue
 		case flagStartWebOnly:
 			zeFlags.webOnly = true
 			args = args[1:]
-		case flagColor:
-			_ = env.Set("ze.log.color", booleanTextTrue)
-			args = args[1:]
-		case flagNoColor:
-			_ = env.Set("ze.log.color", "false")
-			args = args[1:]
+			continue
 		case "--version", "-V":
 			return nil, printVersion(false)
 		case flagExtendedVersion:
 			return nil, printVersion(true)
 		case "--help", "-h": //nolint:goconst // consistent pattern across cmd files
-			return args, 0
-		default:
+			syncEnvCLIOptionsToFlags()
 			return args, 0
 		}
+
+		// GNU long options only (--<name> or --<name>=<value>); never treat
+		// single-dash words (-help, -config-file) as long options.
+		if !strings.HasPrefix(arg, "--") {
+			break
+		}
+
+		name, eqVal, hasEq := strings.Cut(arg, "=")
+		switch name {
+		case flagPlugin:
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			if !ok {
+				return nil, 1
+			}
+			zeFlags.plugins = append(zeFlags.plugins, val)
+			args = args[consumed:]
+			continue
+		case flagStartMCP:
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			if !ok {
+				return nil, 1
+			}
+			if !validPort(val) {
+				fmt.Fprintln(os.Stderr, opererr.New("--mcp port "+strconv.Quote(val)+" is invalid", "--mcp port must be 1-65535", "ze --mcp 8090 start").Error())
+				return nil, 1
+			}
+			var tb textbuf.Buffer
+			zeFlags.mcpAddr = tb.Str("127.0.0.1:").Str(val).String()
+			args = args[consumed:]
+			continue
+		case flagStartWeb:
+			val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+			if !ok {
+				return nil, 1
+			}
+			if !validPort(val) {
+				fmt.Fprintln(os.Stderr, opererr.New("--web port "+strconv.Quote(val)+" is invalid", "--web port must be 1-65535", "ze --web 8080 start").Error())
+				return nil, 1
+			}
+			zeFlags.webPort = val
+			args = args[consumed:]
+			continue
+		}
+
+		spec, found := lookupCLIEnvOrConfigFlag(table, name)
+		if !found {
+			break
+		}
+
+		if spec.typ == env.TypeBool {
+			if spec.negate {
+				if hasEq {
+					fmt.Fprintln(os.Stderr, opererr.New(name+" does not take a value",
+						"negated boolean options disable the setting without a value", "ze "+name+" start").Error())
+					return nil, 1
+				}
+				env.SetCLI(spec.key, booleanTextFalse)
+				args = args[1:]
+				continue
+			}
+			val := booleanTextTrue
+			if hasEq {
+				if !parseCLIBool(eqVal) {
+					fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(eqVal)+" is not a boolean",
+						"expected true/false, yes/no, on/off, enable/disable, or 1/0", "ze "+name+"=true start").Error())
+					return nil, 1
+				}
+				val = eqVal
+			}
+			if spec.secret {
+				warnSecretCLIFlag(name, spec.key)
+			}
+			env.SetCLI(spec.key, val)
+			args = args[1:]
+			continue
+		}
+
+		val, consumed, ok := consumeOptionValue(args, name, eqVal, hasEq)
+		if !ok {
+			return nil, 1
+		}
+		if spec.configPath {
+			if err := config.ValidateCLIConfigFlagValue(spec.key, val); err != nil {
+				fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is invalid: "+err.Error(),
+					"the value does not satisfy the YANG configuration constraint for "+spec.key,
+					"ze "+name+" <valid-value> start").Error())
+				return nil, 1
+			}
+		} else if !validateEnvFlagValue(name, spec.key, spec.typ, val) {
+			return nil, 1
+		}
+		if spec.secret {
+			warnSecretCLIFlag(name, spec.key)
+		}
+		env.SetCLI(spec.key, val)
+		args = args[consumed:]
 	}
+	syncEnvCLIOptionsToFlags()
 	return args, 0
 }
 

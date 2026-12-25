@@ -20,9 +20,9 @@ EOF_PEER
 
 # ze bgp configuration: iBGP (local AS = remote AS = 65000)
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
+system {
 	log {
-		level debug
+		level debug;
 	}
 }
 

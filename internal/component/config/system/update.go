@@ -282,7 +282,7 @@ func (uc *UpdateChecker) runningFlavor() string {
 }
 
 func (uc *UpdateChecker) check(ctx context.Context) {
-	logger := slogutil.Logger("update-check")
+	logger := slogutil.Logger("update.check")
 	running := uc.runningVersion()
 
 	verified, errKind, err := uc.fetchVerifiedManifest(ctx)

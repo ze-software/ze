@@ -74,8 +74,9 @@ func warnConfigConflicts(cfg SelfUpdateConfig) {
 		inWindow = restartMin >= startMin || restartMin < endMin
 	}
 	if !inWindow {
-		slogutil.Logger("self-update").Warn(
+		slogutil.Logger("update.apply").Warn(
 			"restart time is outside maintenance-window; binary will be staged during window but restart will happen after it closes",
+			"code", codeUpdateConfigIncompatible,
 			"restart", cfg.RestartTime, "window", cfg.MaintenanceStart+"-"+cfg.MaintenanceEnd)
 	}
 }

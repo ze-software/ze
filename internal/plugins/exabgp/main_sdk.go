@@ -131,7 +131,7 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 		Forms:        opts.Forms,
 		APIEndpoints: opts.APIEndpoints,
 	}}
-	fleet := bridgerun.New(slogutil.Logger("exabgp-bridge"), opts.Families, scripts)
+	fleet := bridgerun.New(slogutil.Logger("exabgp.bridge"), opts.Families, scripts)
 
 	var scriptExited atomic.Bool
 	var scriptExitCode atomic.Int32

@@ -26,7 +26,7 @@
 # offered to each session, so a reset ends the test.
 
 option=timeout:value=50s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=stays:terminator=EOF_STAYS
 option=asn:value=65001

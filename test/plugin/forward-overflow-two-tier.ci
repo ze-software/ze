@@ -13,7 +13,7 @@
 #    and full destination delivery prove the overflow path was taken
 
 # Source peer (ASN 65001) -- sends 50 prefixes in a burst
-option=env:var=ze.log.bgp.reactor.session:value=debug
+option=env:var=ze.log.bgp.session:value=debug
 stdin=source:terminator=EOF_SOURCE
 option=tcp_connections:value=1
 option=timeout:value=20s

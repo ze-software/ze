@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -25,6 +26,7 @@ var registered = newManager()
 
 //nolint:gochecknoinits // registration: the package fills the container plugin's seams and is discovered through the generated imports
 func init() {
+	slogutil.RegisterSubsystem("container.network", "OCI container bridge networking and NAT")
 	// The grant is made from init(), so every process of the ze binary holds
 	// it, the forked plugin's and the daemon's alike. It covers the bridges
 	// (zcn-NAME) and the host ends the interface component composes

@@ -19,9 +19,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
-const uploadWindowBefore = "set environment log level info\nset system dns resolv-conf-path \"\"\n"
-const uploadWindowConfirmed = "set environment log level warn\nset system dns resolv-conf-path \"\"\n"
-const uploadWindowAfter = "set environment log level error\nset system dns resolv-conf-path \"\"\n"
+const uploadWindowBefore = "set system log level info\nset system dns resolv-conf-path \"\"\n"
+const uploadWindowConfirmed = "set system log level warn\nset system dns resolv-conf-path \"\"\n"
+const uploadWindowAfter = "set system log level err\nset system dns resolv-conf-path \"\"\n"
 
 // uploadWindowFixture uses the actual mutation owner, window worker and
 // canonical source publication. Its reload seam promotes the admitted candidate;

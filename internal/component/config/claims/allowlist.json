@@ -60,11 +60,6 @@
     "owner": "internal/component/l2tp/config.go ExtractParameters"
   },
   {
-    "path": "environment/log",
-    "reason": "The config loader pushes this block into the env layer before any plugin runs, so no plugin can claim it. It was hidden until 2b5e29db47 narrowed bgp-bmp's claim from the whole environment section to environment/bmp.",
-    "owner": "internal/component/config/environment_extract.go ExtractEnvironment, applied by applyParsedEnvironment in internal/component/config/loader.go (extractSections in internal/component/config/constants.go)"
-  },
-  {
     "path": "environment/looking-glass",
     "reason": "The hub reads the looking-glass listener settings directly and starts the looking-glass server. No plugin is involved.",
     "owner": "internal/component/config/loader_extract.go ExtractLGConfig"

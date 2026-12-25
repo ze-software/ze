@@ -168,7 +168,7 @@ func TestDoReloadRebuildsAAABundleFromReloadedConfig(t *testing.T) {
 	chains := &reloadAAAChains{}
 	installReloadAAARegistry(t, chains)
 
-	log := slogutil.Logger("hub.aaa.test")
+	log := slogutil.Logger("aaa.test")
 	bootBundle, err := aaa.Default.Build(aaa.BuildParams{ConfigTree: reloadAAATree("boot-secret"), Logger: log})
 	require.NoError(t, err)
 	swapAAABundle(bootBundle, log)
@@ -215,7 +215,7 @@ func TestDoReloadClosesTheAAABundleItAbandons(t *testing.T) {
 	chains := &reloadAAAChains{}
 	installReloadAAARegistry(t, chains)
 
-	log := slogutil.Logger("hub.aaa.test")
+	log := slogutil.Logger("aaa.test")
 	bootBundle, err := aaa.Default.Build(aaa.BuildParams{ConfigTree: reloadAAATree("boot-secret"), Logger: log})
 	require.NoError(t, err)
 	swapAAABundle(bootBundle, log)
@@ -263,7 +263,7 @@ func TestDoReloadRefusesWhenTheAAABundleCannotBeBuilt(t *testing.T) {
 	// The first build is boot's and succeeds; the reload's is refused.
 	installReloadAAARegistryFailingFrom(t, chains, 2)
 
-	log := slogutil.Logger("hub.aaa.test")
+	log := slogutil.Logger("aaa.test")
 	bootBundle, err := aaa.Default.Build(aaa.BuildParams{ConfigTree: reloadAAATree("boot-secret"), Logger: log})
 	require.NoError(t, err)
 	swapAAABundle(bootBundle, log)
@@ -438,7 +438,7 @@ func TestDoReloadRebuildsTheAAABundleOnlyWhenAuthenticationChanges(t *testing.T)
 	chains := &reloadAAAChains{}
 	installReloadAAARegistry(t, chains)
 
-	log := slogutil.Logger("hub.aaa.test")
+	log := slogutil.Logger("aaa.test")
 	bootBundle, err := aaa.Default.Build(aaa.BuildParams{ConfigTree: reloadAAATree("boot-secret"), Logger: log})
 	require.NoError(t, err)
 	swapAAABundle(bootBundle, log)

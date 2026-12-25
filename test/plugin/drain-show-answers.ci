@@ -16,7 +16,7 @@
 #            `show` waits for the drain to end; and a drain handler blocking
 #            the plugin's event loop.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1

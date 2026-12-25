@@ -55,7 +55,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-secret mcp-secret-token -:stdin=ze-bgp
 # One round trip only. The client bounds itself at maxInputRounds and reports
 # "still required input after N attempts" if the server kept prompting; seeing
 # the decline text instead is what proves the loop terminated on the answer.

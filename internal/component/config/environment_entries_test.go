@@ -10,12 +10,10 @@ import (
 )
 
 // environmentBlockOfEveryKind is an `environment` block as ExtractEnvironment
-// answers it, holding one leaf of each kind the load applies: log settings
-// (one of them a level the load refuses), a nested container, a section and a
-// top-level leaf.
+// answers it, holding one leaf of each surviving kind the load applies: a
+// nested container, a section, and a top-level leaf.
 func environmentBlockOfEveryKind() map[string]map[string]string {
 	return map[string]map[string]string{
-		"log":        {"level": "info", "relay": "debug", "bgp.routes": "not-a-level"},
 		"exabgp.api": {"ack": "false"},
 		"daemon":     {"user": "zeuser", "pid": "/run/ze.pid"},
 		"":           {"pprof": ":6060"},
@@ -23,14 +21,13 @@ func environmentBlockOfEveryKind() map[string]map[string]string {
 }
 
 // TestEnvironmentEntriesNamesEverySettingOfTheBlock proves EnvironmentEntries
-// answers the block's settings under their env keys and leaves out a value
-// the load refuses.
+// answers the surviving `environment` block settings under their env keys, and
+// slogutil.SystemLogEnvEntries answers the `system { log }` settings while
+// leaving out a value the load refuses.
 func TestEnvironmentEntriesNamesEverySettingOfTheBlock(t *testing.T) {
 	entries := EnvironmentEntries(environmentBlockOfEveryKind())
 
 	want := []string{
-		"ze.log=info",
-		"ze.log.relay=debug",
 		"exabgp.api.ack=false",
 		"ze.user=zeuser",
 		"ze.pid.file=/run/ze.pid",
@@ -44,21 +41,43 @@ func TestEnvironmentEntriesNamesEverySettingOfTheBlock(t *testing.T) {
 	if none := EnvironmentEntries(nil); len(none) != 0 {
 		t.Errorf("a config with no environment block answers %q, want no entry", none)
 	}
+
+	sysLog := slogutil.SystemLogConfig{
+		Configured: true,
+		Level:      "info",
+		Relay:      "debug",
+		Subsystems: map[string]string{"bgp.routes": "not-a-level"},
+	}
+	logEntries := slogutil.SystemLogEnvEntries(&sysLog)
+	wantLog := []string{
+		"ze.log=info",
+		"ze.log.relay=debug",
+	}
+	slices.Sort(logEntries)
+	slices.Sort(wantLog)
+	if !slices.Equal(logEntries, wantLog) {
+		t.Errorf("SystemLogEnvEntries = %q, want %q", logEntries, wantLog)
+	}
+	if none := slogutil.SystemLogEnvEntries(nil); len(none) != 0 {
+		t.Errorf("a nil SystemLogConfig answers %q, want no entry", none)
+	}
 }
 
 // TestForkBeforeTheBlockIsAppliedReadsWhatAForkAfterItReads: a declared
 // external plugin is forked before the full parse applies the `environment`
-// block to the daemon, and is handed the block as entries laid under the
-// daemon's environment. It must read what a plugin forked after the block was
-// applied reads, the operator's own environment winning in both.
+// and `system { log }` blocks to the daemon, and is handed both blocks as
+// entries laid under the daemon's environment. It must read what a plugin
+// forked after the blocks were applied reads, the operator's own environment
+// winning in both.
 //
-// Method: the same block, in this process. The early child's environment is
+// Method: the same blocks, in this process. The early child's environment is
 // built from the environment as it stands (env.WithDefaults over
-// EnvironmentEntries, then env.ShellSafe, which is Process.inheritedEnvironment).
-// The block is then applied for real, as LoadConfig applies it, and the late
-// child's environment is env.ShellSafe of what the process then holds, which
-// is what every fork got before the declared plugins moved ahead of the parse.
-// The operator's environment sets two of the block's keys, one of them under
+// EnvironmentEntries + SystemLogEnvEntries, then env.ShellSafe, which is
+// Process.inheritedEnvironment). Both blocks are then applied for real, as
+// LoadConfig applies them, and the late child's environment is env.ShellSafe
+// of what the process then holds, which is what every fork got before the
+// declared plugins moved ahead of the parse.
+// The operator's environment sets two of the blocks' keys, one of them under
 // its shell spelling.
 //
 // VALIDATES: the two environments are equal, variable for variable.
@@ -68,7 +87,7 @@ func TestEnvironmentEntriesNamesEverySettingOfTheBlock(t *testing.T) {
 func TestForkBeforeTheBlockIsAppliedReadsWhatAForkAfterItReads(t *testing.T) {
 	resetEnvCache(t)
 	for _, key := range []string{
-		"ze.log", "ze.log.relay", "ze.log.bgp.routes",
+		"ze.log", "ze.log.relay", "ze.log.bgp.routes", "ze.log.syslog.facility",
 		"exabgp.api.ack", "ze.user", "ze.pid.file", "ze.pprof",
 	} {
 		t.Setenv(key, "")
@@ -79,14 +98,21 @@ func TestForkBeforeTheBlockIsAppliedReadsWhatAForkAfterItReads(t *testing.T) {
 	t.Setenv("ze.user", "operator")
 	t.Setenv("ZE_LOG_RELAY", "warn")
 	env.ResetCache()
+	t.Cleanup(slogutil.ResetSystemLogConfig)
+
 	block := environmentBlockOfEveryKind()
+	sysLog := slogutil.DefaultSystemLogConfig()
+	sysLog.Configured = true
+	sysLog.Level = "info"
+	sysLog.Relay = "debug"
+	sysLog.Subsystems = map[string]string{"bgp.routes": "not-a-level"}
 
-	// MUTATION: drop slogutil.LogConfigEntries from EnvironmentEntries, and the
-	// early child has no ZE_LOG; drop the guard of env.WithDefaults, and it
+	// MUTATION: drop slogutil.SystemLogEnvEntries from the early entries, and
+	// the early child has no ZE_LOG; drop the guard of env.WithDefaults, and it
 	// reads ZE_USER zeuser where the operator set operator.
-	early := env.ShellSafe(env.WithDefaults(os.Environ(), EnvironmentEntries(block)))
+	early := env.ShellSafe(env.WithDefaults(os.Environ(), append(EnvironmentEntries(block), slogutil.SystemLogEnvEntries(&sysLog)...)))
 
-	slogutil.ApplyLogConfig(block)
+	slogutil.ApplySystemLogConfig(&sysLog)
 	ApplyEnvConfig(block)
 	late := env.ShellSafe(os.Environ())
 

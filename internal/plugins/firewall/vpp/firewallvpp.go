@@ -23,5 +23,5 @@ import (
 var loggerPtr atomic.Pointer[slog.Logger]
 
 func init() { //nolint:gochecknoinits // logger bootstrap only
-	loggerPtr.Store(slogutil.Logger("firewall.vpp"))
+	loggerPtr.Store(slogutil.LoggerWithDesc("firewall.vpp", "VPP ACL and NAT firewall backend"))
 }

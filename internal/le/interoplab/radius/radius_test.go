@@ -820,7 +820,7 @@ func TestZePeerEnvironmentEnablesAdminAuthLogging(t *testing.T) {
 	}
 	env.ResetCache()
 
-	for _, subsystem := range []string{"hub.ssh", "hub.aaa", "radius"} {
+	for _, subsystem := range []string{"ssh", "aaa", "radius"} {
 		if !slogutil.Logger(subsystem).Enabled(t.Context(), slog.LevelDebug) {
 			t.Fatalf("zePeerConfig environment %v does not enable debug logging for %q", peer.Environment, subsystem)
 		}

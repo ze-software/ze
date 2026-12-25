@@ -27,7 +27,7 @@
 # before that spec's Phase 3) makes the peer read a NOTIFICATION where it
 # expects the ROUTE-REFRESH, and it never re-dials (tcp_connections=1).
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

@@ -35,7 +35,7 @@ import (
 )
 
 // authLogger carries the line of a secret refused at the login limit.
-var authLogger = slogutil.Logger("mcp.auth")
+var authLogger = slogutil.LoggerWithDesc("mcp.auth", "MCP streamable HTTP authentication")
 
 // ProtocolVersion is the MCP protocol version this server speaks.
 const ProtocolVersion = "2026-07-28"

@@ -59,7 +59,7 @@ func TestApplyEvolutionsWarnsANoticeForAFile(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.conf")
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	if err := os.WriteFile(configPath, originalData, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestApplyEvolutionsWarnsANoticeForStdin(t *testing.T) {
 	defer cleanup()
 	defer registerNoticeEvolution(t, "26.23.11", "old-default", testNotice, true)()
 
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestApplyEvolutionsKeepsAShapeChangeQuiet(t *testing.T) {
 	defer cleanup()
 	defer registerNoticeEvolution(t, "26.23.11", "shape", "", false)()
 
-	originalData := []byte("# ze-schema: 26.18.51\nset environment log level warn\n")
+	originalData := []byte("# ze-schema: 26.18.51\nset system log level warn\n")
 	tree, err := parseTestConfig(t, string(originalData))
 	if err != nil {
 		t.Fatal(err)

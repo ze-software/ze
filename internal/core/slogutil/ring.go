@@ -1,12 +1,16 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- diag-7 structured log query
+// Related: syslog.go -- per-target pending cursors and chronological flush
+// Related: system_config.go -- buffer max-entries and max-memory configuration
 
 package slogutil
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,10 +23,34 @@ const (
 	defaultLogRingCapacity   = 512
 	defaultFaultRingCapacity = 256
 	attrOperationID          = "operation-id"
+	logEntryFixedBytes       = 128
+	subRingInitialAlloc      = 64
+
+	// DefaultBufferMaxEntries is the default total record cap for the shared
+	// in-memory log ring and pending-syslog buffer (`system log buffer max-entries`).
+	DefaultBufferMaxEntries = 4096
+	// MinBufferMaxEntries is the lower bound of `system log buffer max-entries`.
+	MinBufferMaxEntries = 64
+	// MaxBufferMaxEntries is the upper bound of `system log buffer max-entries`.
+	MaxBufferMaxEntries = 1048576
+
+	// DefaultBufferMaxMemory is the default approximate byte budget (8 MiB) for
+	// the shared log ring and pending-syslog buffer (`system log buffer max-memory`).
+	DefaultBufferMaxMemory = 8388608
+	// MinBufferMaxMemory is the lower bound of `system log buffer max-memory`.
+	MinBufferMaxMemory = 65536
+	// MaxBufferMaxMemory is the upper bound of `system log buffer max-memory`.
+	MaxBufferMaxMemory = 268435456
 )
+
+// ErrUnknownSyslogTarget is returned when a pending query names a syslog
+// collector target that is not registered with the log ring.
+var ErrUnknownSyslogTarget = errors.New("unknown syslog target")
 
 // LogEntry is one record in the log ring buffer.
 type LogEntry struct {
+	// Seq is the monotonic ring sequence assigned when the entry is recorded.
+	Seq       uint64 `json:"-"`
 	Timestamp time.Time
 	// Level is the name levelString writes (debug, info, warn, error), the
 	// same spelling ListLevels reports and an operator types in a level word.
@@ -31,7 +59,7 @@ type LogEntry struct {
 	OpID      string `json:"operation-id,omitempty"`
 	Message   string
 	// attributes is immutable JSON, captured before caller-owned values can
-	// change. Snapshots can share it without sharing mutable attribute data.
+	// change. Snapshots and syslog targets share it without duplicating data.
 	attributes string
 }
 
@@ -52,42 +80,111 @@ func (e LogEntry) Attributes() (map[string]any, error) {
 	return record.Attributes, nil
 }
 
-// logRingSlot pairs a monotonic ring sequence number with its LogEntry so
-// general and fault sub-rings merge newest-first without altering LogEntry.
+// approxBytes estimates the retained heap footprint of this entry in bytes.
+func (e LogEntry) approxBytes() uint64 {
+	return logEntryFixedBytes +
+		uint64(len(e.Level)) +
+		uint64(len(e.Component)) +
+		uint64(len(e.OpID)) +
+		uint64(len(e.Message)) +
+		uint64(len(e.attributes))
+}
+
+// logRingSlot pairs a monotonic ring sequence number and byte accounting with
+// its LogEntry so general and fault sub-rings merge cleanly.
 type logRingSlot struct {
 	seq   uint64
+	bytes uint64
 	entry LogEntry
 }
 
-// logSubRing is a fixed-size circular buffer of sequenced log entries.
+// logSubRing is a bounded circular deque of sequenced log entries.
 // NOT safe for concurrent use; callers MUST hold LogRing.mu.
 type logSubRing struct {
 	records []logRingSlot
-	head    int
+	head    int // index of oldest slot
 	count   int
+	maxCap  int // fixed sub-ring cap when > 0 (legacy fixed-capacity mode)
 }
 
-// LogRing is a severity-split fixed-size circular buffer of log entries.
+// syslogTargetCursor tracks pending-delivery state for one syslog collector.
+// NOT safe for concurrent use; callers MUST hold LogRing.mu.
+type syslogTargetCursor struct {
+	cursor  uint64 // highest Seq successfully flushed to this target
+	dropped uint64 // retained entries with Seq > cursor evicted before flush
+}
+
+// LogRing is a severity-split bounded circular buffer of log entries backing
+// both `show log recent` and pending multi-host syslog delivery.
 // Debug and info records rotate in general while warn and error records rotate
-// in faults so high-volume info bursts cannot evict earlier faults.
+// in faults so high-volume info bursts cannot evict earlier faults prematurely.
 // Safe for concurrent use.
 type LogRing struct {
-	mu      sync.Mutex
-	seq     uint64
-	general logSubRing
-	faults  logSubRing
+	mu         sync.Mutex
+	seq        uint64
+	maxEntries int    // total cap across general + faults (0 = legacy fixed sub-ring caps)
+	maxMemory  uint64 // approximate byte budget across general + faults (0 = unlimited)
+	totalBytes uint64
+	general    logSubRing
+	faults     logSubRing
+	targets    map[string]*syslogTargetCursor
+	onAppend   func()
 }
 
-func (s *logSubRing) append(slot logRingSlot) {
-	s.records[s.head] = slot
-	s.head = (s.head + 1) % len(s.records)
-	if s.count < len(s.records) {
-		s.count++
+func (s *logSubRing) pushBack(slot logRingSlot) (evicted logRingSlot, didEvict bool) {
+	if s.maxCap > 0 {
+		if s.count == s.maxCap {
+			evicted = s.records[s.head]
+			s.records[s.head] = slot
+			s.head = (s.head + 1) % len(s.records)
+			return evicted, true
+		}
 	}
+	if s.count == len(s.records) {
+		s.grow()
+	}
+	tail := (s.head + s.count) % len(s.records)
+	s.records[tail] = slot
+	s.count++
+	return logRingSlot{}, false
+}
+
+func (s *logSubRing) grow() {
+	newCap := len(s.records) * 2
+	if newCap == 0 {
+		newCap = subRingInitialAlloc
+	}
+	if s.maxCap > 0 {
+		if newCap > s.maxCap {
+			newCap = s.maxCap
+		}
+	}
+	next := make([]logRingSlot, newCap)
+	for i := range s.count {
+		next[i] = s.records[(s.head+i)%len(s.records)]
+	}
+	s.records = next
+	s.head = 0
+}
+
+func (s *logSubRing) popOldest() (logRingSlot, bool) {
+	if s.count == 0 {
+		return logRingSlot{}, false
+	}
+	slot := s.records[s.head]
+	s.records[s.head] = logRingSlot{}
+	s.head = (s.head + 1) % len(s.records)
+	s.count--
+	return slot, true
 }
 
 func (s *logSubRing) atNewest(offset int) logRingSlot {
-	idx := (s.head - 1 - offset + len(s.records)) % len(s.records)
+	idx := (s.head + s.count - 1 - offset) % len(s.records)
+	return s.records[idx]
+}
+
+func (s *logSubRing) atOldest(offset int) logRingSlot {
+	idx := (s.head + offset) % len(s.records)
 	return s.records[idx]
 }
 
@@ -111,20 +208,391 @@ func newLogRing(capacity int) *LogRing {
 		faultCap = capacity
 	}
 	return &LogRing{
-		general: logSubRing{records: make([]logRingSlot, capacity)},
-		faults:  logSubRing{records: make([]logRingSlot, faultCap)},
+		general: logSubRing{records: make([]logRingSlot, capacity), maxCap: capacity},
+		faults:  logSubRing{records: make([]logRingSlot, faultCap), maxCap: faultCap},
 	}
 }
 
-func (r *LogRing) append(entry LogEntry) {
+// newBoundedLogRing creates a severity-split ring governed by total maxEntries
+// and approximate maxMemory byte bounds. Non-fault entries always rotate out
+// before fault entries when either bound is exceeded.
+func newBoundedLogRing(maxEntries int, maxMemory uint64) *LogRing {
+	if maxEntries <= 0 {
+		maxEntries = DefaultBufferMaxEntries
+	}
+	if maxMemory == 0 {
+		maxMemory = DefaultBufferMaxMemory
+	}
+	return &LogRing{
+		maxEntries: maxEntries,
+		maxMemory:  maxMemory,
+	}
+}
+
+// Configure updates total entry and memory bounds on the ring and immediately
+// rotates excess entries (oldest non-fault first, then oldest fault).
+// Safe for concurrent use.
+func (r *LogRing) Configure(maxEntries int, maxMemory uint64) {
+	if maxEntries <= 0 {
+		maxEntries = DefaultBufferMaxEntries
+	}
+	if maxMemory == 0 {
+		maxMemory = DefaultBufferMaxMemory
+	}
+	r.mu.Lock()
+	r.maxEntries = maxEntries
+	r.maxMemory = maxMemory
+	r.general.maxCap = 0
+	r.faults.maxCap = 0
+	r.evictToBoundsLocked(0)
+	r.mu.Unlock()
+}
+
+// setOnAppend registers a non-blocking callback invoked after each append.
+func (r *LogRing) setOnAppend(fn func()) {
+	r.mu.Lock()
+	r.onAppend = fn
+	r.mu.Unlock()
+}
+
+func (r *LogRing) append(entry LogEntry) uint64 {
 	r.mu.Lock()
 	r.seq++
-	slot := logRingSlot{seq: r.seq, entry: entry}
-	if isFaultLevel(entry.Level) {
-		r.faults.append(slot)
+	entry.Seq = r.seq
+	sz := entry.approxBytes()
+	slot := logRingSlot{seq: r.seq, bytes: sz, entry: entry}
+
+	if r.maxEntries == 0 && r.maxMemory == 0 {
+		var evicted logRingSlot
+		var didEvict bool
+		if isFaultLevel(entry.Level) {
+			evicted, didEvict = r.faults.pushBack(slot)
+		} else {
+			evicted, didEvict = r.general.pushBack(slot)
+		}
+		r.totalBytes += sz
+		if didEvict {
+			r.onEvictedLocked(evicted)
+		}
 	} else {
-		r.general.append(slot)
+		if isFaultLevel(entry.Level) {
+			_, _ = r.faults.pushBack(slot)
+		} else {
+			_, _ = r.general.pushBack(slot)
+		}
+		r.totalBytes += sz
+		r.evictToBoundsLocked(slot.seq)
 	}
+
+	seq := r.seq
+	notify := r.onAppend
+	r.mu.Unlock()
+
+	if notify != nil {
+		notify()
+	}
+	return seq
+}
+
+func (r *LogRing) overLimitsLocked() bool {
+	totalCount := r.general.count + r.faults.count
+	if r.maxEntries > 0 {
+		if totalCount > r.maxEntries {
+			return true
+		}
+	}
+	if r.maxMemory > 0 {
+		if r.totalBytes > r.maxMemory {
+			return true
+		}
+	}
+	return false
+}
+
+// evictToBoundsLocked enforces maxEntries and maxMemory, evicting oldest
+// non-fault entries before oldest fault entries. keepSeq preserves the just-
+// inserted fault when a single entry exceeds maxMemory on its own.
+func (r *LogRing) evictToBoundsLocked(keepSeq uint64) {
+	for r.overLimitsLocked() {
+		if r.general.count > 0 {
+			evicted, ok := r.general.popOldest()
+			if ok {
+				r.onEvictedLocked(evicted)
+				continue
+			}
+		}
+		if r.faults.count > 1 {
+			evicted, ok := r.faults.popOldest()
+			if ok {
+				r.onEvictedLocked(evicted)
+				continue
+			}
+		}
+		if r.faults.count == 1 && keepSeq == 0 {
+			evicted, ok := r.faults.popOldest()
+			if ok {
+				r.onEvictedLocked(evicted)
+				continue
+			}
+		}
+		if r.faults.count == 1 && r.faults.atOldest(0).seq != keepSeq {
+			evicted, ok := r.faults.popOldest()
+			if ok {
+				r.onEvictedLocked(evicted)
+				continue
+			}
+		}
+		break
+	}
+}
+
+func (r *LogRing) onEvictedLocked(evicted logRingSlot) {
+	if r.totalBytes >= evicted.bytes {
+		r.totalBytes -= evicted.bytes
+	} else {
+		r.totalBytes = 0
+	}
+	for _, state := range r.targets {
+		if evicted.seq > state.cursor {
+			state.dropped++
+		}
+	}
+}
+
+// registerSyslogTarget registers a pending-delivery cursor for target if not
+// already present. Existing cursor and dropped counts are preserved across
+// reloads. Safe for concurrent use.
+func (r *LogRing) registerSyslogTarget(target string) {
+	if target == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.targets == nil {
+		r.targets = make(map[string]*syslogTargetCursor)
+	}
+	if _, exists := r.targets[target]; !exists {
+		r.targets[target] = &syslogTargetCursor{}
+	}
+	r.mu.Unlock()
+}
+
+// syncSyslogTargets ensures the ring tracks exactly the named syslog targets,
+// preserving existing cursors for retained targets and removing retired ones.
+// Safe for concurrent use.
+func (r *LogRing) syncSyslogTargets(targets []string) {
+	r.mu.Lock()
+	if len(targets) == 0 {
+		r.targets = nil
+		r.mu.Unlock()
+		return
+	}
+	keep := make(map[string]bool, len(targets))
+	if r.targets == nil {
+		r.targets = make(map[string]*syslogTargetCursor, len(targets))
+	}
+	for _, target := range targets {
+		if target == "" {
+			continue
+		}
+		keep[target] = true
+		if _, exists := r.targets[target]; !exists {
+			r.targets[target] = &syslogTargetCursor{}
+		}
+	}
+	for existing := range r.targets {
+		if !keep[existing] {
+			delete(r.targets, existing)
+		}
+	}
+	r.mu.Unlock()
+}
+
+// SyslogTargets returns all registered syslog target names sorted ascending.
+// Safe for concurrent use.
+func (r *LogRing) SyslogTargets() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.targets) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(r.targets))
+	for name := range r.targets {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// resolveTargetKeyLocked matches an exact target name or an unambiguous
+// host-without-port prefix (e.g. "192.0.2.100" matching "192.0.2.100:514").
+func (r *LogRing) resolveTargetKeyLocked(target string) (*syslogTargetCursor, bool) {
+	if state, ok := r.targets[target]; ok {
+		return state, true
+	}
+	prefix := target + ":"
+	bracketPrefix := "[" + target + "]:"
+	var matchedState *syslogTargetCursor
+	for key, state := range r.targets {
+		if strings.HasPrefix(key, prefix) || strings.HasPrefix(key, bracketPrefix) {
+			if matchedState != nil {
+				return nil, false
+			}
+			matchedState = state
+		}
+	}
+	if matchedState == nil {
+		return nil, false
+	}
+	return matchedState, true
+}
+
+// PendingFor returns retained entries with Seq greater than target's flushed
+// cursor in chronological order (oldest first). Limit <= 0 returns all.
+// ok is false when target is not registered with this ring.
+// Safe for concurrent use.
+func (r *LogRing) PendingFor(target string, limit int) ([]LogEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	state, ok := r.resolveTargetKeyLocked(target)
+	if !ok {
+		return nil, false
+	}
+	return mergeSubRingsOldestAfter(&r.general, &r.faults, state.cursor, limit), true
+}
+
+// AdvanceCursor records that target has successfully flushed entries up through
+// seq. Safe for concurrent use.
+func (r *LogRing) AdvanceCursor(target string, seq uint64) {
+	r.mu.Lock()
+	if state, ok := r.resolveTargetKeyLocked(target); ok {
+		if seq > state.cursor {
+			state.cursor = seq
+		}
+	}
+	r.mu.Unlock()
+}
+
+// targetStats reports the current retained pending count and evicted dropped
+// count for target. Safe for concurrent use.
+func (r *LogRing) targetStats(target string) (pendingCount int, droppedCount uint64, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	state, found := r.resolveTargetKeyLocked(target)
+	if !found {
+		return 0, 0, false
+	}
+	return countAfter(&r.general, state.cursor) + countAfter(&r.faults, state.cursor), state.dropped, true
+}
+
+// AllTargetsStats reports aggregate pending and dropped counts across every
+// registered syslog target, plus the number of registered targets.
+// Safe for concurrent use.
+func (r *LogRing) AllTargetsStats() (pendingCount int, droppedCount uint64, targetCount int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	targetCount = len(r.targets)
+	if targetCount == 0 {
+		return 0, 0, 0
+	}
+	minCursor, totalDropped := r.aggregateTargetBoundsLocked()
+	pendingCount = countAfter(&r.general, minCursor) + countAfter(&r.faults, minCursor)
+	return pendingCount, totalDropped, targetCount
+}
+
+func (r *LogRing) aggregateTargetBoundsLocked() (minCursor, totalDropped uint64) {
+	first := true
+	for _, state := range r.targets {
+		if first || state.cursor < minCursor {
+			minCursor = state.cursor
+			first = false
+		}
+		totalDropped += state.dropped
+	}
+	return minCursor, totalDropped
+}
+
+// PendingSnapshot returns pending syslog entries newest-first, filtered by
+// level, component, operation ID, and optional target, together with the
+// pending and dropped counts for that target (or across all targets when target
+// is empty). Safe for concurrent use.
+func (r *LogRing) PendingSnapshot(limit int, level, component, opID, target string) (
+	entries []LogEntry,
+	pendingCount int,
+	droppedCount uint64,
+	err error,
+) {
+	normalizedLevel := ""
+	if level != "" {
+		lvl, ok := parseLevel(level)
+		if !ok {
+			return nil, 0, 0, fmt.Errorf("invalid level %q (valid: %s)", level, textbuf.Join(validLevelNames, ", "))
+		}
+		normalizedLevel = levelString(lvl)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var cutoff uint64
+	if target == "" {
+		if len(r.targets) == 0 {
+			return []LogEntry{}, 0, 0, nil
+		}
+		cutoff, droppedCount = r.aggregateTargetBoundsLocked()
+	} else {
+		state, ok := r.resolveTargetKeyLocked(target)
+		if !ok {
+			return nil, 0, 0, fmt.Errorf("%w: %s", ErrUnknownSyslogTarget, target)
+		}
+		cutoff = state.cursor
+		droppedCount = state.dropped
+	}
+
+	pendingCount = countAfter(&r.general, cutoff) + countAfter(&r.faults, cutoff)
+	if normalizedLevel != "" {
+		if isFaultLevel(normalizedLevel) {
+			entries = collectSubRingAfter(&r.faults, cutoff, limit, normalizedLevel, component, opID)
+		} else {
+			entries = collectSubRingAfter(&r.general, cutoff, limit, normalizedLevel, component, opID)
+		}
+		return entries, pendingCount, droppedCount, nil
+	}
+	entries = mergeSubRingsAfter(&r.general, &r.faults, cutoff, limit, component, opID)
+	return entries, pendingCount, droppedCount, nil
+}
+
+// approxBytes reports the ring's current approximate retained byte footprint.
+// Safe for concurrent use.
+func (r *LogRing) approxBytes() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.totalBytes
+}
+
+// Len reports the total number of entries currently held across both sub-rings.
+// Safe for concurrent use.
+func (r *LogRing) Len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.general.count + r.faults.count
+}
+
+// Reset clears retained entries, byte counters, sequence numbers, and syslog
+// target cursors. Only for use in tests.
+func (r *LogRing) Reset() {
+	r.mu.Lock()
+	r.seq = 0
+	r.totalBytes = 0
+	r.general.records = nil
+	r.general.head = 0
+	r.general.count = 0
+	r.faults.records = nil
+	r.faults.head = 0
+	r.faults.count = 0
+	r.targets = nil
 	r.mu.Unlock()
 }
 
@@ -166,14 +634,31 @@ func (r *LogRing) collect(limit int, level, component, opID string) []LogEntry {
 
 	if level != "" {
 		if isFaultLevel(level) {
-			return collectSubRing(&r.faults, limit, level, component, opID)
+			return collectSubRingAfter(&r.faults, 0, limit, level, component, opID)
 		}
-		return collectSubRing(&r.general, limit, level, component, opID)
+		return collectSubRingAfter(&r.general, 0, limit, level, component, opID)
 	}
-	return mergeSubRings(&r.general, &r.faults, limit, component, opID)
+	return mergeSubRingsAfter(&r.general, &r.faults, 0, limit, component, opID)
 }
 
-func collectSubRing(sub *logSubRing, limit int, level, component, opID string) []LogEntry {
+func countAfter(sub *logSubRing, minSeq uint64) int {
+	if sub.count == 0 {
+		return 0
+	}
+	if minSeq == 0 {
+		return sub.count
+	}
+	n := 0
+	for i := range sub.count {
+		if sub.atNewest(i).seq <= minSeq {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+func collectSubRingAfter(sub *logSubRing, minSeq uint64, limit int, level, component, opID string) []LogEntry {
 	if sub.count == 0 {
 		return []LogEntry{}
 	}
@@ -183,7 +668,11 @@ func collectSubRing(sub *logSubRing, limit int, level, component, opID string) [
 	}
 	out := make([]LogEntry, 0, capHint)
 	for i := range sub.count {
-		rec := sub.atNewest(i).entry
+		slot := sub.atNewest(i)
+		if slot.seq <= minSeq {
+			break
+		}
+		rec := slot.entry
 		if rec.Level != level {
 			continue
 		}
@@ -207,7 +696,7 @@ func collectSubRing(sub *logSubRing, limit int, level, component, opID string) [
 	return out
 }
 
-func mergeSubRings(general, faults *logSubRing, limit int, component, opID string) []LogEntry {
+func mergeSubRingsAfter(general, faults *logSubRing, minSeq uint64, limit int, component, opID string) []LogEntry {
 	total := general.count + faults.count
 	if total == 0 {
 		return []LogEntry{}
@@ -234,6 +723,9 @@ func mergeSubRings(general, faults *logSubRing, limit int, component, opID strin
 			slot = general.atNewest(gi)
 			gi++
 		}
+		if slot.seq <= minSeq {
+			break
+		}
 		if component != "" {
 			if slot.entry.Component != component {
 				continue
@@ -243,6 +735,49 @@ func mergeSubRings(general, faults *logSubRing, limit int, component, opID strin
 			if slot.entry.OpID != opID {
 				continue
 			}
+		}
+		out = append(out, slot.entry)
+		if limit > 0 {
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func mergeSubRingsOldestAfter(general, faults *logSubRing, minSeq uint64, limit int) []LogEntry {
+	total := general.count + faults.count
+	if total == 0 {
+		return []LogEntry{}
+	}
+	capHint := total
+	if limit > 0 {
+		capHint = min(limit, total)
+	}
+	out := make([]LogEntry, 0, capHint)
+	gi, fi := 0, 0
+	for gi < general.count && general.atOldest(gi).seq <= minSeq {
+		gi++
+	}
+	for fi < faults.count && faults.atOldest(fi).seq <= minSeq {
+		fi++
+	}
+	for gi < general.count || fi < faults.count {
+		var slot logRingSlot
+		switch {
+		case gi >= general.count:
+			slot = faults.atOldest(fi)
+			fi++
+		case fi >= faults.count:
+			slot = general.atOldest(gi)
+			gi++
+		case faults.atOldest(fi).seq < general.atOldest(gi).seq:
+			slot = faults.atOldest(fi)
+			fi++
+		default:
+			slot = general.atOldest(gi)
+			gi++
 		}
 		out = append(out, slot.entry)
 		if limit > 0 {
@@ -526,8 +1061,8 @@ func (c *logAttributeCapture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// globalLogRing is the singleton log ring for CLI queries.
-var globalLogRing = newLogRing(defaultLogRingCapacity)
+// globalLogRing is the singleton log ring for CLI queries and pending syslog delivery.
+var globalLogRing = newBoundedLogRing(DefaultBufferMaxEntries, DefaultBufferMaxMemory)
 
 // GlobalLogRing returns the global log ring buffer.
 func GlobalLogRing() *LogRing {

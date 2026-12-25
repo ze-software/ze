@@ -123,7 +123,7 @@ type watchdogState struct {
 
 var (
 	global      = watchdogState{probes: make(map[string]probeEntry)}
-	watchdogLog = slogutil.LazyLogger("watchdog")
+	watchdogLog = slogutil.LazyLoggerWithDesc("watchdog", "Daemon liveness and stall watchdog")
 )
 
 // Start launches the always-on daemon liveness watchdog with default intervals.

@@ -33,9 +33,11 @@ bus {
 	}
 }
 
-environment {
+system {
 	log {
-		flow.export info
+		subsystem {
+			flow.export info;
+		}
 	}
 }
 

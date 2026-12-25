@@ -75,6 +75,9 @@ type SystemConfig struct {
 
 	// Config archive pruning (from system { commit-revisions N }).
 	CommitRevisions uint16
+
+	// Structured logging, output streams, ring buffer, and multi-host syslog (from system { log {} }).
+	Log slogutil.SystemLogConfig
 }
 
 // RIRDelegationEntry holds one active system/rir/delegation-source entry.
@@ -217,6 +220,7 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 		DNSSECValidation: "off",
 		PeeringDBMargin:  10,
 		DNSSource:        routerDefault,
+		Log:              config.ExtractSystemLogConfig(tree),
 	}
 
 	sys := tree.GetContainer("system")
@@ -226,7 +230,7 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 
 	if list, err := RouterDNSSource(sys); err != nil {
 		sc.DNSSource = dnssource.List{}
-		slogutil.Logger("resolv").Error("system dns-source refused; the router keeps its current resolvers", "err", err)
+		slogutil.Logger("dns.resolv").Error("system dns-source refused; the router keeps its current resolvers", "code", CodeDoctorDNSSourceEmpty, "err", err)
 	} else {
 		sc.DNSSource = list
 	}

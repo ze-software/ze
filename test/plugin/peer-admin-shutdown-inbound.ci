@@ -12,7 +12,7 @@
 # The config hold, enable and disable with a message are
 # test/plugin/peer-admin-shutdown.ci.
 
-option=env:var=ze.log.bgp.reactor.peer:value=info
+option=env:var=ze.log.bgp.peer:value=info
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=20s

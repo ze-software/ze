@@ -196,7 +196,7 @@ func (p *validationProvider) answerEach(queries []EligibilityQuery, answers []bo
 }
 
 // gateLogger reports a receive gate this process cannot reach.
-var gateLogger = slogutil.LazyLogger("bgp.ribevents")
+var gateLogger = slogutil.LazyLoggerWithDesc("bgp.ribevents", "BGP RIB event payload validation")
 
 // unservedValidation is the provider a process holds when the receive gate's
 // owner enabled validation in another process: the lookup function lives

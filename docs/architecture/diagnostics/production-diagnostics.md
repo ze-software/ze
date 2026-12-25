@@ -24,7 +24,7 @@ is the reason none of them needed a bespoke transport.
 | Packet capture | decoded rings and raw byte capture (`packet-capture.md`) |
 | Active probes | ping, traceroute, route lookup (`active-probes.md`) |
 | Health | component health registry, HTTP `/health` returning 200 or 503 |
-| Log query | slog ring handler split into `general` (512 `debug`/`info`) and `faults` (256 `warn`/`error`) buffers filtered by level, component and count |
+| Log query | slog ring handler split into `general` (`debug`/`info`) and `faults` (`warn`/`error`) sub-rings bounded by `system log buffer` (`max-entries`, default 4096; `max-memory`, default 8 MiB), with per-target pending-syslog cursors, `pending-count`/`dropped-count`, and `\| limit` filters (`level`, `component`, `plugin`, `operation`, `state pending`, `host`) |
 | Live diagnostics | single-call bounded daemon snapshot (`show system diagnostics`) across version, health, doctor, reports, crashes, plugins, reload, recent logs and runtime (including watchdog, hung-handler, and bad-packet counts) |
 | Execution trace | Go flight recorder (on by default; disable via `environment { flight-recorder false; }`), on-demand snapshot capture, and snapshot retrieval (`show system trace`, `request system trace snapshot`) |
 | Plugin runtime | cross-process `\| limit plugin <name>` inspection on goroutines, profiles (`\| summary`), Go memory, OS `/proc/<pid>` memory, and plugin log rings with non-destructive host fallback |
@@ -137,7 +137,10 @@ existing leaf mutex `reloadGen.mu` (never `Server.txLock`). During
 `changed-roots` (capped at 32), `tx-state` (`committed`, `aborted`,
 `rolled-back`, or `no-op`), and per-plugin `verify-ms`, `apply-ms`,
 `rollback-ms`, `status`, and bounded `error` steps from
-`transaction.TxResult.PluginSteps`. When `runReloadContext` finishes (for every
+`transaction.TxResult.PluginSteps`. Two copies of one plugin have two steps, and
+`network-instance` names the instance of a copy that serves a named one. Every
+plugin serves the default instance today, so no step has that field yet. When
+`runReloadContext` finishes (for every
 processed reload, excluding `ErrReloadInProgress`),
 `Server.MarkReloadProcessedWithRecord` advances `generation`, updates the fence,
 and appends the `ReloadRecord` (`generation`, `operation-id`, `trigger`,
@@ -358,13 +361,21 @@ redaction; querying JSON must not reveal fields the configured text log hid.
 Resolution and text formatting run before shared capture locks. A standard slog
 JSON handler then captures an immutable snapshot, without retaining caller-owned
 maps, slices or attribute arrays. Attribute decoding happens only when queried.
-`slogutil.LogRing` splits storage into two circular buffers with a shared
-sequence counter: `general` (512 entries for `debug` and `info`) and `faults`
-(256 entries for `warn` and `error`). A burst of `info` or `debug` logs rotates
-inside `general` and never evicts earlier `warn` or `error` entries from
-`faults`. Unfiltered queries merge both buffers newest-first by sequence number,
-and level-filtered queries read only the matching buffer.
-<!-- source: internal/core/slogutil/ring.go -- LogRing, GlobalLogRing -->
+`slogutil.LogRing` splits storage into two circular buffers (`general` for
+`debug` and `info`, `faults` for `warn` and `error`) with a shared monotonic
+sequence counter and approximate byte accounting bounded by
+`system { log { buffer { max-entries 4096; max-memory 8388608; } } }`. When
+either bound is exceeded, oldest non-fault entries rotate out of `general`
+before any `warn` or `error` entry rotates out of `faults`. Each configured
+syslog collector (`local`, `socket`, `host[*]`) tracks a pending delivery cursor
+and `dropped-count` against the same shared entries so offline collectors buffer
+without duplicating immutable attribute JSON and flush in chronological order
+once online. Unfiltered queries merge both sub-rings newest-first by sequence
+number, level-filtered queries read only the matching sub-ring, and
+`show log recent | limit state pending [| limit host <addr>]` inspects buffered
+entries alongside `pending-count` and `dropped-count`.
+<!-- source: internal/core/slogutil/ring.go -- LogRing, GlobalLogRing, Configure, PendingSnapshot -->
+<!-- source: internal/core/slogutil/syslog.go -- syslogDispatcher -->
 
 The ring is inside the existing level and debug-filter handler chain. It does not
 bypass filtering, expand a value that its `LogValuer` redacts, or change command

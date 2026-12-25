@@ -80,6 +80,7 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: policy-routes: registration failed: " + err.Error())
 	}
+	slogutil.RegisterSubsystem("policy.routes", "Policy-based routing rules and table cleanup")
 }
 
 // eventBus is the bus the daemon hands over before the plugin runs.

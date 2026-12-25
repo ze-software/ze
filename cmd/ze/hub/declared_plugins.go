@@ -13,6 +13,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -74,9 +75,11 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 	// environment alone. The daemon applies the accepted configuration's block
 	// after the full parse and any rollback promotion, so a refused config
 	// cannot leave settings that win over those of the accepted configuration.
+	earlyEnv := append(slogutil.SystemLogEnvEntries(&firstPass.SystemLog),
+		zeconfig.EnvironmentEntries(firstPass.Environment)...)
 	declarations := pluginserver.HoldDeclaredPlugins(ctx, spawner,
 		pluginServerConfigs(firstPass.External, firstPass.ConfigDir),
-		zeconfig.EnvironmentEntries(firstPass.Environment))
+		earlyEnv)
 	wants := make(map[string][]string, len(declarations))
 	for i := range declarations {
 		declaration := &declarations[i]

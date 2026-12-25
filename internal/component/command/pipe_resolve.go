@@ -37,7 +37,7 @@ type PTRResolver interface {
 var (
 	ptrResolver   PTRResolver
 	ptrResolverMu sync.Mutex
-	resolveLog    = slogutil.Logger("resolve")
+	resolveLog    = slogutil.Logger("dns.resolv")
 )
 
 // SetPTRResolver sets the system DNS resolver used by | resolve.

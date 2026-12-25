@@ -43,7 +43,7 @@ import (
 // events include control-message truncation warnings (emitted once per
 // transport lifetime) and any other kernel-visible anomalies that the
 // engine cannot observe directly.
-var transportLog = slogutil.LazyLogger("bfd.transport")
+var transportLog = slogutil.LazyLoggerWithDesc("bfd.transport", "BFD UDP socket transport")
 
 // Port numbers from RFC 5881 Section 4 and RFC 5883 Section 5.
 const (

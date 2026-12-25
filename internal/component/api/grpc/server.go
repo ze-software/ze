@@ -45,7 +45,7 @@ import (
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
-var logger = slogutil.Logger("api.grpc")
+var logger = slogutil.LoggerWithDesc("api.grpc", "gRPC management API server")
 
 type transportCompletionKey struct{}
 

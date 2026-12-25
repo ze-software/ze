@@ -38,7 +38,7 @@ import (
 )
 
 // loginLog writes the line of a scrape credential refused at the login limit.
-var loginLog = slogutil.Logger("telemetry.prometheus")
+var loginLog = slogutil.LoggerWithDesc("telemetry.prometheus", "Prometheus metrics HTTP exporter")
 
 // loginSurface names this server in that line. It is no audit surface: a
 // refused scrape credential has no audit record.

@@ -60,6 +60,9 @@ func TestCrossCuttingCodesDescribed(t *testing.T) {
 		CodeDoctorPluginPanic,
 		CodeDoctorBuildRegistrationUnheld,
 		CodeDoctorEnvInvalidValue,
+		CodeDoctorEnvUnknownKey,
+		CodeDoctorEnvNonOverridable,
+		CodeDoctorEnvKeyOverlap,
 	}
 
 	// The spellings are the spec's, and a renamed constant must not pass by
@@ -76,6 +79,9 @@ func TestCrossCuttingCodesDescribed(t *testing.T) {
 		CodeDoctorPluginPanic:               "doctor-plugin-panic",
 		CodeDoctorBuildRegistrationUnheld:   "doctor-build-registration-unheld",
 		CodeDoctorEnvInvalidValue:           "doctor-env-invalid-value",
+		CodeDoctorEnvUnknownKey:             "doctor-env-unknown-key",
+		CodeDoctorEnvNonOverridable:         "doctor-env-non-overridable",
+		CodeDoctorEnvKeyOverlap:             "doctor-env-key-overlap",
 	}
 	for constant, want := range spelled {
 		if constant != want {

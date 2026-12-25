@@ -11,7 +11,7 @@
 # PREVENTS:  route-server drain modifying or re-advertising RS client routes
 #            with 65535:0, or omitting 65535:0 on Ze's own originated prefix.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # E1 (127.0.0.1, RS client AS 65001): announces 10.1.0.0/24 (NH 192.0.2.1).
 stdin=peer-e1:terminator=EOF_E1

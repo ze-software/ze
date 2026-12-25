@@ -83,7 +83,7 @@ func applyManagedPush(store storage.Storage, configPath string, stage, reload fu
 // makes when it next connects.
 func recordPushBaseline(store storage.Storage) {
 	if _, err := managed.RecordActiveAsBaseline(store); err != nil {
-		slogutil.Logger("hub.managed").Warn("the hub's configuration is active and its baseline could not be recorded, "+
+		slogutil.Logger("daemon.managed").Warn("the hub's configuration is active and its baseline could not be recorded, "+
 			"so this device holds at the next hub change unless it reconnects to its hub first; check the store with: ze show data check",
 			"code", managed.CodeDoctorManagedDiverged, "key", zefs.KeyManagedBaseVersion.Pattern, "error", err)
 	}

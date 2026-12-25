@@ -23,9 +23,11 @@
 # covered by the unit tests in conntrack/destroy_test.go.
 
 stdin=ze-conf:terminator=EOF_CONF
-environment {
+system {
 	log {
-		flow.export info
+		subsystem {
+			flow.export info;
+		}
 	}
 }
 

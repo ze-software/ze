@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,12 +27,18 @@ func TestEnvValuesCheckReportsUnusableValue(t *testing.T) {
 		env.ResetCache()
 	})
 
+	wantCodes := []string{
+		diagnostic.CodeDoctorEnvInvalidValue,
+		diagnostic.CodeDoctorEnvUnknownKey,
+		diagnostic.CodeDoctorEnvNonOverridable,
+		diagnostic.CodeDoctorEnvKeyOverlap,
+	}
 	registered := false
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == envValuesCheckName {
 			registered = true
-			if len(check.Codes) != 1 || check.Codes[0] != diagnostic.CodeDoctorEnvInvalidValue {
-				t.Errorf("codes = %v, want [%s]", check.Codes, diagnostic.CodeDoctorEnvInvalidValue)
+			if !slices.Equal(check.Codes, wantCodes) {
+				t.Errorf("codes = %v, want %v", check.Codes, wantCodes)
 			}
 		}
 	}

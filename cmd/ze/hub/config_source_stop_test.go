@@ -20,7 +20,7 @@ const stopRecordLine = "Stopping: the store is still recording the boot configur
 func startHeldBootRecord(t *testing.T) (*storage.BootRecord, chan struct{}) {
 	t.Helper()
 	bound := storage.BindConfigSource(storage.CreateMemory(), "/etc/ze/ze.conf", storage.ConfigSourceFile)
-	record, err := storage.DeferBootRecord(bound, []byte("set environment log level warn\n"))
+	record, err := storage.DeferBootRecord(bound, []byte("set system log level warn\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

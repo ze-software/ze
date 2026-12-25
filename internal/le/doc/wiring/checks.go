@@ -53,6 +53,10 @@ var (
 	// or more segments joined by dots or hyphens, the shape of every
 	// subsystem name that a hyphenated key can name.
 	subsystemLiteralRe = regexp.MustCompile(`"([a-z0-9]+(?:[.-][a-z0-9]+)+)"`)
+	// registerSubsystemRe reads canonical subsystem names passed to
+	// slogutil.RegisterSubsystem, including single-segment roots such as
+	// "bgp" and "daemon".
+	registerSubsystemRe = regexp.MustCompile(`RegisterSubsystem\(\s*"([a-z0-9]+(?:[.-][a-z0-9]+)*)"`)
 )
 
 // goSourceRoots are the trees that hold Ze's Go source, so the trees a
@@ -314,22 +318,25 @@ func (g *checker) checkLoadExcuses() CheckResult {
 		Str(" shard(s) checked)").String()}
 }
 
-// checkLogSubsystemKeys refuses a hyphenated log-level key in a .ci test that
-// names no subsystem in any spelling.
+// checkLogSubsystemKeys refuses retired ze.log.<subsystem> keys (such as
+// bgp.reactor*, hub.*, or ze.log.backend) and hyphenated log-level keys in a
+// .ci test that name no subsystem in any spelling.
 //
 // The env package reads a dot, an underscore and a hyphen as one separator
 // (env.Normalize), so ze.log.bgp-rib and ze.log.bgp.rib are one key, and the
 // level reaches the bgp.rib logger an internal plugin named bgp-rib uses. A
 // hyphenated key is still inert when no subsystem answers to it in any
 // spelling: the test then loses the log lines it was written to observe, with
-// no error.
+// no error. Retired dotted or hyphenated names are equally inert now that
+// loggers register under their canonical names in slogutil.
 //
-// The check examines hyphen-bearing keys, the form written from a plugin's
-// registry name. A subsystem has a literal declaration in Go source, as an
-// engine logger name or as the registry name the plugin logger derives from,
-// and a key names it when the key's reading is the reading of that literal or
-// of its leading segments (the hierarchical lookup applies ze.log.bgp-filter
-// to bgp.filter.prefix). A key matching no literal so read is inert. The check
+// The check examines retired keys in any spelling and hyphen-bearing keys, the
+// form written from a plugin's registry name. A subsystem has a literal
+// declaration in Go source, as a slogutil.RegisterSubsystem call, an engine
+// logger name or the registry name the plugin logger derives from, and a key
+// names it when the key's reading is the reading of that literal or of its
+// leading segments (the hierarchical lookup applies ze.log.bgp-filter to
+// bgp.filter.prefix). A key matching no literal so read is inert. The check
 // ignores comment lines, where a test may quote a key it does not set.
 //
 // It covers changed .ci files, like the sleep gates. The source scan is
@@ -347,6 +354,7 @@ func (g *checker) checkLogSubsystemKeys() CheckResult {
 		line      int
 		subsystem string
 		text      string
+		retiredTo string
 	}
 
 	files, err := realCIFilesIncludingDrafts(g.root)
@@ -371,6 +379,16 @@ func (g *checker) checkLogSubsystemKeys() CheckResult {
 			}
 			for _, m := range ciLogKeyRe.FindAllStringSubmatch(line, -1) {
 				subsystem := strings.Trim(m[1], ".")
+				if replacement, retired := retiredLogSubsystemHint(subsystem); retired {
+					suspects = append(suspects, suspect{
+						rel:       rel,
+						line:      i + 1,
+						subsystem: subsystem,
+						text:      strings.TrimSpace(line),
+						retiredTo: replacement,
+					})
+					continue
+				}
 				if !strings.Contains(subsystem, "-") {
 					continue
 				}
@@ -391,6 +409,15 @@ func (g *checker) checkLogSubsystemKeys() CheckResult {
 	offenders := make(map[string]bool)
 	var tb textbuf.Buffer
 	for _, s := range suspects {
+		if s.retiredTo != "" {
+			violations = append(violations,
+				tb.Reset().Str(s.rel).Byte(':').Int(int64(s.line)).
+					Str(": ze.log.").Str(s.subsystem).
+					Str("  (retired subsystem/key; use ").Str(s.retiredTo).Byte(')').String(),
+				tb.Reset().Str("  ").Str(s.text).String())
+			offenders[s.rel] = true
+			continue
+		}
 		if declared[env.Normalize(s.subsystem)] {
 			continue
 		}
@@ -408,7 +435,48 @@ func (g *checker) checkLogSubsystemKeys() CheckResult {
 		return CheckResult{Failed: true, Message: "ci log-subsystem key FAILED:", Violations: violations}
 	}
 	return CheckResult{Message: tb.Reset().Str("ci log-subsystem key OK (").Int(int64(len(suspects))).
-		Str(" hyphenated key(s) name a subsystem)").String()}
+		Str(" log key(s) checked)").String()}
+}
+
+// retiredLogSubsystemHint reports whether subsystem uses a retired or renamed
+// log key from before the system-log subsystem catalog rename, returning the
+// canonical replacement to name in the violation message.
+func retiredLogSubsystemHint(subsystem string) (string, bool) {
+	norm := env.Normalize(subsystem)
+	if norm == "bgp_reactor" {
+		return "ze.log.bgp", true
+	}
+	if rest, ok := strings.CutPrefix(norm, "bgp_reactor_"); ok {
+		return "ze.log.bgp." + strings.ReplaceAll(rest, "_", "."), true
+	}
+	switch norm {
+	case "backend":
+		return "system { log { stderr/stdout/kmsg/syslog { enabled true; } } }", true
+	case "hub":
+		return "ze.log.daemon", true
+	case "hub_evolve", "hub_infra":
+		return "ze.log.daemon.startup", true
+	case "hub_reload", "hub_listener":
+		return "ze.log.daemon.reload", true
+	case "hub_services":
+		return "ze.log.daemon.services", true
+	case "hub_managed":
+		return "ze.log.daemon.managed", true
+	case "hub_managed_server":
+		return "ze.log.daemon.managed.server", true
+	case "hub_config":
+		return "ze.log.config", true
+	case "hub_session":
+		return "ze.log.cli.session", true
+	case "hub_aaa", "hub_api", "hub_audit", "hub_bng", "hub_cli",
+		"hub_gnmi", "hub_mcp", "hub_ssh", "hub_web", "hub_web_auth":
+		return "ze.log." + strings.ReplaceAll(strings.TrimPrefix(norm, "hub_"), "_", "."), true
+	case "update_check":
+		return "ze.log.update.check", true
+	case "self_update":
+		return "ze.log.update.apply", true
+	}
+	return "", false
 }
 
 // realCIFilesIncludingDrafts answers every .ci under test/, the draft incubator
@@ -454,7 +522,13 @@ func subsystemReadingsInGo(root string) (map[string]bool, error) {
 			if err != nil {
 				return fmt.Errorf("walking %s: %w", path, err)
 			}
-			if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			if entry.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			if strings.HasSuffix(path, "_test.go") {
 				return nil
 			}
 			raw, err := os.ReadFile(path) //nolint:gosec // a source file of the tree the caller named
@@ -464,7 +538,11 @@ func subsystemReadingsInGo(root string) (map[string]bool, error) {
 				// is a FALSE RED rather than a fail-open, and it is still wrong.
 				return fmt.Errorf("reading %s: %w", path, err)
 			}
-			for _, m := range subsystemLiteralRe.FindAllStringSubmatch(string(raw), -1) {
+			content := string(raw)
+			for _, m := range subsystemLiteralRe.FindAllStringSubmatch(content, -1) {
+				addSubsystemReadings(found, m[1])
+			}
+			for _, m := range registerSubsystemRe.FindAllStringSubmatch(content, -1) {
 				addSubsystemReadings(found, m[1])
 			}
 			return nil

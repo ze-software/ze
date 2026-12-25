@@ -322,7 +322,7 @@ an event subscription.
 <!-- source: internal/component/command/surface.go -- AnswerSurface -->
 <!-- source: internal/component/aihelp/aihelp.go -- Build -->
 
-Start with `ze start --mcp <port> --mcp-token <token>` or configure via YANG
+Start with `ze start --mcp <port> --mcp-secret <secret>` or configure via YANG
 (`environment/mcp`). Ze opens no MCP listener without a credential.
 <!-- source: cmd/ze/hub/mgmt_guard.go -- mcpMgmtListener, filterMgmtListener -->
 

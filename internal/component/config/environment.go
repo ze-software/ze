@@ -96,8 +96,8 @@ var (
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.reactor.forward-dedup", Type: env.TypeBool, Default: configTrue, Description: "Share one UPDATE rebuild between forward destinations whose edit sets are equal"})
 
 	// Chaos (hub YANG `environment/chaos`).
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.chaos.seed", Type: env.TypeInt64, Description: "PRNG seed for chaos fault injection (0 = disabled)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.chaos.rate", Type: env.TypeString, Default: "0.1", Description: "Fault probability per operation (0.0-1.0)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.chaos.seed", Type: env.TypeInt64, Description: "PRNG seed for chaos fault injection (0 = disabled)", CLIAliases: []string{"--chaos-seed"}})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.bgp.chaos.rate", Type: env.TypeString, Default: "0.1", Description: "Fault probability per operation (0.0-1.0)", CLIAliases: []string{"--chaos-rate"}})
 
 	// Forward pool tuning (consumed in internal/component/bgp/reactor/).
 	// Promoted to YANG: environment/reactor/forward-queue-size et al.

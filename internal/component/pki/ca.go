@@ -81,7 +81,7 @@ var (
 	errIssueNoValidity = errors.New("pki: leaf certificate needs a validity longer than zero")
 )
 
-var caLog = slogutil.LazyLogger("pki.ca")
+var caLog = slogutil.LazyLoggerWithDesc("pki.ca", "Local PKI certificate authority")
 
 // rootGenerationMu serializes root generation inside this process. Persistent
 // callers MUST already own their storage handle's lifetime writer lock.

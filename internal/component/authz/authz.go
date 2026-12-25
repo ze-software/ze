@@ -29,7 +29,7 @@ var errProfileNameCannotBeEmpty = errors.New("profile name cannot be empty")
 // profile" from "denied because no profile applied", and can see when a
 // break-glass recovery or trusted-internal grant was used (evidence.md:
 // the layer that knows the reason is the one that must say so).
-var authzLogger = slogutil.Logger("authz")
+var authzLogger = slogutil.LoggerWithDesc("authz", "Command and configuration RBAC authorization")
 
 // Action represents an authorization decision.
 type Action int

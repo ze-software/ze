@@ -30,7 +30,7 @@
 # (p.dynImportPolicy) instead of next.ImportPolicy, the stale chain; and
 # writing next.ImportPolicy unresolved, so ALLOW-$remote_as names no match.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

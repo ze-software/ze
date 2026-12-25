@@ -41,7 +41,7 @@ import (
 
 var errSessionIdRequired = errors.New("session ID required")
 
-var logger = slogutil.Logger("api.rest")
+var logger = slogutil.LoggerWithDesc("api.rest", "REST management API server")
 
 // maxRequestBody limits the size of request bodies (1 MB).
 const maxRequestBody = 1 << 20

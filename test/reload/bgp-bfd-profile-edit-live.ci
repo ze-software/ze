@@ -22,7 +22,7 @@
 option=storage:value=disk
 option=timeout:value=60s
 option=env:var=ze.bfd.test-parallel:value=true
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports
 

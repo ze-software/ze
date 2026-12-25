@@ -39,7 +39,7 @@ type repairedStore struct {
 // and C removed by raw-key mutation; the production repair producers
 // (zefs.RepairPath then storage.RepairHistory, as `ze data repair` runs them)
 // into a fresh config directory. It asserts the repair report and the pointers
-// the output keeps. Every version sets `environment log level`, which a run
+// the output keeps. Every version sets `system log level`, which a run
 // publishes as ze.log process-wide, so it isolates the base log level first.
 func buildRepairedStore(t *testing.T) repairedStore {
 	t.Helper()
@@ -49,9 +49,9 @@ func buildRepairedStore(t *testing.T) repairedStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bytesR := []byte("set environment log level info\n")
-	bytesS := []byte("set environment log level error\n")
-	bytesC := []byte("set environment log level debug\n")
+	bytesR := []byte("set system log level info\n")
+	bytesS := []byte("set system log level err\n")
+	bytesC := []byte("set system log level debug\n")
 	base := time.Date(2026, 9, 26, 10, 0, 0, 0, time.Local)
 	stampR := writeAndPromote(t, store, bytesR, base, true)
 	stampS := writeAndPromote(t, store, bytesS, base.Add(time.Hour), true)
@@ -247,7 +247,7 @@ func TestRunRepairedStoreStoredSource(t *testing.T) {
 func TestRunRepairedStoreExplicitSource(t *testing.T) {
 	scenario := buildRepairedStore(t)
 	path := filepath.Join(scenario.dir, repairedName)
-	fileF := []byte("set environment log level warn\n")
+	fileF := []byte("set system log level warn\n")
 	if err := os.WriteFile(path, fileF, 0o600); err != nil {
 		t.Fatal(err)
 	}

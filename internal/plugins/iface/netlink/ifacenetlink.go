@@ -27,4 +27,4 @@ import (
 // config file sets, which main applies after package init, still reaches it.
 // A logger built in init() reads the environment before that and keeps the
 // level it read there for the life of the process.
-var logger = slogutil.LazyLogger("iface.netlink")
+var logger = slogutil.LazyLoggerWithDesc("iface.netlink", "Linux netlink interface management backend")

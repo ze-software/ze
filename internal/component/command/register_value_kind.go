@@ -4,10 +4,14 @@
 
 package command
 
+import "github.com/ze-software/ze/internal/core/slogutil"
+
 // The generic value kinds this package registers: kinds no one owner holds,
 // judged by form alone. Each owner that needs a kind of its own (a registry's
 // names, a protocol's notation) registers it from its own package.
 func init() {
+	slogutil.RegisterSubsystem("dns.resolv", "Router resolv.conf writer and reverse DNS lookups")
+	slogutil.RegisterSubsystem("origin", "Autonomous system origin pipe decoration")
 	RegisterValueKind(ValueKind{
 		Name: ValueKindName, Check: checkName,
 		Noun: "name", Plural: "names", Example: "name1",

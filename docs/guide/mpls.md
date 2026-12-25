@@ -201,7 +201,7 @@ Rejected/No Hello.
 <!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit -->
 <!-- source: internal/plugins/ldp/register.go -- sessionConfigForAdj -->
 
-With the LDP log at info (`environment { log { ldp info } }`), ze logs
+With the LDP log at info (`system { log { subsystem { ldp info; } } }`), ze logs
 `ldp: session operational` with the peer address when a session reaches
 OPERATIONAL, so the log shows when each session came up.
 

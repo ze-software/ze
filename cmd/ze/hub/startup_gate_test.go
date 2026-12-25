@@ -63,7 +63,7 @@ func registerGatePlugin(t *testing.T, name string) {
 // depend on, so the test judges the product rather than the shell it was
 // started from.
 //
-// `ze.log.hub` and `ze.log` each reach `getLogEnv` (`internal/core/slogutil`),
+// `ze.log.daemon` and `ze.log` each reach `getLogEnv` (`internal/core/slogutil`),
 // and a value that parses as disabled makes `Logger` answer with
 // `discardHandler`, which produces no record at all. `ze.log.color` set to a
 // true value makes `UseColor` pick the color handler, which wraps the rendered
@@ -72,7 +72,7 @@ func registerGatePlugin(t *testing.T, name string) {
 // assertion cannot see it.
 func pinLogEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"ze.log", "ze.log.hub", "ze.log.color"} {
+	for _, key := range []string{"ze.log", "ze.log.daemon", "ze.log.color"} {
 		previous := env.Get(key)
 		if err := env.Set(key, ""); err != nil {
 			t.Fatalf("set %s: %v", key, err)
@@ -217,7 +217,7 @@ func TestTheRefusalReachesTheLogAndNotOnlyStderr(t *testing.T) {
 		t.Errorf("the plugin is named %d times, want 2, one per producer: %s", named, written)
 	}
 
-	entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "hub")
+	entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "daemon")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,9 +480,10 @@ func TestBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			withBrokenBuiltin(t, tc.missingSelector, func(cause error) {
 				pinLogEnv(t)
-				require.NoError(t, env.Set("ze.log.backend", "stderr"))
 				pinConfigDir(t)
 				clearAPIEnv(t)
+				slogutil.ResetSystemLogConfig()
+				t.Cleanup(slogutil.ResetSystemLogConfig)
 				store := newTestStore(t)
 				exit, written := stderrDuringRun(t, func() int {
 					return runYANGConfig(store, "-", []byte("environment {}\n"), nil, 0, -1,
@@ -498,7 +499,7 @@ func TestBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
 					require.Contains(t, afterHuman, "code="+diagnostic.CodeDoctorInternalDefect)
 				}
 
-				entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "hub")
+				entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "daemon")
 				require.NoError(t, err)
 				var matching int
 				for _, entry := range entries {

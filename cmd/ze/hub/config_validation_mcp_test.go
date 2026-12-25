@@ -56,7 +56,7 @@ func TestConfigValidationHookReadsTheDaemonMCPSecret(t *testing.T) {
 			}
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.refused)
-			assert.NotContains(t, err.Error(), "cannot see --mcp-token", "the daemon knows its own flag")
+			assert.NotContains(t, err.Error(), "cannot see --mcp-secret", "the daemon knows its own flag")
 		})
 	}
 }

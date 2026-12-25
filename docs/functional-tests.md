@@ -233,7 +233,7 @@ from the checkout under a run-unique tag (or runs a loaded image given as
 `image <reference>`, such as the local tag a loaded preview image was given),
 runs `ze init` and
 `ze config import` on the project's named volume, starts the daemon, logs in
-over SSH with the initialized password, commits `set environment log level
+over SSH with the initialized password, commits `set system log level
 warn` in the SSH editor, removes the container with `down`, starts a new one,
 and requires the same login, the same SSH host key, a refused wrong password
 and the committed value in `show config running`. A pass prints
@@ -267,7 +267,7 @@ over an existing config replaces it as a new active version and leaves the
 rest of the store alone, so the credential and host key survive and the run
 fails at `second-login`, the persistence assertion: `DEPLOYMENT-COMPOSE: FAIL
 (counterfactual: committed change overwritten) second-login: the new container's
-running configuration holds environment log level = , not the committed warn`.
+running configuration holds system log level = , not the committed warn`.
 
 The live run proves persistence only. Its override drops the published
 `179:179`, so the documented port, capability and network settings are proven by
@@ -3243,7 +3243,7 @@ expect=stdout:contains=route-refresh requires an endpoint permitted to send bgp:
 ### 3. MCP Tests (`test/plugin/mcp-*.ci`)
 
 End-to-end scenarios for the MCP transport. The runner launches a ze
-daemon with `--mcp <port> --mcp-token <token>` in the background and
+daemon with `--mcp <port> --mcp-secret <secret>` in the background and
 `le test mcp --token <token>` in the foreground; assertions come from
 `expect=exit:code=...` and `expect=stdout|stderr:contains=...`. A daemon with no
 credential opens no MCP listener.
@@ -4724,7 +4724,7 @@ expect=syslog:pattern=subsystem=server
 
 When `expect=syslog:` is present, the test runner automatically:
 1. Starts a test-syslog UDP server on a dynamic port
-2. Sets `ze.log.backend=syslog`, `ze.log.destination=127.0.0.1:<port>`, and `ze.log.source-address=auto`
+2. Sets `ze.log.destination=127.0.0.1:<port>` and `ze.log.source-address=auto`
 3. Validates patterns against captured syslog messages after test
 
 #### Syslog Testing Architecture
@@ -4740,7 +4740,6 @@ When `expect=syslog:` is present, the test runner automatically:
 │     └── syslog.New(0).Start(ctx) → port 54321                 │
 │                                                                   │
 │  3. Auto-inject env vars for ze-bgp:                               │
-│     └── ze.log.backend=syslog                                      │
 │     └── ze.log.destination=127.0.0.1:54321                         │
 │     └── ze.log.source-address=auto                                 │
 │     └── ze.log.server=debug  (from option:env:)                    │
@@ -6289,7 +6288,7 @@ this the failure was only on stderr, which the gokrazy supervisor captures
 away from serial, and a first-boot crash-loop was undiagnosable from the
 console.
 <!-- source: cmd/ze/hub/main.go -- logStartupFailure -->
-<!-- source: deploy/appliance/ze/config.json -- ze.log.backend=kmsg,stderr -->
+<!-- source: deploy/appliance/ze/config.json -- ze.system.log.kmsg.enabled=true, ze.system.log.stderr.enabled=true -->
 
 The `test/ui/startup-failure-slog.ci` functional test pins the slog mirror
 from the user entry point: a daemon started with an unparsable

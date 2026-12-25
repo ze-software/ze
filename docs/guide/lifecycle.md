@@ -87,7 +87,7 @@ ze cli -c "show health"
 Raise a subsystem's log level only while investigating:
 
 ```console
-ze cli -c "request log level bgp.reactor.peer debug"
+ze cli -c "request log level bgp.peer debug"
 ```
 
 Persistent log configuration and destinations are described in [Logging](logging.md). Use structured command output for automation rather than scraping human log messages.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -44,11 +45,11 @@ func holdBootRecord(store storage.Storage) {
 	}
 	guard, err := store.AcquireLock("")
 	if err != nil {
-		slogutil.Logger("hub.config").Error("test boot record hold: store lock not taken", "error", err)
+		slogutil.Logger("config").Error("test boot record hold: store lock not taken", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 		return
 	}
 	time.Sleep(hold)
 	if err := guard.Release(); err != nil {
-		slogutil.Logger("hub.config").Error("test boot record hold: store lock release failed", "error", err)
+		slogutil.Logger("config").Error("test boot record hold: store lock release failed", "code", diagnostic.CodeDoctorInternalDefect, "error", err)
 	}
 }

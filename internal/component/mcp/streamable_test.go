@@ -827,7 +827,7 @@ func TestNoCredentialBuildsNoServer(t *testing.T) {
 			if err == nil {
 				t.Fatal("a config with no credential returned no error")
 			}
-			for _, want := range []string{"environment mcp secret", "--mcp-token"} {
+			for _, want := range []string{"environment mcp secret", "--mcp-secret"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error = %q, want its fix to name %q", err, want)
 				}

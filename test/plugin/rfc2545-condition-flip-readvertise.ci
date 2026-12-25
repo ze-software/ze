@@ -24,7 +24,7 @@
 option=needs-linux:caps=net-admin,sys-admin:daemon=root
 option=timeout:value=110s
 option=env:var=ze_test_bgp_port:value=$PORT
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 tmpfs=phase-marker:terminator=END_MARKER
 ready

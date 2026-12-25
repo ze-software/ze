@@ -2,7 +2,7 @@
 #
 # Question: does `ze config validate` accept a config using no outbound server
 # features, a `file://` archive, a Unix-socket syslog destination, and
-# `backend syslog` with no destination, all without `source-address`?
+# `syslog { local; }`, all without `source-address`?
 #
 # VALIDATES: AC-2, AC-16 -- no source-address required where Ze contacts no server.
 # PREVENTS: over-broad mandatory source-address refusals on local-only configs.
@@ -43,18 +43,23 @@ system {
 EOF_AFU
 
 stdin=syslog-unix-socket:terminator=EOF_SUS
-environment {
+system {
 	log {
-		backend syslog;
-		destination "/run/ze-syslog.sock";
+		syslog {
+			enabled true;
+			socket "/run/ze-syslog.sock";
+		}
 	}
 }
 EOF_SUS
 
 stdin=syslog-local-daemon:terminator=EOF_SLD
-environment {
+system {
 	log {
-		backend syslog;
+		syslog {
+			enabled true;
+			local;
+		}
 	}
 }
 EOF_SLD

@@ -580,7 +580,7 @@ TLS and stays on loopback. The guard runs before any covered listener binds:
 | Service | What permits a remote listener |
 |---------|--------------------------------|
 | Web in insecure mode | Disable insecure mode and configure users |
-| MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone permits a loopback listener only, whether it comes from the config, `--mcp-token`, or `ze.mcp.secret` |
+| MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone permits a loopback listener only, whether it comes from the config, `--mcp-secret`, or `ze.mcp.secret` |
 | gNMI | Configure `auth-mode` (`user`, the default, or `secret` with `environment gnmi secret` / `ze.gnmi.secret`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment gnmi tls`). Authentication alone without TLS does not permit a remote listener |
 | Looking glass | Configure an explicit `auth-mode` (`open`, `secret` with `secret`, or `user`; no default). In `secret` or `user` mode, every non-loopback endpoint requires TLS (both `tls false` and storeless HTTP fallback are refused off loopback) |
 | REST API | None. REST carries credentials in clear text, so it listens on loopback only, with or without a token. For remote access, use a TLS reverse proxy or a tunnel on the router. REST does not limit refused logins, so [limit them on the proxy](#refused-login-rate-limiting) |
@@ -621,14 +621,14 @@ the environment creates under `doctor-gnmi-tls-material`.
 
 A check that runs outside the daemon reads its own environment, not the
 daemon's, so a listener published only in the daemon's environment is caught at
-startup. It also cannot see `--mcp-token`. For an MCP block with no credential
+startup. It also cannot see `--mcp-secret`. For an MCP block with no credential
 it prints this reason:
 
 ```
-this check cannot see --mcp-token, so the secret has to be in the configuration or in ZE_MCP_SECRET
+this check cannot see --mcp-secret, so the secret has to be in the configuration or in ZE_MCP_SECRET
 ```
 
-A running daemon counts its own `--mcp-token`. `ze doctor` asks the daemon first
+A running daemon counts its own `--mcp-secret`. `ze doctor` asks the daemon first
 and checks by itself only when no daemon answers. `ze config validate` asks the
 daemon only about a config that declares an external plugin.
 
@@ -675,7 +675,7 @@ reason, and the fix. Other listeners and services keep running. For example,
 ```
 refusing to start MCP on listener "127.0.0.1:9718" without authentication
 a management listener serves nobody who did not log in, on 127.0.0.1 and ::1 too, and this one has no credential to check
-fix: set environment mcp auth-mode secret and set environment mcp secret <secret>, or start ze with --mcp-token <secret> or ZE_MCP_SECRET=<secret>, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start <config-file>)
+fix: set environment mcp auth-mode secret and set environment mcp secret <secret>, or start ze with --mcp-secret <secret> or ZE_MCP_SECRET=<secret>, then restart ze: no single command restarts an unsupervised ze: run ze signal stop, then start ze again the way it was started (ze start, or ze start <config-file>)
 ```
 
 When systemd runs Ze, the fix ends with `then restart ze: sudo systemctl restart
@@ -763,7 +763,7 @@ fix: keep the secret MCP checks now: set environment mcp auth-mode secret and se
 ```
 
 For `secret-list` the fix names an identity, and for `oauth` the authorization
-server. When MCP uses a shared secret from `--mcp-token` or `ZE_MCP_SECRET`,
+server. When MCP uses a shared secret from `--mcp-secret` or `ZE_MCP_SECRET`,
 removing the configured secret changes nothing, and the reload is accepted.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
 <!-- source: internal/component/config/mcp_target.go -- MCPListenConfig.LacksCredential, MCPListenConfig.KeepCredentialFix -->

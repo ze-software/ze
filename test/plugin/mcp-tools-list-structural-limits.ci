@@ -47,7 +47,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=ze --mcp $PORT --mcp-token mcp-secret-token -:stdin=ze-bgp
+cmd=background:seq=1:exec=ze --mcp $PORT --mcp-secret mcp-secret-token -:stdin=ze-bgp
 cmd=foreground:seq=2:exec=le test mcp --port $PORT --token mcp-secret-token:stdin=mcp:timeout=30s
 expect=exit:code=0
 expect=stdout:pattern=tools-size count=([3-9]|[1-9][0-9]+) bytes=[1-9][0-9]* largest=ze_[^ ]+ largest-bytes=[1-9][0-9]* max-schema-bytes=[1-9][0-9]* max-depth=[1-9][0-9]* bare-enum=0 combinators=0

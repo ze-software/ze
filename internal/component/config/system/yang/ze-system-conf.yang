@@ -5,10 +5,60 @@ module ze-system-conf {
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
 
-    description "System identity, DNS, and config archive settings";
+    description "System identity, DNS, logging, and config archive settings";
+
+    revision 2026-12-25 {
+        description "Add system log container with output-type sub-blocks, keyed subsystem lists, bounded buffer, and multi-host syslog.";
+    }
 
     revision 2026-01-01 {
         description "Initial revision";
+    }
+
+    typedef log-level {
+        type enumeration {
+            enum disabled { ze:help "Silence logging completely."; }
+            enum debug { ze:help "Emit debug, info, warn, and error records."; }
+            enum info { ze:help "Emit info, warn, and error records."; }
+            enum warn { ze:help "Emit warn and error records."; }
+            enum err { ze:help "Emit error records only."; }
+        }
+        description "Minimum severity threshold for structured log output.";
+    }
+
+    typedef log-color-mode {
+        type enumeration {
+            enum auto { ze:help "Use ANSI color when writing to an interactive terminal."; }
+            enum true { ze:help "Always emit ANSI color unless NO_COLOR or TERM=dumb is set."; }
+            enum false { ze:help "Disable ANSI color on this stream."; }
+        }
+        description "Terminal ANSI color selection for a console log stream.";
+    }
+
+    typedef syslog-facility {
+        type enumeration {
+            enum auth { ze:help "Security and authorization messages."; }
+            enum authpriv { ze:help "Private security and authorization messages."; }
+            enum cron { ze:help "Clock daemon."; }
+            enum daemon { ze:help "System daemons."; }
+            enum ftp { ze:help "FTP daemon."; }
+            enum kern { ze:help "Kernel messages."; }
+            enum local0 { ze:help "Local use 0."; }
+            enum local1 { ze:help "Local use 1."; }
+            enum local2 { ze:help "Local use 2."; }
+            enum local3 { ze:help "Local use 3."; }
+            enum local4 { ze:help "Local use 4."; }
+            enum local5 { ze:help "Local use 5."; }
+            enum local6 { ze:help "Local use 6."; }
+            enum local7 { ze:help "Local use 7."; }
+            enum lpr { ze:help "Line printer subsystem."; }
+            enum mail { ze:help "Mail system."; }
+            enum news { ze:help "Network news subsystem."; }
+            enum syslog { ze:help "Messages the syslog daemon generates."; }
+            enum user { ze:help "User-level messages."; }
+            enum uucp { ze:help "UUCP subsystem."; }
+        }
+        description "RFC 3164/5424 syslog facility code.";
     }
 
     grouping device-interface {
@@ -1101,6 +1151,264 @@ module ze-system-conf {
                                  IP address or auto. Required unless location starts with
                                  file://.";
                     ze:help "Source IP address or auto for HTTP(S) archive uploads.";
+                }
+            }
+        }
+
+        // Structured logging, output streams, in-memory buffer, and multi-host syslog
+        container log {
+            ze:first-pass;
+            description "Structured logging settings organized by output type, per-subsystem
+                         level overrides, in-memory ring buffer bounds, and multi-host syslog
+                         forwarding. CLI options override environment variables (ze.log.*,
+                         ze.system.log.*), which override this block.";
+            ze:help "System logging levels, output streams, ring buffer, and syslog forwarding.";
+
+            leaf level {
+                type log-level;
+                default "warn";
+                description "Base minimum log level applied to every subsystem unless overridden
+                             by a subsystem entry, ze.log / ze.system.log.level, or a CLI option.
+                             Defaults to warn so warnings and errors are visible without debug noise.";
+                ze:help "Base log level for all subsystems (default: warn).";
+            }
+
+            leaf relay {
+                type log-level;
+                default "warn";
+                description "Minimum severity relayed from forked plugin stderr into the daemon log.
+                             Overridden by ze.log.relay / ze.system.log.relay or --log-relay.
+                             Set to disabled to silence forked plugin stderr relay.";
+                ze:help "Minimum log level relayed from forked plugins (default: warn).";
+            }
+
+            list subsystem {
+                key "name";
+                description "Per-subsystem log level overrides matched from longest canonical name
+                             to shortest (for example bgp.peer overrides bgp, which overrides level).
+                             Overridden by ze.log.<subsystem> or ze.system.log.subsystem.<subsystem>.";
+                ze:help "Per-subsystem log level overrides.";
+
+                leaf name {
+                    type string {
+                        length "1..128";
+                    }
+                    ze:validate "log-subsystem";
+                    description "Canonical dot-separated subsystem name from the logging catalog
+                                 (for example bgp, bgp.peer, daemon.reload). Unknown names are refused.";
+                    ze:help "Registered logging subsystem name.";
+                }
+
+                leaf level {
+                    type log-level;
+                    mandatory true;
+                    description "Minimum log level applied to this subsystem and its child loggers.";
+                    ze:help "Log level for this subsystem.";
+                }
+            }
+
+            container buffer {
+                description "Bounds for the shared in-memory log ring backing show log recent and
+                             pending syslog delivery while collectors are offline. When a bound is
+                             exceeded, oldest debug/info records rotate out before warn/error faults.";
+                ze:help "In-memory log ring and pending-syslog buffer limits.";
+
+                leaf max-entries {
+                    type uint32 {
+                        range "64..1048576";
+                    }
+                    default 4096;
+                    description "Maximum total log entries retained across the general and fault
+                                 sub-rings in memory. Overridden by ze.system.log.buffer.max-entries.";
+                    ze:help "Maximum buffered log entries in memory (64..1048576, default: 4096).";
+                }
+
+                leaf max-memory {
+                    type uint64 {
+                        range "65536..268435456";
+                    }
+                    units bytes;
+                    default 8388608;
+                    description "Approximate byte budget across buffered log entries in memory.
+                                 When exceeded while syslog is offline, oldest non-fault entries
+                                 rotate before faults. Overridden by ze.system.log.buffer.max-memory.";
+                    ze:help "Maximum memory in bytes for buffered log entries (default: 8388608).";
+                }
+            }
+
+            container stderr {
+                description "Standard error console log output stream. Enabled by default so
+                             warnings and errors reach systemd or an attached terminal.";
+                ze:help "Standard error log output settings.";
+
+                leaf enabled {
+                    type boolean;
+                    default true;
+                    description "When true, write structured log records to standard error.
+                                 Overridden by ze.system.log.stderr.enabled.";
+                    ze:help "Emit log records to standard error (default: true).";
+                }
+
+                leaf color {
+                    type log-color-mode;
+                    default "auto";
+                    description "ANSI color mode for standard error output. NO_COLOR and TERM=dumb
+                                 always disable color; ze.log.color and --color/--no-color override.";
+                    ze:help "Color mode for standard error output (default: auto).";
+                }
+            }
+
+            container stdout {
+                description "Standard output console log stream. Disabled by default so CLI
+                             commands and pipeline protocols keep stdout clean.";
+                ze:help "Standard output log stream settings.";
+
+                leaf enabled {
+                    type boolean;
+                    default false;
+                    description "When true, write structured log records to standard output.
+                                 Overridden by ze.system.log.stdout.enabled.";
+                    ze:help "Emit log records to standard output (default: false).";
+                }
+
+                leaf color {
+                    type log-color-mode;
+                    default "auto";
+                    description "ANSI color mode for standard output. NO_COLOR and TERM=dumb
+                                 always disable color; ze.log.color and --color/--no-color override.";
+                    ze:help "Color mode for standard output (default: auto).";
+                }
+            }
+
+            container kmsg {
+                description "Linux kernel log (/dev/kmsg) output stream. Falls back to standard
+                             error with a warning when /dev/kmsg cannot be opened.";
+                ze:help "Linux kernel log (/dev/kmsg) output settings.";
+
+                leaf enabled {
+                    type boolean;
+                    default false;
+                    description "When true on Linux, write log records to /dev/kmsg.
+                                 Overridden by ze.system.log.kmsg.enabled.";
+                    ze:help "Emit log records to /dev/kmsg (default: false).";
+                }
+            }
+
+            container syslog {
+                description "Local, Unix-socket, and multi-host remote syslog forwarding.
+                             Records accumulate in the bounded memory buffer while a collector
+                             is offline and flush in chronological order once reachable.";
+                ze:help "Syslog forwarding outputs, facilities, and remote collectors.";
+
+                leaf enabled {
+                    type boolean;
+                    default false;
+                    description "When true, forward log records to configured local, socket, and
+                                 host syslog outputs. Overridden by ze.system.log.syslog.enabled.";
+                    ze:help "Enable syslog forwarding (default: false).";
+                }
+
+                leaf facility {
+                    type syslog-facility;
+                    default "daemon";
+                    description "Default syslog facility used for every subsystem and collector
+                                 that does not set an explicit facility override. Overridden by
+                                 ze.log.syslog.facility or ze.system.log.syslog.facility.";
+                    ze:help "Default syslog facility (default: daemon).";
+                }
+
+                list subsystem {
+                    key "name";
+                    description "Per-subsystem syslog facility overrides matched from longest
+                                 canonical name to shortest. Overridden by ze.log.syslog.<subsystem>
+                                 or ze.system.log.syslog.subsystem.<subsystem>.";
+                    ze:help "Per-subsystem syslog facility overrides.";
+
+                    leaf name {
+                        type string {
+                            length "1..128";
+                        }
+                        ze:validate "log-subsystem";
+                        description "Canonical dot-separated subsystem name from the logging catalog
+                                     (for example bgp, bgp.peer). Unknown names are refused.";
+                        ze:help "Registered logging subsystem name.";
+                    }
+
+                    leaf facility {
+                        type syslog-facility;
+                        mandatory true;
+                        description "Syslog facility applied to records emitted by this subsystem
+                                     and its child loggers.";
+                        ze:help "Syslog facility for this subsystem.";
+                    }
+                }
+
+                container local {
+                    presence "Send log records to the local syslog daemon.";
+                    description "Send log records to the host's local syslog daemon over its
+                                 default Unix socket (/dev/log or platform equivalent). Local
+                                 delivery needs no source-address.";
+                    ze:help "Send logs to the local syslog daemon.";
+                }
+
+                list socket {
+                    key "path";
+                    description "Send log records to one or more explicit Unix domain socket paths.
+                                 Unix socket delivery needs no source-address.";
+                    ze:help "Unix domain socket syslog destinations.";
+
+                    leaf path {
+                        type string {
+                            length "1..4096";
+                            pattern '/.*' {
+                                error-message "Use an absolute Unix socket path beginning with /.";
+                            }
+                        }
+                        description "Absolute filesystem path of the local syslog Unix socket
+                                     (for example /dev/log).";
+                        ze:help "Absolute Unix socket path.";
+                    }
+                }
+
+                list host {
+                    key "address";
+                    description "Remote syslog collectors contacted over UDP. Multiple hosts are
+                                 supported, each with its own port, mandatory outbound source-address,
+                                 and optional facility override.";
+                    ze:help "Remote UDP syslog collector hosts.";
+
+                    leaf address {
+                        type string {
+                            length "1..255";
+                        }
+                        description "IPv4 address, IPv6 address, or hostname of the remote syslog
+                                     collector. Hostnames resolve through Ze's own DNS client once
+                                     available and buffer in memory while unresolved.";
+                        ze:help "Collector IP address or hostname.";
+                    }
+
+                    leaf port {
+                        type zt:port;
+                        default 514;
+                        description "UDP port number of the remote syslog collector (1..65535,
+                                     default 514).";
+                        ze:help "Collector UDP port (default: 514).";
+                    }
+
+                    uses zt:source-address {
+                        refine source-address {
+                            description "Outbound source IP address or auto for UDP datagrams sent
+                                         to this syslog collector. Required on every host entry.";
+                            ze:help "Local source IP address or auto for this collector.";
+                        }
+                    }
+
+                    leaf facility {
+                        type syslog-facility;
+                        description "Optional syslog facility override for datagrams sent to this
+                                     collector. When omitted, inherits system log syslog facility.";
+                        ze:help "Optional per-host syslog facility override.";
+                    }
                 }
             }
         }

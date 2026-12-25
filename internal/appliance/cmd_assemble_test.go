@@ -141,9 +141,9 @@ func TestAssembleConfigLayering(t *testing.T) {
 	appDir := filepath.Join(dir, "layered")
 
 	sharedDir := filepath.Join(dir, "_shared")
-	os.MkdirAll(sharedDir, 0o755)                                                                        //nolint:errcheck // test
-	os.WriteFile(filepath.Join(sharedDir, "ze.conf"), []byte("set environment log level info\n"), 0o644) //nolint:errcheck,gosec // test
-	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set bgp local-as 65001\n"), 0o644)            //nolint:errcheck,gosec // test
+	os.MkdirAll(sharedDir, 0o755)                                                                   //nolint:errcheck // test
+	os.WriteFile(filepath.Join(sharedDir, "ze.conf"), []byte("set system log level info\n"), 0o644) //nolint:errcheck,gosec // test
+	os.WriteFile(filepath.Join(appDir, "ze.conf"), []byte("set bgp local-as 65001\n"), 0o644)       //nolint:errcheck,gosec // test
 
 	cfg, _ := LoadConfig(ConfigPath(dir, "layered"))
 	cfg.ConfigBase = "../_shared/ze.conf"

@@ -244,29 +244,34 @@ func TestLoggerUnknownLevel(t *testing.T) {
 	assert.False(t, logger.Enabled(context.Background(), slog.LevelInfo))
 }
 
-// TestBackendStderr verifies ze.log.backend=stderr uses stderr.
+// TestBackendStderr verifies default stderr output works.
 //
-// VALIDATES: Default backend is stderr.
+// VALIDATES: Default output enables stderr.
 // PREVENTS: Wrong output destination.
 func TestBackendStderr(t *testing.T) {
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 	t.Setenv("ze.log.server", "info")
-	t.Setenv("ze.log.backend", "")
 
-	// Default should be stderr - verify by checking createHandler returns stderr handler
+	cfg := ActiveSystemLogConfig()
+	assert.True(t, cfg.Stderr.Enabled)
 	handler := createHandler(slog.LevelInfo, "test.backend")
 	require.NotNil(t, handler)
-	// Can't easily verify it's stderr, but ensure it's not nil
 }
 
-// TestBackendStdout verifies ze.log.backend=stdout uses stdout.
+// TestBackendStdout verifies stdout output configuration works.
 //
-// VALIDATES: stdout backend option works.
+// VALIDATES: stdout output sub-block option works.
 // PREVENTS: stdout option being ignored.
 func TestBackendStdout(t *testing.T) {
 	resetEnvCache(t)
-	t.Setenv("ze.log.backend", "stdout")
+	t.Cleanup(ResetSystemLogConfig)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Stdout.Enabled = true
+	ApplySystemLogConfig(&cfg)
 
+	assert.True(t, ActiveSystemLogConfig().Stdout.Enabled)
 	handler := createHandler(slog.LevelInfo, "test.backend")
 	require.NotNil(t, handler)
 }
@@ -303,14 +308,20 @@ func TestOpenKmsgRetriesAndSharesFile(t *testing.T) {
 	require.Equal(t, "kernel log entry", string(content))
 }
 
-// TestBackendSyslog verifies ze.log.backend=syslog creates syslog handler.
+// TestBackendSyslog verifies syslog output configuration works.
 //
-// VALIDATES: Syslog backend option works.
+// VALIDATES: Syslog output sub-block option works without blocking startup.
 // PREVENTS: Syslog option being ignored.
 func TestBackendSyslog(t *testing.T) {
 	resetEnvCache(t)
-	t.Setenv("ze.log.backend", "syslog")
-	t.Setenv("ze.log.destination", "localhost:514")
+	t.Cleanup(ResetSystemLogConfig)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Syslog.Enabled = true
+	cfg.Syslog.Hosts = []SyslogHostConfig{
+		{Address: "localhost", Port: 514, SourceAddress: "auto"},
+	}
+	ApplySystemLogConfig(&cfg)
 
 	handler := createHandler(slog.LevelInfo, "test.backend")
 	require.NotNil(t, handler)
@@ -322,7 +333,6 @@ func TestBackendSyslog(t *testing.T) {
 // PREVENTS: Logs going to wrong destination.
 func TestLoggerWithOutput(t *testing.T) {
 	resetEnvCache(t)
-	t.Setenv("ze.log.backend", "stdout") // Should be ignored for LoggerWithOutput
 
 	var buf bytes.Buffer
 	logger := LoggerWithOutput("gr", "info", &buf)
@@ -744,29 +754,27 @@ func TestRelayLevelDefault(t *testing.T) {
 }
 
 // =============================================================================
-// ApplyLogConfig Tests (Config File Support)
+// ApplySystemLogConfig Tests (Config File Support)
 // =============================================================================
 
-// TestApplyLogConfigBaseLevel verifies "level" maps to ze.log.
+// TestApplyLogConfigBaseLevel verifies system/log/level maps to ze.log.
 //
 // VALIDATES: Config "level" key sets ze.log env var.
 // PREVENTS: Config file base level being ignored.
 func TestApplyLogConfigBaseLevel(t *testing.T) {
-	// Clear any existing env var
 	t.Setenv("ze.log", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"level": "debug"},
-	}
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "debug"
+	ApplySystemLogConfig(&cfg)
 
-	ApplyLogConfig(configValues)
-
-	// Check env var was set
 	assert.Equal(t, "debug", getLogEnv("anything"))
 }
 
-// TestApplyLogConfigSubsystem verifies "bgp.routes" maps to ze.log.bgp.routes.
+// TestApplyLogConfigSubsystem verifies system/log/subsystem maps to ze.log.<subsys>.
 //
 // VALIDATES: Config subsystem key sets correct env var.
 // PREVENTS: Subsystem config not applied.
@@ -775,97 +783,100 @@ func TestApplyLogConfigSubsystem(t *testing.T) {
 	t.Setenv("ze.log.bgp", "")
 	t.Setenv("ze.log", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"bgp.routes": "debug"},
-	}
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Subsystems = map[string]string{"bgp.routes": "debug"}
+	ApplySystemLogConfig(&cfg)
 
-	ApplyLogConfig(configValues)
-
-	// Check hierarchical lookup finds it
 	assert.Equal(t, "debug", getLogEnv("bgp.routes"))
 }
 
-// TestApplyLogConfigBackend verifies "backend" maps to ze.log.backend.
+// TestApplyLogConfigBackend verifies output sub-blocks activate independently.
 //
-// VALIDATES: Config backend key sets correct env var.
-// PREVENTS: Backend config not applied.
+// VALIDATES: Output sub-blocks (stderr, stdout, kmsg, syslog) apply cleanly.
+// PREVENTS: Output sub-block settings being ignored.
 func TestApplyLogConfigBackend(t *testing.T) {
-	t.Setenv("ze.log.backend", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"backend": "syslog"},
-	}
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Stderr.Enabled = false
+	cfg.Stdout.Enabled = true
+	cfg.Kmsg.Enabled = true
+	cfg.Syslog.Enabled = true
+	ApplySystemLogConfig(&cfg)
 
-	ApplyLogConfig(configValues)
-
-	// Check special env var was set
-	assert.Equal(t, "syslog", getSpecialEnv("backend"))
+	active := ActiveSystemLogConfig()
+	assert.False(t, active.Stderr.Enabled)
+	assert.True(t, active.Stdout.Enabled)
+	assert.True(t, active.Kmsg.Enabled)
+	assert.True(t, active.Syslog.Enabled)
 }
 
-// TestApplyLogConfigDestination verifies "destination" maps to ze.log.destination.
+// TestApplyLogConfigDestination verifies syslog host registration.
 //
-// VALIDATES: Config destination key sets correct env var.
-// PREVENTS: Syslog destination not applied.
+// VALIDATES: Configured syslog host registers with the shared LogRing.
+// PREVENTS: Syslog host destination not applied.
 func TestApplyLogConfigDestination(t *testing.T) {
-	t.Setenv("ze.log.destination", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"destination": "localhost:514"},
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Syslog.Enabled = true
+	cfg.Syslog.Hosts = []SyslogHostConfig{
+		{Address: "192.0.2.100", Port: 514, SourceAddress: "auto"},
 	}
+	ApplySystemLogConfig(&cfg)
 
-	ApplyLogConfig(configValues)
-
-	assert.Equal(t, "localhost:514", getSpecialEnv("destination"))
+	assert.Equal(t, []string{"192.0.2.100:514"}, globalLogRing.SyslogTargets())
 }
 
-// TestApplyLogConfigRelay verifies "relay" maps to ze.log.relay.
+// TestApplyLogConfigRelay verifies system/log/relay maps to ze.log.relay.
 //
 // VALIDATES: Config relay key sets correct env var.
 // PREVENTS: Relay level config not applied.
 func TestApplyLogConfigRelay(t *testing.T) {
 	t.Setenv("ze.log.relay", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"relay": "info"},
-	}
-
-	ApplyLogConfig(configValues)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Relay = "info"
+	ApplySystemLogConfig(&cfg)
 
 	assert.Equal(t, "info", getSpecialEnv("relay"))
 }
 
-// TestApplyLogConfigOSEnvOverrides verifies OS env vars take precedence.
+// TestApplyLogConfigOSEnvOverrides verifies OS env vars take precedence over config.
 //
 // VALIDATES: OS env var > config file.
 // PREVENTS: Config file overriding explicit OS env var.
 func TestApplyLogConfigOSEnvOverrides(t *testing.T) {
-	// Set OS env var before ApplyLogConfig
 	t.Setenv("ze.log.bgp.routes", "warn")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {"bgp.routes": "debug"},
-	}
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Subsystems = map[string]string{"bgp.routes": "debug"}
+	ApplySystemLogConfig(&cfg)
 
-	ApplyLogConfig(configValues)
-
-	// OS env var should still be there (not overwritten)
 	assert.Equal(t, "warn", getLogEnv("bgp.routes"))
 }
 
-// TestApplyLogConfigEmptyLog verifies no crash on empty log section.
+// TestApplyLogConfigEmptyLog verifies no crash on nil or unconfigured SystemLogConfig.
 //
 // VALIDATES: Empty log section is handled gracefully.
-// PREVENTS: Nil map panic.
+// PREVENTS: Nil pointer panic.
 func TestApplyLogConfigEmptyLog(t *testing.T) {
-	// Should not panic
-	ApplyLogConfig(nil)
-	ApplyLogConfig(map[string]map[string]string{})
-	ApplyLogConfig(map[string]map[string]string{"other": {"key": "value"}})
+	t.Cleanup(ResetSystemLogConfig)
+	ApplySystemLogConfig(nil)
+	ApplySystemLogConfig(&SystemLogConfig{})
 }
 
 // TestApplyLogConfigInvalidLevelWarns verifies invalid level produces warning.
@@ -874,73 +885,72 @@ func TestApplyLogConfigEmptyLog(t *testing.T) {
 // PREVENTS: Silent acceptance of typos in config file.
 func TestApplyLogConfigInvalidLevelWarns(t *testing.T) {
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 	t.Setenv("ze.log.badlevel", "")
 
 	var buf bytes.Buffer
-	configValues := map[string]map[string]string{
-		"log": {"badlevel": "verbose"}, // invalid level
-	}
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Subsystems = map[string]string{"badlevel": "verbose"}
 
-	applyLogConfigTo(configValues, &buf)
+	applySystemLogConfigTo(&cfg, &buf)
 
 	output := buf.String()
-
-	// Should contain warning about invalid level
 	assert.Contains(t, output, "warning")
 	assert.Contains(t, output, "invalid log level")
 	assert.Contains(t, output, "verbose")
 }
 
-// TestApplyLogConfigInvalidBackendWarns verifies invalid backend produces warning.
+// TestApplyLogConfigInvalidBackendWarns verifies invalid host source-address warns.
 //
-// VALIDATES: Invalid backend outputs warning to writer.
-// PREVENTS: Silent acceptance of invalid backend in config file.
+// VALIDATES: Unusable syslog host source-address outputs warning and skips socket.
+// PREVENTS: Silent acceptance of invalid syslog source-address.
 func TestApplyLogConfigInvalidBackendWarns(t *testing.T) {
 	resetEnvCache(t)
-	t.Setenv("ze.log.backend", "")
+	t.Cleanup(ResetSystemLogConfig)
 
 	var buf bytes.Buffer
-	configValues := map[string]map[string]string{
-		"log": {"backend": "file"}, // invalid backend
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Syslog.Enabled = true
+	cfg.Syslog.Hosts = []SyslogHostConfig{
+		{Address: "192.0.2.100", Port: 514, SourceAddress: "0.0.0.0"},
 	}
 
-	applyLogConfigTo(configValues, &buf)
+	applySystemLogConfigTo(&cfg, &buf)
 
 	output := buf.String()
-
-	// Should contain warning about invalid backend
 	assert.Contains(t, output, "warning")
-	assert.Contains(t, output, "invalid log backend")
-	assert.Contains(t, output, "file")
+	assert.Contains(t, output, "source-address")
+	assert.Empty(t, globalLogRing.SyslogTargets())
 }
 
 // TestApplyLogConfigMultipleSettings verifies multiple settings work together.
 //
-// VALIDATES: Multiple log config settings are applied.
+// VALIDATES: Multiple log config settings are applied together.
 // PREVENTS: Only first/last setting being applied.
 func TestApplyLogConfigMultipleSettings(t *testing.T) {
 	t.Setenv("ze.log", "")
 	t.Setenv("ze.log.bgp.routes", "")
 	t.Setenv("ze.log.config", "")
-	t.Setenv("ze.log.backend", "")
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 
-	configValues := map[string]map[string]string{
-		"log": {
-			"level":      "warn",
-			"bgp.routes": "debug",
-			"config":     "info",
-			"backend":    "stdout",
-		},
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "warn"
+	cfg.Subsystems = map[string]string{
+		"bgp.routes": "debug",
+		"config":     "info",
 	}
+	cfg.Stdout.Enabled = true
 
-	ApplyLogConfig(configValues)
+	ApplySystemLogConfig(&cfg)
 
-	// All settings should be applied
-	assert.Equal(t, "warn", getLogEnv("unknown"))       // base level
-	assert.Equal(t, "debug", getLogEnv("bgp.routes"))   // specific
-	assert.Equal(t, "info", getLogEnv("config"))        // specific
-	assert.Equal(t, "stdout", getSpecialEnv("backend")) // special
+	assert.Equal(t, "warn", getLogEnv("unknown"))
+	assert.Equal(t, "debug", getLogEnv("bgp.routes"))
+	assert.Equal(t, "info", getLogEnv("config"))
+	assert.True(t, ActiveSystemLogConfig().Stdout.Enabled)
 }
 
 // =============================================================================
@@ -988,10 +998,11 @@ func TestLazyLoggerCachesResult(t *testing.T) {
 
 // TestLazyLoggerConfigFileIntegration verifies config file settings work.
 //
-// VALIDATES: LazyLogger picks up settings from ApplyLogConfig.
+// VALIDATES: LazyLogger picks up settings from ApplySystemLogConfig.
 // PREVENTS: Config file log settings being ignored by engine loggers.
 func TestLazyLoggerConfigFileIntegration(t *testing.T) {
 	resetEnvCache(t)
+	t.Cleanup(ResetSystemLogConfig)
 	// Clear env var
 	t.Setenv("ze.log.integrated", "")
 
@@ -999,9 +1010,10 @@ func TestLazyLoggerConfigFileIntegration(t *testing.T) {
 	lazy := LazyLogger("integrated")
 
 	// Apply config (simulates config file parsing)
-	ApplyLogConfig(map[string]map[string]string{
-		"log": {"integrated": "debug"},
-	})
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Subsystems = map[string]string{"integrated": "debug"}
+	ApplySystemLogConfig(&cfg)
 
 	// Now first use of lazy logger - should pick up config setting
 	logger := lazy()

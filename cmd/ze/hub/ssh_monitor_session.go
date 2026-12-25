@@ -261,7 +261,7 @@ func (s *handlerMonitorSession) run() {
 	}
 	if abortErr := s.presentation.saves.Abort(); abortErr != nil {
 		raiseMonitorSessionFailed()
-		slogutil.Logger("hub.ssh").Warn("monitor save cleanup failed", "code", codeDoctorMonitorSessionFailed,
+		slogutil.Logger("ssh").Warn("monitor save cleanup failed", "code", codeDoctorMonitorSessionFailed,
 			"fix", monitorSessionFailedFix, "user", s.username, "error", abortErr)
 	}
 	s.report(err)
@@ -278,7 +278,7 @@ func (s *handlerMonitorSession) report(err error) {
 	case s.events <- "error: " + err.Error():
 	case <-s.ctx.Done():
 		raiseMonitorSessionFailed()
-		slogutil.Logger("hub.ssh").Warn("monitor session ended with an error the stopped session cannot show",
+		slogutil.Logger("ssh").Warn("monitor session ended with an error the stopped session cannot show",
 			"code", codeDoctorMonitorSessionFailed, "fix", monitorSessionFailedFix, "user", s.username, "error", err)
 	}
 }

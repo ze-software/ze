@@ -25,7 +25,7 @@
 # other half (the same reload on a session where Ze advertised nothing keeps
 # one connection) is that spec's unit test TestSentDirectionGrantNeedsNothingAdvertised.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2

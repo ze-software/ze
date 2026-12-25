@@ -178,7 +178,6 @@ ze_tacacs  internal/component/tacacs/cli
 # cmd/ze/dispatch_exabgp.go, plus its `show exabgp migration` command schema)
 # and the two libraries only it reaches: internal/exabgp/bridge (the wrapper's
 # ExaBGP API translation) and internal/exabgp/migration (`ze exabgp migrate`).
-# internal/exabgp/topics stays ungated: it is a leaf migration imports.
 #
 # A DEPENDENT gate of ze_bgp, declared by the `requires` line below. Migration
 # builds configured routes through bgp/nlriconfig, whose family codecs only

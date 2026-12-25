@@ -24,6 +24,9 @@ const (
 	CodeDoctorPluginPanic               = "doctor-plugin-panic"
 	CodeDoctorBuildRegistrationUnheld   = "doctor-build-registration-unheld"
 	CodeDoctorEnvInvalidValue           = "doctor-env-invalid-value"
+	CodeDoctorEnvUnknownKey             = "doctor-env-unknown-key"
+	CodeDoctorEnvNonOverridable         = "doctor-env-non-overridable"
+	CodeDoctorEnvKeyOverlap             = "doctor-env-key-overlap"
 )
 
 // CodeDoctorPluginSetupFailed is registered by plugin/doctor, which owns its
@@ -132,5 +135,29 @@ var pluginInfraCodes = []CodeMeta{
 		Description: "An environment variable holds a value its registered type cannot parse, so ze used the default instead, or a value outside its range: below its minimum, so ze used the default, or above its maximum, so ze clamped it. " +
 			"The row names the key, the value, the type and the value used; a secret key's value is not shown. Correct the export and restart ze.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-env-invalid-value"},
+	},
+	{
+		Code:  CodeDoctorEnvUnknownKey,
+		Title: "Unrecognized Ze environment variable",
+		Description: "A ze.* or ZE_* environment variable in the daemon's environment matches no registered setting, no logging subsystem, and no writable YANG configuration path, so it has no effect. " +
+			"The row names the variable and the closest valid key when one exists. Unset or correct the export and restart ze.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-env-unknown-key"},
+		RelatedCodes: []string{CodeDoctorEnvInvalidValue, CodeDoctorEnvNonOverridable},
+	},
+	{
+		Code:  CodeDoctorEnvNonOverridable,
+		Title: "Environment variable targets a non-overridable path",
+		Description: "A ze.* or ZE_* environment variable targets a read-only (config false) or container-only YANG path that cannot be overridden from the environment, so it has no effect. " +
+			"The row names the variable and why it cannot override a setting. Unset the export or set the underlying leaf and restart ze.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-env-non-overridable"},
+		RelatedCodes: []string{CodeDoctorEnvUnknownKey},
+	},
+	{
+		Code:  CodeDoctorEnvKeyOverlap,
+		Title: "Overlapping environment variables for one setting",
+		Description: "Two or more environment variables in the daemon's environment target the same setting (such as dotted and underscore spellings, or a canonical key and an alias). " +
+			"Ze applied the higher-priority spelling (dotted beats underscore; canonical beats alias) and ignored the shadowed variable. Unset the shadowed variable and restart ze.",
+		Examples:     []string{exampleShowDoctor, "ze show diagnostic doctor-env-key-overlap"},
+		RelatedCodes: []string{CodeDoctorEnvInvalidValue},
 	},
 }

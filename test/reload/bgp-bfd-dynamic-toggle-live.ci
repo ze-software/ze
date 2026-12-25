@@ -30,7 +30,7 @@
 # lists 127.0.0.1. AC-19's strict half (non-strict <-> strict restarts) is
 # TestDynamicStrictBFDChangeRestarts.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 option=env:var=ze.bfd.test-parallel:value=true
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports

@@ -13,7 +13,7 @@
 # PREVENTS:  initial sync bypassing the active drainScope, leaving a newly
 #            established peer with untagged routes until teardown.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # Anchor peer (127.0.0.1, eBGP AS 65001): establishes first, triggers SIGTERM,
 # verifies its own drained re-advertisement and Cease 6/2.

@@ -282,8 +282,10 @@ after it has joined all cleanup work.
 `Dispatcher.Dispatch` ensures a process-scoped correlation ID (`op-<N>`,
 `internal/core/opid`) on `CommandContext.RequestContext` at dispatch entry and
 passes it into audit logging and downstream handlers. Following "the pipe wins",
-`show log recent` (registered alongside `| limit plugin <name>` in one
-`command.RegisterPipeFilters` call so both compose), `show event recent`,
+`show log recent` (registered alongside `| limit plugin <name>`,
+`| limit state pending`, and `| limit host <address-or-socket>` in one
+`command.RegisterPipeFilters` call so all filters compose, returning
+`pending-count` and `dropped-count` summary fields for pending syslog entries), `show event recent`,
 `show errors`, `show audit`, and `show system reload | history` register a
 command-owned `| limit operation <id>` pipe filter to narrow results to a single
 `operation-id`. Over MCP, REST, and gRPC, the structured pipe list carries it as
@@ -2295,7 +2297,7 @@ under `reloadGen.mu` without ever acquiring `Server.txLock`:
 
 | Field | Meaning |
 |-------|---------|
-| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. |
+| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`plugin`, `network-instance`, `verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. A step has `network-instance` only for a copy of a plugin that serves a named network instance; every plugin serves the default one today, so no step has it yet. |
 | `count` | Number of entries returned. |
 
 <!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->
@@ -2637,12 +2639,14 @@ Per-source ordering, egress filter chains, AS-PATH prepend, next-hop policy, rep
 ### Log Commands (Ze)
 
 ```
-show log levels                       # Show all subsystem log levels (JSON map)
+show log levels                       # Show all registered subsystem log levels and descriptions
+show log recent                       # Show recent buffered log records (supports | limit level, component, plugin, operation, state pending, host <addr>)
 request log level <logger> <level>    # Change subsystem log level at runtime
 ```
 
-Levels: `debug`, `info`, `warn`, `err`. Changes take effect immediately via `slog.LevelVar` atomic swap. Only loggers created via `slogutil.Logger()` or `slogutil.LazyLogger()` (non-disabled) are shown and modifiable.
+Levels: `disabled`, `debug`, `info`, `warn`, `err`. Changes take effect immediately via `slog.LevelVar` atomic swap. Subsystems are populated from the self-registering `slogutil` catalog (dot-separated canonical names such as `bgp`, `bgp.peer`, `bgp.session`, `daemon`, `bgp.gr`, `rsvp.te`).
 <!-- source: internal/plugins/log/yang/ze-log-cmd.yang -- log command YANG -->
+<!-- source: internal/plugins/log/cmd/handlers.go -- handleLogLevels, handleLogRecent, handleLogSet -->
 
 ### Metrics Commands (Ze)
 

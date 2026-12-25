@@ -37,9 +37,11 @@ EOF_PEER
 # ze has observably processed the UPDATE.
 
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
+system {
 	log {
-		bgp.rib debug
+		subsystem {
+			bgp.rib debug;
+		}
 	}
 }
 

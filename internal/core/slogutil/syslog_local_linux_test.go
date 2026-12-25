@@ -18,8 +18,9 @@ import (
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
-// VALIDATES: AC-16 -- log { backend syslog; } with no destination and no
-// ze.log.source-address reaches the local syslog daemon over /dev/log.
+// VALIDATES: AC-16 -- system { log { syslog { enabled true; local; } } } with
+// no destination and no ze.log.source-address reaches the local syslog daemon
+// over /dev/log.
 // PREVENTS: requiring a source-address when no host destination is configured.
 func TestSyslogWithoutDestinationReachesLocalDaemon(t *testing.T) {
 	if !userns.Enter(t) {
@@ -38,11 +39,14 @@ func TestSyslogWithoutDestinationReachesLocalDaemon(t *testing.T) {
 
 	clearSyslogEnv(t)
 	var warnings bytes.Buffer
-	applyLogConfigTo(map[string]map[string]string{
-		"log": {"backend": "syslog"},
-	}, &warnings)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Syslog.Enabled = true
+	cfg.Syslog.Local = true
+	applySystemLogConfigTo(&cfg, &warnings)
 	assert.Empty(t, warnings.String())
 	t.Cleanup(ResetLevelRegistry)
+	t.Cleanup(ResetSystemLogConfig)
 
 	logger := Logger("test.syslog.local")
 	logger.Warn("local-daemon-line")

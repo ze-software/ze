@@ -29,7 +29,7 @@ var ErrSessionForbidden = errors.New("session access forbidden")
 // configSessionLogger writes the advisory lines a config commit produces over
 // the API transports. It is lazy so a process that never commits config
 // registers no subsystem.
-var configSessionLogger = slogutil.LazyLogger("api.config")
+var configSessionLogger = slogutil.LazyLoggerWithDesc("api.config", "API configuration editing session manager")
 
 // ConfigEditor abstracts the config editing operations the engine needs.
 // Implemented by the composition root using the real Editor.

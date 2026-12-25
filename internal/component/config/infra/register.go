@@ -14,6 +14,7 @@ import (
 const authorizationProfilePath = "system/authorization/profile[*]"
 
 func init() {
+	slogutil.RegisterSubsystem("config.ssh", "SSH startup configuration validation")
 	if err := config.RegisterEntryTreeValidator("authorization-profile", authorizationProfilePath, validateAuthorizationProfile); err != nil {
 		panic("BUG: config/infra: authorization profile validator registration failed: " + err.Error())
 	}
@@ -26,26 +27,6 @@ func init() {
 	if err := config.RegisterClosedBlock(authorizationProfilePath, "authorization profile",
 		"a deny entry of the profile that cannot be compared denies every command that reaches it, and such an allow entry grants nothing"); err != nil {
 		panic("BUG: config/infra: authorization profile block registration failed: " + err.Error())
-	}
-	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
-		Name:    "syslog-source-address",
-		Path:    "environment/log",
-		Service: "syslog",
-		Feature: "syslog",
-		Effect:  "Ze sends no log lines or crash records to that syslog server and falls back to standard error until source-address is set",
-		Target: func(node *config.Tree, _ string) string {
-			dest, _ := node.Get("destination")
-			return dest
-		},
-		Required: func(node *config.Tree, _ string) bool {
-			dest, ok := node.Get("destination")
-			if !ok {
-				return false
-			}
-			return slogutil.ClassifySyslogDestination(dest) == slogutil.SyslogDestHost
-		},
-	}); err != nil {
-		panic("BUG: config/infra: syslog source-address registration failed: " + err.Error())
 	}
 	if err := diagnostic.Register(authzMatchCode); err != nil {
 		panic("BUG: config/infra: doctor code registration failed: " + err.Error())

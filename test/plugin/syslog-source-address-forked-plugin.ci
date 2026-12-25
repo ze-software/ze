@@ -7,13 +7,15 @@
 # to a host syslog collector while warning that source-address is not a level.
 
 option=timeout:value=15s
+option=env:var=ze.log.source-address:value=127.0.0.1
 
 stdin=ze-conf:terminator=EOF_CONF
-environment {
+system {
 	log {
 		level info;
-		backend syslog;
-		source-address 127.0.0.1;
+		syslog {
+			enabled true;
+		}
 	}
 }
 

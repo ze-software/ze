@@ -107,7 +107,7 @@ func TestRunHubConfigurationOutcomes(t *testing.T) {
 					t.Errorf("startup refusal omitted %q: %s", want, written)
 				}
 			}
-			entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "hub")
+			entries, err := slogutil.GlobalLogRing().Snapshot(0, "", "daemon")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -31,8 +31,9 @@ to change a level at runtime without restarting.";
                 ze:rpc "ze-bgp-cmd-log-api:log-recent";
                 description "Returns newest log entries first from the in-memory ring. Narrow with
 '| limit level <lvl>', '| limit component <name>', '| limit plugin <name>',
-'| limit operation <id>', and '| first <N>'. Useful when you cannot access
-the log file directly.";
+'| limit operation <id>', '| limit state pending', '| limit host <addr>',
+and '| first <N>'. Includes pending-count and dropped-count when syslog
+targets are configured or pending state is requested.";
                 ze:help "Show recent log entries from the in-memory ring.";
             }
         }

@@ -18,7 +18,7 @@
 # would read a key nothing had written and write no tag at all.
 
 option=env:var=ze.log.bgp.filter.community:value=info
-option=env:var=ze.log.bgp.reactor.session:value=debug
+option=env:var=ze.log.bgp.session:value=debug
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=15s

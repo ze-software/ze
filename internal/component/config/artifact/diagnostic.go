@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
-var artifactLog = slogutil.Logger("config.artifact")
+var artifactLog = slogutil.LoggerWithDesc("config.artifact", "Configuration backup artifact persistence")
 
 func init() {
 	registerDoctorCodes()

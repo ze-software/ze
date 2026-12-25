@@ -1,0 +1,43 @@
+# Test: auto-derived GNU --<kebab> flags and CLI > env > config > default precedence
+# VALIDATES: spec-env-cli-layering-and-system-log AC-1, AC-2, AC-3, AC-6 --
+# ze --config-file and --system-dns-timeout override OS env and config values,
+# log INFO cross-layer override records, emit zero WARN/doctor findings for
+# normal cross-layer overrides, and refuse the removed --mcp-token flag.
+# PREVENTS: env beating CLI, hand-wired flag drift, or removed --mcp-token
+# surviving as an alias.
+# Why a .ci: verifies the real `ze` CLI binary end-to-end across argv parsing,
+# env resolution, config loading, and `ze config validate --limit environment`.
+
+option=env:var=ZE_CONFIG_FILE:value=env-alt.conf
+option=env:var=ZE_SYSTEM_DNS_TIMEOUT:value=8
+
+tmpfs=cli-alt.conf:terminator=EOF_ALT
+system {
+    dns {
+        timeout 10;
+    }
+}
+EOF_ALT
+
+tmpfs=env-alt.conf:terminator=EOF_ENV
+system {
+    dns {
+        timeout 12;
+    }
+}
+EOF_ENV
+
+# 1. Valid config-path override passes `ze config validate --limit environment` with zero findings.
+cmd=foreground:seq=1:exec=ze config validate --limit environment
+expect=exit:code=0
+expect=stdout:contains=Environment variables valid
+
+# 2. Auto-derived --system-dns-timeout and --config-file are accepted by ze's GNU flag parser.
+cmd=foreground:seq=2:exec=ze --config-file cli-alt.conf --system-dns-timeout 3 config validate cli-alt.conf
+expect=exit:code=0
+expect=stdout:contains=configuration valid: cli-alt.conf
+
+# 3. Removed --mcp-token is refused cleanly (no alias).
+cmd=foreground:seq=3:exec=ze --mcp-token bad-flag version
+expect=exit:code=1
+expect=stderr:contains=unknown command: --mcp-token

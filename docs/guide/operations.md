@@ -551,8 +551,7 @@ ze env get ze.log              # details for one var
 |----------|---------|---------|
 | `ze.log` | `warn` | Base log level |
 | `ze.log.<subsystem>` | -- | Per-subsystem log level |
-| `ze.log.backend` | `stderr` | Log output: stderr, stdout, syslog, kmsg, or a comma-separated list of them |
-| `ze.log.destination` | -- | Syslog address (when backend=syslog) |
+| `ze.log.destination` | -- | Early-boot syslog address (`host:port`, Unix socket path, or `local`) |
 | `ze.log.source-address` | -- | Outbound source address (IP or `auto`) for a host `ze.log.destination` |
 | `ze.log.syslog.facility` | `daemon` | Syslog facility of every subsystem not mapped by the next key |
 | `ze.log.syslog.<subsystem>` | -- | Syslog facility of one subsystem and its children |
@@ -562,10 +561,11 @@ ze env get ze.log              # details for one var
 | `ze.ssh.handshake.timeout` | `10s` | Time allowed for SSH key exchange and authentication after TCP connects. Set `ZE_SSH_HANDSHAKE_TIMEOUT=90s` on a client connecting to a slow router. An earlier command deadline still applies. |
 | `ze.ssh.known.hosts` | `~/.ssh/known_hosts` | OpenSSH trust file for remote SSH |
 | `ze.config.dir` | -- | Override config directory |
+| `ze.config.file` | -- | Override default config filename (`--config-file`) |
 <!-- source: internal/core/slogutil/slogutil.go -- ze.log registration -->
 <!-- source: internal/component/cli/sshclient/client.go -- ze.ssh.host/port -->
 <!-- source: internal/component/cli/sshclient/host_keys.go -- ze.ssh.known.hosts -->
-<!-- source: internal/core/paths/paths.go -- ze.config.dir -->
+<!-- source: internal/core/paths/paths.go -- ze.config.dir, ze.config.file -->
 
 ## CLI Flags
 
@@ -922,7 +922,7 @@ Symptom: peer stays in Connect/Active state
 
 3. **Enable debug logging and watch live state transitions:**
    ```bash
-   ze cli -c "request log level bgp.reactor.peer debug"
+   ze cli -c "request log level bgp.peer debug"
    ```
    Then run the live event stream or BGP dashboard inside an interactive `ze cli` session:
    ```
@@ -956,7 +956,7 @@ Symptom: session establishes briefly then NOTIFICATION received
    message when it sent one:
 
    ```
-   level=WARN msg="notification received" subsystem=bgp.reactor.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
+   level=WARN msg="notification received" subsystem=bgp.session peer=192.0.2.1 state=OPENCONFIRM notify-code="OPEN Message Error" notify-code-number=2 code=doctor-bgp-notification-received subcode=Unspecific subcode-number=0
    ```
    <!-- source: internal/component/bgp/reactor/session_handlers.go -- logNotificationReceived -->
 
@@ -975,7 +975,7 @@ Symptom: session establishes briefly then NOTIFICATION received
 
 4. **Capability issues:** Enable debug to see negotiated vs offered capabilities:
    ```bash
-   ze cli -c "request log level bgp.reactor debug"
+   ze cli -c "request log level bgp debug"
    ```
 
 ### Daemon Won't Start

@@ -214,10 +214,10 @@ func (o *managedClientOwner) startAtBoot() {
 		return
 	}
 	if errors.Is(err, managed.ErrNoHubClient) {
-		slogutil.Logger("hub.managed").Info("the configuration names no plugin hub client block, so this managed daemon starts no hub client")
+		slogutil.Logger("daemon.managed").Info("the configuration names no plugin hub client block, so this managed daemon starts no hub client")
 		return
 	}
-	slogutil.Logger("hub.managed").Warn("the hub client could not be built from the configuration, so this daemon runs with no hub client; "+
+	slogutil.Logger("daemon.managed").Warn("the hub client could not be built from the configuration, so this daemon runs with no hub client; "+
 		"correct the plugin hub block, then check it with: ze config validate",
 		"code", diagnostic.CodeConfigHubInvalid, "error", err)
 }

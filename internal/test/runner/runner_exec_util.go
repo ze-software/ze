@@ -740,8 +740,15 @@ func DaemonConfigArg(args []string) int {
 			continue
 		case "-d", "--debug", "--insecure-web", "--color", "--no-color":
 			continue
-		case "-f", "--server", "--name", "--token", "--connect-timeout", flagPlugin, "--pprof", "--chaos-seed", "--chaos-rate", "--mcp", "--mcp-token", "--web":
+		case "-f", "--server", "--name", "--token", "--connect-timeout",
+			"--managed-server", "--managed-name", "--managed-token", "--managed-connect-timeout",
+			flagPlugin, "--pprof", "--chaos-seed", "--chaos-rate", "--bgp-chaos-seed", "--bgp-chaos-rate",
+			"--mcp", "--mcp-secret", "--web",
+			"--config-file", "--config-dir", "--log", "--log-destination", "--log-source-address", "--log-relay", "--log-color":
 			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--") && strings.Contains(arg, "=") {
 			continue
 		}
 

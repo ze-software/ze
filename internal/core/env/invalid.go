@@ -219,10 +219,13 @@ func newInvalidValue(canonical, typ, value string, kind InvalidKind, used string
 	return record
 }
 
-// peek answers the cached value of entry under its key, else under its first
-// set alias, the spellings Get reads. Unlike Get it never clears a secret from
-// the OS environment.
+// peek answers the effective value of entry under CLI > env precedence
+// (checking CLI overrides first, then canonical key, then registered aliases),
+// without clearing a secret from the OS environment.
 func peek(entry *EnvEntry) string {
+	if v, ok := lookupCLI(entry.Key); ok {
+		return v
+	}
 	ensureCache()
 	cacheMu.RLock()
 	defer cacheMu.RUnlock()

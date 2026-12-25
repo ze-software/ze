@@ -15,9 +15,9 @@ EOF_PEER
 
 # ze bgp configuration: iBGP with router-id 1.2.3.4
 stdin=ze-bgp:terminator=EOF_CONF
-environment {
+system {
 	log {
-		level debug
+		level debug;
 	}
 }
 

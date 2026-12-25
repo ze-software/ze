@@ -108,7 +108,7 @@ func TestValidateAPICredentialCountsEachSource(t *testing.T) {
 }
 
 // VALIDATES: auth-mode secret with no secret, and bind-remote with no mode, each
-// give the command that adds a secret. The daemon's answer names --mcp-token, and
+// give the command that adds a secret. The daemon's answer names --mcp-secret, and
 // the offline one says that it cannot see the flag and does not offer it.
 // PREVENTS: a refusal with no command, and offline advice that leaves the same
 // refusal standing.
@@ -123,11 +123,11 @@ func TestMCPSettingsRefusalNamesTheCommand(t *testing.T) {
 		require.True(t, ok, name)
 		assert.Contains(t, refusal.Problem(), name)
 		assert.Equal(t, MCPAuthFix, refusal.Fix(), name)
-		assert.Contains(t, refusal.Fix(), "--mcp-token", name)
+		assert.Contains(t, refusal.Fix(), "--mcp-secret", name)
 
 		refusal, ok = errors.AsType[*opererr.Error](cfg.SettingsRefusal(DetachedValidationContext()))
 		require.True(t, ok, name)
-		assert.Contains(t, refusal.Why(), "this check cannot see --mcp-token", name)
+		assert.Contains(t, refusal.Why(), "this check cannot see --mcp-secret", name)
 		assert.Equal(t, mcpOfflineAuthFix, refusal.Fix(), name)
 	}
 }

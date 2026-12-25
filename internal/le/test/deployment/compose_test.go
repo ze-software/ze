@@ -354,10 +354,10 @@ func TestComposeLeafAt(t *testing.T) {
 		present  bool
 		fails    bool
 	}{
-		{`{"environment":{"log":{"level":"warn"}}}`, "warn", true, false},
-		{`{"environment":{"ssh":{"enabled":true}}}`, "", false, false},
-		{`{"environment":"flat"}`, "", false, true},
-		{`{"environment":{"log":{"level":3}}}`, "", true, true},
+		{`{"system":{"log":{"level":"warn"}}}`, "warn", true, false},
+		{`{"system":{"dns":{"timeout":5}}}`, "", false, false},
+		{`{"system":"flat"}`, "", false, true},
+		{`{"system":{"log":{"level":3}}}`, "", true, true},
 		{`not json`, "", false, true},
 	}
 	for _, tc := range cases {

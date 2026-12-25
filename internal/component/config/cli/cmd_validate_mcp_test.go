@@ -83,7 +83,7 @@ func TestValidateFlagsMcpBearerWithoutTLS(t *testing.T) {
 const mcpNoCredentialConfig = `environment { mcp { enabled true; server main { ip 127.0.0.1; port 9718; } } }`
 
 // VALIDATES: `ze config validate` run outside the daemon refuses an enabled MCP
-// block with no credential, says that it cannot see --mcp-token and where the
+// block with no credential, says that it cannot see --mcp-secret and where the
 // secret has to be, and does not offer the flag as the fix. With ze.mcp.secret
 // set, the same block is valid.
 // PREVENTS: a refusal whose fix leaves the next run of the same check refused.
@@ -104,11 +104,11 @@ func TestValidateMCPWithoutCredentialSaysItCannotSeeTheFlag(t *testing.T) {
 	finding := found[0]
 	assert.Equal(t, "config-mcp-invalid", finding.Code)
 	assert.Contains(t, finding.Message, `"127.0.0.1:9718" without authentication`)
-	assert.Contains(t, finding.Help, "this check cannot see --mcp-token, "+
+	assert.Contains(t, finding.Help, "this check cannot see --mcp-secret, "+
 		"so the secret has to be in the configuration or in ZE_MCP_SECRET")
 	assert.Contains(t, finding.Fix, "set environment mcp secret <secret>")
 	assert.Contains(t, finding.Fix, "ZE_MCP_SECRET=<secret>")
-	assert.NotContains(t, finding.Fix, "--mcp-token")
+	assert.NotContains(t, finding.Fix, "--mcp-secret")
 
 	require.NoError(t, env.Set("ze.mcp.secret", "env-secret"))
 	result = runValidation(mcpNoCredentialConfig, "test.conf")

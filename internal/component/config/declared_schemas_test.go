@@ -249,7 +249,7 @@ func TestDeclaredSchemasNoExternalPluginRunsNothing(t *testing.T) {
 	before, err := YANGSchema()
 	require.NoError(t, err)
 
-	schema, declared, err := SchemaWithDeclaredPlugins(ConfigSource{Text: "set environment log level info\n"})
+	schema, declared, err := SchemaWithDeclaredPlugins(ConfigSource{Text: "set system log level info\n"})
 	require.NoError(t, err)
 
 	assert.Same(t, before, schema, "a config with no external plugin got another schema")

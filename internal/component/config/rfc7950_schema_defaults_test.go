@@ -180,9 +180,16 @@ func TestEnvironmentSchemaChildren(t *testing.T) {
 	children := c.Children()
 	t.Logf("environment children: %v", children)
 
-	for _, name := range []string{"daemon", "log", "bgp", "reactor", "chaos", "exabgp"} {
+	for _, name := range []string{"daemon", "bgp", "reactor", "chaos", "exabgp"} {
 		assert.NotNil(t, c.Get(name), "environment/%s must exist in schema", name)
 	}
+	assert.Nil(t, c.Get("log"), "environment/log must not exist in schema")
+
+	sysNode := schema.Get("system")
+	require.NotNil(t, sysNode, "system node must exist")
+	sysContainer, ok := sysNode.(*ContainerNode)
+	require.True(t, ok, "system must be ContainerNode")
+	assert.NotNil(t, sysContainer.Get("log"), "system/log must exist in schema")
 }
 
 // TestYANGDefaultsMatchRFC verifies that YANG schema declares correct RFC defaults.
@@ -212,8 +219,11 @@ func TestYANGDefaultsMatchRFC(t *testing.T) {
 		{"bgp/peer/session/family/prefix/teardown", "true", "RFC 4486"},
 		// Environment (ze-hub-conf.yang + ze-bgp-conf.yang augment).
 		{"environment/daemon/user", "zeuser", "ze-hub-conf.yang"},
-		{"environment/log/level", "INFO", "ze-hub-conf.yang"},
-		{"environment/log/destination", "stdout", "ze-hub-conf.yang"},
+		// System log (ze-system-conf.yang).
+		{"system/log/level", "warn", "ze-system-conf.yang"},
+		{"system/log/syslog/facility", "daemon", "ze-system-conf.yang"},
+		{"system/log/buffer/max-entries", "4096", "ze-system-conf.yang"},
+		{"system/log/buffer/max-memory", "8388608", "ze-system-conf.yang"},
 		{"environment/bgp/openwait", "120", "ze-bgp-conf.yang augment"},
 		{"environment/bgp/announce-delay", "0s", "ze-bgp-conf.yang augment"},
 		{"environment/exabgp/api/ack", "true", "ze-hub-conf.yang"},

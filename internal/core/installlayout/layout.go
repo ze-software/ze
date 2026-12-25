@@ -79,6 +79,7 @@ var _ = env.MustRegister(env.EnvEntry{
 	Key:         EnvVersion,
 	Type:        env.TypeString,
 	Description: "Select a specific installed Ze release through the launcher",
+	NoCLIFlag:   true,
 })
 
 // Secret is set for its effect: the first read clears the variable from the

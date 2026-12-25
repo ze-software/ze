@@ -22,7 +22,7 @@ import (
 // engineLog is the lazy logger for the BFD engine express-loop. Send
 // failures and detection-time events log here so operators can correlate
 // session flaps with the underlying transport state.
-var engineLog = slogutil.LazyLogger("bfd.engine")
+var engineLog = slogutil.LazyLoggerWithDesc("bfd.engine", "BFD control and echo session engine")
 
 // run is the express-loop goroutine. It owns the session map for the
 // duration of its execution; mutations from EnsureSession/ReleaseSession

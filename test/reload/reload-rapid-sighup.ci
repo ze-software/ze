@@ -15,7 +15,7 @@
 
 # The in-place swap is logged at debug, as BIRD prints nothing for a successful
 # soft reconfigure.
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

@@ -35,9 +35,11 @@ bus {
 	}
 }
 
-environment {
+system {
 	log {
-		bfd debug
+		subsystem {
+			bfd debug;
+		}
 	}
 }
 

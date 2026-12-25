@@ -31,5 +31,5 @@ import (
 var loggerPtr atomic.Pointer[slog.Logger]
 
 func init() { //nolint:gochecknoinits // logger bootstrap only
-	loggerPtr.Store(slogutil.Logger("traffic.vpp"))
+	loggerPtr.Store(slogutil.LoggerWithDesc("traffic.vpp", "VPP traffic-control policer and classify backend"))
 }

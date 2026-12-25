@@ -101,11 +101,13 @@ environment {
             ack false;
         }
     }
-    log {
-        level info;
-    }
     daemon {
         user zeuser;
+    }
+}
+system {
+    log {
+        level info;
     }
 }
 `
@@ -123,6 +125,8 @@ environment {
 	assert.ElementsMatch(t, []string{
 		"exabgp.api.ack=false",
 		"ze.log=info",
+		"ze.log.relay=warn",
+		"ze.log.syslog.facility=daemon",
 		"ze.user=zeuser",
 	}, spawner.environment)
 	for _, key := range []string{"exabgp.api.ack", "ze.log", "ze.user"} {
@@ -160,7 +164,7 @@ func TestNoExternalPluginKeepsBootOrder(t *testing.T) {
 	restore := yang.ResetPublishedModulesForTest()
 	defer restore()
 
-	firstPass, err := zeconfig.FirstPass("set environment log level info\n", "", nil)
+	firstPass, err := zeconfig.FirstPass("set system log level info\n", "", nil)
 	require.NoError(t, err)
 	require.Empty(t, firstPass.External, "the config declares no external plugin")
 

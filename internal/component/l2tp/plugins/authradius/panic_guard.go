@@ -74,7 +74,7 @@ const coaRequestRestart = "the listener serves the next request; an authenticate
 // contained panic is logged, counted in
 // ze_task_panics_total{component="radius-coa",task="request"} and
 // crash-recorded.
-var coaGuard = taskguard.New("radius-coa", slogutil.Logger("l2tp.auth.radius.coa"))
+var coaGuard = taskguard.New("radius-coa", slogutil.LoggerWithDesc("l2tp.auth.radius.coa", "L2TP RADIUS Change-of-Authorization listener"))
 
 // coaRequestTask is the request task, declared once so its count exists before
 // the first panic.

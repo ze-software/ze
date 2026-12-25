@@ -548,8 +548,8 @@ CLI commands read the credentials from the same folder.
 Ze logs to stderr. You should see something like:
 
 ```
-level=INFO  msg="hub ready" subsystem=hub plugins=1 peers=1 listen=":179"
-level=INFO  msg="peer connecting" subsystem=bgp.reactor peer=test-peer address=10.0.0.2
+level=INFO  msg="hub ready" subsystem=daemon plugins=1 peers=1 listen=":179"
+level=INFO  msg="peer connecting" subsystem=bgp peer=test-peer address=10.0.0.2
 ```
 
 Silence means the default log level (`warn`) has nothing to report -- that's normal. To see all activity:

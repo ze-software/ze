@@ -60,7 +60,6 @@ func TestSyslogSource(t *testing.T) {
 		for _, rawSrc := range []string{"", "0.0.0.0", "::", "::0", "::ffff:0:0", "not-an-ip", "listener"} {
 			t.Run("src="+rawSrc, func(t *testing.T) {
 				clearSyslogEnv(t)
-				t.Setenv("ze.log.backend", "syslog")
 				t.Setenv("ze.log.destination", listener.LocalAddr().String())
 				t.Setenv("ze.log.source-address", rawSrc)
 				resetEnvCache(t)
@@ -81,7 +80,6 @@ func TestSyslogSource(t *testing.T) {
 	t.Run("stdout stderr syslog destinations open no socket", func(t *testing.T) {
 		for _, dest := range []string{"stdout", "stderr", "syslog"} {
 			clearSyslogEnv(t)
-			t.Setenv("ze.log.backend", "syslog")
 			t.Setenv("ze.log.destination", dest)
 			t.Setenv("ze.log.source-address", "")
 			resetEnvCache(t)
@@ -97,7 +95,7 @@ func TestSyslogSource(t *testing.T) {
 		t.Cleanup(func() { _ = listener.Close() })
 
 		clearSyslogEnv(t)
-		t.Setenv("ze.log.backend", "syslog")
+		globalLogRing.Reset()
 		t.Setenv("ze.log.destination", listener.LocalAddr().String())
 		t.Setenv("ze.log.source-address", "127.0.0.1")
 		resetEnvCache(t)
@@ -105,6 +103,7 @@ func TestSyslogSource(t *testing.T) {
 
 		logger := Logger("test.syslog.bound")
 		logger.Warn("bound-line")
+		require.NoError(t, FlushSyslogNow(t.Context()))
 
 		require.NoError(t, listener.SetReadDeadline(time.Now().Add(5*time.Second)))
 		buf := make([]byte, 2048)
@@ -153,63 +152,65 @@ func TestSyslogSource(t *testing.T) {
 	})
 }
 
-// VALIDATES: ApplyLogConfig and LogConfigEntries export ze.log.source-address
-// and never treat source-address as a subsystem log level.
-// PREVENTS: source-address being warned about as an invalid log level and
-// dropped from daemon and forked-plugin environments.
+// VALIDATES: ApplySystemLogConfig configures per-host syslog source-address
+// and SystemLogEnvEntries exports level and facility settings cleanly.
+// PREVENTS: syslog host source-address being treated as a subsystem log level
+// or dropped from daemon configuration.
 func TestApplyLogConfigCarriesSource(t *testing.T) {
 	clearSyslogEnv(t)
 
-	cfg := map[string]map[string]string{
-		"log": {
-			"backend":        "syslog",
-			"destination":    "192.0.2.60:514",
-			"source-address": "192.0.2.1",
-		},
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "info"
+	cfg.Syslog.Enabled = true
+	cfg.Syslog.Facility = "local4"
+	cfg.Syslog.Hosts = []SyslogHostConfig{
+		{Address: "192.0.2.60", Port: 514, SourceAddress: "192.0.2.1"},
 	}
 
-	entries := LogConfigEntries(cfg)
-	assert.Contains(t, entries, "ze.log.destination=192.0.2.60:514")
-	assert.Contains(t, entries, "ze.log.source-address=192.0.2.1")
+	entries := SystemLogEnvEntries(&cfg)
+	assert.Contains(t, entries, "ze.log=info")
+	assert.Contains(t, entries, "ze.log.syslog.facility=local4")
 	for _, entry := range entries {
 		assert.False(t, strings.HasPrefix(entry, "ze.log.source-address=warn"), "source-address must not be treated as a log level")
 	}
 
 	var warnings bytes.Buffer
-	applyLogConfigTo(cfg, &warnings)
-	assert.Empty(t, warnings.String(), "source-address must produce no invalid-log-level warning")
-	assert.Equal(t, "192.0.2.1", env.Get("ze.log.source-address"))
+	applySystemLogConfigTo(&cfg, &warnings)
+	assert.Empty(t, warnings.String(), "valid host source-address must produce no warning")
+	assert.Equal(t, []string{"192.0.2.60:514"}, globalLogRing.SyslogTargets())
 }
 
-// VALIDATES: an already-set OS env key for ze.log.destination or
-// ze.log.source-address wins over a subsequent ApplyLogConfig reload, while an
-// unset key is populated.
+// VALIDATES: an already-set OS env key for ze.log or ze.log.syslog.facility
+// wins over a subsequent ApplySystemLogConfig reload, while an unset key is
+// populated.
 // PREVENTS: reload overwriting operator-supplied process environment settings.
 func TestLogConfigReloadKeepsSetKeys(t *testing.T) {
 	clearSyslogEnv(t)
 	require.NoError(t, os.Setenv("ze.log.source-address", "198.51.100.1"))
 	t.Cleanup(func() { _ = os.Unsetenv("ze.log.source-address") })
+	require.NoError(t, os.Setenv("ze.log", "debug"))
+	t.Cleanup(func() { _ = os.Unsetenv("ze.log") })
 	resetEnvCache(t)
 
 	var warnings bytes.Buffer
-	applyLogConfigTo(map[string]map[string]string{
-		"log": {
-			"backend":        "syslog",
-			"destination":    "192.0.2.60:514",
-			"source-address": "192.0.2.9",
-		},
-	}, &warnings)
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "warn"
+	cfg.Syslog.Facility = "local3"
+	applySystemLogConfigTo(&cfg, &warnings)
 	assert.Empty(t, warnings.String())
 	assert.Equal(t, "198.51.100.1", env.Get("ze.log.source-address"), "already-set OS env key must win")
-	assert.Equal(t, "192.0.2.60:514", env.Get("ze.log.destination"), "unset key must be populated")
+	assert.Equal(t, "debug", env.Get("ze.log"), "already-set OS env key must win")
+	assert.Equal(t, "local3", env.Get(envKeySyslogFacility), "unset key must be populated")
 
-	// A second reload leaves both already-set keys intact.
-	applyLogConfigTo(map[string]map[string]string{
-		"log": {
-			"destination":    "203.0.113.60:514",
-			"source-address": "203.0.113.9",
-		},
-	}, &warnings)
+	// A second reload leaves already-set keys intact.
+	cfg2 := DefaultSystemLogConfig()
+	cfg2.Configured = true
+	cfg2.Level = "err"
+	cfg2.Syslog.Facility = "local5"
+	applySystemLogConfigTo(&cfg2, &warnings)
 	assert.Equal(t, "198.51.100.1", env.Get("ze.log.source-address"))
-	assert.Equal(t, "192.0.2.60:514", env.Get("ze.log.destination"))
+	assert.Equal(t, "debug", env.Get("ze.log"))
+	assert.Equal(t, "local3", env.Get(envKeySyslogFacility))
 }

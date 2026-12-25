@@ -37,7 +37,7 @@
 # With the peer's announcement removed (the action=send line), the first
 # `show rib bgp | received` stage answers no 10.1.0.0/24 and fails.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

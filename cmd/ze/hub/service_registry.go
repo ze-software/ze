@@ -194,7 +194,7 @@ func registerService(name string, f serviceFactory, wireMigrator serviceMigrator
 //
 // deps MUST NOT be nil, and every factory reads the same struct.
 func buildServices(deps *serviceDeps) []builtService {
-	logger := slogutil.Logger("hub.services")
+	logger := slogutil.Logger("daemon.services")
 	var built []builtService
 	for _, nf := range serviceFactories {
 		svc, err := nf.factory(deps)

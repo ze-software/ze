@@ -17,7 +17,7 @@
 # arrives. The peer address in the established line is asserted for the same
 # reason: it is the only place the attribution is visible.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 # ze-peer expectations
 stdin=peer:terminator=EOF_PEER

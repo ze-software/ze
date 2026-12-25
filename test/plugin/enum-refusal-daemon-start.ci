@@ -27,7 +27,7 @@
 # Nothing reaches the wire: the daemon refuses the file before the reactor is
 # built, so no peer process is started.
 
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=hier:terminator=EOF_HIER
 bgp {

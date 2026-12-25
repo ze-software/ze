@@ -272,7 +272,7 @@ func (su *selfUpdater) runningFlavor() string {
 }
 
 func (su *selfUpdater) check(ctx context.Context) {
-	logger := slogutil.Logger("self-update")
+	logger := slogutil.Logger("update.apply")
 	running := su.runningVersion()
 
 	verified, errKind, err := su.fetchManifest(ctx)
@@ -394,7 +394,7 @@ func (su *selfUpdater) check(ctx context.Context) {
 }
 
 func (su *selfUpdater) download(ctx context.Context, verified verifiedManifest, running string) {
-	logger := slogutil.Logger("self-update")
+	logger := slogutil.Logger("update.apply")
 	stmt := verified.statement
 
 	su.mu.Lock()
@@ -490,7 +490,7 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 	actualHash, hashErr := hashFile(tempPath)
 	if hashErr != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of unreadable held archive
-		slogutil.Logger("self-update").Warn("held archive re-hash failed before staging",
+		slogutil.Logger("update.apply").Warn("held archive re-hash failed before staging",
 			"code", codeUpdateSignatureInvalid, "error", hashErr)
 		su.mu.Lock()
 		su.downloadStatus = statusChecksumMismatch
@@ -502,7 +502,7 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 	}
 	if !strings.EqualFold(actualHash, stmt.SHA256) {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of tampered held archive
-		slogutil.Logger("self-update").Warn("held archive checksum mismatch before staging",
+		slogutil.Logger("update.apply").Warn("held archive checksum mismatch before staging",
 			"code", codeUpdateSignatureInvalid, "expected", stmt.SHA256, "actual", actualHash)
 		su.mu.Lock()
 		su.downloadStatus = statusChecksumMismatch
@@ -520,11 +520,11 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 		switch {
 		case errors.Is(err, errConfigIncompatible):
 			result = updateResultConfigIncompatible
-			slogutil.Logger("self-update").Warn("stage blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
+			slogutil.Logger("update.apply").Warn("stage blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
 		case isUnwritableError(err):
-			slogutil.Logger("self-update").Warn("stage failed", "code", codeZeHomeNotWritable, "error", err)
+			slogutil.Logger("update.apply").Warn("stage failed", "code", codeZeHomeNotWritable, "error", err)
 		default:
-			slogutil.Logger("self-update").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
+			slogutil.Logger("update.apply").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
 		}
 		su.mu.Lock()
 		var tb textbuf.Buffer
@@ -562,7 +562,7 @@ func (su *selfUpdater) restart() error {
 }
 
 func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {
-	logger := slogutil.Logger("self-update")
+	logger := slogutil.Logger("update.apply")
 
 	if su.cfg.RestartImmediate {
 		logger.Info("restarting in 5 seconds", reportFieldNewVersion, newVer)
@@ -595,7 +595,7 @@ func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {
 }
 
 func (su *selfUpdater) waitForRestartTime(ctx context.Context, newVer string) {
-	logger := slogutil.Logger("self-update")
+	logger := slogutil.Logger("update.apply")
 	target, err := parseHHMM(su.cfg.RestartTime)
 	if err != nil {
 		logger.Warn("invalid restart time", "code", selfUpdateCode, "time", su.cfg.RestartTime, "error", err)
@@ -706,7 +706,7 @@ func (su *selfUpdater) manualDownload(ctx context.Context) (string, error) {
 
 // manualApply triggers the full signed update cycle bypassing all scheduling.
 func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
-	logger := slogutil.Logger("self-update")
+	logger := slogutil.Logger("update.apply")
 	running := su.runningVersion()
 	verified, tempPath, err := su.downloadAndVerifyManual(ctx, running)
 	if err != nil {
@@ -720,7 +720,7 @@ func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
 		result := updateResultFailedStage
 		if errors.Is(err, errConfigIncompatible) {
 			result = updateResultConfigIncompatible
-			slogutil.Logger("self-update").Warn("manual apply blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
+			slogutil.Logger("update.apply").Warn("manual apply blocked by incompatible configuration", "code", codeUpdateConfigIncompatible, "error", err)
 		}
 		su.mu.Lock()
 		su.heldVersion = ""
@@ -776,7 +776,7 @@ func (su *selfUpdater) manualRestart() error {
 		)
 	}
 
-	slogutil.Logger("self-update").Info("manual restart", "staged-ver", staged)
+	slogutil.Logger("update.apply").Info("manual restart", "staged-ver", staged)
 	return su.restart()
 }
 
@@ -1177,7 +1177,7 @@ func (su *selfUpdater) saveHistory() {
 
 	if _, perr := statestore.Put(zefs.KeyConfigUpdateHistory.Pattern, data); perr != nil {
 		key := zefs.KeyConfigUpdateHistory.Pattern
-		slogutil.Logger("self-update").Warn(
+		slogutil.Logger("update.apply").Warn(
 			"self-update history failed to persist; recent update events will not survive a daemon restart",
 			"code", codeUpdateHistoryPersistFailed,
 			"key", key,

@@ -145,9 +145,6 @@ func dispatchMain(args []string) int {
 	if handled, code := seedinit.Dispatch(args); handled {
 		return code
 	}
-	if !crashlog.ShouldSkipInit(binaryName(), args) {
-		crashlog.Init()
-	}
 	zeversion.Stamp(version, buildDate)
 	zeversion.SetCommit(commit)
 
@@ -171,13 +168,20 @@ func dispatchMain(args []string) int {
 		}
 	}
 
-	// Run personality-specific setup (ze: global flag parsing, plugin init).
+	origArgs := args
+	// Run personality-specific setup (ze: global flag parsing into env CLI
+	// layer, plugin init) before crashlog.Init so CLI overrides such as
+	// --log-destination and --log-source-address apply to crash capture.
 	if binarySetup != nil {
 		var code int
 		args, code = binarySetup(args)
 		if args == nil {
 			return code
 		}
+	}
+
+	if !crashlog.ShouldSkipInit(binaryName(), origArgs) {
+		crashlog.Init()
 	}
 
 	// Personality-specific dispatch or default registry dispatch.

@@ -1960,10 +1960,10 @@ candidate for "delivered but never read". The signal is a heuristic, so it exits
 When Go uses enum values to select handlers or settings, put
 `// enumeration: yang <module>/<leaf-path>` directly above the switch, const
 block, map, slice, or array that holds the choices. For example,
-`// enumeration: yang ze-hub-conf/environment/log/backend` ties the log
-backend choices to that leaf. The Go package can keep its own handlers
-without loading the schema.
-<!-- source: internal/core/slogutil/slogutil.go -- validBackends -->
+`// enumeration: yang ze-hub-conf/environment/looking-glass/auth-mode` ties the
+looking-glass authentication mode choices to that leaf. The Go package can keep
+its own handlers without loading the schema.
+<!-- source: internal/component/config/lg_transport.go -- LGAuthModeOpen -->
 
 `./le arch enumeration check` compares those choices with the registered
 leaf, including enums with only two values. It reads switch cases, map keys,

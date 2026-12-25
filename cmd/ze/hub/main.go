@@ -397,7 +397,7 @@ func readStdinConfig() (data []byte, stdinOpen bool, err error) {
 // impact with its own remedy; the daemon-capabilities doctor row
 // (internal/component/doctor/checks_daemon_capabilities.go) shows the same inventory.
 func logDaemonCapabilities(missing []privilege.Capability, err error) {
-	hubLog := slogutil.Logger("hub")
+	hubLog := slogutil.Logger("daemon")
 	// refuse-by-default: guards privilege.CheckPrivileges -- capability inventory at boot is informational before config loads; each configured feature checks its own capability and doctor daemon-capabilities reports the same read failure at info severity
 	if err != nil {
 		hubLog.Debug("ze cannot determine the capabilities it runs with; each configured feature that needs one checks for it and reports its own impact",
@@ -428,10 +428,10 @@ func logDaemonCapabilities(missing []privilege.Capability, err error) {
 // hid the L2TP kernel-probe refusal on the pinned no-l2tp kernel).
 func logStartupFailure(stage string, err error) {
 	if reportBuiltinPeerGuardFailure(err) {
-		slogutil.Logger("hub").Error("startup failed", "stage", stage, "err", err, "code", diagnostic.CodeDoctorInternalDefect)
+		slogutil.Logger("daemon").Error("startup failed", "stage", stage, "err", err, "code", diagnostic.CodeDoctorInternalDefect)
 		return
 	}
-	slogutil.Logger("hub").Error("startup failed", "stage", stage, "err", err)
+	slogutil.Logger("daemon").Error("startup failed", "code", diagnostic.CodeDoctorInternalDefect, "stage", stage, "err", err)
 }
 
 // printPluginStartupFailure prints the plugin server's startup error as the
@@ -561,10 +561,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			cleanupFailure = errors.Join(cleanupFailure, fmt.Errorf("%s: %w", owner, failure))
 		}
 	}
-	// Close the AAA bundle and clear the accepted local identity on every exit
-	// path so backend workers drain and no daemon or test run inherits
-	// credentials or policy.
-	defer closeAAABundle(slogutil.Logger("hub.aaa"))
+	// Close the AAA bundle, stop the syslog dispatcher, and clear the accepted
+	// local identity on every exit path so backend workers drain and no daemon
+	// or test run inherits credentials, policy, or open syslog sockets.
+	defer closeAAABundle(slogutil.Logger("aaa"))
+	defer slogutil.StopSyslogDispatcher()
 
 	// Take the signals before any startup work. Until signal.Notify runs, a
 	// SIGHUP or SIGTERM has the default disposition and kills the daemon with
@@ -617,7 +618,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	restoreDoctorStore := doctor.SetDaemonStore(store)
 	defer restoreDoctorStore()
 	// Before the first validation context, which keeps the secret it is built
-	// with: a commit is judged with the --mcp-token this daemon holds.
+	// with: a commit is judged with the --mcp-secret this daemon holds.
 	restoreMCPSecret := zeconfig.SetDaemonMCPSecret(mcpToken)
 	defer restoreMCPSecret()
 	restoreValidateCtx := zeconfigcmd.SetDaemonValidationContext(store != nil)
@@ -804,7 +805,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			"the configured transport cannot start; correct the named settings, or remove the hub settings to use automatic local transport when needed",
 			"delete plugin hub")
 		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
-		slogutil.Logger("hub").LogAttrs(context.Background(), slog.LevelError, refusal.Problem(), refusal.LogAttrs(
+		slogutil.Logger("daemon").LogAttrs(context.Background(), slog.LevelError, refusal.Problem(), refusal.LogAttrs(
 			slog.String("code", diagnostic.CodeConfigHubInvalid),
 			slog.String("stage", "plugin hub config"))...)
 		pendingRescue = captureRescue(RescueReasonPluginHub, hubErr)
@@ -829,9 +830,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				"the early plugins already trust the CA used at fork", "contact your Ze maintainer for a corrected build"))
 		}
 	}
-	zeconfig.PublishEnvironment(loadResult.Tree)
 	if os.Getuid() == 0 {
 		cfg := privilege.DropConfigFromEnv()
+		if cfg.User == "" {
+			if daemon := zeconfig.ExtractEnvironment(loadResult.Tree)["daemon"]; daemon != nil {
+				cfg.User = daemon["user"]
+			}
+		}
 		if cfg.User == "" {
 			warn := opererr.New(
 				"warning: running as root",
@@ -853,10 +858,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
 		excludedBlocks[excl.Path] = true
-		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr, excludedBlockReport(excl, configPath))
+		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, excludedBlockReport(excl, configPath))
 	}
 	for _, excl := range loadResult.ExcludedDataPlane {
-		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr, dataPlaneExcluded(excl))
+		reportServiceNotStarted(slogutil.Logger("config"), os.Stderr, dataPlaneExcluded(excl))
 	}
 
 	// Phase 1b: Schema evolution. Apply registered evolutions newer than the
@@ -866,7 +871,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// release is the stamp of the content LoadConfigForStart parsed: after a
 	// recovery, data holds the rollback re-stamped with this binary's release,
 	// and scanning it would skip every evolution the rollback is owed.
-	evolveLogger := slogutil.Logger("hub.evolve")
+	evolveLogger := slogutil.Logger("daemon.startup")
 	saveToStore := activeRescue.Load() == nil && len(loadResult.ExcludedBlocks) == 0 && len(loadResult.ExcludedDataPlane) == 0
 	outcome, evolveErr := applyEvolutions(evolveLogger, store, configPath, data, loadResult.Tree, loadResult.StampRelease, saveToStore)
 	if evolveErr != nil {
@@ -880,6 +885,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}
 	loadResult.Tree = outcome.tree
 	data = outcome.data
+
+	// Apply schema-driven CLI and OS env ze.<config-path> overrides onto the
+	// post-evolution in-memory tree (so evolutions never write ephemeral overrides
+	// back to disk), publish system/log and environment settings once from the
+	// post-override tree, and emit boot-time WARN findings and INFO override logs
+	// before any service dials or accepts traffic.
+	zeconfig.ApplyConfigPathOverrides(loadResult.Tree, nil)
+	zeconfig.PublishEnvironment(loadResult.Tree)
+	zeconfig.ReportBootEnvironmentScan(slogutil.Logger("config"), nil)
 
 	// A configuration that uses a subsystem this kernel cannot carry starts a
 	// daemon that comes up and does not work: IPsec that negotiates and encrypts
@@ -905,7 +919,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 
-	activateAndReportRescue(store, configPath, loadResult, slogutil.Logger("hub.config"), os.Stderr)
+	activateAndReportRescue(store, configPath, loadResult, slogutil.Logger("config"), os.Stderr)
 
 	// show mtu defaults its reference address to the first name server. The
 	// list is published from the post-evolution tree here, before the API
@@ -949,7 +963,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// deny-from even when enabled is unset (AC-20).
 	webPlan := planWebStartup(loadResult.Tree, excludedBlocks, webListenAddr, webEnabled, insecureWeb, configPath)
 	for _, down := range webPlan.down {
-		reportServiceNotStarted(slogutil.Logger("hub.web"), os.Stderr, down)
+		reportServiceNotStarted(slogutil.Logger("web"), os.Stderr, down)
 	}
 	webEnabled = webPlan.enabled
 	webAddrs := webPlan.addrs
@@ -959,7 +973,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	mcpPlan := planMCPStartup(loadResult.Tree, excludedBlocks, mcpAddr, mcpToken, configPath)
 	for _, down := range mcpPlan.down {
-		reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr, down)
+		reportServiceNotStarted(slogutil.Logger("mcp"), os.Stderr, down)
 	}
 	mcpAddrs := mcpPlan.addrs
 	mcpToken = mcpPlan.token
@@ -1048,7 +1062,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// management-listener guard declares none, and the factory skips.
 	if webEnabled && webCertificate != "" {
 		if problem, unpresentable := webCertificateProblem(webCertificate); unpresentable {
-			reportWebNotStarted(slogutil.Logger("hub.web"), os.Stderr, problem)
+			reportWebNotStarted(slogutil.Logger("web"), os.Stderr, problem)
 			webEnabled = false
 		}
 	}
@@ -1071,15 +1085,15 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// resolution runs here as part of that assembly so local users, policy,
 	// per-user mode, shared token mode, and the state with no credential, which
 	// refuses every request, publish once.
-	zefsAuthUsers := bootPowerUsers(store, slogutil.Logger("hub.aaa"))
+	zefsAuthUsers := bootPowerUsers(store, slogutil.Logger("aaa"))
 	// A commit that enables REST or gRPC is judged with the users this daemon
-	// stores, as one that enables MCP is judged with its --mcp-token.
+	// stores, as one that enables MCP is judged with its --mcp-secret.
 	defer zeconfig.SetDaemonStoredUser(len(zefsAuthUsers) > 0)()
 	configUsersCandidate := func() ([]authz.UserConfig, error) { return liveConfigUsers(configProvider) }
-	resolveCandidateUsers := liveLocalUsers(zefsAuthUsers, configUsersCandidate, slogutil.Logger("hub.aaa"))
+	resolveCandidateUsers := liveLocalUsers(zefsAuthUsers, configUsersCandidate, slogutil.Logger("aaa"))
 	bootUsers, bootUsersErr := resolveBootUsers(resolveCandidateUsers)
 	if bootUsersErr != nil {
-		fmt.Fprintf(os.Stderr, "error: resolve boot users: %v\n", bootUsersErr)
+		fmt.Fprintln(os.Stderr, opererr.Wrap(bootUsersErr, "resolve boot users", "Ze could not load local authentication accounts for startup", showDoctorCommand).Error())
 		logStartupFailure("resolve boot users", bootUsersErr)
 		return 1
 	}
@@ -1090,10 +1104,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	restSourceAccess, grpcSourceAccess, apiPolicyDown := buildAPISourceAccess(loadResult.Tree, &apiCfg, configPath)
 	apiCfgOK := apiCfg.RESTOn || apiCfg.GRPCOn
 	for _, down := range apiDown {
-		reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr, down)
+		reportServiceNotStarted(slogutil.Logger("api"), os.Stderr, down)
 	}
 	for _, down := range apiPolicyDown {
-		reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr, down)
+		reportServiceNotStarted(slogutil.Logger("api"), os.Stderr, down)
 	}
 	apiTokenEnv := env.Get("ze.api-server.token")
 	if apiTokenEnv != "" && apiCfg.Token == "" {
@@ -1385,7 +1399,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if bngRegister != nil {
 		portals, bngDown := bngRegister(loadResult.Tree, configTree, configPath, eng)
 		for _, down := range bngDown {
-			reportServiceNotStarted(slogutil.Logger("hub.bng"), os.Stderr, down)
+			reportServiceNotStarted(slogutil.Logger("bng"), os.Stderr, down)
 		}
 		webPortalServices = append(webPortalServices, portals...)
 	}
@@ -1469,7 +1483,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	flightrec.SetBlockProfileRate(100_000)
 	if flightRecorderEnabled() {
 		if err := flightrec.Start(); err != nil {
-			slogutil.Logger("hub").Warn("flight recorder did not start",
+			slogutil.Logger("daemon").Warn("flight recorder did not start",
 				"error", err, "code", diagnostic.CodeDoctorInternalDefect)
 		} else {
 			defer flightrec.Stop()
@@ -1558,7 +1572,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		resolverErr = system.ProcessResolvers().Configure(sc.ResolvConfPath, sc.NameServers, sc.DNSSource)
 	}
 	if resolverErr != nil {
-		slogutil.Logger("hub").Warn("DNS resolver configuration failed", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", resolverErr)
+		slogutil.Logger("daemon").Warn("DNS resolver configuration failed", "code", "doctor-write-destination", "path", sc.ResolvConfPath, "err", resolverErr)
 	}
 
 	applyHostTuning(&sc)
@@ -1631,7 +1645,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// factory skips on an empty address list.
 	if mcpFactoryOn && mcpCfgOK && len(mcpAddrs) > 0 {
 		if err := mcpCfg.Validate(); err != nil {
-			reportServiceNotStarted(slogutil.Logger("hub.mcp"), os.Stderr,
+			reportServiceNotStarted(slogutil.Logger("mcp"), os.Stderr,
 				notStarted(serviceNameMCP, mcpUnservable(configPath, err)))
 			mcpAddrs = nil
 		}
@@ -1645,7 +1659,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			openOnLoopback: true,
 			remedy:         "bind ze.web.listen to 127.0.0.1/::1, or drop ze.web.insecure and configure users",
 		})
-		reportMgmtRefusals(slogutil.Logger("hub.web"), os.Stderr, down)
+		reportMgmtRefusals(slogutil.Logger("web"), os.Stderr, down)
 		webAddrs = allowed
 		if len(webAddrs) == 0 {
 			webEnabled = false
@@ -1658,7 +1672,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// loopback, the same rule as gNMI's.
 	if mcpFactoryOn && len(mcpAddrs) > 0 {
 		allowed, down := filterMgmtListener(mcpMgmtListener(mcpAddrs, mcpCfgOK, mcpCfg, mcpToken))
-		reportMgmtRefusals(slogutil.Logger("hub.mcp"), os.Stderr, down)
+		reportMgmtRefusals(slogutil.Logger("mcp"), os.Stderr, down)
 		mcpAddrs = allowed
 	}
 	gnmiAllowed := !excludedBlocks[blockPathGNMI]
@@ -1666,17 +1680,17 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if gnmiBuild != nil && gnmiAllowed {
 		if gnmiCfg, gnmiEnabled := zeconfig.ResolveGNMIConfig(loadResult.Tree); gnmiEnabled {
 			if modeRefusals := gnmiCfg.ModeRefusals(); len(modeRefusals) > 0 {
-				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted(serviceNameGNMI, modeRefusals[0]))
+				reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr, notStarted(serviceNameGNMI, modeRefusals[0]))
 				gnmiAllowed = false
 			} else if policy, policyErr := sourceaccess.Build("environment gnmi", gnmiCfg.AllowFrom, gnmiCfg.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); policyErr != nil {
-				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr,
+				reportServiceNotStarted(slogutil.Logger("gnmi"), os.Stderr,
 					notStarted(serviceNameGNMI, blockUnservable(serviceNameGNMI, "environment gnmi", configPath, policyErr)))
 				gnmiAllowed = false
 			} else {
 				gnmiSourceAccess = policy
 				if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
 					allowed, down := filterMgmtListener(decl)
-					reportMgmtRefusals(slogutil.Logger("hub.gnmi"), os.Stderr, down)
+					reportMgmtRefusals(slogutil.Logger("gnmi"), os.Stderr, down)
 					if len(allowed) == 0 {
 						gnmiAllowed = false
 					}
@@ -1696,7 +1710,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				authenticated: apiAuthed,
 				remedy:        api.CredentialFix,
 			})
-			reportMgmtRefusals(slogutil.Logger("hub.api"), os.Stderr, down)
+			reportMgmtRefusals(slogutil.Logger("api"), os.Stderr, down)
 			apiCfg, apiCfgOK = filterAPIConfig(apiCfg, allowed)
 		}
 	}
@@ -1789,7 +1803,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				// with its fix; the other transport and ze keep running.
 				h, apiErr := restBuild(apiIn, shared)
 				if apiErr != nil {
-					reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr,
+					reportServiceNotStarted(slogutil.Logger("api"), os.Stderr,
 						notStarted(serviceNameREST, buildFailed(serviceNameREST, "environment api-server rest", apiErr)))
 				}
 				if apiErr == nil && h.Server != nil {
@@ -1800,7 +1814,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			if grpcBuild != nil {
 				h, apiErr := grpcBuild(apiIn, shared)
 				if apiErr != nil {
-					reportServiceNotStarted(slogutil.Logger("hub.api"), os.Stderr,
+					reportServiceNotStarted(slogutil.Logger("api"), os.Stderr,
 						notStarted(serviceNameGRPC, buildFailed(serviceNameGRPC, "environment api-server grpc", apiErr)))
 				}
 				if apiErr == nil && h.Server != nil {

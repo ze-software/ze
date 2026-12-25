@@ -16,17 +16,20 @@ import (
 
 type CatalogEntry struct {
 	Key         string
+	CLIFlag     string
 	Type        string
 	Description string
 }
 
 // VisibleEntries returns all public env keys sorted by key, including
-// concrete ze.log.<subsystem> rows expanded from slogutil.Subsystems().
+// concrete ze.log.<subsystem> rows expanded from slogutil.RegisteredSubsystems()
+// merged with runtime slogutil.Subsystems().
 // Private entries and angle-bracket template keys are excluded.
 func VisibleEntries() []CatalogEntry {
 	raw := env.Entries()
 	subs := slogutil.Subsystems()
 	entries := make([]CatalogEntry, 0, len(raw)+len(subs))
+	seen := make(map[string]bool, len(raw)+len(subs))
 
 	var tb textbuf.Buffer
 
@@ -34,24 +37,35 @@ func VisibleEntries() []CatalogEntry {
 		if strings.ContainsRune(e.Key, '<') {
 			continue
 		}
+		flagName := ""
+		if !e.NoCLIFlag {
+			flagName = env.CLIFlagName(e.Key)
+		}
 		entries = append(entries, CatalogEntry{
 			Key:         e.Key,
+			CLIFlag:     flagName,
 			Type:        e.Type,
 			Description: e.Description,
 		})
+		seen[e.Key] = true
 	}
 
 	for _, sub := range subs {
 		key := tb.Reset().Str("ze.log.").Str(sub.Name).String()
+		if seen[key] {
+			continue
+		}
 		desc := sub.Description
 		if desc == "" {
 			desc = tb.Reset().Str("Log level for ").Str(sub.Name).String()
 		}
 		entries = append(entries, CatalogEntry{
 			Key:         key,
+			CLIFlag:     env.CLIFlagName(key),
 			Type:        "string",
 			Description: desc,
 		})
+		seen[key] = true
 	}
 
 	slices.SortFunc(entries, func(a, b CatalogEntry) int {
@@ -61,15 +75,17 @@ func VisibleEntries() []CatalogEntry {
 }
 
 // LookupLogSubsystem resolves a concrete ze.log.<subsystem> key to
-// its SubsystemInfo. Returns false if the key does not start with
-// "ze.log." or does not match a registered subsystem.
+// its SubsystemInfo from slogutil's startup and runtime subsystem catalog.
+// Returns false if the key does not start with "ze.log." or does not match
+// a registered subsystem.
 func LookupLogSubsystem(key string) (slogutil.SubsystemInfo, bool) {
 	name, ok := strings.CutPrefix(key, "ze.log.")
 	if !ok || name == "" {
 		return slogutil.SubsystemInfo{}, false
 	}
+	canonical := slogutil.CanonicalSubsystemName(name)
 	for _, sub := range slogutil.Subsystems() {
-		if sub.Name == name {
+		if sub.Name == canonical {
 			return sub, true
 		}
 	}

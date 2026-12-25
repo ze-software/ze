@@ -28,7 +28,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-var eventLogger = slogutil.LazyLogger("bgp.event")
+var eventLogger = slogutil.LazyLoggerWithDesc("bgp.event", "BGP EventBus message parsing")
 
 // KnownFields are the standard Event fields that are not family operations.
 // Note: "direction" is inside message wrapper, not at root level.

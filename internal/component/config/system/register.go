@@ -13,9 +13,14 @@ package system
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func init() {
+	slogutil.RegisterSubsystem("config.system", "System configuration extraction and validation")
+	slogutil.RegisterSubsystem("dns.resolv", "Router resolv.conf writer and reverse DNS lookups")
+	slogutil.RegisterSubsystem("update.check", "Release update manifest polling and verification")
+	slogutil.RegisterSubsystem("update.apply", "Automated self-update staging and restart")
 	registerSystemDoctorChecks()
 	// The host name check runs wherever a config is validated (ze config
 	// validate, a commit, a reload), before an applier sets the kernel name.
@@ -121,6 +126,16 @@ func init() {
 	}
 	if err := config.RegisterEntryLeafTreeValidator("system-rir-delegation-source-url", "system/rir/delegation-source[*]/url", validateRIRDelegationSourceURL); err != nil {
 		panic("BUG: system rir delegation-source url validator registration refused: " + err.Error())
+	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "syslog-source-address",
+		Path:    "system/log/syslog/host[*]",
+		Service: "syslog",
+		Feature: "syslog",
+		Effect:  "Ze sends no log lines to that syslog collector until source-address is set",
+		Target:  func(_ *config.Tree, key string) string { return key },
+	}); err != nil {
+		panic("BUG: system syslog host source-address registration refused: " + err.Error())
 	}
 	registerBackend(BackendPackageManaged, newPackageManagedBackend)
 }

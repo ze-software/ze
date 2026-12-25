@@ -33,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
@@ -782,6 +783,7 @@ func Register(reg Registration) error { //nolint:gocritic // hugeParam: Registra
 	}
 	delete(waitingNeeds, reg.Name)
 	plugins[reg.Name] = stored
+	slogutil.RegisterSubsystem(slogutil.CanonicalSubsystemName(reg.Name), reg.Description)
 	for _, ft := range reg.FilterTypes {
 		filterTypes[ft] = reg.Name
 	}

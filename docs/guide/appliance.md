@@ -479,7 +479,7 @@ boot.
 <!-- source: internal/appliance/cmd_assemble.go -- resolveSeedConfig -->
 
 ```ze
-set environment log level info
+set system log level info
 set environment web enabled true
 set environment web server default ip 0.0.0.0
 set environment web server default port 8080
@@ -511,7 +511,8 @@ Ze's environment is set in `deploy/appliance/ze/config.json` under `PackageConfi
 | `ze.bgp.api.socketpath` | `/tmp/ze.socket` | API socket location |
 | `ze.bgp.daemon.drop` | `false` | No privilege dropping (no `zeuser` on gokrazy) |
 | `ze.log` | `info` | Log level |
-| `ze.log.backend` | `kmsg,stderr` | Logs go to kmsg and gokrazy ring buffers |
+| `ze.system.log.kmsg.enabled` | `true` | Mirror logs to `/dev/kmsg` (serial console) |
+| `ze.system.log.stderr.enabled` | `true` | Mirror logs to stderr (gokrazy ring buffers) |
 | `ze.gokrazy.enabled` | `true` | Enables appliance auto-init fallback and the `/gokrazy/` management proxy |
 
 ### Kernel crash capture

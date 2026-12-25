@@ -17,8 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"log/slog"
-
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -29,7 +27,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func logger() *slog.Logger { return slogutil.Logger("config.transaction") }
+var logger = slogutil.LazyLoggerWithDesc("config.transaction", "Configuration transaction verify, apply, and rollback coordinator")
 
 // tierFn computes dependency tiers for a set of plugin names. Rollback ack
 // collection drains them in reverse tier order, and it is the only caller: the

@@ -61,7 +61,7 @@ const (
 	drainTestPeerRSAddr   = "192.0.2.22"
 	drainTestSourceEBGP   = "192.0.2.10"
 	drainTestSourceIBGP   = "192.0.2.11"
-	drainTestSessionComp  = "bgp.reactor.session"
+	drainTestSessionComp  = "bgp.session"
 	drainTestNoRoomSubstr = "has no room"
 	drainTestSyncConsumer = "sync-order-fixture"
 	drainTestPrefix100    = "198.51.100.0/24"

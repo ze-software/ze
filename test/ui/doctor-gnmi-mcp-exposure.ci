@@ -82,7 +82,7 @@ cmd=foreground:seq=3:exec=ze doctor config mcp-no-credential.conf | json
 expect=stdout:contains=config-mcp-invalid
 expect=stdout:pattern=18087.{0,4} without authentication
 expect=stdout:contains=run this check and ze with ZE_MCP_SECRET
-expect=stdout:contains=this check cannot see --mcp-token
+expect=stdout:contains=this check cannot see --mcp-secret
 
 cmd=foreground:seq=4:exec=ze doctor config gnmi-no-secret.conf | json
 expect=stdout:contains=config-gnmi-invalid

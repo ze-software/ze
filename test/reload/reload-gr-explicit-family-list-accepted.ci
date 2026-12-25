@@ -14,7 +14,7 @@
 # PREVENTS:  a refusal for an edit that leaves every plugin-declared capability
 #            as it was.
 # The restart reason is logged at debug level.
-option=env:var=ze.log.bgp.reactor:value=debug
+option=env:var=ze.log.bgp:value=debug
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2
 option=timeout:value=30s

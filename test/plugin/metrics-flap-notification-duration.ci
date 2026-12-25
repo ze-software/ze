@@ -44,8 +44,10 @@ bus {
 	}
 }
 
-environment {
-	log { level WARNING; }
+system {
+	log {
+		level warn;
+	}
 }
 
 telemetry {

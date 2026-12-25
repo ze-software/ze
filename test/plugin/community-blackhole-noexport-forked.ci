@@ -26,7 +26,7 @@ option=env:var=ze_log_bgp_filter_community:value=info
 # (ze.log.relay), and the daemon's relay logger writes them (ze.log.plugin.relay).
 option=env:var=ze.log.relay:value=info
 option=env:var=ze.log.plugin.relay:value=info
-option=env:var=ze.log.bgp.reactor.session:value=debug
+option=env:var=ze.log.bgp.session:value=debug
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=timeout:value=15s

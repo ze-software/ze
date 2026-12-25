@@ -223,7 +223,7 @@ func (p *configPushSSHPeer) close() {
 // exact private payload over a real pinned, key-authenticated SSH subsystem.
 func TestConfigPushSSHUsesRealAgentAndUploadSubsystem(t *testing.T) {
 	peer := newConfigPushSSHPeer(t, 0, "configuration applied\n", false)
-	const content = "# private upload marker 8a3f\nset environment log level info\n"
+	const content = "# private upload marker 8a3f\nset system log level info\n"
 	result := sshExecReal(peer.listener.Addr().String(), "operator", "ze-config-upload", content)
 	if result.Err != nil {
 		t.Fatalf("real agent-authenticated configuration upload failed: %v", result.Err)
@@ -253,7 +253,7 @@ func TestConfigPushSSHRefusalIsFailure(t *testing.T) {
 	}
 }
 
-const sshUploadTransportContent = "set environment log level info\n"
+const sshUploadTransportContent = "set system log level info\n"
 
 // TestConfigPushSSHRequiresAcceptanceReceipt prevents zero-exit protocol
 // confusion from being presented as a successful configuration application.

@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/privilege"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -86,8 +87,8 @@ func startUsage() {
 				{Name: "--web <port>", Desc: "Enable web UI on given port (requires config)"},
 				{Name: flagStartWebOnly, Desc: "Start web UI only, no daemon (config editing only)"},
 				{Name: flagStartInsecureWeb, Desc: "Disable web auth (binds to localhost only)"},
-				{Name: helpMCPPortOption, Desc: "Enable MCP server on given port (requires a credential: --mcp-token, ZE_MCP_SECRET or config)"},
-				{Name: "--mcp-token <token>", Desc: "Bearer token every MCP client must send"},
+				{Name: helpMCPPortOption, Desc: "Enable MCP server on given port (requires a credential: --mcp-secret, ZE_MCP_SECRET or config)"},
+				{Name: "--mcp-secret <secret>", Desc: "Shared secret every MCP client must send (auto-derived from ze.mcp.secret)"},
 			}},
 			{Title: "Prerequisites", Entries: []helpfmt.HelpEntry{
 				{Name: "ze init", Desc: "Bootstrap database (required before first start without a config file)"},
@@ -101,7 +102,7 @@ func startUsage() {
 			"ze start --web 3443                Start with web UI on port 3443",
 			"ze start --web 3443 --insecure-web Start with web UI, no auth (localhost)",
 			"ze start --web-only --web 3443     Web UI only (no operational commands)",
-			"ze start --mcp 9718 --mcp-token <token>  Start with MCP server on port 9718",
+			"ze start --mcp 9718 --mcp-secret <secret>  Start with MCP server on port 9718",
 		},
 	}
 	p.WriteErr()
@@ -116,12 +117,12 @@ const (
 	flagStartWebOnly     = "--web-only"
 	flagStartInsecureWeb = "--insecure-web"
 	flagStartMCP         = "--mcp"
-	flagStartMCPToken    = "--mcp-token" //nolint:gosec // G101 false positive: this is a CLI flag name, not a credential
+	flagStartMCPSecret   = "--mcp-secret" //nolint:gosec // G101 false positive: this is a CLI flag name, not a credential
 )
 
 // startConfigPath returns the first positional (non-flag) token in a `ze start`
 // argument list, or "" when there is none. It skips the flags that consume a
-// following value (--web, --mcp, --mcp-token) so a port or token is never
+// following value (--web, --mcp, --mcp-secret) so a port or secret is never
 // mistaken for the config path, and it ignores value-less flags. Keyword-first
 // grammar (ai/rules/cli.md R1): the config path is the sole free-form
 // value cmdStart accepts, and it follows the `start` keyword.
@@ -130,9 +131,18 @@ const (
 // the two in sync when adding a flag that takes a value.
 func startConfigPath(args []string) string {
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case flagStartWeb, flagStartMCP, flagStartMCPToken:
-			i++ // the following token is this flag's value, not the config path
+		if args[i] == "--" {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		name, _, hasEq := strings.Cut(args[i], "=")
+		switch name {
+		case flagStartWeb, flagStartMCP, flagStartMCPSecret:
+			if !hasEq {
+				i++ // the following token is this flag's value, not the config path
+			}
 		case flagStartCLI, flagStartWebOnly, flagStartInsecureWeb:
 			// value-less flags: no path here
 		default:
@@ -148,51 +158,58 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 	// Start with global flag values, allow local flags to override.
 	mcpAddr := globalMCPAddr
 	mcpToken := globalMCPToken
+	if mcpToken == "" && env.HasCLI(envKeyMCPSecret) {
+		mcpToken = env.Get(envKeyMCPSecret)
+	}
 	webPort := globalWebPort
 	insecureWeb := globalInsecureWeb
 	webOnly := globalWebOnly
 	cliEnabled := false
 
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
+		if args[i] == "--" {
+			break
+		}
+		name, eqVal, hasEq := strings.Cut(args[i], "=")
+		switch name {
 		case flagStartCLI:
 			cliEnabled = true
 		case flagStartWeb:
-			if i+1 >= len(args) {
-				fmt.Fprintf(os.Stderr, "error: --web requires a port\n")
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			if !ok {
 				return 1
 			}
-
-			i++
-			if !validPort(args[i]) {
-				fmt.Fprintf(os.Stderr, "error: --web port must be 1-65535, got %q\n", args[i])
+			if !validPort(val) {
+				fmt.Fprintln(os.Stderr, opererr.New("--web port "+strconv.Quote(val)+" is invalid", "--web port must be 1-65535", "ze --web 8080 start").Error())
 				return 1
 			}
-			webPort = args[i]
+			webPort = val
+			i += consumed - 1
 		case flagStartWebOnly:
 			webOnly = true
 		case flagStartInsecureWeb:
 			insecureWeb = true
 		case flagStartMCP:
-			if i+1 >= len(args) {
-				fmt.Fprintf(os.Stderr, "error: --mcp requires a port\n")
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			if !ok {
 				return 1
 			}
-			i++
-			if !validPort(args[i]) {
-				fmt.Fprintf(os.Stderr, "error: --mcp port must be 1-65535, got %q\n", args[i])
+			if !validPort(val) {
+				fmt.Fprintln(os.Stderr, opererr.New("--mcp port "+strconv.Quote(val)+" is invalid", "--mcp port must be 1-65535", "ze --mcp 8090 start").Error())
 				return 1
 			}
 			var tb textbuf.Buffer
-			mcpAddr = tb.Str("127.0.0.1:").Str(args[i]).String()
-		case flagStartMCPToken:
-			if i+1 >= len(args) {
-				fmt.Fprintf(os.Stderr, "error: --mcp-token requires a value\n")
+			mcpAddr = tb.Str("127.0.0.1:").Str(val).String()
+			i += consumed - 1
+		case flagStartMCPSecret:
+			val, consumed, ok := consumeOptionValue(args[i:], name, eqVal, hasEq)
+			if !ok {
 				return 1
 			}
-
-			i++
-			mcpToken = args[i]
+			warnSecretCLIFlag(flagStartMCPSecret, envKeyMCPSecret)
+			env.SetCLI(envKeyMCPSecret, val)
+			mcpToken = val
+			i += consumed - 1
 		}
 	}
 
@@ -250,8 +267,18 @@ func cmdStart(args, plugins []string, chaosSeed int64, chaosRate float64, global
 	}
 
 	// Explicit-file mode keeps an absolute path through reload and commit.
-	// Stored-config mode below carries only the config's name.
-	if configPath := startConfigPath(args); configPath != "" {
+	// When no explicit positional or -f path was given, ze.config.file /
+	// --config-file selects the default configuration file before stored
+	// meta/instance/name and ze.conf.
+	configPath := startConfigPath(args)
+	if configPath == "" && !webOnly {
+		if strings.TrimSpace(paths.DefaultConfigFile()) != "" {
+			if resolved, resolveErr := internalresolve.DefaultConfig(nil); resolveErr == nil && resolved != "" {
+				configPath = resolved
+			}
+		}
+	}
+	if configPath != "" {
 		if webOnly {
 			fmt.Fprintf(os.Stderr, "error: --web-only cannot be combined with a config-file path\n")
 			return 1

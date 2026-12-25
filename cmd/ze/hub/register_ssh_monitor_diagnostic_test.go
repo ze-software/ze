@@ -42,7 +42,7 @@ func TestMonitorSessionUnshownErrorRaisesDoctorEvent(t *testing.T) {
 	require.Equal(t, "monitor-session", event.Subject)
 	require.Equal(t, "doctor-monitor-session-failed", event.Code)
 	require.Equal(t, report.SeverityError, event.Severity)
-	require.Equal(t, "ze show log recent | limit level warn | limit component hub.ssh", event.Fix)
+	require.Equal(t, "ze show log recent | limit level warn | limit component ssh", event.Fix)
 	require.NotContains(t, event.Message, "private-user")
 	require.NotContains(t, event.Message, "private-error-value")
 	require.LessOrEqual(t, len(event.Message), report.MessageMax)

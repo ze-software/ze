@@ -44,7 +44,7 @@ const (
 // Controlled by ze.log.kernelcap.loader.
 //
 //nolint:gochecknoglobals // Package-level lazy logger.
-var loaderLog = slogutil.LazyLogger("kernelcap.loader")
+var loaderLog = slogutil.LazyLoggerWithDesc("kernelcap.loader", "Linux kernel module loader")
 
 type modprobeRunner func(ctx context.Context, modprobePath, module string) (stderr string, err error)
 

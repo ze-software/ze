@@ -4,10 +4,10 @@ package plugin
 
 import (
 	"net"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -16,17 +16,10 @@ import (
 // dot-separated slog subsystem name the engine uses everywhere else
 // (e.g. "bgp.gr", "bgp.filter.community", "iface.dhcp").
 //
-// This keeps plugin registration names, env var keys, config file keys,
-// and stderr output tags aligned so a user writing
-// `environment.log { bgp.gr debug; }` in the config actually routes
-// to the bgp.gr plugin logger. Without this transform the engine logger
-// would be registered under the raw registry name "bgp-gr" and require
-// the unintuitive `environment.log { bgp-gr debug; }` form.
-//
-// Idempotent for names that already contain no hyphens (e.g. "rib",
-// "interface", "bgp.reactor").
+// Delegates to slogutil.CanonicalSubsystemName so internal runners and
+// external plugins share one normalization function.
 func CanonicalSubsystemName(registryName string) string {
-	return strings.ReplaceAll(registryName, "-", ".")
+	return slogutil.CanonicalSubsystemName(registryName)
 }
 
 // InternalPluginRunner is a function that runs a plugin in-process using SDK RPC.
@@ -77,8 +70,8 @@ func GetInternalPluginRunner(name string) InternalPluginRunner {
 			// Pass the canonical dot-separated subsystem name so the
 			// plugin's engine logger matches the rest of the slogutil
 			// hierarchy (bgp.gr, bgp.filter.community, etc.) and the
-			// config file key `bgp.gr debug` routes here via
-			// ApplyLogConfig -> ze.log.bgp.gr -> getLogEnv("bgp.gr").
+			// config file key `system log subsystem bgp.gr debug` routes
+			// here via ApplySystemLogConfig -> ze.log.bgp.gr -> getLogEnv("bgp.gr").
 			hooks.ConfigureEngineLogger(CanonicalSubsystemName(name))
 		}
 		if hooks.ConfigureMetrics != nil {

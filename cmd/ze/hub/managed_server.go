@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-var managedServerLog = slogutil.LazyLogger("hub.managed-server")
+var managedServerLog = slogutil.LazyLoggerWithDesc("daemon.managed.server", "Managed-mode fleet hub server")
 
 // managedListeners reads the serving blocks and their common certificate for
 // both startup and reload. Extraction validates the shared certificate name.

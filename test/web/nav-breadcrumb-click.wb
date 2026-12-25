@@ -5,9 +5,9 @@
 option=env:var=ze.web.ui-mode:value=finder
 option=timeout:value=30s
 
-action=open:path=/show/environment/log/
-expect=breadcrumb:contains=environment,log
+action=open:path=/show/system/log/
+expect=breadcrumb:contains=system,log
 
-action=click:text=environment
+action=click:text=system
 expect=element:text=log
-expect=element:text=daemon
+expect=element:text=dns

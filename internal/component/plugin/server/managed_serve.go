@@ -47,7 +47,7 @@ import (
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
-var managedLogger = slogutil.LazyLogger("hub.managed-server")
+var managedLogger = slogutil.LazyLoggerWithDesc("daemon.managed.server", "Managed-mode fleet hub server")
 
 const managedAuthTimeout = 10 * time.Second
 

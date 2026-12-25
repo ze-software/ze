@@ -12,9 +12,9 @@
 # carries an iPAddress subjectAltName for 127.0.0.1, which an IP cache address
 # requires of the client identity.
 
-# Reactor.StartPeers logs `bgp peers started` on the bgp.reactor subsystem
+# Reactor.StartPeers logs `bgp peers started` on the bgp subsystem
 # (internal/component/bgp/reactor/reactor.go), so that subsystem carries the level.
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {

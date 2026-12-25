@@ -1,74 +1,94 @@
 # Test: host syslog destination requires source-address and uses it.
 #
-# VALIDATES: AC-1, AC-3, AC-4, AC-16, AC-28, AC-32 -- environment log
-# destination requires source-address when it names a host (refusing missing
-# and 0.0.0.0), accepts auto and an explicit IP, and needs no source-address
-# for empty/local daemon, Unix socket, stdout, stderr, or syslog.
+# VALIDATES: AC-1, AC-3, AC-4, AC-16, AC-28, AC-32 -- system log syslog host
+# requires source-address (refusing missing and 0.0.0.0), accepts auto and an
+# explicit IP, and needs no source-address for local daemon, Unix socket, or
+# stderr console output.
 # PREVENTS: host syslog destinations sending from an unstated OS-chosen address.
-# NOTE: environment/log config-infra RegisterSourceAddress registration is owned
-# by Phase 5a/5c; cases 1 and 2 turn green once that registration lands.
 
 stdin=missing:terminator=EOF_MISSING
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+			}
+		}
 	}
 }
 EOF_MISSING
 
 stdin=unspecified:terminator=EOF_UNSPEC
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
-		source-address 0.0.0.0;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+				source-address 0.0.0.0;
+			}
+		}
 	}
 }
 EOF_UNSPEC
 
 stdin=auto:terminator=EOF_AUTO
-environment {
+system {
 	log {
-		backend syslog;
-		destination 192.0.2.60:514;
-		source-address auto;
+		syslog {
+			enabled true;
+			host 192.0.2.60 {
+				port 514;
+				source-address auto;
+			}
+		}
 	}
 }
 EOF_AUTO
 
 stdin=explicit:terminator=EOF_EXPLICIT
-environment {
+system {
 	log {
-		backend syslog;
-		destination 127.0.0.1:514;
-		source-address 127.0.0.1;
+		syslog {
+			enabled true;
+			host 127.0.0.1 {
+				port 514;
+				source-address 127.0.0.1;
+			}
+		}
 	}
 }
 EOF_EXPLICIT
 
 stdin=unix:terminator=EOF_UNIX
-environment {
+system {
 	log {
-		backend syslog;
-		destination /dev/log;
+		syslog {
+			enabled true;
+			socket "/dev/log";
+		}
 	}
 }
 EOF_UNIX
 
 stdin=local:terminator=EOF_LOCAL
-environment {
+system {
 	log {
-		backend syslog;
+		syslog {
+			enabled true;
+			local;
+		}
 	}
 }
 EOF_LOCAL
 
 stdin=keyword:terminator=EOF_KEYWORD
-environment {
+system {
 	log {
-		backend syslog;
-		destination stdout;
+		stderr {
+			enabled true;
+		}
 	}
 }
 EOF_KEYWORD
@@ -76,13 +96,13 @@ EOF_KEYWORD
 cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
 expect=exit:code=1
 expect=stdout:contains=source-address
-expect=stdout:contains=set environment log source-address auto
+expect=stdout:contains=set system log syslog host 192.0.2.60 source-address auto
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=unspecified
 expect=exit:code=1
 expect=stdout:contains=0.0.0.0
 expect=stdout:contains=auto
-expect=stdout:contains=set environment log source-address auto
+expect=stdout:contains=set system log syslog host 192.0.2.60 source-address auto
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=auto
 expect=exit:code=0

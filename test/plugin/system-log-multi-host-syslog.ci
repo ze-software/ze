@@ -1,0 +1,79 @@
+# Test: system { log { syslog { ... } } } multi-host startup survival and pending buffer inspection
+# VALIDATES: spec-env-cli-layering-and-system-log AC-9, AC-11 --
+# A daemon configured with multiple syslog hosts (including an offline/unresolved
+# hostname collector) starts cleanly, accumulates records in the bounded LogRing,
+# and exposes pending-count, dropped-count, and buffered entries through
+# `show log recent | limit state pending | limit host <addr>`.
+# PREVENTS: unreachable syslog hosts stopping `ze start` or hiding pending logs.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=daemon.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	log {
+		level info;
+		buffer {
+			max-entries 256;
+			max-memory 262144;
+		}
+		stderr {
+			enabled true;
+			color false;
+		}
+		syslog {
+			enabled true;
+			facility daemon;
+			host 127.0.0.1 {
+				port $PORT3;
+				source-address 127.0.0.1;
+			}
+			host offline.syslog.invalid {
+				port 514;
+				source-address auto;
+				facility local6;
+			}
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start daemon.conf:name=daemon:ready=Ze running.
+
+# 1. Verify pending syslog buffer for the offline host is visible via show log recent.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show log recent | limit state pending | limit host offline.syslog.invalid | json compact" '"pending-count"' '"dropped-count"' '"host":"offline.syslog.invalid"':timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# 2. Verify unknown syslog host is refused naming configured targets.
+cmd=foreground:seq=4:exec=ze cli -c "show log recent | limit state pending | limit host unknown.invalid":exit=1
+expect=stderr:contains=offline.syslog.invalid:514
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=5:name=daemon:signal=term

@@ -109,7 +109,7 @@ func recentReactorMessagesSince(before time.Time) []string {
 	entries := slogutil.GlobalLogRing().Recent(0)
 	var msgs []string
 	for _, e := range entries {
-		if e.Component == "bgp.reactor" && !e.Timestamp.Before(before) {
+		if e.Component == "bgp" && !e.Timestamp.Before(before) {
 			msgs = append(msgs, e.Message)
 		}
 	}

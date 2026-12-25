@@ -168,7 +168,7 @@ func TestSSHStandaloneBuildPublicKeyFollowsRunningConfig(t *testing.T) {
 		ConfigDir:     t.TempDir(),
 		ConfigOwner:   &configMutationOwner{},
 		EphemeralFile: addrFile,
-		Log:           slogutil.Logger("hub.ssh.test"),
+		Log:           slogutil.Logger("ssh.test"),
 	})
 	require.NotNil(t, sshSrv, "the unified SSH builder should return a running server")
 	t.Cleanup(func() {

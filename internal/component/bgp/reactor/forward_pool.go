@@ -47,7 +47,7 @@ import (
 )
 
 // fwdLogger returns the lazy logger for forward pool warnings.
-var fwdLogger = slogutil.LazyLogger("bgp.reactor.forward")
+var fwdLogger = slogutil.LazyLoggerWithDesc("bgp.forward", "BGP per-peer forward worker pool")
 
 // fwdKey identifies a per-destination-peer forward worker.
 // Uses netip.AddrPort to distinguish peers on different ports sharing the same IP.

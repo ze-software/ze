@@ -32,7 +32,7 @@ const (
 
 // announceLogger reports what a caller cannot be told: a timer-driven withdraw
 // the wire refused.
-var announceLogger = slogutil.LazyLogger("bgp.announce")
+var announceLogger = slogutil.LazyLoggerWithDesc("bgp.announce", "BGP on-demand route announcement commands")
 
 // tagEntry is a tracked on-demand announcement in the tag registry.
 type tagEntry struct {

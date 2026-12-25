@@ -62,7 +62,7 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 			t.Cleanup(func() { raw.Close() }) //nolint:errcheck // test cleanup
 			bound := storage.BindConfigSource(raw, path, mode.sourceMode)
 
-			running := []byte("environment { log { level warn; } }\n")
+			running := []byte("system { log { level warn; } }\n")
 			refused := []byte("policy { route bad { order " + secretVal + "; } }\n")
 			if err := os.WriteFile(path, refused, 0o600); err != nil {
 				t.Fatalf("write file: %v", err)

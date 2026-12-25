@@ -22,7 +22,7 @@
 # p.OnConfigure(newRemovePrivateASConfigTx().Configure), the after-reload
 # policy test still answers as-path 65533 and the stage fails.
 option=timeout:value=60s
-option=env:var=ze.log.bgp.reactor:value=info
+option=env:var=ze.log.bgp:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=asn:value=65533

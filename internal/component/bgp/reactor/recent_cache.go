@@ -21,7 +21,7 @@ import (
 var ErrUpdateExpired = errors.New("update-id expired or not found")
 
 // cacheLogger returns the lazy logger for cache warnings.
-var cacheLogger = slogutil.LazyLogger("bgp.reactor.cache")
+var cacheLogger = slogutil.LazyLoggerWithDesc("bgp.cache", "BGP UPDATE cache gap-based eviction")
 
 // defaultSafetyValveDuration is the maximum time an entry with consumers > 0
 // can remain in the cache after being passed over (a later entry is fully acked).

@@ -16,7 +16,7 @@
 option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
-option=env:var=ze.log.hub.infra:value=info
+option=env:var=ze.log.daemon.startup:value=info
 
 tmpfs=ssh-false-bare.conf:terminator=EOF_FALSE_BARE
 set environment ssh enabled false

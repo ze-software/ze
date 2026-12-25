@@ -26,7 +26,7 @@ const rfc7606ErrorLogMessage = "BGP UPDATE from peer failed validation, part of 
 // rfc7606ErrorNextStep tells the operator what to do with the record.
 const rfc7606ErrorNextStep = "read description: ask the peer's operator to correct the UPDATE, " +
 	"or change this peer's config if description names a setting; " +
-	"set ze.log.bgp.reactor.session=debug to log the whole UPDATE"
+	"set ze.log.bgp.session=debug to log the whole UPDATE"
 
 // rfc7606ErrorLog holds one log window per attribute code. The code set is
 // closed at 256, so a peer cannot grow it. 4 KiB, allocated the first time a

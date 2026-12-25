@@ -297,7 +297,7 @@ func zePeer(role string, host uint8, suffix, directory string, network zeNodeNet
 		Capabilities:    []string{netAdminCapability},
 		Arguments:       interoplab.NetSysctlWriteArguments(),
 		AppArmorProfile: interoplab.NetSysctlAppArmorProfileName,
-		Environment:     []interoplab.EnvironmentVariable{{Name: "ze.log.rsvp-te", Value: "debug"}},
+		Environment:     []interoplab.EnvironmentVariable{{Name: "ze.log.rsvp.te", Value: "debug"}},
 		Command:         []string{"sh", "-c", zeNodeScript(network, devices)},
 		Ready: &interoplab.ReadyProbe{
 			// Ze listens on a raw IPv4 socket for protocol 46 once RSVP-TE runs.

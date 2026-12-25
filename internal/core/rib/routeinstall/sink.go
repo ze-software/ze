@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-var logger = slogutil.LazyLogger("routeinstall")
+var logger = slogutil.LazyLoggerWithDesc("routeinstall", "System RIB route installation sink")
 
 // Client is the subset of the plugin SDK the sink needs. *sdk.Plugin satisfies it;
 // tests supply a capture/mock. Kept narrow so this package does not depend on the

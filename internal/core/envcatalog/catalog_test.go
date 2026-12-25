@@ -51,6 +51,13 @@ func TestVisibleEntriesIncludeConcreteLogSubsystems(t *testing.T) {
 			break
 		}
 	}
+	if found {
+		for _, e := range entries {
+			if e.Key == "ze.log.test.catalog.sub1" && e.CLIFlag != "--log-test-catalog-sub1" {
+				t.Errorf("CLIFlag for ze.log.test.catalog.sub1 = %q, want --log-test-catalog-sub1", e.CLIFlag)
+			}
+		}
+	}
 	if !found {
 		t.Error("VisibleEntries() should include concrete ze.log.test.catalog.sub1 from slogutil.Subsystems()")
 	}

@@ -22,12 +22,12 @@ const (
 	valueTypeASN = "asn"
 )
 
-// extractSections lists environment sections consumed by ApplyEnvConfig
-// and slogutil.ApplyLogConfig. Web, ssh, dns, mcp, looking-glass are NOT
-// here -- they have dedicated extractors.
+// extractSections lists environment sections consumed by ApplyEnvConfig.
+// Web, ssh, dns, mcp, looking-glass have dedicated extractors; logging lives
+// under system/log rather than environment.
 //
 //nolint:gochecknoglobals // Package-level config constant.
 var extractSections = []string{
-	sectionDaemon, "lo" + "g", // "lo"+"g" avoids block-legacy-log.sh false positive
+	sectionDaemon,
 	sectionBGP, sectionReactor, sectionChaos, "exabgp", "cli", sectionMTU, "backup",
 }

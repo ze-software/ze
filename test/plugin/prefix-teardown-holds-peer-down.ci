@@ -76,7 +76,7 @@ bgp {
 }
 EOF_CONF
 
-option=env:var=ze.log.bgp.reactor.peer:value=debug
+option=env:var=ze.log.bgp.peer:value=debug
 
 # Process orchestration
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer

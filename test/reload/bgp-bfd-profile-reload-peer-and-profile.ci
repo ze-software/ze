@@ -19,7 +19,7 @@
 
 option=env:var=ze.bfd.test-parallel:value=true
 # The peer's "bfd session opened for peer" line is logged at info.
-option=env:var=ze.log.bgp.reactor.peer:value=info
+option=env:var=ze.log.bgp.peer:value=info
 # BFD binds the RFC 5881 fixed ports; see test/plugin/bgp-bfd-opt-in.ci.
 option=exclusive:group=bfd-ports
 

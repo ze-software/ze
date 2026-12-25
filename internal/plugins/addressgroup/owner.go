@@ -28,7 +28,7 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-var logger = slogutil.LazyLogger("address-group")
+var logger = slogutil.LazyLoggerWithDesc("address.group", "Dynamic address group membership resolution")
 
 const (
 	// dnsResolveTimeout bounds one resolve:dns RPC call.

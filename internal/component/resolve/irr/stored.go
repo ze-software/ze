@@ -23,7 +23,7 @@ import (
 
 // logger writes the two reports this file owes an operator: a stored copy
 // passed over, and a managed store that exists and cannot be read.
-var logger = slogutil.LazyLogger("resolve.irr")
+var logger = slogutil.LazyLoggerWithDesc("resolve.irr", "IRR AS-SET and prefix resolution")
 
 // delegationTable answers the table every lookup searches, and is what
 // RegistryForASN reads.

@@ -1,6 +1,6 @@
-# Test: ze config validate accepts environment log color leaf
-# VALIDATES: log color boolean YANG leaf parses correctly
-# PREVENTS: YANG schema rejecting the new color config option
+# Test: ze config validate accepts system log stderr/stdout color leaves
+# VALIDATES: log stderr color and stdout color YANG leaves parse correctly
+# PREVENTS: YANG schema rejecting the console color config options
 stdin=config:terminator=EOF_CONF
 bgp {
 	router-id 203.0.113.253
@@ -22,9 +22,14 @@ bgp {
 	}
 }
 
-environment {
+system {
 	log {
-		color true
+		stderr {
+			color true
+		}
+		stdout {
+			color false
+		}
 	}
 }
 EOF_CONF

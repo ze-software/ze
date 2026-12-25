@@ -153,7 +153,7 @@ func TestEverySourceLeafRefusesUnspecified(t *testing.T) {
 		"container/registry/mirror/source-address":           "container { registry docker.io { source-address auto; mirror { address 127.0.0.1; source-address 0.0.0.0; } } }\n",
 		"container/registry/source-address":                  "container { registry docker.io { source-address 0.0.0.0; } }\n",
 		"ddos/flowtriq/source-address":                       "ddos { flowtriq { enabled true; api-key \"k\"; node-uuid \"u\"; api-base \"https://flowtriq.example.test/api/v1\"; source-address 0.0.0.0; } }\n",
-		"environment/log/source-address":                     "environment { log { backend syslog; destination 192.0.2.60:514; source-address 0.0.0.0; } }\n",
+		"system/log/syslog/host/source-address":              "system { log { syslog { enabled true; host 192.0.2.60 { source-address 0.0.0.0; } } } }\n",
 		"environment/mcp/oauth/source-address":               "environment { mcp { enabled true; auth-mode oauth; server main { ip 127.0.0.1; port 9000; } oauth { authorization-server \"https://as.example.net\"; audience \"https://mcp.example.net\"; source-address 0.0.0.0; } } }\n",
 		"environment/ntp/server/source-address":              "environment { ntp { enabled true; server t1 { address 192.0.2.123; source-address 0.0.0.0; } } }\n",
 		"flow-export/collector/source-address":               "flow-export { collector c1 { address 192.0.2.50; protocol sflow; agent-address 127.0.0.1; source-address 0.0.0.0; } }\n",
