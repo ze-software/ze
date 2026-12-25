@@ -31,7 +31,7 @@ func closeAnswering(t *testing.T, session, answers string, carryA map[string]str
 		"features/README.md":     "# Features\n",
 	}, nil)
 	commitFixture(t, root, "x: an earlier piece\n\n"+trailerSpecWork+"x", map[string]string{
-		"features/thing.md":           "# Thing\n",
+		"features/thing.md":           thingDeclaration("Docs", "docs/guide/landed.md"),
 		"docs/guide/landed.md":        "# Landed\n",
 		"docs/labs/full.md":           "# Lab\n",
 		siteProjectPage:               "# Project\n",

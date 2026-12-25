@@ -1,5 +1,6 @@
 // Design: docs/contributing/committing.md -- the gates ./le commit create runs
 // Overview: newsfragment.go -- the news-fragment gate, which asks a closure's fragment for these answers
+// Detail: newsowed.go -- the owed pages these answers leave out, and the checked key
 // Related: designapproval.go -- closureChangeSet, the spec's work a named page is judged against
 // Related: ../site/docsmanifest.go -- the pages the website publishes, read from the tree the commit produces
 
@@ -12,7 +13,6 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -72,7 +72,7 @@ type newsPageAnswer struct {
 	// Example is a value the refusal offers.
 	Example string
 	// Accepts reports whether page is of the kind this key names. Whether
-	// the website publishes it is sitePages' answer.
+	// the website publishes it is SitePages' answer.
 	Accepts func(page string) bool
 	// Population says in words what Accepts takes.
 	Population string
@@ -104,31 +104,43 @@ var newsPageAnswers = []newsPageAnswer{
 //   - each path under pages and compare is a page of the right kind, present
 //     in the tree, published by the website, and changed by this spec's work,
 //     because a page nobody can open, or one the work never touched, tells no
-//     operator about the change.
+//     operator about the change;
+//   - each owed page the work left alone is under checked, or named by the
+//     reason of a none (newsOwedPages).
 //
 // changed is the spec's whole change set (closureChangeSet).
 func newsClosurePagesProblem(root, tree string, fragment *newsFragment, changed []string) error {
+	reach, err := newNewsReach(root, tree, changed)
+	if err != nil {
+		return err
+	}
 	var problems []string
 	problem, err := newsFeatureProblem(root, tree, fragment.featureAnswer)
 	if err != nil {
 		return err
 	}
+	featureKnown := problem == ""
 	if problem != "" {
 		problems = append(problems, problem)
 	}
 	for index := range newsPageAnswers {
 		answer := &newsPageAnswers[index]
-		found, err := newsPagesProblems(root, tree, answer, fragment.pageAnswers[answer.Key], changed)
+		found, err := newsPagesProblems(reach, answer, fragment.pageAnswers[answer.Key])
 		if err != nil {
 			return err
 		}
 		problems = append(problems, found...)
 	}
+	owed, err := newsOwedPages(reach, fragment, featureKnown)
+	if err != nil {
+		return err
+	}
+	problems = append(problems, owed.Problems...)
 	if len(problems) == 0 {
 		return nil
 	}
 	return errors.New("news fragment " + fragment.path + " is refused, because closing a spec states which public pages " +
-		"its change reached: " + strings.Join(problems, "; ") + " (the format: " + newsFragmentReadme + ")")
+		"its change reached: " + strings.Join(problems, "; ") + " (the format: " + newsFragmentReadme + ")" + owed.Details)
 }
 
 // newsFeatureProblem answers why value is no feature answer, or "".
@@ -162,7 +174,7 @@ func newsFeatureProblem(root, tree, value string) (string, error) {
 
 // newsPagesProblems answers every reason value is no answer to one page
 // question.
-func newsPagesProblems(root, tree string, answer *newsPageAnswer, value string, changed []string) ([]string, error) {
+func newsPagesProblems(reach *newsReach, answer *newsPageAnswer, value string) ([]string, error) {
 	fix := "write `" + answer.Key + ": " + answer.Example + "`, or `" + answer.Key + ": " + newsNoneReason + " <reason>`"
 	if value == "" {
 		return []string{"it does not say " + answer.Asks + ": " + fix}, nil
@@ -173,7 +185,7 @@ func newsPagesProblems(root, tree string, answer *newsPageAnswer, value string, 
 		}
 		return nil, nil
 	}
-	published, err := sitePages(root, tree)
+	published, err := reach.sitePages()
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +200,7 @@ func newsPagesProblems(root, tree string, answer *newsPageAnswer, value string, 
 			problems = append(problems, answer.Key+" names "+strconv.Quote(page)+", which is not "+answer.Population+": "+fix)
 			continue
 		}
-		_, present, problem := committedText(root, tree, page)
+		_, present, problem := committedText(reach.root, reach.tree, page)
 		if problem != "" {
 			return nil, couldNotRun(errors.New("read page " + page + ": " + problem))
 		}
@@ -202,16 +214,17 @@ func newsPagesProblems(root, tree string, answer *newsPageAnswer, value string, 
 				"open it: add its row to "+siteManifestFile+" in commit A, or name the published page")
 			continue
 		}
-		if !slices.Contains(changed, page) {
+		if !reach.edited(page) {
 			problems = append(problems, answer.Key+" names "+page+", which no work of this spec changed: update the page in "+
 				"commit A, or, when other work already described this change there, write `"+answer.Key+": "+newsNoneReason+
-				" "+page+" was updated by <commit or spec>`")
+				" "+page+" was updated by <commit or spec>`; when the key names other pages too, move this one to `"+
+				newsKeyChecked+": "+page+"`")
 		}
 	}
 	return problems, nil
 }
 
-// sitePages answers which documentation pages the website publishes from
+// SitePages answers which documentation pages the website publishes from
 // tree. A Markdown page is published when siteManifestFile names it as a
 // Source, written from the checkout root or, in the docs table, relative to
 // docs/. siteProjectPage and an index.html under website/ need no row.
@@ -219,7 +232,7 @@ func newsPagesProblems(root, tree string, answer *newsPageAnswer, value string, 
 // The declaration is read from tree rather than from the linked site package,
 // because the running le was built from an earlier commit and would refuse a
 // page whose row commit A adds.
-func sitePages(root, tree string) (func(page string) bool, error) {
+func SitePages(root, tree string) (func(page string) bool, error) {
 	text, present, problem := committedText(root, tree, siteManifestFile)
 	if problem != "" {
 		return nil, couldNotRun(errors.New("read " + siteManifestFile + ": " + problem))

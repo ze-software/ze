@@ -58,8 +58,11 @@ see the fix, the fixing agent also writes the news fragment
 `website/changes/fragments/<journal-class>-<slug>.md` in the same commit:
 `<journal-class>` is the class file's name without `.md`, and `<slug>` a short
 name for the fix. Its format is `website/changes/fragments/README.md`. A
-spec's fix is covered by the spec's own fragment at closure instead. This is
-an instruction only: no check refuses a `fixed:` row without a fragment.
+spec's fix is covered by the spec's own fragment at closure instead.
+`./le commit create` asks for the fragment, or for a `no-news` reason, when the
+fix changes a command or a setting (`docs/contributing/committing.md`). A fix
+that operators see in any other way owes the fragment too, and no check asks
+for that one.
 
 ## Owned rows
 

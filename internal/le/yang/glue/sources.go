@@ -49,13 +49,37 @@ func DaemonSchemaPackages(root string) ([]string, error) {
 	}
 	for _, dir := range inventory.packages {
 		rel := relativeTo(root, dir.path)
-		if strings.HasPrefix(rel, "internal/test/") {
-			continue
+		if daemonSchemaDirectory(rel) {
+			packages = append(packages, rel)
 		}
-		packages = append(packages, rel)
 	}
 	slices.Sort(packages)
 	return packages, nil
+}
+
+// IsDaemonModule reports whether filename, a slash-separated path from the root
+// of the checkout, holds YANG that registers into the daemon schema registry.
+// It judges the path alone and opens nothing, so it also answers for a file of
+// a git tree that is gone from the disk. Over the files on disk it names the
+// directories DaemonSchemaPackages answers.
+func IsDaemonModule(filename string) bool {
+	if !strings.HasSuffix(filename, ".yang") {
+		return false
+	}
+	return daemonSchemaDirectory(path.Dir(filename))
+}
+
+// daemonSchemaDirectory is the one rule for which directory holds shipped YANG:
+// the bootstrap directory, and every production schema directory outside the
+// test harness, whose built-in plugins productionSchemaDirectory also admits.
+func daemonSchemaDirectory(directory string) bool {
+	if directory == filepath.ToSlash(coreSchemaPackagePath("")) {
+		return true
+	}
+	if strings.HasPrefix(directory, "internal/test/") {
+		return false
+	}
+	return productionSchemaDirectory(directory)
 }
 
 // DaemonGeneratedFiles returns the sorted checkout-relative Go files Write

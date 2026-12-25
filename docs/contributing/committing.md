@@ -57,7 +57,7 @@ Write a bullet as `body "* item"`, or put a word before the dash, as in
 | `attest` | no | Two values: a commit and the owner's words, `attest <commit> "<owner words>"`. Prepares an EMPTY commit (its parent's tree) whose message carries `Owner-attested: <stable patch-id>: <owner words>`, which answers every person act the named commit owes. Takes no `file` or `remove`: an attestation that changed the tree would carry code the owner never judged. Takes no `no-test`, `no-compile`, `review-override`, `rfc-change-ok` or `ledger-carried` either: each acts on a commit that changes files, and an attestation changes none and runs no gate, so the value would be recorded nowhere. The refusal is derived from the create grammar (`createParameters`) and its policy (`createPolicy`), so a keyword added to the grammar is refused with `attest` until its policy declares it allowed. Refused for a commit already on the upstream, one not on this branch, and one carrying no owed trailer |
 | `ledger-carried` | yes | Only on the ledger-deletion commit (`remove` paths, no `file`): `"<sha> <gate key>: <reason>"`, the gate key `review-override` or `rfc-change-ok`. Writes one `Ledger-carried:` trailer. A row on a commit already on the upstream carries no patch-id and is audit only; a row on an unpushed commit carries that commit's stable patch-id, computed here and never given, and holds the push until it is answered |
 | `no-test` | no | The reason a commit carries no test evidence |
-| `no-news` | no | The reason a spec closure carries no news fragment, because operators see no change: `no-news "tooling: no operator-visible change"`. Given on commit B, the commit that removes the spec, it writes the `No-news: <reason>` trailer just before `Spec-work:`. Outside the Ze checkout it records nothing. "What the command refuses" names the fragment a closure owes otherwise |
+| `no-news` | no | The reason a spec closure, or a commit outside a spec that changes a command or a setting, carries no news fragment: `no-news "tooling: no operator-visible change"`. It names each YANG module and Go package whose settings or commands changed. A closure gives it on commit B, the commit that removes the spec. It writes the `No-news: <reason>` trailer just before `Spec-work:`. Outside the Ze checkout it records nothing. "What the command refuses" names the fragment owed otherwise |
 | `no-compile` | no | The reason the commit is prepared without the scoped compile of the packages it reaches: `no-compile "the gate is what this commit repairs"`. The report prints `compile=SKIPPED (no-compile: <reason>)`, and the lint report still runs. It exists for a defect of that gate, which would otherwise refuse its own repair; a break the gate found is fixed by carrying the missing file. "What the command refuses" describes the compile |
 | `decision-change` | no | Thomas's words, `decision-change "<what he said>"`, for a commit that changes or removes a row of a page's `## Design decisions` section outside a spec. Admitted only from his terminal, as `attest` is. The decision-row check then accepts the change, and the message carries one `Decision-changed: <page>: <his words>` trailer per page whose rows changed. Refused when the commit changes no decision row, when the words span lines, with `attest`, and outside the Ze checkout |
 | `rfc-change-ok` | no | The reason a commit changes an RFC-tagged test unit the owner has not approved yet. Instead of refusing, the message carries one `RFC-approval-owed: <package>.<TestName>: <reason>` trailer per unapproved unit, and the push derivation holds the push until the owner answers |
@@ -223,8 +223,8 @@ ready-edit hook read it back through the same lookup
 <!-- source: internal/le/spec/design/admission.go -- OwedApprovalTrailer -->
 <!-- source: internal/le/spec/design/approval.go -- FormatApprovalTrailer, DesignApprovedTrailer -->
 
-Two trailers record a fact rather than an admission. A spec closure given
-`no-news "<reason>"` carries `No-news: <reason>`, which `Create` writes from
+Two trailers record a fact rather than an admission. A commit whose
+`no-news "<reason>"` is accepted carries `No-news: <reason>`, which `Create` writes from
 `newsFragmentRefusal`'s answer directly before `Spec-work:`. The push
 derivation owes nothing for it (`OwesNothing` in `declaredTrailers`), and a
 hand-written `No-news:` line is refused like any declared key.
@@ -245,7 +245,7 @@ landed), plus the closure commit itself
 (`docs/contributing/spec-workflow.md`, "What each closure gate reads"). A
 commit made before the trailer existed carries none and is not searched for.
 <!-- source: internal/le/commit/actions.go -- createAdmitted, declaredTrailers -->
-<!-- source: internal/le/commit/review.go -- specWorkPopulation, scriptPaths -->
+<!-- source: internal/le/commit/review.go -- SpecWorkPopulation, scriptPaths -->
 
 An admission no gate used records nothing. A reason spanning lines is refused,
 because a trailer is one line. `Message` refuses a subject or a body line that
@@ -460,8 +460,9 @@ path before the script is written:
   A removed spec is split, not closed, when the same commit adds two or more
   specs absent at HEAD whose metadata tables each carry the one row
   ``| Split from | `spec-<removed stem>` |``. Name every piece with `file` and
-  the original with `remove`, and give no `no-news`: a split closes no spec,
-  so it owes no review and no departure correction (`splitSpecs`,
+  the original with `remove`: a split closes no spec,
+  so it owes no review and no departure correction. It owes news only when it
+  also changes a command or a setting, as any other commit does (`splitSpecs`,
   `docs/contributing/spec-workflow.md`, "What each closure gate reads").
 <!-- source: internal/le/spec/path/closure.go -- renamedSpecs, splitSpecs -->
 
@@ -652,7 +653,7 @@ commit that removes the spec, as `closedSpecStem` decides) is refused unless
 the tree the commit produces holds `website/changes/fragments/<spec stem>.md`
 written by this spec's work, or the closure gives `no-news "<reason>"`. The
 refusal names the file to write, its front matter (`spec`, `topic`, the page
-answers `feature`, `pages` and `compare`, optional `found-by`) and the six headings `## Before`, `## After`,
+answers `feature`, `pages` and `compare`, optional `checked` and `found-by`) and the six headings `## Before`, `## After`,
 `## Corrects`, `## Exposure`, `## Upstream` and `## Asked by`, which
 `newsHeadings` declares once; `website/changes/fragments/README.md` is the
 format page and is never judged as a fragment. Carry the fragment in commit A
@@ -671,8 +672,40 @@ name; the refusal names the path, and a closure that gives `no-news` instead
 is prepared, since that text is not its news. A closure that carries its own
 fragment and also gives `no-news` says two opposite things and is refused. A
 fragment whose `spec` key names another spec is refused, naming the key to
-set. `no-news` on a commit that closes no spec states nothing and is refused,
-naming the keyword to drop; a spec relocation, rename or split is not a closure.
+set. The fourth is a `no-news` reason that leaves out a change, below.
+
+**A closure's reason names every command and setting the work changed**, so the
+reviewer judges it against facts. The gate compares each landed commit
+attributed to the spec with its parent, and the tree the script produces with
+the `HEAD` it starts from (`newsClosureSurface`,
+`internal/le/commit/newssurface.go`). The reason holds the name of each YANG
+module and Go package that differs, as a whole name: `ze-bgp-conf` does not name
+`ze-bgp`, and a longer path does not name a package inside it. A change a later
+commit took back is still named. The refusal lists each missing name with what
+differs, at most three differences of one name and eight in all, and ends with
+the line to write. A reason that still holds that line's
+`<why operators need no news of it>` is refused too. No check judges whether the
+reason is true.
+<!-- source: internal/le/commit/newssurface.go -- newsClosureSurface, newsReasonProblem, newsNamesWhole, newsSurfaceText -->
+
+**A commit outside a spec that changes a command or a setting says so too**
+(`newsDirectFix`). It carries a fragment it adds or edits, or a `no-news` reason
+that names each module and package. The refusal ends with both, ready to copy.
+
+| The commit | What it owes |
+|------------|--------------|
+| carries `Spec-work:` for an open spec | nothing: that spec's closure answers. `no-news` is refused as stating nothing |
+| changes no command and no setting | nothing. `no-news` is refused as stating nothing |
+| changes one, with no `Spec-work:` or one that names a spec no longer open | a fragment or a reason. A new fragment and a reason together are refused |
+| splits, renames or relocates a spec | the same three rows apply (`newsAnswersForItself`) |
+
+What counts as a command or a setting is in `docs/architecture/le-tooling.md`,
+"What a change does to commands and settings". The comparison runs only when the
+commit carries a shipped `.yang` file or product Go, so a commit of docs, specs
+or tests pays nothing for it. One that cannot be made answers exit 3, never
+"nothing changed".
+<!-- source: internal/le/commit/newssurface.go -- newsDirectFix, newsAnswersForItself, newsSurface, newsDirectFixOwed -->
+<!-- source: internal/le/doc/surface/surface.go -- Concerns, Compare -->
 
 The closure's fragment also says which public pages the change reached
 (`newsClosurePagesProblem`, `internal/le/commit/newspages.go`), because the
@@ -683,20 +716,52 @@ Three front matter keys each take a value or `none: <reason>`:
 |-----|-------|-----------------|
 | `feature` | The id of the `features/<id>.md` declaration the change belongs to, which the feature status page is rendered from | No such declaration in the tree the commit produces, so a new feature lands its declaration first |
 | `pages` | The pages under `docs/` or `website/` that now describe the change, separated by commas | A path that is not such a page (`website/changes/` is news and `website/blog/` holds articles), a comparison page, one the tree does not hold, one the website does not publish, or one no work of the spec changed |
-| `compare` | The pages under `website/compare/` the change made different. `docs/comparison.md` is not published, so its website copy `website/compare/bgp.md` is updated beside it and named | A path outside `website/compare/`, or any of the last three reasons above |
+| `compare` | The pages under `website/compare/` the change made different. `docs/comparison.md` is not published, so its website copy `website/compare/bgp.md` is updated beside it and named | A path outside `website/compare/`, or any of the last three reasons above. A page counts as changed when the data file its tables come from changed (`website/data/comparisons/`) |
 
 The website publishes a guide only when `internal/le/site/docsmanifest.go`
 names it, so a new guide lands its row there. The project page
 (`website/project/index.md`) has a renderer of its own and needs no row. The gate reads that file from the tree the commit produces, never from
 the running `le`, so a row commit A adds counts. A website `index.html` is
 published where it stands. When other work already described the change on a
-page, the answer is `none: <page> was updated by <commit or spec>`.
-<!-- source: internal/le/commit/newspages.go -- sitePages -->
+page, the answer is `none: <page> was updated by <commit or spec>`. When the
+key already names other pages, that page goes under `checked`.
+<!-- source: internal/le/commit/newspages.go -- SitePages -->
 
 An unanswered key and a `none` with no reason are refused, and one refusal
 names every fault. The gate does not judge whether a reason is true: the
 closing agent's documentation review does. A fragment that closes no spec owes
 none of the three.
+
+**A page the work left alone is answered for too** (`newsOwedPages`,
+`internal/le/commit/newsowed.go`). These pages are owed when the website
+publishes them:
+
+| Owed | Tie |
+|------|-----|
+| The `Page` and `Docs` of the declaration `feature` names | the declaration, whether or not its `Components` hold the change |
+| A page written only for the website, or a comparison page | its source link names a file the work changed. A link to a directory does not count |
+
+`feature: none` leaves the second row alone. The refusal names each owed page
+that has none of these answers, with what ties it and the line to write:
+
+| Answer | Meaning |
+|--------|---------|
+| the work changed the page, or the data file of a comparison page | the page is up to date |
+| `checked: <page>, <page>` | somebody read the page against the change, and it is still right |
+| `none: <page> was updated by <commit or spec>` under `pages` or `compare` | other work updated the page the reason names whole. A reason that names no owed page answers for none |
+
+`checked` is optional. Each entry is a published page of the tree the script
+produces, that this work did not change, named once. A page the work changed goes
+under `pages` or `compare` instead, so no page is under two keys. No check judges
+whether the page was read: the reviewer reads it. Changing a page of the `Docs`
+row also owes a renewed `Doc review` ([feature maturity](feature-maturity.md),
+"Attestations").
+
+Everything is read from the tree the script produces. The manifest of published
+pages is read only when a page may be owed or is named, and a manifest that
+cannot be read answers exit 3, never "no page owed". A declaration that does
+not parse is refused, because its pages are unknown.
+<!-- source: internal/le/commit/newsowed.go -- newsOwedPages, newsReach.owed, newsCheckedPages, newsDeclinedNaming, newsOwedText -->
 <!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem, newsFeatureProblem, newsPagesProblems -->
 
 A closure's report carries a `site=` line: how many operator-visible changes
@@ -710,12 +775,26 @@ published on Thomas's order; the report to him repeats it.
 `site=unknown: <why>` means git could not answer.
 <!-- source: internal/le/commit/newspages.go -- sitePendingReport -->
 
+A closure also prints `pages=` lines and one `wiki=` line. They tell the
+reviewer what is left to read and refuse nothing. An input that cannot be read
+prints `unknown: <why>`.
+
+| Line | What it says |
+|------|--------------|
+| `pages=` with a fragment | how many further pages are tied to the change, how many of them it left alone, and the `./le doc pages list spec <stem>` that lists them once the script has run. A second line follows when the fragment names no feature, or one that holds no changed file, with the features that hold most of it |
+| `pages=` with `no-news` | each page written only for the website, and each comparison page, tied to the change. Such a closure has no fragment to answer in, so the gate asks it about no page |
+| `wiki=` | the wiki pages behind a page this work changed, then how many are behind in all and how many name no page they follow. The wiki is the checkout beside this one, `../wiki`, read at its `HEAD` |
+<!-- source: internal/le/commit/newsreport.go -- newsClosureReports, newsReach.furtherReport, newsReach.websiteReport -->
+<!-- source: internal/le/site/wiki/behind.go -- Behind, Report -->
+
 Every commit that carries a file under `website/changes/fragments/`, a closure
 or not, has each one judged, so a fix outside a spec owes a valid fragment
 too. One refusal names every fragment at fault and, for each, what is wrong
 and the fix: a file that is not one `<name>.md` directly in the directory; a
-missing or unclosed front matter, an unknown, repeated or empty key; neither or
-both of `spec` and `journal`; no `topic`, or one that is not a tag family of
+missing or unclosed front matter, an unknown, repeated or empty key; none, or
+more than one, of `spec`, `journal` and `change`; a `change` that is not the
+file's name without `.md`, or whose name an open spec or another fragment
+already holds; no `topic`, or one that is not a tag family of
 `website/data/topics.json`, read from the tree the commit produces, so a family
 the same commit adds is accepted; a `found-by` outside the closed list
 `newsFoundBy` declares, which the refusal lists; text before the first heading,
@@ -724,7 +803,8 @@ a heading that is missing, empty, unknown, repeated or out of order, and
 other four.
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal, newsHeadings, newsFragmentOwed, newsFragmentClosureProblem -->
 <!-- source: internal/le/commit/designapproval.go -- closureChangeSet -->
-<!-- source: internal/le/commit/newsfragment.go -- newsFragmentsCarried, parseNewsFragment, newsFoundBy -->
+<!-- source: internal/le/commit/newsfragment.go -- newsFragmentsCarried, parseNewsFragment, newsIdentityKeys, newsFoundBy -->
+<!-- source: internal/le/commit/newssurface.go -- newsChangeNameProblem -->
 <!-- source: internal/le/site/topics/topics.go -- Parse -->
 
 `compileRefusal` (`internal/le/commit/compilegate.go`) runs last, after every
@@ -1119,7 +1199,8 @@ ran.
   no-news "tooling: no operator-visible change"
 ```
 
-Leave `no-news` off when commit A carried the spec's news fragment.
+Leave `no-news` off when commit A carried the spec's news fragment. When the
+work changed a command or a setting, the reason names each module and package.
 
 The `script=` line the command prints is the only authoritative path. Its name
 carries a random suffix, so no guess reaches another agent's script. Copy it;

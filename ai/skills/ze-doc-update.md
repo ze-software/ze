@@ -35,6 +35,7 @@ It is synced with each update report, and structured for the GitHub wiki rendere
 1. **Read the sync point:** `cat ../wiki/.source-commit`.
 2. **Enumerate the delta:** `git log <source-commit>..HEAD --oneline --no-merges`. Extract all `feat:`, `fix:` (behavior change), `refactor:` (user-visible), `perf:` (user-visible), config, CLI, API commits. Skip: ai/rules churn, spec lifecycle, test-only, doc-only commits that already updated in-tree docs.
    Then list the news fragments added in the range: `git diff --diff-filter=A --name-only <source-commit> HEAD -- website/changes/fragments/`. Each one's `pages` line names the `docs/` pages that moved, so the wiki pages on the same subject are owed. A fragment is a claim: the commits remain the population, because a fix outside a spec may carry no fragment.
+   For each closed spec and each fix in the range, run `./le doc pages list spec <stem>` or `./le doc pages list commit <revision>`. Its Wiki group names the wiki pages that follow a page the change edited. A wiki page that does not say what it follows is not there: step 10 finds those by subject.
    A commit made to the wiki since the last sync does not move the sync point, so a page may already hold part of the range. Read it before you edit it.
 3. **Group by feature area, not by commit.** Multiple commits implementing the same feature (e.g. ipsec-1 through ipsec-11) produce one wiki section, documenting the final state. Present a summary table mapping feature areas to affected wiki and docs/ pages.
 4. **Confirm scope:** Proceed immediately unless the user redirects.
@@ -64,8 +65,8 @@ It is synced with each update report, and structured for the GitHub wiki rendere
 ### Phase 3: Wiki (`../wiki`)
 
 8. **Bring the wiki checkout up to its upstream before the first wiki edit** (`ai/rules/git-safety.md`, "Never edit behind the upstream"). Run `git -C ../wiki fetch origin`, then `git -C ../wiki rev-list --count HEAD..@{u}`. At zero, edit. Above zero, run `git -C ../wiki pull --rebase --no-autostash`; if the wiki checkout is dirty, a rebase is in progress, or the pull fails or conflicts, stop and report it. Never merge, stash or change branches. The wiki branch `github` tracks `refs/heads/master`.
-9. **Create new wiki pages** for major new subsystems. Each page starts with the pre-alpha banner (`> **Pre-Alpha.** This page describes behavior that may change.`) and ends with a "See also" section and an adapted-from note.
-10. **Update existing wiki pages.** Find them by subject (`grep -il "<subject>" ../wiki/*.md`), since many do not cite the page they follow. A page that follows a `docs/` page and does not say so gains its adapted-from note. For each affected page:
+9. **Create new wiki pages** for major new subsystems. Each page starts with the pre-alpha banner (`> **Pre-Alpha.** This page describes behavior that may change.`) and ends with a "See also" section and a note that opens with `Adapted from` and names each `docs/` or `features/` page it follows. The tooling finds what a page follows from that note alone.
+10. **Update existing wiki pages.** Start with the pages step 2 listed, then find the rest by subject (`grep -il "<subject>" ../wiki/*.md`), since many do not cite the page they follow. A page that follows a `docs/` page and does not say so gains its adapted-from note. For each affected page:
    - Read the current page first
    - Add new sections, rows, or entries for new features
    - Update existing descriptions that changed

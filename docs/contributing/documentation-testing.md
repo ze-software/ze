@@ -28,7 +28,7 @@ checks needed for the current diff and is a stage of Thomas's release check, `./
 | `./le doc yang-contract command-contract` | Every YANG `ze:command` and every published `-api` rpc has a registered handler, every handler has a node, and every handler's method carries the prefix its registering package owns, as does every node no builtin handler serves, judged by the package that registered its module |
 | `./le doc yang-contract usage-contract` | The model states every command's argument grammar, and no description spells one in prose |
 | `./le doc yang-contract help-shape` | Every command node, every RPC, every offline local command and every config node declares a one-line summary a row renders whole, with a long text beside it, and the report states how much of each corpus is written |
-| `./le doc index check` | Documentation source paths and claimed symbols resolve across `docs/`, `ai/patterns/`, `features/`, and `ai/doors/` |
+| `./le doc index check` | Documentation source paths and claimed symbols resolve across `docs/`, `ai/patterns/`, `features/`, `ai/doors/`, and the website's own pages in Markdown and HTML |
 | `./le doc check links` | Tracked path citations resolve |
 | `./le doc check hierarchy` | `door-targets`, `readme-coverage`, `readme-links`, `root-reachability`, `index-paths`, and `subsystem-readme` across `ai/doors/` (`system.md`), `docs/`, `ai/INDEX.md`, the non-`docs/` index READMEs (`ai/patterns/`, `ai/doors/`, `ai/digests/`, `standards/`), and all required code-tree directories (`internal/`, `cmd/*`, `pkg/*`, `deploy`, `test`, `examples/plugin`) |
 | `./le doc coverage check` | Enforces the shrink-only baseline `ai/doc-coverage-baseline.txt`, refusing new uncovered subsystems, missing `README.md`, catch-all `core-design.md` primary docs, uncovered CLI-root/plugin registries, stale baseline entries, and baseline growth |
@@ -449,6 +449,18 @@ source path or undeclared symbol. `./le doc index update` regenerates the two
 unified bidirectional indexes (`ai/CODE-TO-DOCS.md` and `ai/DOCS-TO-CODE.md`)
 from the union of `// Design:` headers and `<!-- source: -->` anchors.
 
+The check also judges the anchors of the website's own pages: every `.md` and
+`.html` file under `website/`, the comparison pages included, except
+`website/AI.md`, `website/changes/`, `website/blog/`, `website/talks/` and
+`website/assets/`. A stale path or an undeclared symbol there is a finding like
+any other. The report counts these pages and their links on a line of their own.
+
+They are a second population, and the first never holds them. A link on a
+website page does not put that page in the two indexes, does not count as
+documentation coverage, and does not make the page required reading before an
+edit of the Go file.
+<!-- source: internal/le/doc/index/website.go -- IsWebsitePage, WebsitePages, WebsiteClaimsByPath, judgeWebsite -->
+
 One walk of `anchorDirs` feeds the path and symbol checks. An anchor is
 `<!-- source: <path> -- Sym1, Sym2 -->`. `internal/le/doc/index.CheckCodeIndex`
 keeps an identifier or dotted method chain from the claim and compares it with
@@ -460,6 +472,7 @@ maps a code path to the claims written about it, each with the symbols its
 anchor names, and the `doc-drift` check in `internal/le/doc/wiring` refuses a
 commit that changed one of those symbols and left its page alone.
 <!-- source: internal/le/doc/wiring/checks.go -- checkDocDrift, touchedSymbols -->
+<!-- source: internal/le/doc/index/touched.go -- TouchedSymbolsIn -->
 The check reads the diff hunks, maps each to the declaration it lands in, and
 compares those names with the anchor's claim. So an edit elsewhere in the same
 file reports nothing, and a page counts for itself alone. A test file is out of
@@ -467,6 +480,25 @@ scope. A claim naming no resolvable symbol blocks nothing and is counted in the
 verdict line, because silence and "nothing to say" must not read alike.
 `ai/rules/documentation.md` states the obligation this enforces: the page edit
 belongs in the same work as the code edit.
+
+Four mechanisms read these claims, and each answers its own question:
+
+| Mechanism | Pages it reads | What it answers |
+|-----------|----------------|-----------------|
+| `./le doc index check` | `anchorDirs` and the website pages | Does each link still name a file and a symbol that exist? |
+| The `doc-drift` check of `./le doc wiring` | `anchorDirs` | Did a change to a claimed symbol leave the page that claims it alone? |
+| The reviewed-claim ledger, below | the claims the `doc-drift` check flags | Did a reader compare the claim with the change and find it still true? |
+| `./le doc pages list` | the pages of `docs/` and `features/`, and the website pages | Which public pages does a change reach? It refuses no page. The closure of a spec asks about the owed ones ([committing.md](committing.md), "What the command refuses") |
+
+The `doc-drift` check reads no website page, so an edit to a symbol that only a
+website page claims reports nothing there. The page list names that page, and
+reads the feature declarations and the wiki beside these claims
+([le-tooling.md](../architecture/le-tooling.md), "The public pages a change
+reaches"). Both compare a claim with a change through one function. A page the
+list puts first because its symbol changed is still refused by `doc-drift`
+until it is edited or reviewed.
+<!-- source: internal/le/doc/index/touched.go -- ClaimedSymbolsTouched -->
+<!-- source: internal/le/doc/pages/pages.go -- pagesReached -->
 
 A change that preserves behavior leaves every claim about its symbol as true as
 it was. A branch swap, an early return and a split guard are examples. A page

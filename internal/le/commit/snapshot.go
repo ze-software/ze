@@ -42,7 +42,7 @@ func snapshotIndexEntries(root string, paths []string) ([]string, error) {
 	// it staged every path. Forcing costs nothing here: every path passed
 	// validateAddPath, which already refuses a path git ignores with the index
 	// consulted.
-	add := append([]string{"--literal-pathspecs", "add", "-f", "--"}, paths...)
+	add := append([]string{literalPathspecs, "add", "-f", "--"}, paths...)
 	if _, err := gitIndexOutput(root, index, add...); err != nil {
 		return nil, fmt.Errorf("snapshot the content of this commit: %w", err)
 	}
@@ -186,7 +186,7 @@ func treeSelection(root, tree string, paths []string) (hunks.Selection, error) {
 	if len(paths) == 0 {
 		return selection, nil
 	}
-	listed, err := gitOutput(root, append([]string{"--literal-pathspecs", "ls-tree", "-r", "-z", tree, "--"}, paths...)...)
+	listed, err := gitOutput(root, append([]string{literalPathspecs, "ls-tree", "-r", "-z", tree, "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}

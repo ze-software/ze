@@ -1,5 +1,6 @@
 // Design: docs/architecture/le-tooling.md -- the duplicate YANG declaration check
 // Detail: statement.go -- the canonical form two declarations are compared in
+// Detail: canonical.go -- the form offered to a check that compares git versions
 // Detail: allowlist.go -- the reasoned exceptions
 //
 // Package yangduplicates refuses a YANG declaration written twice in the
@@ -52,11 +53,11 @@ func (d declaration) keys() []string {
 	switch d.statement.Keyword {
 	case keywordTypedef, keywordGrouping:
 		return []string{
-			d.owner.head(d.statement) + d.owner.body(d.statement, isText),
-			d.statement.Keyword + d.owner.body(d.statement, nil),
+			d.owner.head(d.statement) + d.owner.body(d.statement, isText, nil),
+			d.statement.Keyword + d.owner.body(d.statement, nil, nil),
 		}
 	}
-	return []string{d.owner.render(d.statement)}
+	return []string{d.owner.render(d.statement, nil)}
 }
 
 // isDeclaration reports whether the check compares statement. A type is

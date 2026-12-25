@@ -292,7 +292,7 @@ func (l *reviewLedger) validate(claims map[string][]docindex.AnchorClaim) {
 			l.problem(row.shard, row.line, "cannot be judged, because "+row.commit+" could not be read: "+err.Error())
 			continue
 		}
-		if len(claimedSymbolsTouched([]string{row.symbol}, touched)) == 0 {
+		if len(docindex.ClaimedSymbolsTouched([]string{row.symbol}, touched)) == 0 {
 			l.problem(row.shard, row.line, row.commit+" did not change "+row.symbol)
 		}
 	}
@@ -346,7 +346,7 @@ func (l *reviewLedger) covers(doc, source, symbol string) ([]string, bool) {
 	if !readable {
 		return append(reasons, source+" cannot be parsed"), false
 	}
-	worktreeTouched := len(claimedSymbolsTouched([]string{symbol}, touched)) != 0
+	worktreeTouched := len(docindex.ClaimedSymbolsTouched([]string{symbol}, touched)) != 0
 	if worktreeTouched {
 		reasons = append(reasons, "the working tree changed "+symbol+" after every reviewed commit")
 	}
@@ -388,7 +388,7 @@ func (l *reviewLedger) commitsTouching(source, symbol string) ([]string, error) 
 		if err != nil {
 			return nil, err
 		}
-		if len(claimedSymbolsTouched([]string{symbol}, touched)) != 0 {
+		if len(docindex.ClaimedSymbolsTouched([]string{symbol}, touched)) != 0 {
 			touching = append(touching, commit)
 		}
 	}
@@ -507,7 +507,7 @@ func (l *reviewLedger) symbolsAt(commit, source string) (map[string]bool, error)
 	if err != nil {
 		return nil, err
 	}
-	touched, readable := touchedSymbolsIn(source, []byte(body), lines)
+	touched, readable := docindex.TouchedSymbolsIn(source, []byte(body), lines)
 	if !readable {
 		return nil, errors.New(source + " at " + commit + " cannot be parsed")
 	}

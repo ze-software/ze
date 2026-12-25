@@ -241,6 +241,19 @@ or a fresh review. A change date is the committer date of the newest commit
 touching the path, or today for a path with uncommitted changes. A shallow
 checkout has no history to read it from, and the check refuses to answer there.
 
+A closing spec's news fragment can say `checked: <page>`. The two statements
+do not replace each other:
+
+| Statement | What it says | What it leaves out |
+|-----------|--------------|--------------------|
+| `Doc review` | the declaration and every page of its `Docs` row match the code | the `Page` row, the pages written only for the website, the comparison pages, and code that changed under a page that did not |
+| `checked` | one page is still right after one spec's change | the rest of the feature. It does not renew the `Doc review` |
+
+A closure that changes a page of the `Docs` row owes a renewed `Doc review`, as
+any other change to that page does.
+<!-- source: internal/le/commit/newsowed.go -- newsCheckedPages, newsOwedText -->
+<!-- source: internal/le/feature/staleness.go -- staleDocReview -->
+
 ## What a commit is refused for
 
 `./le feature check` judges a whole tree. `./le commit create` runs a narrower

@@ -40,8 +40,9 @@ type Options struct {
 	NoTest         string          `json:"no-test,omitempty"`
 	ReviewOverride string          `json:"review-override,omitempty"`
 	RFCChangeOK    string          `json:"rfc-change-ok,omitempty"`
-	// NoNews is the reason a spec closure carries no news fragment: operators
-	// see no change. newsFragmentRefusal judges it and Create writes it as the
+	// NoNews is the reason a spec closure, or a commit outside a spec that
+	// changes a command or a setting, carries no news fragment: operators need
+	// no news of it. newsFragmentRefusal judges it and Create writes it as the
 	// No-news: trailer.
 	NoNews string `json:"no-news,omitempty"`
 	// NoCompile is the reason the commit is prepared without the scoped
@@ -104,6 +105,13 @@ type Prepared struct {
 	// SitePending says what waits for the website's next publication. Only a
 	// spec closure fills it (sitePendingReport); it refuses nothing.
 	SitePending string `json:"site-pending,omitempty"`
+	// PublicPages says which pages tied to a closing spec's work its reviewer
+	// still reads, one entry a line. Only a spec closure fills it
+	// (newsClosureReports); it refuses nothing.
+	PublicPages []string `json:"public-pages,omitempty"`
+	// WikiPending says which wiki pages are behind a page the closing spec's
+	// work changed. Only a spec closure fills it; it refuses nothing.
+	WikiPending string `json:"wiki-pending,omitempty"`
 	// Stats is how much of each staged path this commit carries, measured
 	// against HEAD. See FileStat: it is printed, never enforced.
 	Stats []FileStat `json:"stats,omitempty"`
@@ -326,7 +334,8 @@ func Create(root string, options *Options) (Prepared, error) {
 		if err := specSubsystemRefusal(root, paths, removed, selection, content.before); err != nil {
 			return result, err
 		}
-		// A spec closure owes a news fragment or a no-news reason, and a
+		// A spec closure owes a news fragment or a no-news reason, and so does
+		// a commit outside a spec that changes a command or a setting. A
 		// carried fragment owes a valid shape (newsfragment.go).
 		noNews, err = newsFragmentRefusal(root, options, paths, removed, selection, content)
 		if err != nil {
@@ -338,6 +347,7 @@ func Create(root string, options *Options) (Prepared, error) {
 		}
 		if closing != "" {
 			result.SitePending = sitePendingReport(root, content.tree)
+			result.PublicPages, result.WikiPending = newsClosureReports(root, closing, options, paths, removed, content)
 		}
 		// Existing ordinary modules permit full reuse; other uses, including
 		// circl, retain exact-ledger approval (ai/META-DECISIONS.md).
@@ -618,7 +628,7 @@ func checkVerificationGates(root string, options *Options, result *Prepared, pat
 	// The closure review covers the spec's whole change set: every commit
 	// attributed to it, every earlier block of this script (commit A, not yet
 	// landed), and this commit, which carries little more than the removal.
-	population, err := specWorkPopulation(root, stem, content.head)
+	population, err := SpecWorkPopulation(root, stem, content.head)
 	if err != nil {
 		return "", err
 	}

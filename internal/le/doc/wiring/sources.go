@@ -234,6 +234,9 @@ func isDocSource(root, base, path string) (bool, error) {
 	if docindex.IsAnchorSource(path) {
 		return fileOrBaseContains(root, base, path, "<!-- source:")
 	}
+	if docindex.IsWebsitePage(path) {
+		return fileOrBaseContains(root, base, path, "<!-- source:")
+	}
 	if path == "README.md" {
 		return fileOrBaseContains(root, base, path, "<!-- source:")
 	}

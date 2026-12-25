@@ -1310,6 +1310,22 @@ benchmark, command, dependency, plugin, quality gate, or comparison must trace
 to a source file, Markdown source, JSON data file, script, generated binary
 output, or external reference. If a claim cannot be traced, do not publish it.
 
+A page that describes what Ze does carries source links beside its claims, in
+Markdown and in HTML alike: `<!-- source: <path> -- Sym1, Sym2 -->`, with the
+path written from the repository root and each symbol declared in that file.
+`./le doc index check` refuses a link whose file or symbol does not exist. It
+judges every page under `website/` except this file, `changes/`, `blog/`,
+`talks/` and `assets/`.
+
+The links are for the maintainers, so the published HTML holds none of them, and
+neither does the `index.md` of a page authored in HTML. The `index.md` of a page
+written in Markdown keeps them, unless the page holds block HTML. Put no source
+link in a talk deck: a deck is published exactly as written, comments included.
+<!-- source: internal/le/site/doctransform.go -- stripSourceComments -->
+<!-- source: internal/le/site/authored.go -- publishAuthoredPage, publishFrozenDeck -->
+<!-- source: internal/le/site/docs.go -- renderSource -->
+<!-- source: internal/le/doc/index/website.go -- IsWebsitePage -->
+
 Prefer generated data over hand-maintained prose or tables. Lists and facts
 should come from Markdown or structured data: `data/*.json`, `../docs/*.md`,
 `go.mod`, registry extraction, YANG extraction, git history, or session `ze`

@@ -138,7 +138,7 @@ func closedSpecPath(removed []string, stem string) (closed string, found bool) {
 // closure appends to, and the closure itself, as checkVerificationGates
 // gathers them for the review.
 func closureChangeSet(root, stem string, options *Options, paths, removed []string, content prospectiveContent) ([]string, error) {
-	population, err := specWorkPopulation(root, stem, content.head)
+	population, err := SpecWorkPopulation(root, stem, content.head)
 	if err != nil {
 		return nil, couldNotRun(err)
 	}

@@ -43,7 +43,7 @@ var actions = leaction.New(area,
 		Verb:    "check",
 		Summary: "check doc-to-code indexes, anchors, and coverage baseline",
 		Why: "ai/DOCS-TO-CODE.md and ai/CODE-TO-DOCS.md match the tree, every " +
-			"`<!-- source: -->` anchor in docs/, ai/patterns/, features/, and ai/doors/ resolves to a real file and symbol, " +
+			"`<!-- source: -->` anchor in docs/, ai/patterns/, features/, ai/doors/ and the website pages resolves to a real file and symbol, " +
 			"and documentation coverage obeys ai/doc-coverage-baseline.txt",
 		Answer: check,
 	},

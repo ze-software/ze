@@ -58,6 +58,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/doc"
 	_ "github.com/ze-software/ze/internal/le/doc/consistency"
 	_ "github.com/ze-software/ze/internal/le/doc/index"
+	_ "github.com/ze-software/ze/internal/le/doc/pages"
 	_ "github.com/ze-software/ze/internal/le/doc/ste"
 	_ "github.com/ze-software/ze/internal/le/exec"
 	_ "github.com/ze-software/ze/internal/le/github"

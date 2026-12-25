@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | evidence |
 | Release reason | Release-independent tooling: it makes finished work account for the public pages it reaches. |
 | Scope | tooling |
 | Depends | - |
-| Phase | - |
+| Phase | 1/7 |
 | Handoff | - |
 | Updated | 2026-12-22 |
 
@@ -448,6 +448,10 @@ repository, and it is listed because its writers and readers must agree.
 | `TestWikiLineClearsAfterATargetedCommit` | AC-8 | planned |
 | `TestWikiLineClearsAPageAFullSyncLeftUnchanged` | AC-8 | planned |
 | `TestWebsiteSourceLinksAreIndexedAndNotPublished` | AC-9 | planned |
+| `TestDetectionRefusesADirectoryThatRegistersNothing` | AC-6: each of the two command packages must yield a registering function | written, not run |
+| `TestASearchThatRunsOutOfTimeIsAnError` | R-3: the text search has a deadline, and a search cut short is an error. This row and the one above run under `./le test unit pkg path ./internal/le/doc/surface/`, the two below under `./le test unit pkg path ./internal/le/commit/` | written, not run |
+| `TestNoNewsNamesEachChangedPackageAndModule`, `TestCreateAcceptsADirectFixThatAnswers` | AC-5, AC-6: a reason that still holds the printed placeholder is refused | cases written, not run |
+| `TestReplayNewsGate` | AC-7, first part: 50 commits outside a spec and 5 closures, run with `ZE_REPLAY=1` | written, not run |
 
 ### Boundary Tests (numeric inputs)
 N-A: no numeric input.
@@ -651,6 +655,7 @@ All are descriptions of today's gate, and none is a decision of Thomas's.
 - A page with no declared tie is not listed. The hand search in `ai/rules/documentation.md` stays for a subject no page declares.
 - The detection of a changed command is partial, by Thomas's choice (C-2). It compares the function that registers a command and the values that function names, and enters no other function. Data Flow holds the table of what is known to be missed. The reviewer looks for these, and `ai/skills/ze-review.md` lists them.
 - The homepage is not listed: its text is a Go template (`internal/le/site/homebody.go`) and its cards come from `website/data/features.json`, neither of which is a page the index reads.
+- An unrelated wiki commit to a page clears it from the `wiki=` count although it was never synced, because git shows that the page moved and not why (AC-8).
 - Commits are attributed by the spec's exact name, as the closure review does it. Work landed under an earlier name of a renamed spec, or under a spec later split into others, is not judged. Its author names those commits to `./le doc pages list commit` by hand.
 
 ## Checklist

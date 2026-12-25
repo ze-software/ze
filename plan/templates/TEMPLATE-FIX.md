@@ -134,9 +134,10 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 - [ ] Updated any doc whose `<!-- source: -->` or `// Design:` claim changed (or verified unaffected via `./le spec citation anchors spec <path>`)
 
 ### Public Pages
-<!-- One row per page the fix makes wrong, found by searching for the subject
-     (`ai/rules/documentation.md`). A surface no page of which is reached says
-     `none` and names the search. When operators see no change, write that and
+<!-- One row per page the fix makes wrong, found with
+     `./le doc pages list path <directory>` and then by searching for the
+     subject (`ai/rules/documentation.md`). A surface no page of which is
+     reached says `none` and names the search. When operators see no change, write that and
      drop the table. -->
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
 |---------|-------------------------------|-------------------------------------|

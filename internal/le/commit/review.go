@@ -219,15 +219,15 @@ func snapshotEntryFields(entry string) (object, path string, err error) {
 	return parts[1], path, nil
 }
 
-// specPopulation is the change set a spec's closure review covers beyond the
+// SpecPopulation is the change set a spec's closure review covers beyond the
 // closure commit's own paths: the landed commits attributed to the spec, and
 // every path they add, change or remove.
-type specPopulation struct {
+type SpecPopulation struct {
 	Commits []string
 	Paths   []string
 }
 
-// specWorkPopulation answers the commits reachable from tip whose message
+// SpecWorkPopulation answers the commits reachable from tip whose message
 // holds the line `Spec-work: <stem>`, and the paths they touched. It is the
 // one producer of that set for the closure gate (from HEAD) and the push
 // discharge (from the closure commit), so the two never judge different
@@ -236,30 +236,30 @@ type specPopulation struct {
 // git's --grep is a substring match, so it only narrows the log: `Spec-work: x`
 // also finds `Spec-work: xy` and a line that quotes the trailer. The match is
 // a whole message line equal to the trailer.
-func specWorkPopulation(root, stem, tip string) (specPopulation, error) {
+func SpecWorkPopulation(root, stem, tip string) (SpecPopulation, error) {
 	trailer := trailerSpecWork + stem
 	shown, err := gitOutput(root, "log", "--no-show-signature", gitNoColor,
 		"--fixed-strings", "--grep", trailer, "--format=%H", tip, "--")
 	if err != nil {
-		return specPopulation{}, fmt.Errorf("read the commits attributed to spec %s: %w", stem, err)
+		return SpecPopulation{}, fmt.Errorf("read the commits attributed to spec %s: %w", stem, err)
 	}
-	var population specPopulation
+	var population SpecPopulation
 	for commit := range strings.FieldsSeq(shown) {
 		message, err := gitOutput(root, "show", "--no-show-signature", "-s", "--format=%B", commit)
 		if err != nil {
-			return specPopulation{}, err
+			return SpecPopulation{}, err
 		}
 		if !carriesTrailerLine(message, trailer) {
 			continue
 		}
 		names, err := gitOutput(root, "diff-tree", "--root", "-r", "-z", "--no-renames", "--name-only", "--no-commit-id", commit)
 		if err != nil {
-			return specPopulation{}, err
+			return SpecPopulation{}, err
 		}
 		population.Commits = append(population.Commits, commit)
 		for path := range strings.SplitSeq(names, "\x00") {
 			if strings.ContainsAny(path, "\x00\t\r\n") {
-				return specPopulation{}, fmt.Errorf("spec-work commit %s names a path with unsupported controls: %q", commit, path)
+				return SpecPopulation{}, fmt.Errorf("spec-work commit %s names a path with unsupported controls: %q", commit, path)
 			}
 			if path != "" {
 				population.Paths = append(population.Paths, path)

@@ -701,9 +701,32 @@ func TestCommitSessionIsStableAndExplicitlyReplaceable(t *testing.T) {
 	}
 }
 
+// The two files are the least a checkout holds for a commit that carries product
+// Go to be judged. Such a commit is compared for the commands it changes, and a
+// command package with no function that registers one is an error.
+const (
+	commandFixturePath  = "internal/component/command/register.go"
+	commandFixture      = "package command\n\n// Register declares a command.\nfunc Register(name string) {}\n"
+	registryFixturePath = "internal/component/command/registry/register.go"
+	registryFixture     = "package registry\n\n// RegisterFixture declares a root command.\nfunc RegisterFixture(name string) {}\n"
+)
+
+// createGoldenTest compares bytes that hold the SHA of its baseline. The golden
+// is never regenerated (goldenCreatePath), so its baseline keeps the files it
+// had when the golden was written. It carries no product Go.
+const createGoldenTest = "TestCreateWritesTheBytesTheHandRolledParserWrote"
+
+// newCommitRepository is a Ze checkout with one commit. That commit holds the
+// two command packages in every test but createGoldenTest.
 func newCommitRepository(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	baseline := []string{"tracked.txt", "go.mod"}
+	if t.Name() != createGoldenTest {
+		writeCommitFixture(t, root, commandFixturePath, commandFixture)
+		writeCommitFixture(t, root, registryFixturePath, registryFixture)
+		baseline = append(baseline, commandFixturePath, registryFixturePath)
+	}
 	// The markers make the fixture a Ze CHECKOUT, which is what the gates below
 	// judge. lepath.IsCheckout reads the pair, and Create runs the source,
 	// verification and review gates only where it answers true.
@@ -711,7 +734,7 @@ func newCommitRepository(t *testing.T) string {
 	writeCommitFixture(t, root, "feature-gates.txt", "")
 	writeCommitFixture(t, root, "tracked.txt", "tracked\n")
 	runCommitGit(t, root, "init", "-q")
-	runCommitGit(t, root, "add", "--", "tracked.txt", "go.mod")
+	runCommitGit(t, root, append([]string{"add", "--"}, baseline...)...)
 	runCommitGit(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "baseline")
 	return root
 }

@@ -161,7 +161,7 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
    - Do NOT say "update the docs." Name the specific file, the specific section, and what to add.
    - Categories: feature list (the `features/<id>.md` declaration, its level read from `./le feature report`, never a hand edit of `docs/features.md`), user guide, config syntax, CLI reference, API/RPC docs, plugin SDK, wire format, RFC compliance, comparison table, test infrastructure, architecture design.
    - If the spec has no Documentation Update Checklist, or no `### Public Pages` table, copy it from `plan/templates/TEMPLATE.md` and fill it for the spec.
-   - **Public pages (BLOCKING):** run the searches `ai/rules/documentation.md` names yourself, from the diff and not from the table, then compare. A page the search finds and the table lacks is owed here, and gets the Mistake Log row. Read each named page against the code. A `none` holds only when its search, run again, finds nothing the change made wrong. The wiki row is not edited: carry its pages into the closure report.
+   - **Public pages (BLOCKING):** run `./le doc pages list spec <stem>` for the landed commits, and `path <directory>` for work not yet committed, then the search `ai/rules/documentation.md` names, from the diff and not from the spec's table. Compare. A page the change makes wrong and the table lacks is owed here, and gets the Mistake Log row. Read against the code each page of the table, and each page the list puts under Owed for this spec's feature or by a source link: step 6 answers for every one of those. A `none` holds only when its search, run again, finds nothing the change made wrong. The wiki row is not edited: carry its pages into the closure report.
    - If config syntax changed, verify examples against the actual YANG/parser before writing docs.
    - If CLI/API/RPC changed, verify docs against the actual handler or RPC type, not the spec.
    - If plugins, commands, event types, send types, or capabilities changed, refresh runtime inventory docs from the registry or binary output, not memory.
@@ -249,16 +249,30 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
      the user; a new guide is published by its row in
      `internal/le/site/docsmanifest.go`)
      and `compare` (the pages this spec updated that compare Ze with other
-     router software). Before you write `none`, search `docs/`,
-     `website/use-cases/`, `website/faq/`, `website/labs/`, `website/guides/`
-     and `website/compare/` for the
-     subject: a table there that says Ze lacks what this spec built is a page
-     this spec owes. Its body has the six fixed headings, in order. Write `none`
+     router software). A `none` rests on the list and the search of step 4: a
+     table that says Ze lacks what this spec built is a page this spec owes.
+     Its body has the six fixed headings, in order. Write `none`
      under a heading whose fact is truly absent, never under Before or After.
      The format, and the one declaration the gate reads, are in
      `website/changes/fragments/README.md`.
+
+     The gate also refuses a fragment that leaves an owed page unanswered: the
+     `Page` and `Docs` pages of the feature it names, and each website-only or
+     comparison page whose source link names a changed file. Answer each one
+     with what is true:
+     - this spec changed the page: nothing more to write. An edited `Docs` page
+       owes the declaration a renewed `Doc review`
+     - you read the page against the change and it is still right: name it under
+       the optional key `checked`, with no reason. Never name a page you did
+       not read: the reviewer reads each one
+     - other work already updated it: `none: <page> was updated by <commit or
+       spec>` under `pages` or `compare`, or `checked` when that key already
+       names pages
    - **Operators see nothing:** add `no-news "<reason>"` to commit B. The
-     commit carries it as a `No-news:` trailer. Never write that line by hand.
+     reason names, whole, each YANG module and Go package whose settings or
+     commands the work changed, and says why operators need no news of it. The
+     refusal prints the names and the line to write. The commit carries the
+     reason as a `No-news:` trailer. Never write that line by hand.
 
    A fragment and `no-news` together are refused, because the closure would
    say both. Write the fragment for an operator who reads the weekly update:
@@ -331,7 +345,7 @@ The main thread sets the spec back to `in-progress` when the blocker clears.
       - **Sweep EVERY journal row this session wrote, not only step 6a's.** Run `git status --porcelain plan/journal/` and add `file <path>` for each row whose text this session added: a defect met while implementing is written the moment it is found, and it then waits, uncommitted, for a commit that names it. Rows belonging to another session stay out (`ai/rules/completion.md`, "Recording"; why: `ai/rationale/ze-close.md`, "Sweeping every journal row").
       - **Commit B (spec closure):** run `./le commit create append remove <spec-path>` using the same actual path with the spec closure commit message, plus `no-news "<reason>"` when commit A carries no fragment. Leave the spec file on disk: once commit B succeeds, the script deletes it, because commit A's `file <spec-path>` committed exactly that content. A copy edited after `create` ran is kept and named on stderr (`NOTE: kept <path>`); decide about that copy, never delete it blind.
       - The native command owns the session ID, message files, executable script, ignored-path rejection, the commit itself, and journal-row checks.
-   e. The main thread runs the generated script, with `bash` and the path from its `script=` line; the scoped runs of steps 3 and 5 are commit A's evidence, and the committed-tree compile is CI's. Then the spec claim is released, `./le spec release`, which also frees a slot against the WIP cap (`./le spec wip`). The main thread reports the resulting commit SHA(s), the script path, message files, commit subjects, and included files, and repeats to Thomas what the `site=` line of `./le commit create` says waits for the next publication of the website, and names the wiki pages the change leaves behind until the next wiki sync.
+   e. The main thread runs the generated script, with `bash` and the path from its `script=` line; the scoped runs of steps 3 and 5 are commit A's evidence, and the committed-tree compile is CI's. Then the spec claim is released, `./le spec release`, which also frees a slot against the WIP cap (`./le spec wip`). The main thread reports the resulting commit SHA(s), the script path, message files, commit subjects, and included files, and repeats to Thomas what the `site=` line of `./le commit create` says waits for the next publication of the website, and names the wiki pages that its `wiki=` line and the search of step 4 find behind until the next wiki sync.
    f. **No verify run over the closing commits.** No agent runs any `./le
       verify` command, `./le verify changed` included: GitHub CI verifies the
       pushed commit. The scoped runs owed at steps 3 and 5, which the main

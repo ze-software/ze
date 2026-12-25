@@ -186,7 +186,11 @@ func authoredDocLinks(paths Paths) (map[string]string, error) {
 // build already published, before the shell reads the head: a value in the
 // body becomes a marked span, and one in the head or an attribute the plain
 // value (substituteHTML). The mirror is converted from that page, so it carries
-// the plain value too. A frozen talk deck is published as written.
+// the plain value too.
+//
+// The page's `<!-- source: -->` comments are for the maintainers and for
+// `./le doc index check`, so neither the page nor its mirror publishes them. A
+// frozen talk deck is published as written.
 func publishAuthoredPage(paths Paths, name string, links pageLinks, facts siteFactSnapshot) error {
 	source, err := os.ReadFile(filepath.Join(paths.Source, filepath.FromSlash(name))) //nolint:gosec // a site build reads the checkout it was pointed at
 	if err != nil {
@@ -199,7 +203,7 @@ func publishAuthoredPage(paths Paths, name string, links pageLinks, facts siteFa
 	if err != nil {
 		return err
 	}
-	resolved, err := facts.substituteHTML(expanded)
+	resolved, err := facts.substituteHTML(stripSourceComments(expanded))
 	if err != nil {
 		return err
 	}

@@ -122,7 +122,7 @@ func TestPreparedPublicationPreservesRawGitPaths(t *testing.T) {
 				if staged := runCommitGitOutput(t, root, "diff", "--cached", "--name-only", "-z"); staged != "foreign.txt\x00" {
 					t.Fatalf("shared index = %q, want only foreign.txt", staged)
 				}
-				population, err := specWorkPopulation(root, "raw-path-proof", "HEAD")
+				population, err := SpecWorkPopulation(root, "raw-path-proof", "HEAD")
 				if err != nil {
 					t.Fatal(err)
 				}

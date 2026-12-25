@@ -316,7 +316,7 @@ func tmpListing(t *testing.T, root string) []string {
 const quotedPathSession = "quoted-path-proof"
 
 // quotedPathSpec is the Spec-work stem the quoted-path commit is attributed
-// to, so the history reader (specWorkPopulation) is judged over it.
+// to, so the history reader (SpecWorkPopulation) is judged over it.
 const quotedPathSpec = "quoted-path-proof"
 
 // TestQuotedPathsReachGeneratedScript proves that a path Git would quote is
@@ -406,7 +406,7 @@ func TestQuotedPathsReachGeneratedScript(t *testing.T) {
 				if staged := runCommitGitOutput(t, root, "diff", "--cached", "--name-only", "-z"); staged != "" {
 					t.Errorf("shared index = %q, want it empty", staged)
 				}
-				population, err := specWorkPopulation(root, quotedPathSpec, "HEAD")
+				population, err := SpecWorkPopulation(root, quotedPathSpec, "HEAD")
 				if err != nil {
 					t.Fatal(err)
 				}

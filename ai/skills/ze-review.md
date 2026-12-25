@@ -129,7 +129,22 @@ finding in the source (`ai/rationale/ze-review.md`, "One diff file for every rev
     | Metrics | Telemetry docs list metric names and labels |
     | New feature, native action, or verification gate | `ai/INDEX.md` keyword + task rows updated; `docs/architecture/` if the decision is structural; `ai/rules/repo-maintenance.md` if a new hook/gate. Per `ai/rules/repo-maintenance.md`. A feature that cannot be found from `ai/INDEX.md` or a discovery surface is an ISSUE. |
 
-    **Public pages (BLOCKING when operators see the change).** Run the searches `ai/rules/documentation.md` names yourself, over `docs/`, the website-only pages, the comparisons and `../wiki`, before you read the spec's `### Public Pages` table or the news fragment. A page in this repository that the diff makes wrong and does not correct is an ISSUE. So is a `none: <reason>` the search contradicts, and a `no-news` reason on a change that adds or alters configuration, a command or its output, unless it names the fragment that covers it. A wiki page left behind is a NOTE naming it, because the wiki sync owns that edit.
+    **Public pages (BLOCKING when operators see the change).** Run `./le doc pages list` yourself, `path <directory>` for an uncommitted diff and `spec <stem>` or `commit <revision>` for landed work, then the search `ai/rules/documentation.md` names, before you read the spec's `### Public Pages` table or the news fragment. A page in this repository that the diff makes wrong and does not correct is an ISSUE. So is a `none: <reason>` the search contradicts, and a `no-news` reason on a change that adds or alters configuration, a command or its output, unless it names the fragment that covers it. A wiki page left behind is a NOTE naming it, because the wiki sync owns that edit.
+
+    Read each page the fragment names under `checked` against the diff: the gate proves that the page was named, never that it is right. One the diff made wrong is an ISSUE. So is a `feature` the change does not belong to, because the gate then asks about the wrong feature's pages.
+
+    **What the commit gate cannot see (look for each in the diff).** `./le commit create` asks for news only when it finds a changed setting or command declaration (`docs/architecture/le-tooling.md`, "What a change does to commands and settings"), and about the pages with a declared tie only. When operators see one of these and neither a page nor the news says so, it is an ISSUE:
+
+    | Not seen | Example |
+    |----------|---------|
+    | What a command does behind an unchanged declaration | a handler that prints another value, a default applied in Go |
+    | What another function returns to a declaration | a view that a protocol provider builds |
+    | A registration made through a helper outside `internal/component/command` and its `registry` | a wrapper that registers for its caller |
+    | A field of an entry given to `pluginserver.RegisterRPCs`, which decides who may run the command and how | a changed `RequireExplicitAuthz`, `NotReadOnly` or `RequiresSelector` |
+    | An environment variable | `env.MustRegister` |
+    | Go outside `cmd/`, `internal/` and `pkg/` | a program under `deploy/` |
+    | A page with no declared tie, and the homepage | `internal/le/site/homebody.go`, `website/data/features.json` |
+    | Work landed under another spec name | commits made before a rename or a split: `./le doc pages list commit <revision>` reads each one |
 
     Also grep `docs/` for `source: <changed-file>` for every changed source file. If any anchored claim is stale or missing after the code change, report an ISSUE. If a user-visible behavior changed and no documentation was updated or explicitly proven unnecessary, report an ISSUE.
 

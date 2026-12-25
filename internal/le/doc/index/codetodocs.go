@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md -- the code-to-docs reverse index
 // Overview: docstocode.go -- the mirror index, from the same unified edge graph
 // Detail: codetodocs_report.go -- what this answers
+// Detail: website.go -- the website's own pages, a second population
 // Related: subsystem_readme.go -- subsystem README.md index and path coverage model
 //
 // codetodocs.go builds the mirror of ai/DOCS-TO-CODE.md. It scans
@@ -466,7 +467,10 @@ func packageDir(path string) string {
 // and read as a tree with none. GIT_CEILING_DIRECTORIES stops the discovery at
 // root, and GIT_DIR and GIT_WORK_TREE, which a git hook exports and which
 // bypass the discovery, are dropped from the child's environment.
-func filterGitignored(root string, rels []string) []string {
+//
+// dirs names the trees rels were read from, and git lists the ignored files of
+// those trees alone.
+func filterGitignored(root string, dirs, rels []string) []string {
 	if len(rels) == 0 {
 		return rels
 	}
@@ -476,8 +480,8 @@ func filterGitignored(root string, rels []string) []string {
 		return rels
 	}
 
-	existingDirs := make([]string, 0, len(anchorDirs))
-	for _, relDir := range anchorDirs {
+	existingDirs := make([]string, 0, len(dirs))
+	for _, relDir := range dirs {
 		info, statErr := os.Stat(filepath.Join(absolute, filepath.FromSlash(relDir)))
 		if statErr == nil && info.IsDir() {
 			existingDirs = append(existingDirs, relDir)
@@ -575,57 +579,74 @@ type Ref struct {
 // buildCodeIndex reads every markdown file under anchorDirs and inverts the
 // source anchors it finds.
 func buildCodeIndex(root string) (codeIndex, error) {
-	index := codeIndex{Refs: map[string][]Ref{}}
+	index := newCodeIndex()
 
 	docs, err := markdownFiles(root)
 	if err != nil {
 		return codeIndex{}, err
 	}
 
-	seen := map[string]map[Ref]bool{}
-	for _, rel := range filterGitignored(root, docs) {
+	for _, rel := range filterGitignored(root, anchorDirs[:], docs) {
 		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // a markdown file of the tree the caller named
 		if err != nil {
 			return codeIndex{}, err
 		}
-		if !bytes.Contains(body, anchorSourceToken) {
+		index.addPage(rel, body)
+	}
+	index.sortAllRefs()
+	return index, nil
+}
+
+// newCodeIndex answers an index that holds no page yet.
+func newCodeIndex() codeIndex { return codeIndex{Refs: map[string][]Ref{}} }
+
+// addPage inverts the source anchors of one page into the index. Each page is
+// added once, and the caller calls sortAllRefs after the last one.
+func (index *codeIndex) addPage(doc string, body []byte) {
+	if !bytes.Contains(body, anchorSourceToken) {
+		return
+	}
+	if !bytes.Contains(body, anchorOpenToken) {
+		return
+	}
+	number := 0
+	for line := range bytes.SplitSeq(body, anchorNewline) {
+		number++
+		if !bytes.Contains(line, anchorSourceToken) {
 			continue
 		}
-		if !bytes.Contains(body, anchorOpenToken) {
+		if !bytes.Contains(line, anchorOpenToken) {
 			continue
 		}
-		number := 0
-		for line := range bytes.SplitSeq(body, anchorNewline) {
-			number++
-			if !bytes.Contains(line, anchorSourceToken) {
-				continue
-			}
-			if !bytes.Contains(line, anchorOpenToken) {
-				continue
-			}
-			for _, match := range anchorRe.FindAllStringSubmatch(string(line), -1) {
-				for _, segment := range anchorSegments(match[1]) {
-					anchor := Anchor{Doc: rel, Line: number, Paths: segment.Paths, Descrip: segment.Description}
-					index.Anchors = append(index.Anchors, anchor)
-					for _, path := range segment.Paths {
-						ref := Ref{Doc: rel, Line: anchor.Line}
-						if seen[path] == nil {
-							seen[path] = map[Ref]bool{}
-						}
-						if seen[path][ref] {
-							continue
-						}
-						seen[path][ref] = true
-						index.Refs[path] = append(index.Refs[path], ref)
-					}
-				}
+		for _, match := range anchorRe.FindAllStringSubmatch(string(line), -1) {
+			for _, segment := range anchorSegments(match[1]) {
+				index.addSegment(doc, number, segment)
 			}
 		}
 	}
+}
+
+// addSegment records one anchor segment. A line that names one path twice is
+// one reference to it. Lines are read in order, so the reference such a line
+// already made is the last one the path holds.
+func (index *codeIndex) addSegment(doc string, line int, segment Segment) {
+	index.Anchors = append(index.Anchors,
+		Anchor{Doc: doc, Line: line, Paths: segment.Paths, Descrip: segment.Description})
+	ref := Ref{Doc: doc, Line: line}
+	for _, path := range segment.Paths {
+		refs := index.Refs[path]
+		if len(refs) > 0 && refs[len(refs)-1] == ref {
+			continue
+		}
+		index.Refs[path] = append(refs, ref)
+	}
+}
+
+// sortAllRefs puts the references of every path in document and line order.
+func (index *codeIndex) sortAllRefs() {
 	for path := range index.Refs {
 		sortRefs(index.Refs[path])
 	}
-	return index, nil
 }
 
 // mergeDesignEdges merges every Go `// Design:` edge from Build(root) into

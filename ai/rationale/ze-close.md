@@ -21,7 +21,7 @@ review independent; spawning another reader adds a hop, not a lens.
 
 `./le commit create` writes `Spec-work: <stem>` from the session's claim, and
 the push discharge of a `Review-owed:` finds commit A only through that line
-(`specWorkPopulation`, `internal/le/commit/review.go`). A claim released before
+(`SpecWorkPopulation`, `internal/le/commit/review.go`). A claim released before
 the commit lines run leaves commits A and B untagged, so the discharge judges
 fewer files than the closure gate did.
 

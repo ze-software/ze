@@ -39,6 +39,10 @@ type CodeReport struct {
 	// directories they group into. Both are what the script prints.
 	Paths    int `json:"paths"`
 	Packages int `json:"packages"`
+	// Website counts the website pages a check read. Paths and Packages count
+	// the documentation index and leave them out. An update reads no website
+	// page and answers none.
+	Website *WebsiteReport `json:"website,omitempty"`
 	// Stale names every anchor pointing at a path that no longer exists.
 	Stale []StaleRef `json:"stale"`
 	// Claims names every symbol an anchor names that its file neither declares
@@ -66,6 +70,10 @@ func (r CodeReport) Text() string {
 
 	tb.Str("checked ").Int(int64(r.Paths)).Str(" code paths, ").
 		Int(int64(r.Packages)).Str(" packages\n")
+	if r.Website != nil {
+		tb.Str("checked ").Int(int64(r.Website.Links)).Str(" source links in ").
+			Int(int64(r.Website.Pages)).Str(" website pages\n")
+	}
 	if r.Generated {
 		tb.Str("generated ").Str(r.File).Str("; it is derived and not tracked\n")
 	}
@@ -228,13 +236,18 @@ func quotedList(names []string) string {
 	return tb.String()
 }
 
-// CheckCodeIndex judges the anchors of one tree. It writes nothing.
+// CheckCodeIndex judges the anchors of one tree, in its documentation and in
+// its website pages. It writes nothing.
 func CheckCodeIndex(root string) (CodeReport, error) {
 	index, err := buildCodeIndex(root)
 	if err != nil {
 		return CodeReport{}, err
 	}
-	return judgeAnchors(root, index), nil
+	report := judgeAnchors(root, index)
+	if err := judgeWebsite(root, &report); err != nil {
+		return CodeReport{}, err
+	}
+	return report, nil
 }
 
 // CheckCodeIndexFile judges the anchors of one tree, as CheckCodeIndex does,
@@ -254,6 +267,9 @@ func CheckCodeIndexFile(root string) (CodeReport, error) {
 		return CodeReport{}, err
 	}
 	report := judgeAnchors(root, index)
+	if err := judgeWebsite(root, &report); err != nil {
+		return CodeReport{}, err
+	}
 
 	if err := mergeDesignEdges(root, &index); err != nil {
 		return CodeReport{}, err
@@ -319,7 +335,11 @@ func ClaimsByPath(root string) (map[string][]AnchorClaim, error) {
 	if err != nil {
 		return nil, err
 	}
+	return claimsByPath(index), nil
+}
 
+// claimsByPath groups the claims of one index by the code path they are about.
+func claimsByPath(index codeIndex) map[string][]AnchorClaim {
 	claims := make(map[string][]AnchorClaim, len(index.Refs))
 	for _, anchor := range index.Anchors {
 		symbols := anchorSymbolTokens(anchor.Descrip)
@@ -328,7 +348,7 @@ func ClaimsByPath(root string) (map[string][]AnchorClaim, error) {
 			claims[clean] = append(claims[clean], AnchorClaim{Doc: anchor.Doc, Line: anchor.Line, Symbols: symbols})
 		}
 	}
-	return claims, nil
+	return claims
 }
 
 // UpdateCodeIndex rewrites ai/CODE-TO-DOCS.md from the merged bidirectional

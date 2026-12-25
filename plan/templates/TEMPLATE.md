@@ -330,12 +330,12 @@ repository, such as a peer or a third-party plugin, is still a row.
 | 17 | Existing docs show config/CLI/API examples for this area? | | Verify examples against YANG/parser/handler and update stale syntax |
 
 ### Public Pages (BLOCKING when an operator sees the change)
-<!-- One row per page, found by searching for the subject, its configuration
-     words and its commands (`ai/rules/documentation.md`). Keep all five
-     surfaces: a surface no page of which is reached says `none` and names the
-     search. The phase named in the last column edits the page in its own diff.
-     The wiki row names the pages that follow the docs/ pages above; the wiki
-     sync updates them, never this spec. `/ze-close` copies the answers into the
+<!-- One row per page, found with `./le doc pages list path <directory>` and
+     then by searching for the subject, its configuration words and its
+     commands (`ai/rules/documentation.md`). Keep all five surfaces: a surface
+     no page of which is reached says `none` and names the search. The phase
+     named in the last column edits the page in its own diff. The wiki row
+     names the pages that follow the docs/ pages above; the wiki sync updates them, never this spec. `/ze-close` copies the answers into the
      news fragment. When operators see no change, write that and drop the table. -->
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|

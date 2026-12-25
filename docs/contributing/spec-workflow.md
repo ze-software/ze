@@ -1212,6 +1212,7 @@ set's prefix as whole tokens (`2026-11-14-agent-economy.md` for
 | Detector | `./le spec status closure list` | Every spec still `in-progress`. High confidence requires a non-umbrella spec and either an exact tracked `plan/learned/NNN-<slug>.md` match, or a committed journal row whose Spec cell equals the stem together with a Review Gate section and no unchecked closure marker. `closure check spec <s>` exits 3 only for that set; weaker learned-summary matches are listed under NEEDS VERIFICATION. These are detector heuristics, not proof that the work is complete |
 | Stop-hook block | `hookStop` (the `block-premature-stop` action) | The session's claimed spec. It calls `specstatus.CheckClosure`, and refuses the stop when the report is blocked |
 | Review artifact | `checkVerificationGates` at `./le commit create` | The one spec this commit closes, which `closureStem` answers, and its whole change set: the commits tagged `Spec-work: <stem>`, the earlier blocks of this script, and this commit |
+| Owed pages | `newsOwedPages` at `./le commit create` | The same change set, and the declarations, website pages and page manifest of the tree the script produces |
 
 `closureStem` reads a REMOVED spec file as the closure, and that removal is the
 ONLY signal. Which removal is a closure is `ClosedStems` in
@@ -1246,8 +1247,10 @@ split. One declaring spec is not enough: a closure that leaves one follow-up
 spec naming its origin is still a closure and owes its review, so the failure
 the rule guards, a real closure passing as a split, needs two specs that each
 declare it. A split removes the spec without its work being done, so it owes
-no closure gate: no review artifact, no departure correction, and no
-`no-news`, which a commit that closes no spec refuses.
+no closure gate: no review artifact, no departure correction and no news. A
+split that also changes a command or a setting, and belongs to no other open
+spec, owes the news any such commit owes
+(`docs/contributing/committing.md`, "What the command refuses").
 <!-- source: internal/le/spec/path/closure.go -- splitSpecs, splitDeclaration, SplitFromField -->
 <!-- source: internal/le/spec/path/metadata.go -- MetadataSpan, MetadataRowField -->
 
@@ -1306,8 +1309,8 @@ and a spec renamed mid-work loses the commits tagged with its old stem. The
 result lists the tagged commits it judged (`ReviewResult.Commits`), so a short
 list is visible. The script's review re-check names the same files, and the
 push discharge of a `Review-owed:` judges the same population read at the
-closure commit's tree, through the one producer `specWorkPopulation`.
-<!-- source: internal/le/commit/review.go -- specWorkPopulation, scriptPaths -->
+closure commit's tree, through the one producer `SpecWorkPopulation`.
+<!-- source: internal/le/commit/review.go -- SpecWorkPopulation, scriptPaths -->
 <!-- source: internal/le/commit/prepare.go -- checkVerificationGates -->
 <!-- source: internal/le/commit/owed_answers.go -- answerReviewed -->
 
@@ -1968,11 +1971,17 @@ Every closure says whether operators see a change. `./le commit create`
 refuses commit B unless the prospective tree holds a valid
 `website/changes/fragments/<stem>.md` that this spec's work or this script
 wrote, or the commit carries `no-news "<reason>"`, which becomes a `No-news:`
-trailer. Carrying both is refused. A fragment's presence is never read as
+trailer. The reason names each YANG module and Go package whose settings or
+commands the spec's work changed, and one that leaves a name out is refused with
+the names. Carrying both a fragment and a reason is refused. A fragment also
+answers for each published page that describes the change and that the work left
+alone: `checked` names the ones somebody read and found still right. A fragment's presence is never read as
 proof that a spec closed: closure is still the removed spec. The fragment
 format is `website/changes/fragments/README.md`, and the refusal is in
 `docs/contributing/committing.md`.
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentRefusal -->
+<!-- source: internal/le/commit/newssurface.go -- newsClosureReasonProblem -->
+<!-- source: internal/le/commit/newsowed.go -- newsOwedPages -->
 
 Forcing the deletion of a spec that was never committed discards the uncommitted
 edits silently. Commit the spec first, always.

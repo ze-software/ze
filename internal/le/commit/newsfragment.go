@@ -1,5 +1,6 @@
 // Design: docs/contributing/committing.md -- the gates ./le commit create runs
 // Detail: newspages.go -- the feature, pages and compare answers a closure's fragment owes
+// Detail: newssurface.go -- the changed commands and settings a no-news reason names, and what a direct fix owes
 // Related: prepare.go -- Create, which calls this gate after specMechanismsRefusal
 // Related: review.go -- closedSpecStem, which this gate reads
 // Related: designapproval.go -- closureChangeSet, the paths the closing spec's work changed
@@ -51,17 +52,23 @@ const newsFrontMatterFence = "---"
 // newsHeadingPrefix opens a heading line of a fragment's body.
 const newsHeadingPrefix = "## "
 
-// The front matter keys of a fragment. A fragment names the spec it closes, or
-// the journal row a fix outside a spec answers; its topic is a tag family of
-// website/data/topics.json; found-by is optional. feature, pages and compare
-// are owed by a spec closure's fragment only (newspages.go).
+// The front matter keys of a fragment. A fragment names the spec it closes, the
+// journal row a fix outside a spec answers, or, when there is neither, the
+// change itself by the name of its file (newsIdentityKeys); its topic is a tag
+// family of website/data/topics.json; found-by is optional. feature, pages and
+// compare are owed by a spec closure's fragment only (newspages.go), and
+// checked answers for the owed pages the closure leaves alone (newsowed.go).
 const (
 	newsKeySpec    = "spec"
 	newsKeyJournal = "journal"
+	newsKeyChange  = "change"
 	newsKeyTopic   = "topic"
 	newsKeyFeature = "feature"
 	newsKeyFoundBy = "found-by"
 )
+
+// newsIdentityKeys says what a fragment answers. A fragment names exactly one.
+var newsIdentityKeys = []string{newsKeySpec, newsKeyJournal, newsKeyChange}
 
 // newsNone is the body a heading may carry when the fact is truly absent.
 // newsHeadings says which headings refuse it.
@@ -134,9 +141,10 @@ func newsFragmentOwed(stem string) error {
 		"are written from the fragments closures leave: write " + newsFragmentPath(stem) +
 		" with front matter (" + newsKeySpec + ": " + stem + ", " + newsKeyTopic + ": <tag family from website/data/topics.json>, " +
 		newsKeyFeature + ", " + newsKeyPages + " and " + newsKeyCompare + ", each a value or `" + newsNoneReason +
-		" <reason>`, and optional " + newsKeyFoundBy + ") and the six headings " + strings.Join(names, ", ") +
+		" <reason>`, and optional " + newsKeyChecked + " for the owed pages that are still right, and " + newsKeyFoundBy + ") and the six headings " + strings.Join(names, ", ") +
 		" (see " + newsFragmentReadme + "), carry it in commit A, and prepare this closure again; " +
-		"or, when operators see no change, add " + keywordNoNews + ` "<reason>" to this closure`)
+		"or, when operators see no change, add " + keywordNoNews + ` "<reason>" to this closure, ` +
+		"where the reason names each YANG module and Go package whose settings or commands the work changed")
 }
 
 // newsFragmentRefusal is the news-fragment gate Create runs over a commit in
@@ -153,14 +161,17 @@ func newsFragmentOwed(stem string) error {
 // A closure (closedSpecStem) then owes exactly one of two statements: the
 // spec's fragment at newsFragmentPath, naming the spec, written by its work
 // (closureChangeSet) and saying which public pages the change reached
-// (newsClosurePagesProblem), or the no-news reason, which becomes the
-// No-news: trailer. Both together contradict each other, a same-named
-// fragment no work of the spec touched is stale, and no-news on a commit
-// that closes nothing states nothing; each is refused.
+// (newsClosurePagesProblem), or the no-news reason, which names each module
+// and package whose settings or commands the work changed
+// (newsClosureReasonProblem) and becomes the No-news: trailer. Both together
+// contradict each other, and a same-named fragment no work of the spec touched
+// is stale; each is refused.
+//
+// A commit that closes nothing is judged by newsDirectFix.
 func newsFragmentRefusal(root string, options *Options, paths, removed []string, selection hunks.Selection,
 	content prospectiveContent,
 ) (string, error) {
-	if err := newsFragmentsCarried(root, paths, content.tree); err != nil {
+	if err := newsFragmentsCarried(root, paths, content); err != nil {
 		return "", err
 	}
 	// The closure is read as the review gate reads it: from HEAD and the
@@ -170,15 +181,10 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 	if err != nil {
 		return "", err
 	}
-	noNews := strings.TrimSpace(options.NoNews) != ""
 	if stem == "" {
-		if noNews {
-			return "", errors.New(keywordNoNews + " was given to a commit that closes no spec, so it states nothing " +
-				"(no spec is removed, or the removal is a relocation, a rename or a split): drop " + keywordNoNews +
-				" and prepare the commit again")
-		}
-		return "", nil
+		return newsDirectFix(root, options, paths, removed, content)
 	}
+	noNews := strings.TrimSpace(options.NoNews) != ""
 	path := newsFragmentPath(stem)
 	text, present, problem := committedText(root, content.tree, path)
 	if problem != "" {
@@ -211,7 +217,14 @@ func newsFragmentRefusal(root string, options *Options, paths, removed []string,
 	if !noNews {
 		return "", newsFragmentOwed(stem)
 	}
-	return admissionTrailer(trailerNoNews, "", options.NoNews)
+	trailer, err := admissionTrailer(trailerNoNews, "", options.NoNews)
+	if err != nil {
+		return "", err
+	}
+	if err := newsClosureReasonProblem(root, stem, options, paths, removed, content); err != nil {
+		return "", err
+	}
+	return trailer, nil
 }
 
 // newsFragmentClosureProblem judges the closing spec's own fragment: it must
@@ -239,13 +252,18 @@ func newsFragmentOwner(fragment newsFragment) string {
 	if fragment.Spec() != "" {
 		return newsKeySpec + " " + fragment.Spec()
 	}
-	return newsKeyJournal + " " + fragment.Journal()
+	if fragment.Journal() != "" {
+		return newsKeyJournal + " " + fragment.Journal()
+	}
+	return newsKeyChange + " " + fragment.Change()
 }
 
-// newsFragmentsCarried judges every news fragment among paths, read from
-// tree, with parseNewsFragment. Every malformed fragment is named in one
-// refusal, so the author fixes them all in one pass.
-func newsFragmentsCarried(root string, paths []string, tree string) error {
+// newsFragmentsCarried judges every news fragment among paths, read from the
+// tree the commit produces, with parseNewsFragment, and then the name of one
+// that answers a change (newsChangeNameProblem). Every fragment at fault is
+// named in one refusal, so the author fixes them all in one pass.
+func newsFragmentsCarried(root string, paths []string, content prospectiveContent) error {
+	tree := content.tree
 	var vocabulary map[string]string
 	var problems []string
 	for _, path := range paths {
@@ -274,8 +292,17 @@ func newsFragmentsCarried(root string, paths []string, tree string) error {
 			}
 			vocabulary = loaded
 		}
-		if _, err := parseNewsFragment(path, text, vocabulary); err != nil {
+		fragment, err := parseNewsFragment(path, text, vocabulary)
+		if err != nil {
 			problems = append(problems, err.Error())
+			continue
+		}
+		taken, err := newsChangeNameProblem(root, &fragment, content)
+		if err != nil {
+			return err
+		}
+		if taken != "" {
+			problems = append(problems, taken)
 		}
 	}
 	if len(problems) != 0 {
@@ -332,6 +359,7 @@ type NewsFragment struct {
 	path     string
 	spec     string
 	journal  string
+	change   string
 	topic    string
 	foundBy  string
 	sections map[string]string
@@ -340,6 +368,9 @@ type NewsFragment struct {
 	featureAnswer string
 	// pageAnswers is each key of newsPageAnswers as written, by key.
 	pageAnswers map[string]string
+	// checked is the pages somebody read and found still right, as written, or
+	// "" when the fragment names none.
+	checked string
 }
 
 type newsFragment = NewsFragment
@@ -348,12 +379,16 @@ type newsFragment = NewsFragment
 func (fragment NewsFragment) Path() string { return fragment.path }
 
 // Spec answers the spec stem the fragment closes, or "" for a fix outside a
-// spec, which names a journal row instead.
+// spec, which names a journal row or a change instead.
 func (fragment NewsFragment) Spec() string { return fragment.spec }
 
 // Journal answers the journal row a fix outside a spec closes, or "" for a
-// spec closure, which names a spec instead.
+// fragment that names a spec or a change instead.
 func (fragment NewsFragment) Journal() string { return fragment.journal }
+
+// Change answers the name of a change that has neither a spec nor a journal
+// row, which is also the name of its file, or "" for any other fragment.
+func (fragment NewsFragment) Change() string { return fragment.change }
 
 // Topic answers the controlled topic family from website/data/topics.json.
 func (fragment NewsFragment) Topic() string { return fragment.topic }
@@ -385,8 +420,8 @@ func ParseNewsFragment(path, text string, vocabulary map[string]string) (NewsFra
 }
 
 // parseNewsFragment reads one fragment and judges its shape: the front matter
-// names a spec or a journal row, a topic that vocabulary lists, an optional
-// feature and an optional found-by from the closed list; the body carries the
+// names a spec, a journal row or a change, a topic that vocabulary lists, an
+// optional feature and an optional found-by from the closed list; the body carries the
 // six headings of newsHeadings, in order, each with text, and Before and
 // After never read only "none". vocabulary maps each tag family to its
 // category, as topics.Parse answers it.
@@ -397,6 +432,9 @@ func parseNewsFragment(path, text string, vocabulary map[string]string) (newsFra
 	metadata, body, problems := newsFrontMatter(text)
 	if len(problems) == 0 {
 		problems = newsMetadataProblems(metadata, vocabulary)
+		if problem := newsChangeFileProblem(path, metadata); problem != "" {
+			problems = append(problems, problem)
+		}
 	}
 	var sections map[string]string
 	// A front matter that never closes leaves no body to find, and judging
@@ -418,17 +456,20 @@ func parseNewsFragment(path, text string, vocabulary map[string]string) (newsFra
 		path:          path,
 		spec:          metadata[newsKeySpec],
 		journal:       metadata[newsKeyJournal],
+		change:        metadata[newsKeyChange],
 		topic:         metadata[newsKeyTopic],
 		foundBy:       metadata[newsKeyFoundBy],
 		sections:      sections,
 		featureAnswer: metadata[newsKeyFeature],
 		pageAnswers:   pageAnswers,
+		checked:       metadata[newsKeyChecked],
 	}, nil
 }
 
 // newsKeys is every front matter key a fragment may write, in the order the
 // refusals list them.
-var newsKeys = []string{newsKeySpec, newsKeyJournal, newsKeyTopic, newsKeyFeature, newsKeyPages, newsKeyCompare, newsKeyFoundBy}
+var newsKeys = append(slices.Clone(newsIdentityKeys),
+	newsKeyTopic, newsKeyFeature, newsKeyPages, newsKeyCompare, newsKeyChecked, newsKeyFoundBy)
 
 // newsFrontMatter splits a fragment into its front matter and its body. It
 // answers the problems that make the front matter unreadable. A fragment with
@@ -479,21 +520,26 @@ func newsFrontMatter(text string) (map[string]string, string, []string) {
 	return metadata, body, problems
 }
 
-// newsMetadataProblems judges the front matter values: one of spec and
-// journal, a topic the vocabulary lists, and a found-by from the closed list
+// newsMetadataProblems judges the front matter values: exactly one of
+// newsIdentityKeys, a topic the vocabulary lists, and a found-by from the closed list
 // when one is given. A fragment with no found-by is accepted, because most
 // changes are not defects a check surfaced.
 func newsMetadataProblems(metadata, vocabulary map[string]string) []string {
 	var problems []string
-	_, spec := metadata[newsKeySpec]
-	_, journal := metadata[newsKeyJournal]
-	if spec && journal {
-		problems = append(problems, "it names both "+newsKeySpec+" and "+newsKeyJournal+
-			": a fragment answers one spec closure or one journal row, so keep the one it answers")
+	var identities []string
+	for _, key := range newsIdentityKeys {
+		if _, named := metadata[key]; named {
+			identities = append(identities, key)
+		}
 	}
-	if !spec && !journal {
-		problems = append(problems, "it names neither "+newsKeySpec+" nor "+newsKeyJournal+": add `"+newsKeySpec+
-			": <spec stem>` for a spec closure, or `"+newsKeyJournal+": <journal class file and date>` for a fix outside a spec")
+	if len(identities) > 1 {
+		problems = append(problems, "it names "+strings.Join(identities, " and ")+
+			": a fragment answers one spec closure, one journal row or one change, so keep the one it answers")
+	}
+	if len(identities) == 0 {
+		problems = append(problems, "it names none of "+strings.Join(newsIdentityKeys, ", ")+": add `"+newsKeySpec+
+			": <spec stem>` for a spec closure, `"+newsKeyJournal+": <journal class file and date>` for a fix that closes a "+
+			"journal row, or `"+newsKeyChange+": <the file's name without .md>` for a change with neither")
 	}
 	if problem := newsTopicProblem(metadata, vocabulary); problem != "" {
 		problems = append(problems, problem)
@@ -504,6 +550,22 @@ func newsMetadataProblems(metadata, vocabulary map[string]string) []string {
 			strings.Join(newsFoundBy, ", ")+": use one of them, or remove the line when no check surfaced the change")
 	}
 	return problems
+}
+
+// newsChangeFileProblem answers why a change is not named by its file, or ""
+// when it is, or when the fragment names no change. The file name is what keeps
+// two changes from taking one name.
+func newsChangeFileProblem(path string, metadata map[string]string) string {
+	name, named := metadata[newsKeyChange]
+	if !named {
+		return ""
+	}
+	file := strings.TrimSuffix(strings.TrimPrefix(path, newsFragmentDirectory), ".md")
+	if name == file {
+		return ""
+	}
+	return newsKeyChange + " " + strconv.Quote(name) + " is not the name of its file: write `" + newsKeyChange + ": " + file +
+		"`, or rename the file to <name>.md"
 }
 
 // newsTopicProblem answers why the fragment's topic is not a tag family of the

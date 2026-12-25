@@ -25,8 +25,8 @@
 ### Documentation Updates
 - [docs updated, naming each source anchor, or "None" with the grep that proves it]
 - [`./le doc check all` result if docs changed]
-- [public pages: each row of `### Public Pages` with the commit that updated it, or the search behind its `none`]
-- [wiki pages left behind until the next wiki sync, or `none` with the search]
+- [public pages: each row of `### Public Pages` with the commit that updated it, or the search behind its `none`; each page the fragment names under `checked`]
+- [wiki pages left behind until the next wiki sync, from the `wiki=` line and the search, or `none` with the search]
 
 ### Deviations from Plan
 - [what differed from the spec and why]

@@ -73,8 +73,9 @@ const (
 	// keywordLedgerCarried names one person-act row the ledger-deletion
 	// commit carries as a Ledger-carried: trailer (D-4).
 	keywordLedgerCarried = "ledger-carried"
-	// keywordNoNews states that a spec closure carries no news fragment
-	// because operators see no change: a No-news: trailer (newsfragment.go).
+	// keywordNoNews states why a spec closure, or a commit outside a spec that
+	// changes a command or a setting, carries no news fragment: a No-news:
+	// trailer (newsfragment.go, newssurface.go).
 	keywordNoNews = "no-news"
 	// keywordDecisionChange carries Thomas's words, from his terminal, for a
 	// commit that changes or removes a row of a page's Design decisions
@@ -102,10 +103,11 @@ const (
 	trailerLedgerCarried = "Ledger-carried: "
 	// trailerSpecWork is `Spec-work: <spec stem>`: the spec the session that
 	// prepared the commit had claimed. It owes nothing; a closure reads it to
-	// gather the spec's change set (specWorkPopulation).
+	// gather the spec's change set (SpecWorkPopulation).
 	trailerSpecWork = "Spec-work: "
-	// trailerNoNews is `No-news: <reason>`: why a spec closure carries no
-	// news fragment. It owes nothing; the weekly writer reads it.
+	// trailerNoNews is `No-news: <reason>`: why a spec closure, or a commit
+	// outside a spec that changes a command or a setting, carries no news
+	// fragment. It owes nothing; the weekly writer reads it.
 	trailerNoNews = "No-news: "
 )
 
@@ -132,7 +134,7 @@ var declaredTrailers = []struct {
 	{rfc.ApprovalTrailer, "create from ./le rfc approve", false},
 	{rfc.ApprovalForTrailer, "create rfc-approval <revision> <unit>", true},
 	{testweakened.ApprovalTrailer, "create from ./le test weakened approve", false},
-	{trailerNoNews, `the spec closure: create ... remove <spec> ` + keywordNoNews + ` "<reason>"`, true},
+	{trailerNoNews, `the spec closure, or a commit outside a spec that changes a command or a setting: create ... ` + keywordNoNews + ` "<reason>"`, true},
 	{trailerSpecWork, "./le commit create under a claim (./le spec claim), from the claimed spec", true},
 	{docconsistency.DecisionChangedTrailer, `create ... ` + keywordDecisionChange + ` "<owner words>" from Thomas's terminal`, true},
 	{specdesign.DesignApprovedTrailer, "create from Thomas's approval record (./le spec design approve), the record that carries it to a later text (./le spec design carry), or his away admission", true},
@@ -501,7 +503,7 @@ var createParameters = []leaction.Parameter{
 	reasonParameter(keywordNoTest, "the reason the commit carries no test evidence"),
 	reasonParameter(keywordReviewOverride, "why a closure commits with no clean review (Review-owed:)"),
 	reasonParameter(keywordRFCChangeOK, "why the commit changes an unapproved RFC-tagged test unit"),
-	reasonParameter(keywordNoNews, "why a spec closure carries no news fragment (No-news:)"),
+	reasonParameter(keywordNoNews, "why a closure or a direct fix has no news (No-news:)"),
 	reasonParameter(keywordNoCompile, "why the commit skips the compile of the packages it reaches"),
 	{Keyword: keywordDecisionChange, Kind: leaction.KindString, Value: "owner words", Requirement: leaction.Optional,
 		Help: "Thomas's words for a changed decision row"},
@@ -633,6 +635,12 @@ func (p *Prepared) Text() string {
 	}
 	if p.SitePending != "" {
 		text.Str("site=").Str(p.SitePending).Byte('\n')
+	}
+	for _, line := range p.PublicPages {
+		text.Str("pages=").Str(line).Byte('\n')
+	}
+	if p.WikiPending != "" {
+		text.Str("wiki=").Str(p.WikiPending).Byte('\n')
 	}
 	// The staged paths and their size against HEAD, last so it sits directly
 	// above the prompt. A file that reads bigger than the author expects is

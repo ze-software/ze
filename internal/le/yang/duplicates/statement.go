@@ -1,5 +1,6 @@
 // Design: docs/architecture/le-tooling.md -- the duplicate YANG declaration check
 // Overview: duplicates.go -- the check that compares what this file renders
+// Related: canonical.go -- the same form for a reader that holds text, not files
 //
 // statement.go reads the shipped modules and renders a parsed statement in one
 // canonical form, so two spellings of one declaration compare as equal text.
@@ -67,18 +68,30 @@ func readModules(root string) ([]module, error) {
 			if err != nil {
 				return nil, unreadable(err, relative)
 			}
-			statements, err := goyang.Parse(string(data), relative)
+			parsed, err := parseModules(string(data), relative)
 			if err != nil {
 				return nil, unreadable(err, relative)
 			}
-			for _, statement := range statements {
-				modules = append(modules, newModule(statement))
-			}
+			modules = append(modules, parsed...)
 		}
 	}
 	if len(modules) == 0 {
 		return nil, opererr.New("No shipped YANG module was found under "+root,
 			"A check that read nothing has proved nothing. Run it from a Ze checkout.", checkCommand)
+	}
+	return modules, nil
+}
+
+// parseModules parses the text of one YANG source. relative names it in the
+// locations of its statements and in a parse error.
+func parseModules(text, relative string) ([]module, error) {
+	statements, err := goyang.Parse(text, relative)
+	if err != nil {
+		return nil, err
+	}
+	modules := make([]module, 0, len(statements))
+	for _, statement := range statements {
+		modules = append(modules, newModule(statement))
 	}
 	return modules, nil
 }
@@ -240,10 +253,15 @@ func carriesOrder(keyword string) bool {
 	return false
 }
 
-// render answers the canonical text of a statement and everything in it. The
-// recursion follows a source file of the checkout, never input from a peer.
-func (m module) render(statement *goyang.Statement) string {
-	return m.head(statement) + m.body(statement, nil)
+// omission says which substatements a rendering leaves out, by their qualified
+// keyword. A nil omission leaves out none.
+type omission func(keyword string) bool
+
+// render answers the canonical text of a statement and everything in it, less
+// what omit leaves out at any depth. The recursion follows a source file of the
+// checkout, never input from a peer.
+func (m module) render(statement *goyang.Statement, omit omission) string {
+	return m.head(statement) + m.body(statement, omit, omit)
 }
 
 func (m module) head(statement *goyang.Statement) string {
@@ -255,37 +273,53 @@ func (m module) head(statement *goyang.Statement) string {
 	return tb.String()
 }
 
-// body renders the substatements that skip does not leave out. A nil skip
-// leaves out none. Those whose order means nothing come first, sorted, and the
-// others follow in source order. Repeated extensions of one keyword keep their
-// source order, because only the extension can say whether it matters.
-func (m module) body(statement *goyang.Statement, skip func(keyword string) bool) string {
-	type part struct{ order, text string }
-	var sorted []part
-	var ordered []string
+// part is one substatement and its canonical text.
+type part struct {
+	statement *goyang.Statement
+	order     string
+	text      string
+}
+
+// parts answers the substatements that omit does not leave out, each rendered
+// less what below leaves out. sorted holds those whose order means nothing, by
+// their text. ordered holds the others in source order. Repeated extensions of
+// one keyword keep their source order within sorted, because only the extension
+// can say whether it matters.
+func (m module) parts(statement *goyang.Statement, omit, below omission) (sorted, ordered []part) {
 	for _, child := range statement.SubStatements() {
 		keyword := m.keyword(child)
-		if skip != nil && skip(keyword) {
+		if omit != nil && omit(keyword) {
 			continue
 		}
-		text := m.render(child)
+		text := m.render(child, below)
 		switch {
 		case carriesOrder(keyword):
-			ordered = append(ordered, text)
+			ordered = append(ordered, part{statement: child, text: text})
 		case strings.Contains(keyword, ":"):
-			sorted = append(sorted, part{order: keyword, text: text})
+			sorted = append(sorted, part{statement: child, order: keyword, text: text})
 		default:
-			sorted = append(sorted, part{order: text, text: text})
+			sorted = append(sorted, part{statement: child, order: text, text: text})
 		}
 	}
 	slices.SortStableFunc(sorted, func(a, b part) int { return strings.Compare(a.order, b.order) })
+	return sorted, ordered
+}
 
+// body renders the parts of a statement: the sorted ones, then the others.
+func (m module) body(statement *goyang.Statement, omit, below omission) string {
+	sorted, ordered := m.parts(statement, omit, below)
 	var tb textbuf.Buffer
 	tb.Byte('{')
 	for _, one := range sorted {
 		tb.Str(one.text).Byte(';')
 	}
-	return tb.Join(ordered, ";").Byte('}').String()
+	for index, one := range ordered {
+		if index > 0 {
+			tb.Byte(';')
+		}
+		tb.Str(one.text)
+	}
+	return tb.Byte('}').String()
 }
 
 // substance answers the substatements that are not prose.

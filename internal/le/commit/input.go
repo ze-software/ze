@@ -93,6 +93,9 @@ func validateAddPath(root, path string) error {
 	return nil
 }
 
+// literalPathspecs makes git match each path it is given by its exact name.
+const literalPathspecs = "--literal-pathspecs"
+
 func validateRemovePath(root, path string) error {
 	// The script removes the path with a literal `update-index --force-remove`,
 	// which matches one index entry by its exact name. The check reads the
@@ -100,7 +103,7 @@ func validateRemovePath(root, path string) error {
 	// answer must be exactly one entry equal to the argument. A pathspec read
 	// would accept a directory or a glob that the script then matches nothing
 	// with, and the commit would remove nothing, silently.
-	listing, err := gitOutput(root, "--literal-pathspecs", "ls-files", "-z", "--", path)
+	listing, err := gitOutput(root, literalPathspecs, "ls-files", "-z", "--", path)
 	if err != nil {
 		return fmt.Errorf("check tracked removal %s: %w", path, err)
 	}

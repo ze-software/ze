@@ -184,7 +184,7 @@ func TestSpecWorkMatchIsExactNotSubstring(t *testing.T) {
 	tagged := specWorkHistory(t, root)
 	commitFixture(t, root, "quoted\n\nsee "+trailerSpecWork+"x", map[string]string{"internal/e.go": "package internal\n"}, nil)
 	commitFixture(t, root, "trailing\n\n"+trailerSpecWork+"x later", map[string]string{"internal/f.go": "package internal\n"}, nil)
-	population, err := specWorkPopulation(root, "x", "HEAD")
+	population, err := SpecWorkPopulation(root, "x", "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}

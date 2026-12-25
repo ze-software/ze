@@ -138,14 +138,14 @@ func answerReviewed(root, artifact string, facts commitFacts) error {
 	}
 	// The discharge judges the population the closure gate judged: the
 	// closure commit's paths and those of every commit attributed to its spec
-	// (specWorkPopulation), read at the closure commit's tree (R-8).
+	// (SpecWorkPopulation), read at the closure commit's tree (R-8).
 	stem, err := closedSpecStem(facts.Paths, facts.Removed, commitSides(root, facts))
 	if err != nil {
 		return err
 	}
 	paths := facts.Paths
 	if stem != "" {
-		population, err := specWorkPopulation(root, stem, facts.SHA)
+		population, err := SpecWorkPopulation(root, stem, facts.SHA)
 		if err != nil {
 			return err
 		}

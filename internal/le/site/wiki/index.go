@@ -16,6 +16,7 @@
 // never-tracked CLAUDE.md reached website/data/wiki.json on 2026-09-19.
 //
 // Related: internal/le/site/llmsfull.go -- the reader of the committed index.
+// Related: follows.go -- which pages of this repository each wiki page follows.
 package sitewiki
 
 import (
@@ -46,6 +47,8 @@ const (
 	sidebarFile = "_Sidebar.md"
 	// markdownExtension selects a wiki page in the checkout.
 	markdownExtension = ".md"
+	// wikiTree is the revision every read of the wiki is made at.
+	wikiTree = "HEAD"
 )
 
 // DefaultBaseURL is where a reader opens a wiki page.
@@ -247,7 +250,7 @@ type headTree struct {
 
 // readHead answers the committed HEAD of the wiki checkout at wikiRoot.
 func readHead(wikiRoot string) (headTree, error) {
-	listing, err := wikiGit(wikiRoot, "ls-tree", "-z", "HEAD")
+	listing, err := readGit(wikiRoot, "ls-tree", "-z", wikiTree)
 	if err != nil {
 		return headTree{}, fmt.Errorf("list the wiki's committed HEAD: %w", err)
 	}
@@ -277,13 +280,14 @@ func (h headTree) file(name string) ([]byte, error) {
 	if !committed {
 		return nil, fmt.Errorf("%s is not committed at the wiki's HEAD", name)
 	}
-	return wikiGit(h.root, "cat-file", "blob", object)
+	return readGit(h.root, "cat-file", "blob", object)
 }
 
-// wikiGit runs one read-only git command in the wiki checkout and answers its
-// standard output, or an error carrying git's own message.
-func wikiGit(wikiRoot string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", wikiRoot}, args...)...) //nolint:gosec // fixed git verbs over the wiki checkout this action was pointed at
+// readGit runs one read-only git command in the checkout at root, the wiki's or
+// this repository's, and answers its standard output, or an error carrying
+// git's own message.
+func readGit(root string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", root}, args...)...) //nolint:gosec // fixed git verbs over a checkout the caller was pointed at
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

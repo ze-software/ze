@@ -154,6 +154,145 @@ Exit 1 means a finding, and exit 2 means the modules could not be read.
 <!-- source: internal/le/yang/duplicates/statement.go -- readModules, module.render -->
 <!-- source: internal/le/yang/duplicates/allowlist.go -- allowlist, excuse -->
 
+## The public pages a change reaches
+
+`./le doc pages list` answers the public pages with a declared tie to one
+change: `spec <stem>` for the commits attributed to a spec, `commit <revision>`
+for one commit, or `path <directory>` for every file under a directory.
+`internal/le/doc/reach` (package `docreach`) derives the pages. It reads no
+disk and runs no git, so a commit gate can hand it the tree a commit produces.
+
+| Group | Pages in it |
+|-------|-------------|
+| Owed | the `Page` and `Docs` of each feature whose `Components` hold a changed file, and each page `IsWebsitePage` accepts whose source link names one. Only pages the website publishes. When the caller names a feature, the declared pages are those of that feature alone |
+| To read | every other tied page of `docs/`, `features/` and `website/`, the declaration of each feature found included. Pages whose link names a changed symbol come first |
+| Wiki | the wiki pages that say they follow a `docs/` or `features/` page the change edited |
+
+- A page is in one group, with all its ties. The text names three source links
+  a page and counts the rest. `| json` holds them all.
+- A `#section` in a `Page` row is removed before the published test, which
+  compares whole paths.
+- A link to a directory ties the files directly in it, and never makes a page
+  owed.
+- A comparison page counts as changed when the data file its row of
+  `docsmanifest.go` names changed.
+- The pages, links and declarations are read as they stand now, whatever the
+  age of the change. What the website publishes is read from `HEAD`.
+- An answer that would be short by accident is refused or says so. A spec with
+  no attributed commit is refused with exit 2, and so is a source that cannot
+  be read. Where `../wiki` is absent, the list says that the wiki was not read.
+- The list holds declared ties only, and says so. A page about the subject that
+  nothing ties to the change is still found by hand.
+
+The closure of a spec asks the same function about the tree its script
+produces (`newsReach`, `internal/le/commit/newsowed.go`), so the pages an author
+reads and the pages the gate asks about agree. The gate differs in three ways:
+
+- It passes the named feature's declaration alone, or none for `feature: none`,
+  because an empty `Input.Named` makes the pages of every holder owed.
+- It reads what the website publishes only when `Derive` asks about a page. A
+  tree with no manifest is then an error, never a website that publishes nothing.
+- It refuses on the owed pages alone. The rest is counted on the closure's
+  `pages=` lines.
+
+`internal/le/site/wiki` (package `sitewiki`) answers which wiki pages are behind.
+A wiki page follows the pages its "Adapted from" lines name (`Following`). It is
+behind when one of them changed after both the wiki page's own last commit and
+the commit the wiki's `.source-commit` names (`Behind`). A page the closure's
+script changes has no commit yet and counts as changed now. `Report` writes the
+`wiki=` line. It never fails, and says `unknown:` where the wiki, or the commit
+it was synced from, cannot be read.
+What each line and refusal says is in
+[committing.md](../contributing/committing.md), "What the command refuses".
+<!-- source: internal/le/commit/newsowed.go -- newsReach, newsReach.owed -->
+<!-- source: internal/le/commit/newsreport.go -- newsClosureReports -->
+<!-- source: internal/le/site/wiki/behind.go -- Behind, Report -->
+<!-- source: internal/le/site/wiki/follows.go -- Following -->
+<!-- source: internal/le/doc/pages/pages.go -- pagesReached, unreadInput -->
+<!-- source: internal/le/doc/pages/change.go -- changeOf, changeOfSpec -->
+<!-- source: internal/le/doc/reach/reach.go -- Derive, Input, Answer -->
+<!-- source: internal/le/doc/reach/comparison.go -- ComparisonData -->
+
+## What a change does to commands and settings
+
+`internal/le/doc/surface` answers which YANG modules and which Go packages
+declare something an operator sees differently between two git trees. `Compare`
+takes the checkout and two revisions, and each answer names the module or the
+package with what differs: where, before and after. It registers no command. The
+news gate of `./le commit create` calls it, and asks `Concerns` first whether any
+path of the commit can matter (`docs/contributing/committing.md`, "What the
+command refuses"). It reads both sides from git and never from the disk, so
+another session's uncommitted file is not seen, and a module an earlier commit
+removed is.
+<!-- source: internal/le/doc/surface/surface.go -- Compare, Concerns, Change, Difference, newTrees, trees.read -->
+<!-- source: internal/le/commit/newssurface.go -- newsSurface -->
+
+### Settings: the YANG half
+
+Only the shipped modules that differ between the two trees are parsed.
+`yangglue.IsDaemonModule` judges what ships by the path alone, with the rule
+`DaemonSchemaPackages` applies to the disk. The parsed statements are compared
+in the canonical form of the duplicate declaration check above, so two
+spellings of one statement are equal.
+
+| Difference | Reads as |
+|------------|----------|
+| `description`, `ze:help`, `reference`, `contact`, `organization`, `revision` or `prefix`, at any depth | no change |
+| the same module in another shipped directory | no change |
+| the order of data nodes, enums, bits or union members | a change |
+| a module only one side ships | a change |
+| a file that does not parse, or declares no module, on either side | a change |
+| a definition moved to another module, or one no operator reaches | a change to each module it touches |
+
+A submodule is reported under the module it belongs to.
+<!-- source: internal/le/doc/surface/modules.go -- compareModules, isProseOrSpelling, statementDifferences -->
+<!-- source: internal/le/yang/duplicates/canonical.go -- Parse, Statement -->
+<!-- source: internal/le/yang/glue/sources.go -- IsDaemonModule, daemonSchemaDirectory -->
+
+### Commands: the Go half
+
+The question is whether a declaration changed and in which package, never which
+command it declares. No type is checked and no package is loaded. The files
+read are Go files under `cmd/`, `internal/` and `pkg/`, without `_test.go`,
+`testdata`, `internal/test/` and `internal/le/`.
+
+| Form | How it is recognized | What is compared |
+|------|----------------------|------------------|
+| A plugin's command or pipe | a `CommandDecl` or `PipeDecl` literal, or a table of them | the whole top-level function or variable that holds it |
+| A command, root, pipe, alias or other declaration compiled into Ze | a call of an exported `Register*` or `MustRegister*` function of `internal/component/command` or its `registry`, under any import alias. The functions are read from the compared tree, and a package of the two that holds none is an error | the same |
+| A flag | a call with the name and the argument count of a `flag.FlagSet` method that defines one | that call, with the values of the local names it reads and the table a loop variable ranges over |
+
+- **Help text is left out**: the fields `Description`, `ShortHelp`, `Help` and
+  `Summary` in any letter case, and the usage argument of a flag. So are
+  comments and layout. A failure's message, reason and fix are compared,
+  because the command answers them.
+- **Two sides of a package are equal when they hold the same declarations, each
+  as often**, wherever in the package each stands. A function moved to another
+  file is no change. A second command that gains a flag the first already has
+  is one.
+- **A changed constant or variable changes what names it.** Each package-level
+  name whose declared value differs is followed through other constants and
+  variables to the declarations of the later tree, in its package and in those
+  that import it. Only then is a file read that the change does not carry, and
+  a text search finds it first.
+- **No other function is entered**, a function literal held by a variable
+  included. What a function returns, a registration made through a helper, and
+  what a command does behind an unchanged declaration are not seen.
+- **`pluginserver.RegisterRPCs` is not one of the functions read**, because it
+  is outside the two command packages. So a changed `RequireExplicitAuthz`,
+  `NotReadOnly` or `RequiresSelector` on one of its entries is not seen, though
+  it changes who may run the command or whether it needs a selector. The
+  reviewer looks for it (`ai/skills/ze-review.md`).
+- **A file that does not parse is reported** as a changed declaration.
+
+A literal's key is read as a name, because a field cannot be told from a
+constant without types. A field spelled like a changed constant of its package
+is therefore reported.
+<!-- source: internal/le/doc/surface/packages.go -- comparePackages, isProductGo, withoutCommon, pairDeclarations -->
+<!-- source: internal/le/doc/surface/packages_registering.go -- readRegisteringFunctions, registeringFunctions.calledIn -->
+<!-- source: internal/le/doc/surface/packages_source.go -- parseGoSource, proseFields, flagMethods, sourceReader.readFlag -->
+<!-- source: internal/le/doc/surface/packages_follow.go -- packageComparison.changedValues, packageComparison.follow -->
+
 ## The listener default check
 
 `./le config ports check` reads the compiled schema and judges the `ip` and

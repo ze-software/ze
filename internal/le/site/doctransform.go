@@ -148,15 +148,32 @@ func docHostPath(resolved string) string {
 	return "docs/" + resolved
 }
 
-// sourceAnchorComment matches internal doc-anchor comments (`<!-- source: ... -->`)
-// that verify claims against repository files and must not leak into published pages.
-var sourceAnchorComment = regexp.MustCompile(`(?m)[ \t]*<!--\s*source:[^>]*-->[ \t]*\n?`)
+// sourceAnchor is one internal doc-anchor comment (`<!-- source: ... -->`),
+// which verifies a claim against repository files and must not leak into a
+// published page. It ends at the first `-->`, so a description may hold a `>`.
+const sourceAnchor = `<!--\s*source:(?:[^-]|-[^-]|--+[^->])*--+>`
+
+// sourceAnchorComment matches, in this order, a line that holds only anchors,
+// an anchor shown to the reader in a code span of its own, and an anchor beside
+// other text. The first takes its line ending with it. The last leaves the line
+// ending and the space after it, so the text around it stays apart and a line
+// of a <pre> stays a line.
+var sourceAnchorComment = regexp.MustCompile(
+	`(?m)^(?:[ \t]*` + sourceAnchor + `)+[ \t]*(?:\r?\n|\z)` +
+		"|`" + sourceAnchor + "`" +
+		`|[ \t]*` + sourceAnchor)
 
 // stripSourceComments removes internal `<!-- source: ... -->` anchor comments
-// while preserving directive comments such as `terminal-demo`, `table-columns`,
-// and `site-block`.
+// from Markdown or HTML while preserving directive comments such as
+// `terminal-demo`, `table-columns`, and `site-block`, and an anchor that a code
+// span shows as an example.
 func stripSourceComments(text string) string {
-	return sourceAnchorComment.ReplaceAllString(text, "")
+	return sourceAnchorComment.ReplaceAllStringFunc(text, func(match string) string {
+		if strings.HasPrefix(match, "`") {
+			return match
+		}
+		return ""
+	})
 }
 
 // keepsItsOwnHref reports whether a link target is already final: it leaves

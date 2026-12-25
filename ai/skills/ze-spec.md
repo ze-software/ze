@@ -125,9 +125,11 @@ feature type:
   verifies those edits and finds the gaps.
 - **Public Pages** (the table under that checklist) -- every page an operator reads that
   the change makes wrong or incomplete: the feature declaration, the user pages, the
-  website-only pages, the comparisons and the wiki. Run the searches
-  `ai/rules/documentation.md` names while you design, so each page has a phase before
-  implementation starts. An older spec without the table gains it at its next edit.
+  website-only pages, the comparisons and the wiki. While you design, run
+  `./le doc pages list path <directory>` for each existing directory of
+  `## Subsystems changed`, then the search `ai/rules/documentation.md` names for the pages
+  that list cannot know. Choose from both the pages the change makes wrong, so each one has
+  a phase before implementation starts. An older spec without the table gains it at its next edit.
 
 `plan/templates/TEMPLATE.md` is design-time only. Narrow single-phase `plan/release/fixes/` bug fixes that add no new config, CLI, API, or wire surface may use `plan/templates/TEMPLATE-FIX.md` instead; it keeps every gated section (`## Existing Mechanisms`, `## Design documents`, `## Design presentation`, `## Wiring Test`, `## Acceptance Criteria`, `## Review Gate`) without the feature-only checklists. The closure sections live in
 `plan/templates/TEMPLATE-CLOSURE.md` and are appended by `/ze-close` at step 1. Do not

@@ -10,7 +10,7 @@ trims this directory from the artifact it deploys (`sourceOnlyDirectories`,
 
 `./le weekly report from <rev> to <rev>` reads them too: its `fix-fragments`
 section lists the fragments a range adds, grouped by `found-by` with each
-one's spec or journal row, and counts the ones with no `found-by` as one
+one's spec, journal row or change, and counts the ones with no `found-by` as one
 total. Its `fragment-measure` section prints the table
 `plan/records/weekly-fragment-measure.md` takes for the range: one row per
 fragment, with `fragment` for a fact the fragment writes and `none` for one it
@@ -31,27 +31,36 @@ you hope.
 
 | Change | File name | Owed |
 |--------|-----------|------|
-| A spec closure | `<stem>.md`, using the canonical spec stem without the leading `spec-` or the `.md` suffix | Always, or `no-news "<reason>"` on the commit that removes the spec (`ai/skills/ze-close.md`, step 6) |
-| A fix outside a spec | `<journal-class>-<slug>.md`, the journal class file's name and a short slug of the fix | When operators see the fix (`plan/journal/README.md`). No check enforces it |
+| A spec closure | `<stem>.md`, using the canonical spec stem without the leading `spec-` or the `.md` suffix | Always, or a `no-news "<reason>"` that names each YANG module and Go package whose settings or commands the work changed, on the commit that removes the spec (`ai/skills/ze-close.md`, step 6) |
+| A fix outside a spec that closes a journal row | `<journal-class>-<slug>.md`, the journal class file's name and a short slug of the fix | When operators see the fix (`plan/journal/README.md`). `./le commit create` asks when the commit changes a command or a setting |
+| Any other change outside a spec | `<name>.md`, a short name for the change that no open spec and no other fragment has | The same |
 <!-- source: internal/le/commit/newsfragment.go -- newsFragmentPath, newsFragmentOwed -->
+<!-- source: internal/le/commit/newssurface.go -- newsDirectFix, newsChangeNameProblem -->
 <!-- source: internal/le/commit/review.go -- closedSpecStem -->
 <!-- source: internal/le/spec/path/specpath.go -- Stem -->
 
-A closure carrying both a fragment and `no-news` is refused. The `no-news`
+A commit outside a spec that changes a command or a setting carries a fragment
+it adds or edits, or a `no-news` reason that names each module and package that
+changed. A fix operators see in any other way owes a fragment too, and no check
+finds that one.
+
+A commit carrying both a new fragment and `no-news` is refused. The `no-news`
 reason becomes a `No-news:` trailer; never write that line by hand.
 
 ## Front matter
 
 | Key | Required | Value |
 |-----|----------|-------|
-| `spec` or `journal` | one of the two | The canonical spec stem without `spec-` or `.md`, matching the fragment's filename stem, or the journal row the fix closes (class file and date) |
+| `spec`, `journal` or `change` | exactly one of the three | `spec`: the canonical spec stem without `spec-` or `.md`, matching the fragment's filename stem. `journal`: the journal row the fix closes (class file and date). `change`: the fragment's filename stem, for a change with neither |
 | `topic` | yes | A tag family from `website/data/topics.json`. Add a missing family there, in the same commit |
 | `feature` | at a spec closure | The feature id under `features/` the change belongs to. A new feature adds its declaration first. Name it; do not restate its level or scope |
 | `pages` | at a spec closure | The published pages under `docs/` or `website/` this spec updated to describe the change, separated by commas. A new guide is published by adding its row to `internal/le/site/docsmanifest.go` |
 | `compare` | at a spec closure | The pages this spec updated that compare Ze with other router software: `website/compare/bgp.md` (with its source `docs/comparison.md`), `website/compare/nos.md` |
+| `checked` | when a spec closure leaves an owed page alone | The published pages tied to the change that you read against it and found still right, separated by commas. Only pages this spec did not change |
 | `found-by` | no | For a fix: what surfaced the defect. One of `rfc-check`, `interop`, `test-judge`, `review`, `operator-report`, `upstream` |
-<!-- source: internal/le/commit/newsfragment.go -- newsFragmentClosureProblem, newsMetadataProblems -->
+<!-- source: internal/le/commit/newsfragment.go -- newsFragmentClosureProblem, newsMetadataProblems, newsChangeFileProblem -->
 <!-- source: internal/le/commit/newspages.go -- newsPageAnswers, newsClosurePagesProblem -->
+<!-- source: internal/le/commit/newsowed.go -- newsOwedPages, newsCheckedPages -->
 
 `feature`, `pages` and `compare` each accept `none: <reason>` when the change
 truly reaches no such page. A spec that adds a feature operators configure
@@ -65,9 +74,24 @@ pages: docs/guide/firewall.md, docs/guide/command-reference.md
 compare: website/compare/nos.md
 ```
 
-Every page named must be one this spec's own commits changed. When other work
-already described the change there, write
-`none: <page> was updated by <commit or spec>`. The published
+Every page named under `pages` and `compare` must be one this spec's own commits
+changed. `compare` also accepts a page whose data file under
+`website/data/comparisons/` changed. When other work already described the
+change there, write `none: <page> was updated by <commit or spec>`, which answers
+for the page it names. When the key already names other pages, put that page
+under `checked`.
+
+A closure is refused while an owed page has no answer. Owed are the published
+`Page` and `Docs` of the feature you name, and each website page whose source
+link names a file the spec changed. Read each one against the change, then update
+it or name it:
+
+```yaml
+checked: docs/guide/vpp.md, website/use-cases/as112/index.md
+```
+
+The refusal lists the pages, what ties each one, and this line to copy
+(`docs/contributing/committing.md`, "What the command refuses"). The published
 command list needs no entry: the site build reads it from the built `ze`.
 
 The date is read from git, so a fragment carries none.
@@ -99,5 +123,6 @@ repository vocabulary. Lessons go to the surface that governs them
 order, the accepted `found-by` values, and the front matter keys.
 `./le commit create` validates every fragment a commit carries against it, and
 refuses a closure that carries neither a fragment written by the spec's own
-work nor `no-news`. The tables above describe that declaration. Where they
+work nor `no-news`, and so a commit outside a spec that changes a command or a
+setting and carries neither. The tables above describe that declaration. Where they
 differ, the Go file wins and this page is the defect.

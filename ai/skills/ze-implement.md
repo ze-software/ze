@@ -243,9 +243,10 @@ start").
    - **Update the documentation this phase made wrong, IN this phase, before the phase ends
      (BLOCKING, `ai/rules/documentation.md`).** The pages are the ones step 3 recorded, plus any
      page holding a `<!-- source: -->` anchor on a file you edited, plus the rows of the spec's
-     `### Public Pages` table this phase owns. Those reach the feature declaration, the
-     website-only pages and the comparisons, which no source index lists. A page you find that
-     the table lacks is added to it. The wiki row is left to the wiki sync.
+     `### Public Pages` table this phase owns. `./le doc pages list path <directory>`
+     lists the public pages tied to the code you edited, the website's own pages included,
+     which `ai/CODE-TO-DOCS.md` leaves out. A page the change makes wrong and the table lacks
+     is added to it. The wiki row is left to the wiki sync.
      `ai/rules/repo-maintenance.md` says which page each change obliges you to update.
      Write the page edit next to the code edit, in the same phase and the same diff.
      `/ze-close` step 4 CHECKS these pages. It is not where they get written, and a phase that
