@@ -209,9 +209,12 @@ func (t *bgpTunnelProof) makeFar() error {
 		return err
 	}
 	const device = " dev " + bgpOverWireguardFar
+	// Add the high IPv6 address before the BGP peer's low address: Linux IPv6
+	// source-address selection prefers the most recently added address in a
+	// prefix, so FRR connects from bgpOverWireguardLow6 (2001:db8:83::9).
 	return t.inNeighbor("start the WireGuard device of FRR",
 		"ip addr add "+bgpOverWireguardLow4+"/24"+device, "ip addr add "+bgpOverWireguardHigh4+"/24"+device,
-		"ip addr add "+bgpOverWireguardLow6+"/64"+device+" nodad", "ip addr add "+bgpOverWireguardHigh6+"/64"+device+" nodad",
+		"ip addr add "+bgpOverWireguardHigh6+"/64"+device+" nodad", "ip addr add "+bgpOverWireguardLow6+"/64"+device+" nodad",
 		"ip link set "+bgpOverWireguardFar+" up")
 }
 
