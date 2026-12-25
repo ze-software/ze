@@ -160,7 +160,7 @@ func TestExtPrefixMalformedCounted(t *testing.T) {
 	// RFC requirement: RFC7684-5-1 negative -- a top-level TLV Length overrunning the body is
 	// detected by the bound-checked decoder, counted (ze_ospf_ext_malformed_total), and no
 	// prefix attribute is stored, rather than crashing the routing process (§5).
-	if reg.counts["ze_ospf_ext_malformed_total|7"] == 0 {
+	if reg.counts["ze_ospf_ext_malformed_total|7,default"] == 0 {
 		t.Fatalf("malformed body did not increment ze_ospf_ext_malformed_total: %v", reg.counts)
 	}
 	if _, ok := eng.extRecv.lookupPrefix(adv, types.BackboneArea, [5]byte{}); ok {

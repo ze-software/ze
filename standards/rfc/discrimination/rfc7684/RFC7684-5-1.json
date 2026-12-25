@@ -69,11 +69,11 @@
     "rid": "RFC7684-5-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted",
-    "unit-sha": "beff0026d7ba3a71",
+    "unit-sha": "b90ded260e65ff89",
     "claim-sha": "8e2989cdee24ab0e",
     "route": "revert",
     "producer": "internal/plugins/ospf/packet/ext_prefix.go::DecodeExtPrefixLSA",
     "producer-sha": "ef5916c9baf60d30",
-    "break": "body of DecodeExtPrefixLSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of DecodeExtPrefixLSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

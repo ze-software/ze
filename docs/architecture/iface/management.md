@@ -684,7 +684,8 @@ and the reader takes the entry that fits what it reads:
 | The reader needs | It calls |
 |---|---|
 | addresses only: LDP, IKE, the BGP aggregate | `network.InterfaceAddrs`, in place of `net.InterfaceAddrs` |
-| the interface list of the backend: OSPF, sFlow, `dhcp-auto` | `iface.ListDefaultInstanceInterfaces`. It reads membership from the list itself, because an index of the VPP backend is not a kernel index |
+| the interface list of the backend: default-instance OSPF, sFlow, `dhcp-auto` | `iface.ListDefaultInstanceInterfaces`. It reads membership from the list itself, because an index of the VPP backend is not a kernel index |
+| the interface list of one named network instance: named-instance OSPF | `iface.ListInstanceInterfaces(name)`. Returns only links whose master is Ze's VRF device for `name`, so named-instance router-id derivation reads strictly its own instance's interfaces |
 | `net.Interfaces`: the self-signed certificate, the container doctor | `vrfnet.InstanceLinks` |
 | links it has listed already: RSVP-TE | `vrfnet.InstanceLinksIn`, because its netlink handle can be in another network namespace than the calling thread |
 
@@ -713,7 +714,7 @@ interface, or about an address it was given, needs none of these.
 <!-- test: internal/core/vrfnet/vrfnet_linux_test.go TestInstanceLinksFollowThePresence, TestInstanceLinksWithNoRuleSupport -->
 <!-- test: internal/plugins/iface/netlink/instance_use_linux_test.go TestMonitorSaysThatItWatches -->
 <!-- source: internal/core/network/connected_linux.go -- InterfaceAddrs -->
-<!-- source: internal/component/iface/instance_members.go -- ListDefaultInstanceInterfaces -->
+<!-- source: internal/component/iface/instance_members.go -- ListDefaultInstanceInterfaces, ListInstanceInterfaces -->
 <!-- test: internal/component/iface/host_address_test.go TestHostAddressReadersLeaveOutMembers -->
 
 ## A socket is named by its instance and its address

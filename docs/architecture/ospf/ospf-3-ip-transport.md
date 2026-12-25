@@ -12,7 +12,8 @@ the OSPF multicast groups and carries datagrams to and from the engine.
 - **One receive socket and one transmit socket per interface.**
   `IP_MULTICAST_LOOP=0` belongs on transmit, while receive must still accept
   peer multicast on the same link. A single socket cannot hold both.
-  Consequence: `ze_ospf_sockets_open` counts two sockets per open interface.
+  Consequence: `ze_ospf_sockets_open{network_instance}` counts two sockets per
+  open interface in that network instance.
   <!-- source: internal/plugins/ospf/transport/metrics.go -- socketsOpen -->
 - **Interface names resolve through the iface resolver, never
   `net.InterfaceByName`.** OSPF config names are Ze logical names, so the
@@ -38,10 +39,20 @@ the OSPF multicast groups and carries datagrams to and from the engine.
   <!-- source: internal/plugins/ospf/transport/multicast.go -- PacketDestination -->
   <!-- source: internal/plugins/ospf/neighbor/dd.go -- sendDBDescLocked, resendLastDDLocked -->
   <!-- source: internal/plugins/ospf/lsdb/flooding.go -- linkDestination -->
-- **Transport metrics label packet TYPE only, and do not validate.**
-  Common-header dispatch and validation belong to the runtime packages. The
+- **Transport metrics label packet TYPE and `network_instance`, and do not
+  validate.** Common-header dispatch and validation belong to the runtime
+  packages. All `ze_ospf_*` transport and engine metrics carry the
+  `network_instance` label (`default` for the default instance, VRF name for
+  named instances), and retiring a named `vrfOSPF` deletes its gauge label
+  cells (`DeleteInstanceGauges`) so removed VRFs leave no stale gauges. The
   transport owns receive-side malformed IPv4 drops before dispatch, counted as
-  `ze_ospf_packets_dropped_total{reason="malformed-ipv4"}`.
+  `ze_ospf_packets_dropped_total{interface,reason="malformed-ipv4",network_instance}`.
+  Named-instance transports subscribe to table-filtered
+  `instance-addr-added`/`instance-addr-removed` events and reopen via
+  `vrffollow` when the kernel VRF device is recreated.
+  <!-- source: internal/plugins/ospf/transport/metrics.go -- transportMetrics -->
+  <!-- source: internal/plugins/ospf/transport/transport.go -- SetNetworkInstance, DeleteInstanceGauges -->
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- vrfOSPF.onVRFDevice -->
 - **Receive validates the IPv4 envelope before queueing a payload.** It checks
   version, header and total lengths, checksum, protocol 89, and destination.
   The destination must be the interface address or an OSPF multicast group.

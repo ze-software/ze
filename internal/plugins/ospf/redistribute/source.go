@@ -50,8 +50,9 @@ func RegisterOSPFSources() {
 			Protocol: ConsumerName,
 			// A rule importing ospf with no ospf block moves nothing, so it is
 			// refused at load and commit (config.RefuseRedistributeRules).
-			ConfigRoot:  ConsumerName,
-			Description: "OSPF SPF routes",
+			ConfigRoot:     ConsumerName,
+			InstanceRoutes: true,
+			Description:    "OSPF SPF routes",
 		})
 	})
 }
@@ -73,7 +74,8 @@ func mustRegister(src configredist.RouteSource) {
 //
 // Safe for concurrent use: OnSPFChange and Replay serialize on mu.
 type Source struct {
-	bus ze.EventBus
+	bus   ze.EventBus
+	table uint32
 	// mu orders every emit. A delta and a replay each record and emit while
 	// holding it, so a replay can never revive a route a later delta removed,
 	// nor miss one an earlier delta added.
@@ -83,10 +85,30 @@ type Source struct {
 	current map[netip.Prefix]redistevents.RouteChangeEntry
 }
 
-// NewSource constructs a producer Source emitting on bus (may be nil).
+// NewSource constructs a producer Source for the main routing table (254)
+// emitting on bus (may be nil).
 func NewSource(bus ze.EventBus) *Source {
-	return &Source{bus: bus, current: make(map[netip.Prefix]redistevents.RouteChangeEntry)}
+	return NewSourceForTable(bus, networkinstance.DefaultTableID)
 }
+
+// NewSourceForTable constructs a producer Source for routing table emitting on
+// bus (may be nil). Every emitted delta and replay entry carries Table: table.
+// table MUST be non-zero (254 for default, 1000..1999 for named network
+// instances); table 0 panics as a Ze defect.
+func NewSourceForTable(bus ze.EventBus, table uint32) *Source {
+	if table == 0 {
+		panic("BUG: ospf redist source constructed with no routing table")
+	}
+	return &Source{
+		bus:     bus,
+		table:   table,
+		current: make(map[netip.Prefix]redistevents.RouteChangeEntry),
+	}
+}
+
+// Table returns the routing table number stamped on every route-change entry
+// this Source emits.
+func (s *Source) Table() uint32 { return s.table }
 
 // OnSPFChange is the SPF Computer OnChange callback: it turns the route delta into a
 // single redistevents batch and emits it (intra + inter, single source). It is the
@@ -95,7 +117,7 @@ func NewSource(bus ze.EventBus) *Source {
 func (s *Source) OnSPFChange(delta spf.RouteDelta) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	emitDelta(delta, ospfredistevents.ProtocolID, s.recordAndSend)
+	emitDeltaForTable(delta, ospfredistevents.ProtocolID, s.table, s.recordAndSend)
 }
 
 // SubscribeReplay subscribes the Source to the shared redistribute ReplayRequest
@@ -181,6 +203,10 @@ func (s *Source) send(b *redistevents.RouteChangeBatch) {
 // and inter-area routes go in the one batch (single source, no per-area selector --
 // AC-2).
 func emitDelta(delta spf.RouteDelta, protocol redistevents.ProtocolID, sink func(*redistevents.RouteChangeBatch)) {
+	emitDeltaForTable(delta, protocol, networkinstance.DefaultTableID, sink)
+}
+
+func emitDeltaForTable(delta spf.RouteDelta, protocol redistevents.ProtocolID, table uint32, sink func(*redistevents.RouteChangeBatch)) {
 	if delta.Empty() {
 		return
 	}
@@ -190,13 +216,13 @@ func emitDelta(delta spf.RouteDelta, protocol redistevents.ProtocolID, sink func
 	b.AFI = uint16(family.AFIIPv4)
 	b.SAFI = uint8(family.SAFIUnicast)
 	for i := range delta.Added {
-		b.Entries = append(b.Entries, addEntry(&delta.Added[i]))
+		b.Entries = append(b.Entries, addEntry(&delta.Added[i], table))
 	}
 	for i := range delta.Changed {
-		b.Entries = append(b.Entries, addEntry(&delta.Changed[i]))
+		b.Entries = append(b.Entries, addEntry(&delta.Changed[i], table))
 	}
 	for _, pfx := range delta.Removed {
-		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: pfx, Table: networkinstance.DefaultTableID})
+		b.Entries = append(b.Entries, redistevents.RouteChangeEntry{SourceInstance: 0, Action: redistevents.ActionRemove, Prefix: pfx, Table: table})
 	}
 	if len(b.Entries) == 0 {
 		return
@@ -204,12 +230,13 @@ func emitDelta(delta spf.RouteDelta, protocol redistevents.ProtocolID, sink func
 	sink(b)
 }
 
-// addEntry maps an SPF RouteEntry to an ActionAdd redistevents entry. The next-hop
-// is the first resolved equal-cost next-hop (the redistevents entry carries a
-// single NextHop; the BGP consumer carries it as `next-hop default <addr>` for
-// per-peer selection). A zero NextHop means "next-hop self" on the consumer side.
-// The metric is the SPF path cost narrowed to the 32-bit redistevents field.
-func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
+// addEntry maps an SPF RouteEntry to an ActionAdd redistevents entry stamped
+// with table. The next-hop is the first resolved equal-cost next-hop (the
+// redistevents entry carries a single NextHop; the BGP consumer carries it as
+// `next-hop default <addr>` for per-peer selection). A zero NextHop means
+// "next-hop self" on the consumer side. The metric is the SPF path cost
+// narrowed to the 32-bit redistevents field.
+func addEntry(r *spf.RouteEntry, table uint32) redistevents.RouteChangeEntry {
 	var nh netip.Addr
 	if len(r.NextHops) > 0 {
 		nh = r.NextHops[0].Addr
@@ -220,7 +247,7 @@ func addEntry(r *spf.RouteEntry) redistevents.RouteChangeEntry {
 		Prefix:         r.Prefix,
 		NextHop:        nh,
 		Metric:         metricToUint32(r.Metric),
-		Table:          networkinstance.DefaultTableID,
+		Table:          table,
 	}
 }
 

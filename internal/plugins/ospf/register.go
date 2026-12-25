@@ -628,14 +628,11 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		return got
 	}
 
-	currentRuntime := func() (*engine, *instanceManager, *v6EngineSet) {
+	currentOSPFRuntime := func() *ospfRuntime {
 		initMu.Lock()
 		got := rt
 		initMu.Unlock()
-		if got == nil {
-			return nil, nil, nil
-		}
-		return got.defaultRuntime()
+		return got
 	}
 
 	// Deferred after p.Close so engines shut down and issues drains before p
@@ -691,12 +688,12 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 	})
 
 	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
-		e, inst, _ := currentRuntime()
+		got := currentOSPFRuntime()
 		if name == interfaceAddressCheckName {
-			if inst == nil {
+			if got == nil {
 				return nil, nil
 			}
-			return inst.interfaceAddressDoctorFindings(), nil
+			return got.interfaceAddressDoctorFindings(), nil
 		}
 		// The SR label record lives in this process, internal and forked
 		// alike; before any engine wired SR it holds nothing to report.
@@ -706,23 +703,13 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 		if name != "ospf-state" {
 			return nil, fmt.Errorf("unknown ospf doctor check %s", name)
 		}
-		if e == nil {
+		if got == nil {
 			return nil, nil
 		}
 		cfgMu.Lock()
-		cfg := active.cfg
+		cfg := active
 		cfgMu.Unlock()
-		if !grRestarterConfigured(&cfg) {
-			return nil, nil
-		}
-		if err := checkGRState(p.StateKeys(e.ctx)); err != nil {
-			return []rpc.DoctorCheckDiagnostic{{
-				Code:     codeOSPFGracefulRestartNVS,
-				Severity: "warning",
-				Message:  fmt.Sprintf("ospf graceful-restart state unavailable: %v", err),
-			}}, nil
-		}
-		return nil, nil
+		return got.grStateDoctorFindings(p, &cfg), nil
 	})
 
 	p.OnStarted(func(_ context.Context) error {
@@ -745,15 +732,13 @@ func runOSPFEngineWithOptions(conn net.Conn, opts ospfRuntimeOptions) int {
 	})
 
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
-		if isNamedInstance(instance) {
-			return rpc.StatusError, "", opererr.New(
-				"OSPF in network instance "+instance.Name+" is not yet implemented",
-				"Named-instance OSPF command dispatch is wired for Phase 1 while per-instance engines are built.",
-				defaultInstanceCommandFix(command),
-			)
+		got := currentOSPFRuntime()
+		if got == nil {
+			return rpc.StatusError, "", opererr.New("OSPF engine not started",
+				"The OSPF plugin has not completed startup configuration yet.",
+				"ze show status")
 		}
-		e, inst, v6 := currentRuntime()
-		return executeOSPFCommand(e, inst, v6, command, cmdArgs, pipes)
+		return got.executeCommand(instance, command, cmdArgs, pipes)
 	})
 
 	p.OnDrain(func(drainCtx context.Context, input rpc.DrainInput) error {
@@ -805,16 +790,6 @@ func isNamedInstanceName(name string) bool {
 // commands carry ni.DefaultName; both act on the default engine.
 func isNamedInstance(instance sdk.CommandInstance) bool {
 	return isNamedInstanceName(instance.Name)
-}
-
-// defaultInstanceCommandFix answers the executable default-instance command
-// line for cmd, translating the hidden RIB provider command back to the
-// operator-facing `ze show rib ospf` form.
-func defaultInstanceCommandFix(cmd string) string {
-	if cmd == cmdShowRIBProvider {
-		return "ze show rib ospf"
-	}
-	return "ze " + cmd
 }
 
 // Shared column-name constants used across OSPF command declarations.

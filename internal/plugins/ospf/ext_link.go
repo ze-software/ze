@@ -53,14 +53,15 @@ func (e *engine) extLinkOnOriginate(router types.RouterID) []opaqueOrigination {
 				key := extLinkKey{area: v.Area, linkType: link.Type, linkID: [4]byte(link.LinkID), linkData: link.LinkData}
 				id := o.linkIDFor(key)
 				tlv := packet.ExtLinkTLV{LinkType: link.Type, LinkID: [4]byte(link.LinkID), LinkData: link.LinkData}
+				inst := e.metricInstance()
 				tlv.SubTLVs = buildLinkSubTLVs(
 					extSubTLVContext{Router: router, LinkType: link.Type, LinkID: [4]byte(link.LinkID), LinkData: link.LinkData},
-					func() { e.ext.subtlvErrors.With(extRegistryLink).Inc() })
+					func() { e.ext.subtlvErrors.With(extRegistryLink, inst).Inc() })
 				body := packet.EncodeExtLinkLSA(tlv)
 				// Type 8 is area-scope only (RFC 7684 sec 3): use the registered scope (area).
 				out = append(out, opaqueOrigination{OpaqueID: id, Area: v.Area, Body: body})
 				if _, existed := o.prevLink[key]; !existed {
-					e.ext.originations.With(opaqueTypeLabel(packet.ExtLinkOpaqueType)).Inc()
+					e.ext.originations.With(opaqueTypeLabel(packet.ExtLinkOpaqueType), inst).Inc()
 				}
 				desired[key] = extOrig{id: id, area: v.Area, scope: OpaqueScopeArea}
 			}
@@ -90,9 +91,10 @@ func (e *engine) extLinkOnReceive(r opaqueReceived) {
 		e.refreshExtMetrics()
 		return
 	}
+	inst := e.metricInstance()
 	lsa, err := packet.DecodeExtLinkLSA(r.Body)
 	if err != nil {
-		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType)).Inc()
+		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType), inst).Inc()
 		return
 	}
 	if !lsa.HasLink {
@@ -105,7 +107,7 @@ func (e *engine) extLinkOnReceive(r opaqueReceived) {
 			"router", r.AdvertisingRouter.String(), "opaque-id", r.OpaqueID, "extra", lsa.ExtraLinkTLVs)
 	}
 	for _, s := range lsa.Link.SubTLVs {
-		dispatchLinkSubTLV(s, func() { e.ext.subtlvErrors.With(extRegistryLink).Inc() })
+		dispatchLinkSubTLV(s, func() { e.ext.subtlvErrors.With(extRegistryLink, inst).Inc() })
 	}
 	e.refreshExtMetrics()
 }

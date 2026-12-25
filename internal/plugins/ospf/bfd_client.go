@@ -49,9 +49,9 @@ const (
 // so the IPv4 and IPv6 engine instances produce ONE series each and the interface label
 // distinguishes the families (learned 970: unified ze_ospf_* namespace, never ze_ospfv3_*).
 type ospfBFDMetrics struct {
-	Sessions         metrics.GaugeVec   // labels: interface, area
-	SessionDownTotal metrics.CounterVec // labels: interface
-	RegisterFailures metrics.CounterVec // labels: interface, reason
+	Sessions         metrics.GaugeVec   // labels: interface, area, network_instance
+	SessionDownTotal metrics.CounterVec // labels: interface, network_instance
+	RegisterFailures metrics.CounterVec // labels: interface, reason, network_instance
 }
 
 func nopBFDMetrics() ospfBFDMetrics {
@@ -95,21 +95,37 @@ func (e *engine) setBFDMetrics(reg metrics.Registry) {
 	e.bfdMetrics = ospfBFDMetrics{
 		Sessions: reg.GaugeVec(
 			"ze_ospf_bfd_sessions",
-			"Current OSPF BFD sessions by interface and area.",
-			[]string{labelInterface, labelArea},
+			"Current OSPF BFD sessions by interface, area, and network instance.",
+			[]string{labelInterface, labelArea, labelNetworkInstance},
 		),
 		SessionDownTotal: reg.CounterVec(
 			"ze_ospf_bfd_session_down_total",
-			"Total OSPF adjacencies declared down by a BFD session failure, by interface.",
-			[]string{labelInterface},
+			"Total OSPF adjacencies declared down by a BFD session failure, by interface and network instance.",
+			[]string{labelInterface, labelNetworkInstance},
 		),
 		RegisterFailures: reg.CounterVec(
 			"ze_ospf_bfd_register_failures_total",
-			"Total OSPF BFD session registration failures, by interface and reason.",
-			[]string{labelInterface, labelReason},
+			"Total OSPF BFD session registration failures, by interface, reason, and network instance.",
+			[]string{labelInterface, labelReason, labelNetworkInstance},
 		),
 	}
 	e.mu.Unlock()
+}
+
+// deleteBFDInstanceGauges removes every ze_ospf_bfd_sessions series published
+// for e's network instance when a named VRF is removed.
+func (e *engine) deleteBFDInstanceGauges() {
+	inst := e.metricInstance()
+	e.mu.Lock()
+	sessions := e.bfdMetrics.Sessions
+	areas := make([][2]string, 0, len(e.running))
+	for name, ic := range e.running {
+		areas = append(areas, [2]string{name, ic.AreaID.String()})
+	}
+	e.mu.Unlock()
+	for _, pair := range areas {
+		sessions.Delete(pair[0], pair[1], inst)
+	}
 }
 
 // neighborEventSinkValue builds the AF-neutral neighbor lifecycle sink: the report-bus sink,
@@ -203,7 +219,7 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 			e.log.Warn("bfd enabled on ospf interface but BFD plugin not loaded; running on hello/dead timers",
 				"interface", iface)
 		})
-		e.bfdMetrics.RegisterFailures.With(iface, bfdRegisterReasonPluginAbsent).Inc()
+		e.bfdMetrics.RegisterFailures.With(iface, bfdRegisterReasonPluginAbsent, e.metricInstance()).Inc()
 		return
 	}
 	req := e.bfdRequestForFamily(iface, peer, cfg)
@@ -211,7 +227,7 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 	if err != nil {
 		e.log.Warn("bfd EnsureSession failed for ospf neighbor; running on hello/dead timers",
 			"interface", iface, "neighbor", id.String(), "err", err)
-		e.bfdMetrics.RegisterFailures.With(iface, bfdRegisterReasonEnsureError).Inc()
+		e.bfdMetrics.RegisterFailures.With(iface, bfdRegisterReasonEnsureError, e.metricInstance()).Inc()
 		return
 	}
 	sub := handle.Subscribe()
@@ -236,7 +252,7 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 	e.bfdClients[key] = c
 	e.bfdMu.Unlock()
 
-	e.bfdMetrics.Sessions.With(iface, area).Inc()
+	e.bfdMetrics.Sessions.With(iface, area, e.metricInstance()).Inc()
 	e.log.Info("bfd session opened for ospf neighbor",
 		"instance", e.networkInstance, "interface", iface, "neighbor", id.String(), "peer", peer.String(),
 		"vrf", req.VRF, "min-tx-us", req.DesiredMinTxInterval, "min-rx-us", req.RequiredMinRxInterval, "mult", req.DetectMult)
@@ -304,10 +320,10 @@ func (e *engine) runBFDSubscriber(c *bfdClient, svc api.Service) {
 			// It is asked before the state is looked at: a change in any state can stand for a
 			// failure this client was too far behind to read (api.StateChange.MissedPathFailure).
 			if change.PathFailed() {
-				e.log.Warn("bfd reported ospf neighbor down; declaring adjacency down",
+				e.log.Info("bfd reported ospf neighbor down; declaring adjacency down",
 					"interface", c.key.iface, "neighbor", c.key.router.String(),
 					"bfd-state", change.State.String(), "bfd-diag", change.Diag.String())
-				e.bfdMetrics.SessionDownTotal.With(c.key.iface).Inc()
+				e.bfdMetrics.SessionDownTotal.With(c.key.iface, e.metricInstance()).Inc()
 				e.detachBFDClient(c, svc)
 				e.neighbors.NeighborDown(c.key.iface, c.key.router)
 				return
@@ -359,7 +375,7 @@ func (e *engine) detachBFDClient(c *bfdClient, svc api.Service) {
 			e.warnBFDReleaseRefused(c.key, err)
 		}
 	}
-	e.bfdMetrics.Sessions.With(c.key.iface, c.area).Dec()
+	e.bfdMetrics.Sessions.With(c.key.iface, c.area, e.metricInstance()).Dec()
 }
 
 // showBFDSessionsFix lists the sessions the BFD engine holds, a refused release among them.
@@ -410,7 +426,7 @@ func (e *engine) stopBFDSession(key bfdClientKey) {
 		}
 	}
 	<-c.done
-	e.bfdMetrics.Sessions.With(key.iface, c.area).Dec()
+	e.bfdMetrics.Sessions.With(key.iface, c.area, e.metricInstance()).Dec()
 	e.log.Info("bfd session closed for ospf neighbor", "interface", key.iface, "neighbor", key.router.String())
 }
 

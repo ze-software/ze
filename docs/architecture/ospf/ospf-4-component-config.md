@@ -199,7 +199,7 @@ lifecycle callbacks, transport enrollment and config validation.
   `doctor-ospfv3-ipsec-interface-down` (`ospf-ext-16-ipsec-auth.md`), and interfaces
   that send nothing because their boot count is not saved yet, under
   `doctor-ospf-boot-count-pending` (`ospf-12-auth.md`).
-  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.report, clearReport -->
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.report, clearEngineReport -->
   <!-- source: internal/plugins/ospf/issues.go -- issueQueue, internalDefectRaiseFailed, ipsecEntryLeftRaiseFailed, drainGraceIncompleteRaiseFailed, preparedRestartLapsedRaiseFailed, bootCountReportFailed -->
   <!-- source: internal/plugins/ospf/events.go -- warnEmitRefused -->
   <!-- source: internal/plugins/ospf/bfd_client.go -- warnBFDReleaseRefused -->
@@ -207,7 +207,7 @@ lifecycle callbacks, transport enrollment and config validation.
   and injected prefixes before exit.** The leaf `ospf drain-on-shutdown`
   (uint32 seconds, default `0`) replaces the removed `max-metric router-lsa
   on-shutdown` leaf and applies to OSPFv2 and every OSPFv3 address family.
-  `validateConfigAF` refuses values above `ospfDrainBudgetSeconds`
+  `validateConfigAFWithPath` refuses values above `ospfDrainBudgetSeconds`
   (`rpc.DrainCeilingSeconds`) with an operator error naming the leaf, value,
   limit, and fix. The plugin registers `OnDrain` with `DrainBudget:
   ospfDrainBudgetSeconds`. On kind `stop` (or `restart` when the restarter role
@@ -231,9 +231,21 @@ lifecycle callbacks, transport enrollment and config validation.
   <!-- test: test/ospfv3/ospfv3-drain-on-shutdown.ci -- transit link metric 10, then 65535, on a live daemon -->
   <!-- source: internal/plugins/ospf/drain.go -- drainOSPF, drainOSPFStop, activateStopDrain, drainExternalMetric -->
   <!-- source: internal/plugins/ospf/register.go -- runOSPFEngine -->
-  <!-- source: internal/plugins/ospf/config.go -- validateConfigAF -->
+  <!-- source: internal/plugins/ospf/config.go -- validateConfigAFWithPath -->
   <!-- source: internal/plugins/ospf/lsdb/origination.go -- OriginInput, routerLinks -->
   <!-- source: internal/plugins/ospf/origination_v6.go -- v6OriginateSelf, v6InterfacePrefixes -->
+- **Single-process multi-VRF OSPF runtime (`ospfRuntime` / `vrfOSPF`).** Under
+  Option B2, one `ospf` plugin process serves the default network instance and
+  every configured named instance under `network { instance <name> { ospf } }`
+  by maintaining `map[string]*vrfOSPF`. Each `vrfOSPF` owns its own RFC 6549
+  `instanceManager`, its own RFC 5838 `v6EngineSet`, its per-table
+  redistribution `Consumer` and `Source`, and its per-table Loc-RIB or forked
+  `routeinstall.NewForTable` sink. Named instances refuse default-only features
+  (`segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`,
+  `extended-link`, `router-address`, `router-information`, `traffic-engineering`,
+  `ldp-sync`, and OSPFv3 `ipsec`) during config verification.
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF, applyConfig, startAll, activateAll -->
+  <!-- source: internal/plugins/ospf/config_transaction.go -- ospfTransactionConfig, parseOSPFTransactionSections -->
 
 ## Constraints on callers
 
@@ -244,12 +256,16 @@ lifecycle callbacks, transport enrollment and config validation.
   `NeedsDataPlane` rather than naming `fib-kernel`, so the engine loads the FIB
   writer of the configured backend (`fib-kernel` or `fib-vpp`). Router-id
   derivation calls the iface backend during config verification when the
-  operator omits `router-id`. It reads the interfaces of the default network
-  instance (`iface.ListDefaultInstanceInterfaces`), so no address of a named
-  instance becomes the Router ID. A list that cannot be read is logged at WARN
-  under `doctor-ospf-router-id-missing`, the code of the `ospf-config-sanity`
-  finding that the same parse then gives.
+  operator omits `router-id`. Default-instance OSPF keeps reading the interfaces
+  of the default network instance (`iface.ListDefaultInstanceInterfaces`), so no
+  address of a named instance becomes the default Router ID; each named
+  `vrfOSPF` reads its own instance's interfaces via
+  `iface.ListInstanceInterfaces(name)` (`instanceRouterIDSource`), so no address
+  outside that instance becomes its Router ID. A list that cannot be read is
+  logged at WARN under `doctor-ospf-router-id-missing`, the code of the
+  `ospf-config-sanity` finding that the same parse then gives.
   <!-- source: internal/plugins/ospf/config.go -- deriveRouterID -->
+  <!-- source: internal/plugins/ospf/instance_config.go -- instanceRouterIDSource -->
   <!-- test: internal/plugins/ospf/host_address_test.go TestUnlistedInterfacesAreReportedAsAMissingRouterID -->
 - The transport exposes link-up and link-down callbacks because engine running
   state tracks raw socket lifecycle across carrier flaps and config reloads.

@@ -308,8 +308,9 @@ func (d *LSDB) installLinkOriginated(iface string, area types.AreaID, lsa packet
 		return packet.LSAHeader{}, false
 	}
 	h := res.Entry.Header(d.now())
+	inst := d.metricInstanceLocked()
 	d.mu.Unlock()
-	d.mOriginations.With(key.Type.String()).Inc()
+	d.mOriginations.With(key.Type.String(), inst).Inc()
 	d.floodLink(iface, types.RouterID{}, area, res.Entry)
 	d.notifyChange(area)
 	return h, true

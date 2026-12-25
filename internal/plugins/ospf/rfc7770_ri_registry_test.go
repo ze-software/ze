@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -122,6 +123,11 @@ func TestRITLVScopeFiltered(t *testing.T) {
 	}
 }
 
+type riCountingCounterVec struct{ n *int }
+
+func (v riCountingCounterVec) With(...string) metrics.Counter { return countingCounter(v) }
+func (riCountingCounterVec) Delete(...string) bool            { return false }
+
 func TestRITLVBuilderPanicIsolated(t *testing.T) {
 	resetRITLVs()
 	t.Cleanup(resetRITLVs)
@@ -133,7 +139,7 @@ func TestRITLVBuilderPanicIsolated(t *testing.T) {
 	}
 	eng, router := newRedistEngine(t, riCfg(true, "area"))
 	var errCount int
-	eng.ri.builderErrors = countingCounter{n: &errCount}
+	eng.ri.builderErrors = riCountingCounterVec{n: &errCount}
 
 	bodies := eng.buildRIInstances(OpaqueScopeArea, types.BackboneArea, "", router) // must not panic
 	if len(bodies) != 1 {

@@ -213,7 +213,7 @@ func (e *engine) debugInjectV3(args []string) (v3InjectResult, error) {
 	default:
 		_, res.Installed = e.lsdb.InjectSelf(types.BackboneArea, key, body, enc)
 	}
-	debugMetrics.Load().v6Inject.With(scope, res.Action).Inc()
+	debugMetrics.Load().v6Inject.With(scope, res.Action, e.metricInstance()).Inc()
 	return res, nil
 }
 

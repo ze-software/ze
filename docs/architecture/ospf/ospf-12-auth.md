@@ -79,7 +79,7 @@ extended 64-bit cryptographic sequence).
   unauthenticated fallback unacceptable.
   <!-- source: internal/plugins/ospf/config_auth.go -- authSources.resolve, signingPassword, validateAuth -->
   <!-- source: internal/plugins/ospf/auth_keystore.go -- holdsInterface, authStore.signKey -->
-  <!-- source: internal/plugins/ospf/doctor.go -- authDiagnostics -->
+  <!-- source: internal/plugins/ospf/doctor.go -- authDiagnosticsWithPath -->
   <!-- test: internal/plugins/ospf/config_auth_test.go TestInterfaceWithNoUsableKeySignsAndAcceptsNothing -->
 - **Every way in refuses the same authentication faults with the same text.** A
   commit, a reload, a reload that adds the `ospf` block, `ze config validate` and
@@ -190,13 +190,18 @@ extended 64-bit cryptographic sequence).
   start waits for it.** The daemon saves the count with several disk syncs
   (`state-increment`), and a slow disk can take longer than the five seconds a
   plugin start may take. A start that waited for it failed, and ze stopped. So
-  the write runs on one worker per engine (`bootCounter`), outside the plugin
-  start, the routing activation and the config apply, and it has no deadline.
+  the write runs on one shared process-wide worker (`bootCounter`, created via
+  `newSharedBootCounter` on `ospfRuntime` and shared across all `vrfOSPF`
+  engines in the single `ospf` process), outside the plugin start, the routing
+  activation and the config apply, and it has no deadline. Sharing one worker
+  against the router-global `zefs.KeyOSPFAuthBootCount` ensures the counter
+  increments once per router boot rather than once per VRF.
   Only an OSPFv2 engine with an interface that sends packets and signs them with a
   cryptographic key chain asks for a count. OSPFv3, an engine with no key chain,
   one with a simple password, and one whose keyed interfaces are all passive,
   loopback or disabled never do.
-  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter -->
+  <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter, newSharedBootCounter -->
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- newOSPFRuntimeWithOptions, ospfRuntime.wireV4Engine -->
   <!-- source: internal/plugins/ospf/state.go -- engine.initializeState -->
   <!-- source: internal/core/statestore/statestore.go -- Increment -->
   <!-- test: internal/plugins/ospf/boot_count_test.go TestPluginStartsAndReloadsWhileNoBootCountIsSaved -->

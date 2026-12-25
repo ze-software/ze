@@ -94,7 +94,7 @@ func (e *engine) verifyPacket(rp transport.RawPacket, h Header) bool {
 	}
 	reason, pass := e.auth.verify(name, h.RouterID, src, rp.Payload)
 	if !pass {
-		e.mAuthFailures.With(name, reason).Inc()
+		e.mAuthFailures.With(name, reason, e.metricInstance()).Inc()
 		return false
 	}
 	return true

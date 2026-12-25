@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
@@ -68,8 +69,17 @@ type Metrics struct {
 	// interface and af.
 	NBMAPolls metrics.CounterVec
 	// PTMPHostRoutes is the number of point-to-multipoint host routes this interface
-	// contributes (1 when a PtMP interface is up), by interface and af.
+	// contributes (1 when a PtMP interface is up), by interface, af, and network instance.
 	PTMPHostRoutes metrics.GaugeVec
+	// NetworkInstance is the network_instance Prometheus label value ("default" when empty).
+	NetworkInstance string
+}
+
+func (m Metrics) instance() string {
+	if m.NetworkInstance == "" {
+		return ni.DefaultName
+	}
+	return m.NetworkInstance
 }
 
 func NopMetrics() Metrics {
@@ -863,7 +873,7 @@ func (i *Interface) runElectionLocked() interfaceEvents {
 	default:
 		i.state = StateDROther
 	}
-	i.metrics.DRElections.With(i.cfg.Name).Inc()
+	i.metrics.DRElections.With(i.cfg.Name, i.metrics.instance()).Inc()
 	if i.sender != nil {
 		newMember := i.dr == i.cfg.RouterID || i.bdr == i.cfg.RouterID
 		if !oldMember && newMember {
@@ -932,7 +942,23 @@ func (i *Interface) setUpLocked(up bool) {
 	if up {
 		v = 1
 	}
-	i.metrics.InterfaceUp.With(i.cfg.AreaID.String(), i.cfg.Name).Set(v)
+	i.metrics.InterfaceUp.With(i.cfg.AreaID.String(), i.cfg.Name, i.metrics.instance()).Set(v)
+}
+
+// DeleteInstanceGauges removes every gauge series published for this interface's
+// network instance when a named VRF is removed.
+func (i *Interface) DeleteInstanceGauges() {
+	i.mu.Lock()
+	area := i.cfg.AreaID.String()
+	name := i.cfg.Name
+	af := afLabel(i.cfg.IsV6)
+	m := i.metrics
+	i.mu.Unlock()
+	inst := m.instance()
+	m.InterfaceUp.Delete(area, name, inst)
+	m.NBMANeighbors.Delete(name, af, "heard", inst)
+	m.NBMANeighbors.Delete(name, af, "attempt", inst)
+	m.PTMPHostRoutes.Delete(name, af, inst)
 }
 
 func helloHasNeighbor(h packet.Hello, id types.RouterID) bool {

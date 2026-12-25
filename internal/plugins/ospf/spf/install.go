@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
@@ -52,6 +53,7 @@ type Installer struct {
 
 	metricsMu       sync.RWMutex
 	routesInstalled metrics.GaugeVec
+	networkInstance string
 }
 
 // setSuppress installs the graceful-restart install-suppression predicate (RFC 3623). A nil
@@ -140,16 +142,50 @@ func famAFLabel(fam family.Family) string {
 	return string(buf)
 }
 
-// SetMetrics registers ze_ospf_routes_installed{type,af}. A nil registry is ignored. The
-// `af` label (RFC 5838) distinguishes per-address-family install counts on the shared series.
+// SetNetworkInstance records the network_instance Prometheus label value for
+// ze_ospf_routes_installed ("default" for the default instance, VRF name for a
+// named instance).
+func (in *Installer) SetNetworkInstance(name string) {
+	in.metricsMu.Lock()
+	in.networkInstance = name
+	in.metricsMu.Unlock()
+}
+
+func (in *Installer) metricInstance() string {
+	in.metricsMu.RLock()
+	inst := in.networkInstance
+	in.metricsMu.RUnlock()
+	if inst == "" {
+		return ni.DefaultName
+	}
+	return inst
+}
+
+// DeleteInstanceGauges removes every ze_ospf_routes_installed series for this
+// Installer's network instance when a named VRF is removed.
+func (in *Installer) DeleteInstanceGauges() {
+	if in == nil {
+		return
+	}
+	gv := in.gauge()
+	inst := in.metricInstance()
+	gv.Delete(RouteIntraArea.String(), in.afLabel, inst)
+	gv.Delete(RouteInterArea.String(), in.afLabel, inst)
+	gv.Delete(RouteExternalType1.String(), in.afLabel, inst)
+	gv.Delete(RouteExternalType2.String(), in.afLabel, inst)
+}
+
+// SetMetrics registers ze_ospf_routes_installed{type,af,network_instance}. A
+// nil registry is ignored. The `af` label (RFC 5838) distinguishes per-address-
+// family install counts on the shared series.
 func (in *Installer) SetMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
 	}
 	gv := reg.GaugeVec(
 		"ze_ospf_routes_installed",
-		"Current number of OSPF routes installed into the Loc-RIB, by path type and address family.",
-		[]string{"type", "af"},
+		"Current number of OSPF routes installed into the Loc-RIB, by path type, address family, and network instance.",
+		[]string{"type", "af", labelNetworkInstance},
 	)
 	in.metricsMu.Lock()
 	in.routesInstalled = gv
@@ -301,10 +337,11 @@ func (in *Installer) publishCounts() {
 		byType[ir.entry.Type]++
 	}
 	gv := in.gauge()
-	gv.With(RouteIntraArea.String(), in.afLabel).Set(float64(byType[RouteIntraArea]))
-	gv.With(RouteInterArea.String(), in.afLabel).Set(float64(byType[RouteInterArea]))
-	gv.With(RouteExternalType1.String(), in.afLabel).Set(float64(byType[RouteExternalType1]))
-	gv.With(RouteExternalType2.String(), in.afLabel).Set(float64(byType[RouteExternalType2]))
+	inst := in.metricInstance()
+	gv.With(RouteIntraArea.String(), in.afLabel, inst).Set(float64(byType[RouteIntraArea]))
+	gv.With(RouteInterArea.String(), in.afLabel, inst).Set(float64(byType[RouteInterArea]))
+	gv.With(RouteExternalType1.String(), in.afLabel, inst).Set(float64(byType[RouteExternalType1]))
+	gv.With(RouteExternalType2.String(), in.afLabel, inst).Set(float64(byType[RouteExternalType2]))
 }
 
 func metricToUint32(m uint64) uint32 {

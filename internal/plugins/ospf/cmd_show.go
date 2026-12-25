@@ -71,16 +71,17 @@ const keywordAddressFamily = "address-family"
 // and its CLI keywords. One spelling each, so a metric and the leaf it reports
 // on cannot drift apart.
 const (
-	labelArea        = "area"
-	labelDirection   = "direction"
-	labelFamily      = "family"
-	labelInterface   = "interface"
-	labelKind        = "kind"
-	labelOpaqueType  = "opaque_type"
-	labelReason      = "reason"
-	labelScope       = "scope"
-	labelState       = "state"
-	labelTransitArea = "transit_area"
+	labelArea            = "area"
+	labelDirection       = "direction"
+	labelFamily          = "family"
+	labelInterface       = "interface"
+	labelKind            = "kind"
+	labelNetworkInstance = "network_instance"
+	labelOpaqueType      = "opaque_type"
+	labelReason          = "reason"
+	labelScope           = "scope"
+	labelState           = "state"
+	labelTransitArea     = "transit_area"
 )
 
 // dependencyConfigTree is the plugin every OSPF doctor check reads its input from.

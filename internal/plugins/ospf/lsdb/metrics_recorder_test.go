@@ -80,17 +80,17 @@ func TestSetMetricsSeedsSizeGauges(t *testing.T) {
 	db.SetMetrics(recordingRegistry{store: store})
 
 	const gauge = "ze_ospf_lsdb_lsas"
-	routerKey := gauge + "|" + a0.String() + "," + types.LSTypeRouter.String()
+	routerKey := gauge + "|" + a0.String() + "," + types.LSTypeRouter.String() + ",default"
 	if v, ok := store.get(routerKey); !ok || v != 1 {
 		t.Fatalf("router size gauge %q = %v (present=%v), want 1", routerKey, v, ok)
 	}
 	// The Type 5 AS-External is counted under the "as" label, not an area label.
-	asKey := gauge + "|as," + types.LSTypeASExternal.String()
+	asKey := gauge + "|as," + types.LSTypeASExternal.String() + ",default"
 	if v, ok := store.get(asKey); !ok || v != 1 {
 		t.Fatalf("as-external size gauge %q = %v (present=%v), want 1", asKey, v, ok)
 	}
 	// It must NOT have been published under the installed-against area label.
-	if _, ok := store.get(gauge + "|" + a0.String() + "," + types.LSTypeASExternal.String()); ok {
+	if _, ok := store.get(gauge + "|" + a0.String() + "," + types.LSTypeASExternal.String() + ",default"); ok {
 		t.Fatalf("AS-External size gauge mislabelled under an area label")
 	}
 }

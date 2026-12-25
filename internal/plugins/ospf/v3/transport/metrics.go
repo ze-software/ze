@@ -4,8 +4,11 @@ package transport
 
 import "github.com/ze-software/ze/internal/core/metrics"
 
-// labelInterface is the metric label every per-interface transport series carries.
-const labelInterface = "interface"
+// Metric label names carried by every OSPFv3 transport series.
+const (
+	labelInterface       = "interface"
+	labelNetworkInstance = "network_instance"
+)
 
 // transportMetrics holds the OSPF transport Prometheus series. OSPFv3 is "our
 // OSPF" for the operator, so it REUSES the OSPFv2 ze_ospf_ series rather than a
@@ -13,38 +16,35 @@ const labelInterface = "interface"
 // so when both transports run on a node they share the same series (the per-
 // series help/labels match the OSPFv2 transport's exactly so the shared
 // registration is consistent regardless of which plugin starts first). The
-// interface label distinguishes v2 from v3 traffic. NOTE: ze_ospf_sockets_open is
-// a no-label gauge set per transport; sharing it across v2 and v3 needs Inc/Dec
-// or a family label to avoid clobbering on a dual-stack node -- deferred to
-// ospfv3-4, which wires the production registry (v3 SetMetrics is unused until
-// then).
+// interface and network_instance labels distinguish v2/v3 and per-VRF traffic.
 type transportMetrics struct {
 	packetsSent     metrics.CounterVec
 	packetsReceived metrics.CounterVec
 	packetsDropped  metrics.CounterVec
-	socketsOpen     metrics.Gauge
+	socketsOpen     metrics.GaugeVec
 }
 
 func newTransportMetrics(reg metrics.Registry) *transportMetrics {
 	return &transportMetrics{
 		packetsSent: reg.CounterVec(
 			"ze_ospf_packets_sent_total",
-			"Total OSPF packets transmitted, by interface and packet type.",
-			[]string{labelInterface, "type"},
+			"Total OSPF packets transmitted, by interface, packet type, and network instance.",
+			[]string{labelInterface, "type", labelNetworkInstance},
 		),
 		packetsReceived: reg.CounterVec(
 			"ze_ospf_packets_received_total",
-			"Total OSPF packets received, by interface and packet type.",
-			[]string{labelInterface, "type"},
+			"Total OSPF packets received, by interface, packet type, and network instance.",
+			[]string{labelInterface, "type", labelNetworkInstance},
 		),
 		packetsDropped: reg.CounterVec(
 			"ze_ospf_packets_dropped_total",
-			"Total OSPF packets dropped, by interface and reason.",
-			[]string{labelInterface, "reason"},
+			"Total OSPF packets dropped, by interface, reason, and network instance.",
+			[]string{labelInterface, "reason", labelNetworkInstance},
 		),
-		socketsOpen: reg.Gauge(
+		socketsOpen: reg.GaugeVec(
 			"ze_ospf_sockets_open",
-			"Current number of open OSPF raw sockets.",
+			"Current number of open OSPF raw sockets, by network instance.",
+			[]string{labelNetworkInstance},
 		),
 	}
 }

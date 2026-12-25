@@ -109,14 +109,14 @@ func TestSRReceiveSubTLVCountsMalformed(t *testing.T) {
 	srReceiveAdjSID([]byte{0x00, 0x00})          // < 4 octets
 	srReceiveLANAdjSID([]byte{0, 0, 0, 0, 0, 0}) // < 8 octets
 
-	if vec.counts["ipv4/prefix-sid"] != 1 {
-		t.Fatalf("malformed prefix-sid count = %d, want 1", vec.counts["ipv4/prefix-sid"])
+	if vec.counts["ipv4/prefix-sid/default"] != 1 {
+		t.Fatalf("malformed prefix-sid count = %d, want 1", vec.counts["ipv4/prefix-sid/default"])
 	}
-	if vec.counts["ipv4/adj-sid"] != 1 {
-		t.Fatalf("malformed adj-sid count = %d, want 1", vec.counts["ipv4/adj-sid"])
+	if vec.counts["ipv4/adj-sid/default"] != 1 {
+		t.Fatalf("malformed adj-sid count = %d, want 1", vec.counts["ipv4/adj-sid/default"])
 	}
-	if vec.counts["ipv4/lan-adj-sid"] != 1 {
-		t.Fatalf("malformed lan-adj-sid count = %d, want 1", vec.counts["ipv4/lan-adj-sid"])
+	if vec.counts["ipv4/lan-adj-sid/default"] != 1 {
+		t.Fatalf("malformed lan-adj-sid count = %d, want 1", vec.counts["ipv4/lan-adj-sid/default"])
 	}
 }
 

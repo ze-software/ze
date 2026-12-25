@@ -1084,7 +1084,7 @@ func TestOSPFNeighborMetricCounts(t *testing.T) {
 	peer2 := rid(t, "10.0.0.3")
 	_ = tbl.Hello(hello(cfg, peer1, false, time.Unix(1, 0)))
 	_ = tbl.Hello(hello(cfg, peer2, false, time.Unix(1, 0)))
-	key := strings.Join([]string{cfg.AreaID.String(), cfg.Name, "init"}, "\xff")
+	key := strings.Join([]string{cfg.AreaID.String(), cfg.Name, "init", "default"}, "\xff")
 	if got := neighbors.values[key]; got != 2 {
 		t.Fatalf("init gauge = %v, want 2", got)
 	}

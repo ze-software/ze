@@ -25,9 +25,17 @@ var interfaceAddressCheckDecl = rpc.DoctorCheckDecl{
 }
 
 func interfaceAddressInventoryError(name string, cause error) *opererr.Error {
+	return interfaceAddressInventoryErrorForInstance("", name, cause)
+}
+
+func interfaceAddressInventoryErrorForInstance(instance, name string, cause error) *opererr.Error {
 	problem := textbuf.New()
 	defer problem.Release()
-	problem.Str("OSPF cannot read the IPv4 addresses of interface ").Str(name)
+	if isNamedInstanceName(instance) {
+		problem.Str("OSPF in network instance ").Str(instance).Str(" cannot read the IPv4 addresses of interface ").Str(name)
+	} else {
+		problem.Str("OSPF cannot read the IPv4 addresses of interface ").Str(name)
+	}
 	fix := textbuf.New()
 	defer fix.Release()
 	fix.Str("ze show interface | limit name ").Str(name).Str(" | extensive")
@@ -247,6 +255,10 @@ func (e *engine) clearInterfaceAddressWarnings() {
 // callback. It reads enrolled running interfaces, not offline configuration,
 // so a prestart check with no iface backend does not invent a runtime failure.
 func (m *instanceManager) interfaceAddressDoctorFindings() []rpc.DoctorCheckDiagnostic {
+	return m.interfaceAddressDoctorFindingsForInstance("")
+}
+
+func (m *instanceManager) interfaceAddressDoctorFindingsForInstance(instance string) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, e := range m.snapshot() {
 		if e.dispatch.codec.IsV6() {
@@ -260,9 +272,9 @@ func (m *instanceManager) interfaceAddressDoctorFindings() []rpc.DoctorCheckDiag
 		e.mu.Unlock()
 		for _, name := range names {
 			if _, err := ifcomp.Addresses(name); err != nil {
-				issue := interfaceAddressInventoryError(name, err)
+				issue := interfaceAddressInventoryErrorForInstance(instance, name, err)
 				findings = append(findings, rpc.DoctorCheckDiagnostic{
-					Code: codeOSPFInterfaceAddressesUnavailable, Severity: "warning",
+					Code: codeOSPFInterfaceAddressesUnavailable, Severity: doctorSeverityWarning,
 					Message: issue.Error(), Fix: issue.Fix(),
 				})
 			}

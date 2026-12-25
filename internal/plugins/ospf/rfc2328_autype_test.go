@@ -35,10 +35,11 @@ func (r *authReasonRegistry) CounterVec(name, help string, labels []string) metr
 
 type authReasonVec struct{ r *authReasonRegistry }
 
-// With records the last label value, the reason, and counts nothing else.
+// With records the reason label value (index 1 in [interface, reason, network_instance]),
+// and counts nothing else.
 func (v authReasonVec) With(labelValues ...string) metrics.Counter {
-	if len(labelValues) > 0 {
-		v.r.reasons = append(v.r.reasons, labelValues[len(labelValues)-1])
+	if len(labelValues) >= 2 {
+		v.r.reasons = append(v.r.reasons, labelValues[1])
 	}
 	return countingCounter{new(int)}
 }

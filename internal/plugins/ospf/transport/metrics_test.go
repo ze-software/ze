@@ -98,10 +98,10 @@ func TestOSPFTransportMetricsSeries(t *testing.T) {
 	reg := &recordingRegistry{}
 	_ = newTransportMetrics(reg)
 	want := []metricRecord{
-		{name: "ze_ospf_packets_sent_total", labels: []string{"interface", "type"}},
-		{name: "ze_ospf_packets_received_total", labels: []string{"interface", "type"}},
-		{name: "ze_ospf_packets_dropped_total", labels: []string{"interface", "reason"}},
-		{name: "ze_ospf_sockets_open"},
+		{name: "ze_ospf_packets_sent_total", labels: []string{"interface", "type", "network_instance"}},
+		{name: "ze_ospf_packets_received_total", labels: []string{"interface", "type", "network_instance"}},
+		{name: "ze_ospf_packets_dropped_total", labels: []string{"interface", "reason", "network_instance"}},
+		{name: "ze_ospf_sockets_open", labels: []string{"network_instance"}},
 	}
 	if !reflect.DeepEqual(reg.records, want) {
 		t.Fatalf("metric series = %#v, want %#v", reg.records, want)
@@ -113,7 +113,7 @@ func TestOSPFTransportRecordDrop(t *testing.T) {
 	tr := New(nil)
 	tr.SetMetrics(reg)
 	tr.RecordDrop("eth0", "hello-interval")
-	want := [][]string{{"eth0", "hello-interval"}}
+	want := [][]string{{"eth0", "hello-interval", "default"}}
 	if !reflect.DeepEqual(reg.drops, want) {
 		t.Fatalf("drop labels = %#v, want %#v", reg.drops, want)
 	}

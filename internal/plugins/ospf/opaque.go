@@ -56,6 +56,24 @@ func (g *gaugeVecTracker) apply(gv metrics.GaugeVec, samples []gaugeSample) {
 	g.seen = next
 }
 
+// deleteAll removes every label tuple previously published on gv and clears the
+// tracker. Used when a named VRF is removed so no stale gauge series survives.
+func (g *gaugeVecTracker) deleteAll(gv metrics.GaugeVec) {
+	if g == nil {
+		return
+	}
+	if gv == nil {
+		return
+	}
+	g.mu.Lock()
+	prev := g.seen
+	g.seen = map[string][]string{}
+	g.mu.Unlock()
+	for _, labels := range prev {
+		gv.Delete(labels...)
+	}
+}
+
 // opaqueMetrics is the RFC 5250 carrier's metric surface (spec-ospf-ext-1). It is
 // registered by this component, not by ospf-13.
 type opaqueMetrics struct {
@@ -79,11 +97,11 @@ func nopOpaqueMetrics() opaqueMetrics {
 
 func (e *engine) setOpaqueMetrics(reg metrics.Registry) {
 	e.opaque = opaqueMetrics{
-		lsas:         reg.GaugeVec("ze_ospf_opaque_lsas", "Current OSPF opaque LSAs in the database, by flooding scope and opaque type.", []string{labelScope, labelOpaqueType}),
-		originations: reg.CounterVec("ze_ospf_opaque_originations_total", "Total OSPF opaque LSAs originated by a registered consumer, by opaque type.", []string{labelOpaqueType}),
-		received:     reg.CounterVec("ze_ospf_opaque_received_total", "Total newer OSPF opaque LSAs received, by opaque type and whether a consumer is registered.", []string{labelOpaqueType, "registered"}),
-		consumerEr:   reg.CounterVec("ze_ospf_opaque_consumer_errors_total", "Total OSPF opaque consumer callback panics recovered by the carrier, by opaque type.", []string{labelOpaqueType}),
-		capableNbrs:  reg.GaugeVec("ze_ospf_opaque_capable_neighbors", "Current opaque-capable OSPF neighbors (O-bit set in their DD), by interface.", []string{labelInterface}),
+		lsas:         reg.GaugeVec("ze_ospf_opaque_lsas", "Current OSPF opaque LSAs in the database, by flooding scope, opaque type, and network instance.", []string{labelScope, labelOpaqueType, labelNetworkInstance}),
+		originations: reg.CounterVec("ze_ospf_opaque_originations_total", "Total OSPF opaque LSAs originated by a registered consumer, by opaque type and network instance.", []string{labelOpaqueType, labelNetworkInstance}),
+		received:     reg.CounterVec("ze_ospf_opaque_received_total", "Total newer OSPF opaque LSAs received, by opaque type, whether a consumer is registered, and network instance.", []string{labelOpaqueType, "registered", labelNetworkInstance}),
+		consumerEr:   reg.CounterVec("ze_ospf_opaque_consumer_errors_total", "Total OSPF opaque consumer callback panics recovered by the carrier, by opaque type and network instance.", []string{labelOpaqueType, labelNetworkInstance}),
+		capableNbrs:  reg.GaugeVec("ze_ospf_opaque_capable_neighbors", "Current opaque-capable OSPF neighbors (O-bit set in their DD), by interface and network instance.", []string{labelInterface, labelNetworkInstance}),
 	}
 	// Fresh trackers for the newly bound gauges, so a label set drained under the previous
 	// (nop) registry does not leak a stale zeroing onto the real series.
@@ -116,7 +134,7 @@ func (e *engine) deliverOpaque(d ospflsdb.OpaqueDelivery) {
 	consumer, registered := lookupOpaqueConsumer(d.OpaqueType)
 	allowed := registered && consumer.instanceScope.allowsEngine(e)
 	label := opaqueTypeLabel(d.OpaqueType)
-	e.opaque.received.With(label, registeredLabel(allowed)).Inc()
+	e.opaque.received.With(label, registeredLabel(allowed), e.metricInstance()).Inc()
 	e.refreshOpaqueMetrics()
 	if !allowed {
 		return
@@ -143,7 +161,8 @@ func (e *engine) deliverOpaque(d ospflsdb.OpaqueDelivery) {
 		Reachable:         reachable,
 		Withdrawn:         d.Withdrawn,
 	}
-	safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { consumer.onReceive(e, rcv) })
+	inst := e.metricInstance()
+	safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label, inst).Inc() }, func() { consumer.onReceive(e, rcv) })
 }
 
 // originateOpaqueLSAs invokes every registered consumer's OnOriginate whose instance
@@ -163,7 +182,8 @@ func (e *engine) originateOpaqueLSAs(router types.RouterID) {
 		}
 		label := opaqueTypeLabel(c.opaqueType)
 		var reqs []opaqueOrigination
-		safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label).Inc() }, func() { reqs = c.onOriginate(e, router) })
+		inst := e.metricInstance()
+		safeOpaqueCall("opaque consumer "+label, func() { e.opaque.consumerEr.With(label, inst).Inc() }, func() { reqs = c.onOriginate(e, router) })
 		for _, req := range reqs {
 			// A per-origination Scope overrides the consumer's registered scope when set
 			// (RFC 5392 sec 3.1.1 inter-AS TE floods some links Type 10, others Type 11);
@@ -184,7 +204,7 @@ func (e *engine) originateOpaqueLSAs(router types.RouterID) {
 				Withdraw:   req.Withdraw,
 			})
 			if ok && !req.Withdraw {
-				e.opaque.originations.With(label).Inc()
+				e.opaque.originations.With(label, inst).Inc()
 			}
 		}
 	}
@@ -194,9 +214,9 @@ func (e *engine) originateOpaqueLSAs(router types.RouterID) {
 // opaqueCountSample renders one opaque-population bucket as a gauge sample. Its parameter
 // names the carrier's cross-package ospflsdb.OpaqueLSACount, the element type of
 // OpaqueLSACounts(), so the LSDB type stays exported for this and any future consumer.
-func opaqueCountSample(c ospflsdb.OpaqueLSACount) gaugeSample {
+func opaqueCountSample(c ospflsdb.OpaqueLSACount, inst string) gaugeSample {
 	return gaugeSample{
-		labels: []string{OpaqueScope(c.Scope).String(), opaqueTypeLabel(c.OpaqueType)},
+		labels: []string{OpaqueScope(c.Scope).String(), opaqueTypeLabel(c.OpaqueType), inst},
 		value:  float64(c.Count),
 	}
 }
@@ -206,11 +226,12 @@ func opaqueCountSample(c ospflsdb.OpaqueLSACount) gaugeSample {
 // gauge is set through a tracker so a label set that drains (an opaque type or an interface
 // disappears) is zeroed rather than left at a stale value.
 func (e *engine) refreshOpaqueMetrics() {
+	inst := e.metricInstance()
 	if e.lsdb != nil {
 		counts := e.lsdb.OpaqueLSACounts()
 		samples := make([]gaugeSample, 0, len(counts))
 		for _, c := range counts {
-			samples = append(samples, opaqueCountSample(c))
+			samples = append(samples, opaqueCountSample(c, inst))
 		}
 		e.opaqueLSAsGauge.apply(e.opaque.lsas, samples)
 	}
@@ -231,7 +252,7 @@ func (e *engine) refreshOpaqueMetrics() {
 				count++
 			}
 		}
-		samples = append(samples, gaugeSample{labels: []string{name}, value: float64(count)})
+		samples = append(samples, gaugeSample{labels: []string{name, inst}, value: float64(count)})
 	}
 	e.capableNbrsGauge.apply(e.opaque.capableNbrs, samples)
 }

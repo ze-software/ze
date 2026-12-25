@@ -47,9 +47,9 @@ const (
 type riMetrics struct {
 	lsas          metrics.GaugeVec   // labels: af, scope
 	originations  metrics.CounterVec // labels: af, scope
-	received      metrics.CounterVec // labels: af
-	builderErrors metrics.Counter    // no labels
-	capabilityBit metrics.GaugeVec   // labels: bit
+	received      metrics.CounterVec // labels: af, network_instance
+	builderErrors metrics.CounterVec // labels: network_instance
+	capabilityBit metrics.GaugeVec   // labels: bit, network_instance
 }
 
 func nopRIMetrics() riMetrics {
@@ -58,7 +58,7 @@ func nopRIMetrics() riMetrics {
 		lsas:          nop.GaugeVec("", "", nil),
 		originations:  nop.CounterVec("", "", nil),
 		received:      nop.CounterVec("", "", nil),
-		builderErrors: nop.Counter("", ""),
+		builderErrors: nop.CounterVec("", "", nil),
 		capabilityBit: nop.GaugeVec("", "", nil),
 	}
 }
@@ -66,11 +66,11 @@ func nopRIMetrics() riMetrics {
 // setRIMetrics registers the five ze_ospf_ri_* series on reg (called for the IPv4 engine).
 func (e *engine) setRIMetrics(reg metrics.Registry) {
 	e.ri = riMetrics{
-		lsas:          reg.GaugeVec("ze_ospf_ri_lsas", "Current OSPF Router Information LSAs, by address family and flooding scope.", []string{"af", labelScope}),
-		originations:  reg.CounterVec("ze_ospf_ri_originations_total", "Total OSPF Router Information LSAs originated, by address family and flooding scope.", []string{"af", labelScope}),
-		received:      reg.CounterVec("ze_ospf_ri_received_total", "Total OSPF Router Information LSAs received from peers, by address family.", []string{"af"}),
-		builderErrors: reg.Counter("ze_ospf_ri_tlv_builder_errors_total", "Total registered RI-TLV builder panics recovered during RI LSA origination."),
-		capabilityBit: reg.GaugeVec("ze_ospf_ri_capability_bits", "Current OSPF Router Informational Capability bits advertised by this router, by bit name.", []string{"bit"}),
+		lsas:          reg.GaugeVec("ze_ospf_ri_lsas", "Current OSPF Router Information LSAs, by address family, flooding scope, and network instance.", []string{"af", labelScope, labelNetworkInstance}),
+		originations:  reg.CounterVec("ze_ospf_ri_originations_total", "Total OSPF Router Information LSAs originated, by address family, flooding scope, and network instance.", []string{"af", labelScope, labelNetworkInstance}),
+		received:      reg.CounterVec("ze_ospf_ri_received_total", "Total OSPF Router Information LSAs received from peers, by address family and network instance.", []string{"af", labelNetworkInstance}),
+		builderErrors: reg.CounterVec("ze_ospf_ri_tlv_builder_errors_total", "Total registered RI-TLV builder panics recovered during RI LSA origination, by network instance.", []string{labelNetworkInstance}),
+		capabilityBit: reg.GaugeVec("ze_ospf_ri_capability_bits", "Current OSPF Router Informational Capability bits advertised by this router, by bit name and network instance.", []string{"bit", labelNetworkInstance}),
 	}
 	e.riLSAsGauge = newGaugeVecTracker()
 	e.riCapBitsGauge = newGaugeVecTracker()
@@ -216,8 +216,9 @@ func (e *engine) buildRIInstances(scope OpaqueScope, area types.AreaID, iface st
 	}
 	builders := riTLVBuildersForScope(scope)
 	extra := make([]packet.RITLV, 0, len(builders))
+	inst := e.metricInstance()
 	for _, entry := range builders {
-		extra = append(extra, invokeRITLVBuilder(entry, router, e.ri.builderErrors.Inc)...)
+		extra = append(extra, invokeRITLVBuilder(entry, router, e.ri.builderErrors.With(inst).Inc)...)
 	}
 	return packRIInstances(lead, extra)
 }
@@ -345,7 +346,7 @@ func (e *engine) riEmitOpaque(router types.RouterID, scope OpaqueScope, area typ
 		*out = append(*out, opaqueOrigination{OpaqueID: inst, Area: area, Interface: iface, Scope: scope, Body: body})
 		desired[key] = body
 		if prev, ok := e.riOrig.prev[key]; !ok || !bytes.Equal(prev, body) {
-			e.ri.originations.With(e.afLabel(), scope.String()).Inc()
+			e.ri.originations.With(e.afLabel(), scope.String(), e.metricInstance()).Inc()
 		}
 	}
 }
@@ -358,7 +359,7 @@ func (e *engine) riOnReceive(r opaqueReceived) {
 	if r.OpaqueType != packet.RIOpaqueType || r.Withdrawn {
 		return
 	}
-	e.ri.received.With(e.afLabel()).Inc()
+	e.ri.received.With(e.afLabel(), e.metricInstance()).Inc()
 	e.refreshRIMetrics()
 }
 
@@ -399,19 +400,20 @@ func (e *engine) refreshRIMetrics() {
 			counts[OpaqueScope(v.Scope)]++
 		}
 	}
+	inst := e.metricInstance()
 	samples := make([]gaugeSample, 0, len(counts))
 	for scope, n := range counts {
-		samples = append(samples, gaugeSample{labels: []string{af, scope.String()}, value: float64(n)})
+		samples = append(samples, gaugeSample{labels: []string{af, scope.String(), inst}, value: float64(n)})
 	}
 	e.riLSAsGauge.apply(e.ri.lsas, samples)
 
 	// The gauge reports the router-wide view: the AS scope, which holds every capability.
 	caps := e.deriveRICapabilities(OpaqueScopeAS, types.BackboneArea, "")
 	e.riCapBitsGauge.apply(e.ri.capabilityBit, []gaugeSample{
-		{labels: []string{riBitLabelGRCapable}, value: boolGauge(caps.GRCapable)},
-		{labels: []string{riBitLabelGRHelper}, value: boolGauge(caps.GRHelper)},
-		{labels: []string{riBitLabelStubRouter}, value: boolGauge(caps.StubRouter)},
-		{labels: []string{riBitLabelTE}, value: boolGauge(caps.TE)},
+		{labels: []string{riBitLabelGRCapable, inst}, value: boolGauge(caps.GRCapable)},
+		{labels: []string{riBitLabelGRHelper, inst}, value: boolGauge(caps.GRHelper)},
+		{labels: []string{riBitLabelStubRouter, inst}, value: boolGauge(caps.StubRouter)},
+		{labels: []string{riBitLabelTE, inst}, value: boolGauge(caps.TE)},
 	})
 }
 
@@ -431,7 +433,7 @@ func (e *engine) noteRIReceived(af string, adv, self types.RouterID, scope Opaqu
 	}
 	e.riMu.Unlock()
 	if !seen {
-		e.ri.received.With(af).Inc()
+		e.ri.received.With(af, e.metricInstance()).Inc()
 	}
 }
 

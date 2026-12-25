@@ -14,11 +14,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/config"
 	ifcomp "github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -58,13 +60,19 @@ const (
 	// codeOSPFAuthKeyChain fires for a key chain that does not work as it is written and
 	// holds no interface down.
 	codeOSPFAuthKeyChain = "doctor-ospf-auth-key-chain"
+	// doctorSeverityWarning is the RPC doctor finding severity string for warnings.
+	doctorSeverityWarning = "warning"
 )
 
 // authWaitDiagnostics reports each interface of cfg that sends packets and waits at now for
 // the send-lifetime of a key to start.
 func authWaitDiagnostics(cfg ospfConfig, now time.Time) []diagnostic.Diagnostic {
+	return authWaitDiagnosticsWithPath(cfg, Namespace, now)
+}
+
+func authWaitDiagnosticsWithPath(cfg ospfConfig, rootPath string, now time.Time) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
-	src := newAuthSources(&cfg)
+	src := newAuthSourcesWithPath(&cfg, rootPath)
 	for _, ic := range cfg.activeInterfaces() {
 		keys, refusal := src.resolve(&ic)
 		if refusal != nil {
@@ -85,24 +93,25 @@ func authWaitDiagnostics(cfg ospfConfig, now time.Time) []diagnostic.Diagnostic 
 				Str(". No key of its key chain may sign before its send-lifetime starts. OSPF starts there by itself at that time. ").
 				Str("A router that learns the time through OSPF can wait for ever. Keep one key without a send-lifetime start, ").
 				Str("or an NTP server that the router reaches without OSPF").String(),
-			Fix: "delete " + keyPath(kc, keys[first].keyID) + " " + leafSendLifetime + " start",
+			Fix: "delete " + keyPathFor(rootPath, kc, keys[first].keyID) + " " + leafSendLifetime + " start",
 		})
 	}
 	return diags
 }
 
-// authDiagnostics reports each interface of cfg that exchanges packets, has authentication
-// configured and has no key to use, with the same judgment the key store and the commit
-// make. It reports the key chains that do not work as written too.
-func authDiagnostics(cfg ospfConfig) []diagnostic.Diagnostic {
+// authDiagnosticsWithPath reports each interface of cfg that exchanges packets,
+// has authentication configured and has no key to use, with the same judgment
+// the key store and the commit make. It reports the key chains that do not work
+// as written too.
+func authDiagnosticsWithPath(cfg ospfConfig, rootPath string) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
-	src := newAuthSources(&cfg)
+	src := newAuthSourcesWithPath(&cfg, rootPath)
 	for _, ic := range cfg.activeInterfaces() {
 		if _, refusal := src.resolve(&ic); refusal != nil {
 			diags = append(diags, authDiagnostic(codeOSPFAuthNoUsableKey, diagnostic.SeverityError, refusal))
 		}
 	}
-	return append(diags, keyChainDiagnostics(&cfg, time.Now())...)
+	return append(diags, keyChainDiagnosticsWithPath(&cfg, rootPath, time.Now())...)
 }
 
 // authDiagnostic is the finding that says what text says.
@@ -120,11 +129,15 @@ func authDiagnostic(code string, severity diagnostic.Severity, text *opererr.Err
 // would refuse if an interface used the chain. A used chain with no usable key is left out,
 // because its interfaces are reported (authDiagnostics).
 func chainFaultWarnings(cfg *ospfConfig) []*opererr.Error {
+	return chainFaultWarningsWithPath(cfg, Namespace)
+}
+
+func chainFaultWarningsWithPath(cfg *ospfConfig, rootPath string) []*opererr.Error {
 	var warnings []*opererr.Error
-	used := newAuthSources(cfg).usedChains(cfg)
+	used := newAuthSourcesWithPath(cfg, rootPath).usedChains(cfg)
 	for i := range cfg.KeyChains {
 		kc := &cfg.KeyChains[i]
-		fault := chainFault(kc, true)
+		fault := chainFaultWithPath(rootPath, kc, true)
 		if fault == nil {
 			continue
 		}
@@ -139,23 +152,27 @@ func chainFaultWarnings(cfg *ospfConfig) []*opererr.Error {
 // keyChainDiagnostics reports what is wrong at now in the key chains of cfg and holds no
 // interface down.
 func keyChainDiagnostics(cfg *ospfConfig, now time.Time) []diagnostic.Diagnostic {
+	return keyChainDiagnosticsWithPath(cfg, Namespace, now)
+}
+
+func keyChainDiagnosticsWithPath(cfg *ospfConfig, rootPath string, now time.Time) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
-	for _, fault := range chainFaultWarnings(cfg) {
+	for _, fault := range chainFaultWarningsWithPath(cfg, rootPath) {
 		diags = append(diags, authDiagnostic(codeOSPFAuthKeyChain, diagnostic.SeverityWarning, fault))
 	}
-	src := newAuthSources(cfg)
+	src := newAuthSourcesWithPath(cfg, rootPath)
 	used := src.usedChains(cfg)
 	for i := range cfg.KeyChains {
 		kc := &cfg.KeyChains[i]
 		for j := range kc.Keys {
-			if warning := md5SecretWarning(kc, &kc.Keys[j]); warning != nil {
+			if warning := md5SecretWarningWithPath(rootPath, kc, &kc.Keys[j]); warning != nil {
 				diags = append(diags, authDiagnostic(codeOSPFAuthKeyChain, diagnostic.SeverityWarning, warning))
 			}
 		}
 		if !used[kc.Name] {
 			continue
 		}
-		if warning := passwordBesideDigestWarning(kc, now); warning != nil {
+		if warning := passwordBesideDigestWarningWithPath(rootPath, kc, now); warning != nil {
 			diags = append(diags, authDiagnostic(codeOSPFAuthPasswordAccepted, diagnostic.SeverityWarning, warning))
 		}
 	}
@@ -170,6 +187,10 @@ func keyChainDiagnostics(cfg *ospfConfig, now time.Time) []diagnostic.Diagnostic
 // passwordBesideDigestWarning answers the warning about a simple password that kc accepts at
 // now although a digest key signs, or nil. It names the password that is accepted longest.
 func passwordBesideDigestWarning(kc *keyChainConfig, now time.Time) *opererr.Error {
+	return passwordBesideDigestWarningWithPath(Namespace, kc, now)
+}
+
+func passwordBesideDigestWarningWithPath(rootPath string, kc *keyChainConfig, now time.Time) *opererr.Error {
 	keys, _ := resolveChainKeys(kc)
 	if !digestSigns(keys, now) {
 		return nil
@@ -196,7 +217,7 @@ func passwordBesideDigestWarning(kc *keyChainConfig, now time.Time) *opererr.Err
 		problem.Str("OSPF key chain ").Quoted(kc.Name).Str(" signs with a digest and accepts the simple password of key ").
 			Uint32(longest.keyID).Str(" until ").Str(longest.acceptStop.Format(time.RFC3339)).String(),
 		"The password went over the link in clear. Until that time, a person who captured it can send OSPF packets that Ze accepts and inject routes. Delete the key when every neighbor signs with the digest",
-		"delete "+keyPath(kc, longest.keyID))
+		"delete "+keyPathFor(rootPath, kc, longest.keyID))
 }
 
 // unreadChainWarning answers the warning about an interface in mode inherit that names a key
@@ -217,11 +238,12 @@ func (s authSources) unreadChainWarning(ic *interfaceConfig) *opererr.Error {
 		return nil
 	}
 	// The mode that reads the own chain is the fix, unless a commit would refuse it.
-	fix := "delete " + interfaceAuthPath(ic) + " key-chain"
+	authPath := interfaceAuthPathFor(s.rootPath, ic)
+	fix := "delete " + authPath + " key-chain"
 	reads := *ic
 	reads.Authentication.Mode = s.modeForChain(own)
 	if _, refusal := s.resolve(&reads); refusal == nil {
-		fix = "set " + interfaceAuthPath(ic) + " mode " + reads.Authentication.Mode
+		fix = "set " + authPath + " mode " + reads.Authentication.Mode
 	}
 	var problem textbuf.Buffer
 	return opererr.New(
@@ -232,35 +254,43 @@ func (s authSources) unreadChainWarning(ic *interfaceConfig) *opererr.Error {
 }
 
 // checkOSPFGracefulRestartNVS is the registered doctor check for the Graceful Restart NVS
-// runtime dependency (spec-ospf-ext-9). It fires only when the restarter is enabled and the
-// daemon-owned restart-fact storage is unavailable or unreadable.
+// runtime dependency (spec-ospf-ext-9). It inspects both top-level `ospf` and every named
+// network instance's `network { instance <name> { ospf { ... } } }`, firing only when the
+// restarter is enabled and the daemon-owned restart-fact storage is unavailable or unreadable.
 func checkOSPFGracefulRestartNVS(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	if !ok || tree == nil {
 		return nil
 	}
-	ospfTree := tree.GetContainer(Namespace)
-	if ospfTree == nil {
-		return nil
+	var diags []diagnostic.Diagnostic
+	if ospfTree := tree.GetContainer(Namespace); ospfTree != nil {
+		if data, err := json.Marshal(map[string]any{Namespace: ospfTree.ToMap()}); err == nil {
+			if cfg, err := parseOSPFConfig([]configSection{{Root: Namespace, Data: string(data)}}, systemRouterIDSource{}); err == nil {
+				diags = append(diags, checkGRNVSForBlock(ctx.Store, cfg, "")...)
+			}
+		}
 	}
-	data, err := json.Marshal(map[string]any{Namespace: ospfTree.ToMap()})
-	if err != nil {
-		return nil
+	for _, block := range instanceOSPFBlocks(tree.ToPluginMap()) {
+		cfg, err := parseOSPFBlock(block.fields, instanceRouterIDSource{instance: block.instance})
+		if err != nil {
+			continue
+		}
+		diags = append(diags, checkGRNVSForBlock(ctx.Store, cfg, block.instance)...)
 	}
-	cfg, err := parseOSPFConfig([]configSection{{Root: Namespace, Data: string(data)}}, systemRouterIDSource{})
-	if err != nil {
-		return nil
-	}
+	return diags
+}
+
+func checkGRNVSForBlock(store stateReader, cfg ospfConfig, instance string) []diagnostic.Diagnostic {
 	if !grRestarterConfigured(&cfg) {
 		return nil
 	}
-	if ctx.Store == nil {
-		return grNVSDiagnostics(cfg, false)
+	if store == nil {
+		return grNVSDiagnosticsForInstance(cfg, instance, false)
 	}
-	if err := checkGRState(ctx.Store); err != nil {
-		diags := grNVSDiagnostics(cfg, false)
+	if err := checkGRStateForInstance(store, instance); err != nil {
+		diags := grNVSDiagnosticsForInstance(cfg, instance, false)
 		for i := range diags {
-			diags[i].Message = fmt.Sprintf("%s: %v", diags[i].Message, err)
+			diags[i].Message += ": " + err.Error()
 		}
 		return diags
 	}
@@ -279,6 +309,35 @@ func checkGRState(store stateReader) error {
 	if err != nil {
 		return err
 	}
+	return decodeGRStateKeys(store, keys)
+}
+
+// checkGRStateForInstance validates every persisted restart-fact blob belonging
+// to instance ("" or "default" checks default keys `v4-*`/`v6-*`; a named
+// instance checks `<name>-v4-*`/`<name>-v6-*` without matching sibling names).
+func checkGRStateForInstance(store stateReader, instance string) error {
+	prefix := grRestartFactKeyPrefix
+	if isNamedInstanceName(instance) {
+		prefix = grRestartFactKeyPrefix + instance + "-"
+	}
+	keys, err := store.ListKeys(prefix)
+	if err != nil {
+		return err
+	}
+	var matching []string
+	for _, key := range keys {
+		suffix, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(suffix, "v4") || strings.HasPrefix(suffix, "v6") {
+			matching = append(matching, key)
+		}
+	}
+	return decodeGRStateKeys(store, matching)
+}
+
+func decodeGRStateKeys(store stateReader, keys []string) error {
 	for _, key := range keys {
 		data, err := store.ReadKey(key)
 		if err != nil {
@@ -294,11 +353,23 @@ func checkGRState(store stateReader) error {
 
 // grNVSDiagnostics warns when a configured restarter cannot read durable state.
 func grNVSDiagnostics(cfg ospfConfig, storeReadable bool) []diagnostic.Diagnostic {
+	return grNVSDiagnosticsForInstance(cfg, "", storeReadable)
+}
+
+func grNVSDiagnosticsForInstance(cfg ospfConfig, instance string, storeReadable bool) []diagnostic.Diagnostic {
 	if storeReadable {
 		return nil
 	}
 	if !grRestarterConfigured(&cfg) {
 		return nil
+	}
+	if isNamedInstanceName(instance) {
+		return []diagnostic.Diagnostic{{
+			Code:     codeOSPFGracefulRestartNVS,
+			Severity: diagnostic.SeverityWarning,
+			Message:  "ospf graceful-restart restarter in network instance " + instance + " is enabled but its durable state is unavailable or unreadable; startup and planned restart preparation require acknowledged state",
+			Fix:      "ze show network instance " + configtext.QuoteCommandWord(instance) + " ospf graceful-restart",
+		}}
 	}
 	return []diagnostic.Diagnostic{{
 		Code:     codeOSPFGracefulRestartNVS,
@@ -343,16 +414,34 @@ func bfdEnabledInterfaceCount(cfg ospfConfig) int {
 // (router-id resolvable, every interface bound to a declared area). It is a no-op when
 // OSPF is not present.
 func ospfConfigDiagnostics(cfg ospfConfig) []diagnostic.Diagnostic {
+	return ospfConfigDiagnosticsWithScope(cfg, "", Namespace)
+}
+
+func ospfConfigDiagnosticsWithScope(cfg ospfConfig, instance, rootPath string) []diagnostic.Diagnostic {
 	if !cfg.present {
 		return nil
 	}
+	if rootPath == "" {
+		rootPath = Namespace
+	}
+	named := isNamedInstanceName(instance)
 	var diags []diagnostic.Diagnostic
 	if cfg.RouterID == (types.RouterID{}) {
-		diags = append(diags, diagnostic.Diagnostic{
-			Code:     codeOSPFRouterIDMissing,
-			Severity: diagnostic.SeverityWarning,
-			Message:  "ospf is configured but has no router-id and none can be derived from an interface IPv4 address",
-		})
+		if named {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFRouterIDMissing,
+				Severity: diagnostic.SeverityWarning,
+				Message:  rootPath + " is configured but has no router-id and none can be derived from an interface IPv4 address in network instance " + instance,
+				Fix:      "set " + rootPath + " router-id 192.0.2.1",
+			})
+		} else {
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFRouterIDMissing,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "ospf is configured but has no router-id and none can be derived from an interface IPv4 address",
+				Fix:      "set ospf router-id 192.0.2.1",
+			})
+		}
 	}
 	areas := cfg.areaSet()
 	for _, ic := range cfg.Interfaces {
@@ -360,62 +449,85 @@ func ospfConfigDiagnostics(cfg ospfConfig) []diagnostic.Diagnostic {
 			continue
 		}
 		var tb textbuf.Buffer
-		tb.Str("ospf interface ").Quoted(ic.Name).Str(" is bound to undeclared area ").Str(ic.AreaID.String())
-		diags = append(diags, diagnostic.Diagnostic{
-			Code:     codeOSPFInterfaceAreaUnbound,
-			Severity: diagnostic.SeverityWarning,
-			Message:  tb.String(),
-		})
+		if named {
+			tb.Str(rootPath).Str(" interface ").Quoted(ic.Name).Str(" is bound to undeclared area ").Str(ic.AreaID.String())
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFInterfaceAreaUnbound,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Fix:      "set " + rootPath + " areas area " + ic.AreaID.String(),
+			})
+		} else {
+			tb.Str("ospf interface ").Quoted(ic.Name).Str(" is bound to undeclared area ").Str(ic.AreaID.String())
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFInterfaceAreaUnbound,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Fix:      "set ospf areas area " + ic.AreaID.String(),
+			})
+		}
 	}
-	diags = append(diags, authDiagnostics(cfg)...)
-	diags = append(diags, authWaitDiagnostics(cfg, time.Now())...)
+	diags = append(diags, authDiagnosticsWithPath(cfg, rootPath)...)
+	diags = append(diags, authWaitDiagnosticsWithPath(cfg, rootPath, time.Now())...)
 	// Informational: BFD enabled on an interface but the BFD plugin is not loaded in this
 	// process (api.GetService nil). OSPF still forms adjacencies on the Hello/Dead timers;
 	// only sub-second BFD failure detection is unavailable until the bfd plugin runs.
 	if n := bfdEnabledInterfaceCount(cfg); n > 0 && api.GetService() == nil {
 		var tb textbuf.Buffer
-		tb.Str("bfd is enabled on ").Int(int64(n)).Str(" ospf interface(s) but the BFD plugin is not loaded; ospf runs on the hello/dead timers")
-		diags = append(diags, diagnostic.Diagnostic{
-			Code:     codeOSPFBFDPluginAbsent,
-			Severity: diagnostic.SeverityWarning,
-			Message:  tb.String(),
-		})
+		if named {
+			tb.Str("bfd is enabled on ").Int(int64(n)).Str(" ").Str(rootPath).Str(" interface(s) but the BFD plugin is not loaded; ospf runs on the hello/dead timers")
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFBFDPluginAbsent,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Fix:      "set bfd enabled true",
+			})
+		} else {
+			tb.Str("bfd is enabled on ").Int(int64(n)).Str(" ospf interface(s) but the BFD plugin is not loaded; ospf runs on the hello/dead timers")
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeOSPFBFDPluginAbsent,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.String(),
+				Fix:      "set bfd enabled true",
+			})
+		}
 	}
 	return diags
 }
 
 // checkOSPFConfigSanity is the registered doctor check (spec-ospf-13 AC-14). It resolves
-// the OSPF config the same way the engine does (parseOSPFConfig with the live interface
-// router-id source) so the verdict matches runtime, and stays silent when OSPF is not
-// configured or the config has a structural error the YANG layer already flagged.
+// top-level `ospf` and every named network instance's `network { instance <name> { ospf } }`
+// the same way the engine does (with the matching instance router-id source) so the verdict
+// matches runtime, and stays silent when OSPF is not configured or the config has a
+// structural error the YANG layer already flagged.
 func checkOSPFConfigSanity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
 	if !ok || tree == nil {
 		return nil
 	}
-	ospfTree := tree.GetContainer(Namespace)
-	if ospfTree == nil {
-		return nil
+	borrowers, borrowersErr := treeUnnumberedDonors(tree)
+	var diags []diagnostic.Diagnostic
+	if ospfTree := tree.GetContainer(Namespace); ospfTree != nil {
+		if data, err := json.Marshal(map[string]any{Namespace: ospfTree.ToMap()}); err == nil {
+			if cfg, err := parseOSPFConfig([]configSection{{Root: Namespace, Data: string(data)}}, systemRouterIDSource{}); err == nil {
+				diags = append(diags, ospfConfigDiagnostics(cfg)...)
+				if cfg.present && borrowersErr == nil {
+					diags = append(diags, unnumberedDonorDiagnostics(cfg, borrowers)...)
+				}
+			}
+		}
 	}
-	data, err := json.Marshal(map[string]any{Namespace: ospfTree.ToMap()})
-	// refuse-by-default: guards config.VerifyPluginConfig -- it marshals the same section, and reports one it cannot read as config-plugin-verify
-	if err != nil {
-		return nil
+	for _, block := range instanceOSPFBlocks(tree.ToPluginMap()) {
+		cfg, err := parseOSPFBlock(block.fields, instanceRouterIDSource{instance: block.instance})
+		if err != nil {
+			continue
+		}
+		diags = append(diags, ospfConfigDiagnosticsWithScope(cfg, block.instance, block.path)...)
+		if cfg.present && borrowersErr == nil {
+			diags = append(diags, unnumberedDonorDiagnosticsWithPath(cfg, block.path, borrowers)...)
+		}
 	}
-	cfg, err := parseOSPFConfig([]configSection{{Root: Namespace, Data: string(data)}}, systemRouterIDSource{})
-	// refuse-by-default: guards verifyOSPFConfigSections -- it parses the same section, and its refusal is reported as config-plugin-verify
-	if err != nil {
-		return nil
-	}
-	diags := ospfConfigDiagnostics(cfg)
-	if !cfg.present {
-		return diags
-	}
-	borrowers, err := treeUnnumberedDonors(tree)
-	if err != nil {
-		return diags // the interface section's own verify reports its error.
-	}
-	return append(diags, unnumberedDonorDiagnostics(cfg, borrowers)...)
+	return diags
 }
 
 // treeUnnumberedDonors reads the unnumbered borrowers of the interface section

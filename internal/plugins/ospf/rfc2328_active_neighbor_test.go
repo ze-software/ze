@@ -43,7 +43,7 @@ func (r *dropReasonRegistry) count(reason string) int {
 	defer r.mu.Unlock()
 	n := 0
 	for _, labels := range r.drops {
-		if len(labels) == 2 && labels[1] == reason {
+		if len(labels) == 3 && labels[1] == reason && labels[2] == "default" {
 			n++
 		}
 	}

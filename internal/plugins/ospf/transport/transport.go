@@ -120,8 +120,9 @@ type Transport struct {
 	eventsWired bool
 	teardown    []func()
 
-	metrics *transportMetrics
-	wg      sync.WaitGroup
+	metrics         *transportMetrics
+	networkInstance string
+	wg              sync.WaitGroup
 }
 
 // New constructs a Transport over backend. Production passes NewBackend(); tests
@@ -136,6 +137,38 @@ func New(backend Backend) *Transport {
 		deliver:    make(chan RawPacket, 256),
 		metrics:    nopTransportMetrics(),
 	}
+}
+
+// SetNetworkInstance records the network_instance Prometheus label value for
+// every metric emitted by this transport ("default" for the default instance,
+// VRF name for a named instance).
+func (t *Transport) SetNetworkInstance(name string) {
+	t.mu.Lock()
+	t.networkInstance = name
+	t.mu.Unlock()
+}
+
+func (t *Transport) metricInstanceLocked() string {
+	if t.networkInstance == "" {
+		return ni.DefaultName
+	}
+	return t.networkInstance
+}
+
+func (t *Transport) metricInstance() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.metricInstanceLocked()
+}
+
+// DeleteInstanceGauges removes the open-socket gauge series for this
+// transport's network instance when a named VRF is removed.
+func (t *Transport) DeleteInstanceGauges() {
+	t.mu.Lock()
+	m := t.metrics
+	inst := t.metricInstanceLocked()
+	t.mu.Unlock()
+	m.socketsOpen.Delete(inst)
 }
 
 func (t *Transport) SetMetrics(reg metrics.Registry) {
@@ -520,7 +553,7 @@ func (t *Transport) HandleLinkUp(name string) error {
 		return nil
 	}
 	t.interfaces[name] = st
-	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
+	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
 	onUp := t.onUp
 	t.mu.Unlock()
 
@@ -550,7 +583,7 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 		return nil
 	}
 	delete(t.interfaces, name)
-	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
+	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
 	onDown := t.onDown
 	t.mu.Unlock()
 
@@ -564,12 +597,12 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 }
 func (t *Transport) dropRecorder(name string) dropRecorder {
 	return func(reason string) {
-		t.metrics.packetsDropped.With(name, reason).Inc()
+		t.metrics.packetsDropped.With(name, reason, t.metricInstance()).Inc()
 	}
 }
 
 func (t *Transport) RecordDrop(name, reason string) {
-	t.metrics.packetsDropped.With(name, reason).Inc()
+	t.metrics.packetsDropped.With(name, reason, t.metricInstance()).Inc()
 }
 
 // rxLoop is the fan-in task of one open interface: it counts each packet the
@@ -589,7 +622,7 @@ func (t *Transport) rxLoop(st *ifaceState) {
 				t.receiveEnded(st)
 				return
 			}
-			t.metrics.packetsReceived.With(st.name, packetTypeLabel(pkt.Payload)).Inc()
+			t.metrics.packetsReceived.With(st.name, packetTypeLabel(pkt.Payload), t.metricInstance()).Inc()
 			select {
 			case t.deliver <- pkt:
 			case <-st.stop:
@@ -622,15 +655,15 @@ func (t *Transport) SendPacket(name string, dst netip.Addr, payload []byte) erro
 	if signer != nil {
 		payload = signer(name, payload)
 		if payload == nil {
-			t.metrics.packetsDropped.With(name, "send-error").Inc()
+			t.metrics.packetsDropped.With(name, "send-error", t.metricInstance()).Inc()
 			return errSigningRefused
 		}
 	}
 	if err := st.handle.Send(dst, payload); err != nil {
-		t.metrics.packetsDropped.With(name, "send-error").Inc()
+		t.metrics.packetsDropped.With(name, "send-error", t.metricInstance()).Inc()
 		return err
 	}
-	t.metrics.packetsSent.With(name, packetTypeLabel(payload)).Inc()
+	t.metrics.packetsSent.With(name, packetTypeLabel(payload), t.metricInstance()).Inc()
 	return nil
 }
 
@@ -660,7 +693,7 @@ func (t *Transport) SendPacketRouted(name string, dst, _ netip.Addr, payload []b
 	if signer != nil {
 		payload = signer(name, payload)
 		if payload == nil {
-			t.metrics.packetsDropped.With(name, "send-error").Inc()
+			t.metrics.packetsDropped.With(name, "send-error", t.metricInstance()).Inc()
 			return errSigningRefused
 		}
 	}
@@ -671,10 +704,10 @@ func (t *Transport) SendPacketRouted(name string, dst, _ netip.Addr, payload []b
 		err = st.handle.Send(dst, payload)
 	}
 	if err != nil {
-		t.metrics.packetsDropped.With(name, "send-error").Inc()
+		t.metrics.packetsDropped.With(name, "send-error", t.metricInstance()).Inc()
 		return err
 	}
-	t.metrics.packetsSent.With(name, packetTypeLabel(payload)).Inc()
+	t.metrics.packetsSent.With(name, packetTypeLabel(payload), t.metricInstance()).Inc()
 	return nil
 }
 

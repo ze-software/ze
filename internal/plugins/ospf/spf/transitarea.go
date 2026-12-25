@@ -228,7 +228,7 @@ func (c *Computer) transitAreaPass(results map[types.AreaID]*Result, candidates 
 		if area == types.BackboneArea || !TransitCapability(res) {
 			continue
 		}
-		c.mTransit.With(area.String()).Inc()
+		c.mTransit.With(area.String(), c.metricInstance()).Inc()
 		if reader == nil {
 			continue
 		}

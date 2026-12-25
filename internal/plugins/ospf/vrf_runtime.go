@@ -18,12 +18,15 @@ import (
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -84,10 +87,11 @@ func (v *vrfOSPF) consumer() *ospfredistribute.Consumer {
 
 // startWiring binds v's per-table redistribution consumer (installing exportCfg
 // before ReregisterConsumer so any immediate observer replay uses the configured
-// chain), wires the default-instance redistribution producer Source, and starts
-// v's per-table default-route Loc-RIB watcher.
+// chain), wires v's per-table redistribution producer Source, and starts v's
+// per-table default-route Loc-RIB watcher.
 func (v *vrfOSPF) startWiring(exportCfg exportChainConfig) {
 	consumer := ospfredistribute.NewConsumer(v.base)
+	consumer.SetNetworkInstance(metricInstanceLabel(v.name))
 	// IPv6 redistributed routes originate OSPFv3 AS-External-LSAs through the default
 	// IPv6-unicast engine; IPv4 routes divert to the IPv4-over-OSPFv3 engine ONLY when
 	// that AF is actually running (RFC 5838 §2.7, AC-13). The injectors resolve the live
@@ -105,18 +109,12 @@ func (v *vrfOSPF) startWiring(exportCfg exportChainConfig) {
 			"instance", v.name, "table", v.table)
 	}
 
-	var (
-		source *ospfredistribute.Source
-		unsub  func()
-	)
-	if !v.isNamed() {
-		source = ospfredistribute.NewSource(getEventBus())
-		v.base.wireRedistProducer(source)
-		// The Source answers the orchestrator's ReplayRequest with its current
-		// route set, so a reload, a rollback or a late-joining peer gets the
-		// SPF routes without waiting for the next SPF delta.
-		unsub = source.SubscribeReplay()
-	}
+	source := ospfredistribute.NewSourceForTable(getEventBus(), v.table)
+	v.base.wireRedistProducer(source)
+	// The Source answers the orchestrator's ReplayRequest with its current
+	// route set tagged with v.table, so a reload, a rollback or a late-joining
+	// peer gets this VRF's SPF routes without waiting for the next SPF delta.
+	unsub := source.SubscribeReplay()
 
 	v.mu.Lock()
 	prevUnsub := v.redistReplayUnsub
@@ -155,7 +153,8 @@ func (v *vrfOSPF) applyEngines(cfg ospfConfig) error {
 }
 
 // detachRedistribution unregisters v's redistribution consumer (only if still the
-// registered instance for v.table) and drops its replay subscription.
+// registered instance for v.table), detaches its producer Source, and drops its
+// replay subscription.
 func (v *vrfOSPF) detachRedistribution() {
 	v.mu.Lock()
 	v.wired = false
@@ -166,6 +165,9 @@ func (v *vrfOSPF) detachRedistribution() {
 	v.redistReplayUnsub = nil
 	v.mu.Unlock()
 
+	if v.base != nil {
+		v.base.wireRedistProducer(nil)
+	}
 	if consumer != nil {
 		configredist.UnregisterConsumer(v.table, consumer)
 	}
@@ -464,11 +466,9 @@ func (rt *ospfRuntime) newVRF(name string, table uint32) (*vrfOSPF, error) {
 		return nil, err
 	}
 
-	var mInstances metrics.Gauge
-	if !named {
-		if reg := getMetricsRegistry(); reg != nil {
-			mInstances = reg.Gauge("ze_ospf_instances", "Number of configured OSPFv2 instances (RFC 6549), one full engine each.")
-		}
+	var mInstances metrics.GaugeVec
+	if reg := getMetricsRegistry(); reg != nil {
+		mInstances = reg.GaugeVec("ze_ospf_instances", "Number of configured OSPFv2 instances (RFC 6549), one full engine each.", []string{labelNetworkInstance})
 	}
 	instMgr := newInstanceManager(base, func(uint8) *engine {
 		e, err := rt.wireV4Engine(name, table)
@@ -933,6 +933,109 @@ func (rt *ospfRuntime) sortedInstances() []*vrfOSPF {
 	}
 	rt.mu.Unlock()
 	return out
+}
+
+// allInstances returns a snapshot of all live vrfOSPF containers ordered
+// deterministically by instance name.
+func (rt *ospfRuntime) allInstances() []*vrfOSPF {
+	return rt.sortedInstances()
+}
+
+// executeCommand dispatches any OSPF operational command (`show`, `clear`,
+// `request`, `debug`, and the hidden `show rib ospf` provider) scoped to
+// instance. Bare `show rib ospf` aggregates routes across every configured
+// instance; `show network instance <name> rib ospf` and all instance-scoped
+// commands target strictly that instance and refuse an unconfigured one.
+func (rt *ospfRuntime) executeCommand(instance sdk.CommandInstance, cmd string, cmdArgs []string, pipes []sdk.PipeOperation) (string, any, error) {
+	if cmd == cmdShowRIBProvider {
+		return rt.showRIBProvider(instance, pipes)
+	}
+	if isNamedInstance(instance) {
+		v := rt.instance(instance.Name)
+		if v == nil {
+			return rpc.StatusError, "", unconfiguredOSPFInstanceError(instance.Name)
+		}
+		return executeOSPFCommand(v.base, v.instances, v.v6set, cmd, cmdArgs, pipes)
+	}
+	e, inst, v6 := rt.defaultRuntime()
+	if e == nil {
+		return rpc.StatusError, "", unconfiguredDefaultOSPFInstanceError()
+	}
+	return executeOSPFCommand(e, inst, v6, cmd, cmdArgs, pipes)
+}
+
+// unconfiguredOSPFInstanceError refuses an operational command targeting a
+// named network instance that has no `ospf` block configured.
+func unconfiguredOSPFInstanceError(name string) error {
+	quoted := configtext.QuoteCommandWord(name)
+	return opererr.New(
+		"OSPF is not configured in network instance "+name,
+		"This network instance has no ospf block configured, so OSPF has no state or routes for it.",
+		"set network instance "+quoted+" ospf router-id 192.0.2.1",
+	)
+}
+
+// unconfiguredDefaultOSPFInstanceError refuses an operational command targeting
+// the default network instance when OSPF is configured only inside named
+// instances.
+func unconfiguredDefaultOSPFInstanceError() error {
+	return opererr.New(
+		"OSPF is not configured in the default network instance",
+		"Only named network instances hold an ospf block, so the default instance has no OSPF state.",
+		"ze show network instance",
+	)
+}
+
+// interfaceAddressDoctorFindings collects runtime interface-address-read
+// findings across every active network instance in deterministic order.
+func (rt *ospfRuntime) interfaceAddressDoctorFindings() []rpc.DoctorCheckDiagnostic {
+	var findings []rpc.DoctorCheckDiagnostic
+	for _, v := range rt.sortedInstances() {
+		if v.instances == nil {
+			continue
+		}
+		findings = append(findings, v.instances.interfaceAddressDoctorFindingsForInstance(v.name)...)
+	}
+	return findings
+}
+
+// grStateDoctorFindings validates persisted graceful-restart state across
+// default and every configured named network instance whose restarter is
+// enabled.
+func (rt *ospfRuntime) grStateDoctorFindings(p *sdk.Plugin, cfg *ospfTransactionConfig) []rpc.DoctorCheckDiagnostic {
+	var findings []rpc.DoctorCheckDiagnostic
+	if v := rt.instance(ni.DefaultName); v != nil && v.base != nil && grRestarterConfigured(&cfg.cfg) {
+		if err := checkGRStateForInstance(p.StateKeys(v.base.ctx), ""); err != nil {
+			findings = append(findings, rpc.DoctorCheckDiagnostic{
+				Code:     codeOSPFGracefulRestartNVS,
+				Severity: doctorSeverityWarning,
+				Message:  "ospf graceful-restart state unavailable: " + err.Error(),
+				Fix:      "ze show ospf graceful-restart",
+			})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.instances)) {
+		instCfg := cfg.instances[name]
+		if !grRestarterConfigured(&instCfg.cfg) {
+			continue
+		}
+		v := rt.instance(name)
+		if v == nil {
+			continue
+		}
+		if v.base == nil {
+			continue
+		}
+		if err := checkGRStateForInstance(p.StateKeys(v.base.ctx), name); err != nil {
+			findings = append(findings, rpc.DoctorCheckDiagnostic{
+				Code:     codeOSPFGracefulRestartNVS,
+				Severity: doctorSeverityWarning,
+				Message:  "ospf graceful-restart state unavailable in network instance " + name + ": " + err.Error(),
+				Fix:      "ze show network instance " + configtext.QuoteCommandWord(name) + " ospf graceful-restart",
+			})
+		}
+	}
+	return findings
 }
 
 // shutdownAll stops the shared vrffollow.Follower, stops the shared RFC 7474

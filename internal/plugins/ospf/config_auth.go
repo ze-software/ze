@@ -207,6 +207,10 @@ func resolveSecret(rootPath string, kc *keyChainConfig, k *keyConfig) ([]byte, *
 //
 // RFC 2328 Section D.4.3: "The 16 byte MD5 key is appended to the OSPF packet."
 func md5SecretWarning(kc *keyChainConfig, k *keyConfig) *opererr.Error {
+	return md5SecretWarningWithPath(Namespace, kc, k)
+}
+
+func md5SecretWarningWithPath(rootPath string, kc *keyChainConfig, k *keyConfig) *opererr.Error {
 	if k.Algorithm != packet.AuthMD5 {
 		return nil
 	}
@@ -217,7 +221,7 @@ func md5SecretWarning(kc *keyChainConfig, k *keyConfig) *opererr.Error {
 	return opererr.New(
 		keyProblem(kc, k).Str(" has an md5 secret of ").Int(int64(octets)).Str(" octets").String(),
 		"Ze uses the first 16 octets only, so the rest of the secret protects nothing. Change the algorithm on every neighbor at the same time",
-		keyFix(kc, k, "algorithm "+packet.AuthHMACSHA256))
+		keyFixFor(rootPath, kc, k, "algorithm "+packet.AuthHMACSHA256))
 }
 
 // keyWindow parses the lifetime that leaf holds for k, and refuses one that is never open.

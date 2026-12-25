@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -187,6 +188,15 @@ type Metrics struct {
 	Neighbors       metrics.GaugeVec
 	AdjacenciesFull metrics.GaugeVec
 	NSMEvents       metrics.CounterVec
+	// NetworkInstance is the network_instance Prometheus label value ("default" when empty).
+	NetworkInstance string
+}
+
+func (m Metrics) instance() string {
+	if m.NetworkInstance == "" {
+		return ni.DefaultName
+	}
+	return m.NetworkInstance
 }
 
 func NopMetrics() Metrics {

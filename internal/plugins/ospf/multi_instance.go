@@ -72,7 +72,7 @@ func (e *engine) recordInstanceMismatch(rp transport.RawPacket) {
 			name = n
 		}
 	}
-	e.mInstanceMismatch.With(name).Inc()
+	e.mInstanceMismatch.With(name, e.metricInstance()).Inc()
 	if e.transport != nil && name != unknownInterface {
 		e.transport.RecordDrop(name, dropReasonInstanceMismatch)
 	}
@@ -132,8 +132,9 @@ func (e *engine) lsdbLSACount() int {
 // link-state protocol demuxed by their Instance ID on their own transport. It reconciles
 // the set on every config change (add new instances, tear down removed ones).
 type instanceManager struct {
-	build      func(id uint8) *engine
-	mInstances metrics.Gauge
+	build           func(id uint8) *engine
+	mInstances      metrics.GaugeVec
+	networkInstance string
 
 	mu      sync.Mutex
 	engines map[uint8]*engine
@@ -142,16 +143,21 @@ type instanceManager struct {
 
 // newInstanceManager seeds the manager with the pre-wired base (Instance 0) engine and a
 // builder for non-zero instances. mInstances (ze_ospf_instances) may be nil in tests.
-func newInstanceManager(base *engine, build func(id uint8) *engine, mInstances metrics.Gauge) *instanceManager {
+func newInstanceManager(base *engine, build func(id uint8) *engine, mInstances metrics.GaugeVec) *instanceManager {
 	if mInstances == nil {
-		mInstances = metrics.NopRegistry{}.Gauge("", "")
+		mInstances = metrics.NopRegistry{}.GaugeVec("", "", nil)
+	}
+	inst := metricInstanceLabel("")
+	if base != nil {
+		inst = base.metricInstance()
 	}
 	m := &instanceManager{
-		build:      build,
-		mInstances: mInstances,
-		engines:    map[uint8]*engine{0: base},
+		build:           build,
+		mInstances:      mInstances,
+		networkInstance: inst,
+		engines:         map[uint8]*engine{0: base},
 	}
-	m.mInstances.Set(1)
+	m.mInstances.With(inst).Set(1)
 	return m
 }
 
@@ -194,7 +200,7 @@ func (m *instanceManager) ensureSet(ids []uint8) (created []uint8, started bool)
 	n := len(m.engines)
 	started = m.started
 	m.mu.Unlock()
-	m.mInstances.Set(float64(n))
+	m.mInstances.With(m.networkInstance).Set(float64(n))
 	// Retire removed instances outside the lock: the shutdown waits on the engine's
 	// goroutines, which must not block concurrent show commands taking m.mu.
 	for _, eng := range removed {
@@ -304,14 +310,26 @@ func (m *instanceManager) shutdownAll() {
 // restart so routes are withdrawn cleanly.
 func (m *instanceManager) retireAll() {
 	engines := m.snapshot()
+	named := isNamedInstanceName(m.networkInstance)
 	for id, eng := range engines {
 		if id == 0 {
 			continue
 		}
 		eng.retire()
+		if named {
+			eng.deleteInstanceGauges()
+		}
 	}
 	if base := engines[0]; base != nil {
 		base.retire()
+		if named {
+			base.deleteInstanceGauges()
+		}
+	}
+	if named {
+		m.mInstances.Delete(m.networkInstance)
+	} else {
+		m.mInstances.With(m.networkInstance).Set(0)
 	}
 }
 

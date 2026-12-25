@@ -44,7 +44,7 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 			if entry.Header(now).Age.IsMaxAge() {
 				entry.markPurged(now)
 				purges = append(purges, purgedLSA{area: area, key: key, entry: entry})
-				d.mPurges.With(key.Type.String()).Inc()
+				d.mPurges.With(key.Type.String(), d.metricInstanceLocked()).Inc()
 			}
 		}
 	}
@@ -56,7 +56,7 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 		if entry.Header(now).Age.IsMaxAge() {
 			entry.markPurged(now)
 			purges = append(purges, purgedLSA{area: types.BackboneArea, key: key, entry: entry})
-			d.mPurges.With(key.Type.String()).Inc()
+			d.mPurges.With(key.Type.String(), d.metricInstanceLocked()).Inc()
 		}
 	}
 	// RFC 5250 §3.1: Type-11 opaque LSAs live in the AS-wide opaque store, keyed under the
@@ -69,7 +69,7 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 		if entry.Header(now).Age.IsMaxAge() {
 			entry.markPurged(now)
 			purges = append(purges, purgedLSA{area: types.BackboneArea, key: key, entry: entry})
-			d.mPurges.With(key.Type.String()).Inc()
+			d.mPurges.With(key.Type.String(), d.metricInstanceLocked()).Inc()
 		}
 	}
 	for iface, store := range d.links {
@@ -82,7 +82,7 @@ func (d *LSDB) Tick(now time.Time) TickResult {
 			if entry.Header(now).Age.IsMaxAge() {
 				entry.markPurged(now)
 				purges = append(purges, purgedLSA{area: area, iface: iface, key: key, entry: entry, link: true})
-				d.mPurges.With(key.Type.String()).Inc()
+				d.mPurges.With(key.Type.String(), d.metricInstanceLocked()).Inc()
 			}
 		}
 	}
@@ -219,8 +219,9 @@ func (d *LSDB) RefreshSelf(now time.Time) int {
 				}
 				own[item.key] = ownRecord{sequence: h.Sequence, last: now}
 			}
+			inst := d.metricInstanceLocked()
 			d.mu.Unlock()
-			d.mRefreshes.With(item.key.Type.String()).Inc()
+			d.mRefreshes.With(item.key.Type.String(), inst).Inc()
 			if item.link {
 				d.floodLink(item.iface, types.RouterID{}, item.area, res.Entry)
 			} else {

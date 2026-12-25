@@ -206,8 +206,9 @@ func (m *grManager) addHelperSession(key helperKey, s *helperSession) {
 		m.armHelperGraceLocked(key, s, d)
 	}
 	m.helping[key] = s
-	m.metrics.helperSessions.With(m.e.grFamilyLabel(), key.iface).Set(float64(m.sessionsOnIfaceLocked(key.iface)))
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "received").Set(float64(len(m.helping)))
+	inst := m.e.metricInstance()
+	m.metrics.helperSessions.With(m.e.grFamilyLabel(), key.iface, inst).Set(float64(m.sessionsOnIfaceLocked(key.iface)))
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "received", inst).Set(float64(len(m.helping)))
 }
 
 // updateGrace extends an existing helper session's grace window on a re-received Grace-LSA
@@ -290,9 +291,10 @@ func (m *grManager) removeHelperSession(key helperKey, expected *helperSession, 
 		s.timer.Stop()
 	}
 	delete(m.helping, key)
-	m.metrics.helperSessions.With(m.e.grFamilyLabel(), key.iface).Set(float64(m.sessionsOnIfaceLocked(key.iface)))
-	m.metrics.helperExits.With(m.e.grFamilyLabel(), reason).Inc()
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "received").Set(float64(len(m.helping)))
+	inst := m.e.metricInstance()
+	m.metrics.helperSessions.With(m.e.grFamilyLabel(), key.iface, inst).Set(float64(m.sessionsOnIfaceLocked(key.iface)))
+	m.metrics.helperExits.With(m.e.grFamilyLabel(), reason, inst).Inc()
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "received", inst).Set(float64(len(m.helping)))
 	return true
 }
 

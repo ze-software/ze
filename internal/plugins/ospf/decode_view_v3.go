@@ -251,7 +251,7 @@ func (e *engine) decodeV3Body(row *v3DetailLSA, v ospflsdb.NativeLSAView) {
 		row.Decoder = decoderRaw
 		row.Malformed = true
 		row.BodyHex = hex.EncodeToString(v.Body)
-		debugMetrics.Load().v6Decode.With(v3LSTypeHex(v.Type)).Inc()
+		debugMetrics.Load().v6Decode.With(v3LSTypeHex(v.Type), e.metricInstance()).Inc()
 		return
 	}
 	row.Decoder = d.name

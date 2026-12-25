@@ -24,14 +24,23 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
   <!-- source: internal/component/web/sse_snapshot.go -- sseSnapshotStream -->
   <!-- source: internal/component/web/page_snapshot.go -- snapshotPageHTML -->
   <!-- source: internal/component/web/handler_ospf.go -- ospfHandlers -->
-- **The doctor check reuses the engine parse path.** It marshals the config
-  subtree into the same wrapped shape the runtime is fed and runs the engine
-  parser with the live router-id source, so the doctor verdict cannot diverge
-  from what the engine resolves.
-  <!-- source: internal/plugins/ospf/doctor.go -- checkOSPFConfigSanity -->
-- **The metric namespace is asserted with a recording registry.** Every
-  engine-registered metric is `ze_ospf_*` and never bare `ospf_*`, proven
-  without a live scrape.
+- **The doctor check reuses the engine parse path across default and named
+  instances.** `checkOSPFConfigSanity` and `checkOSPFGracefulRestartNVS` inspect
+  top-level `ospf` and every `network { instance <name> { ospf } }` block with
+  the matching router-id source (`systemRouterIDSource` vs
+  `instanceRouterIDSource`) and per-VRF GR key scope (`checkGRStateForInstance`),
+  emitting `network instance <name> ospf ...` paths and fixes for named
+  instances while preserving default-instance paths verbatim. Runtime doctor
+  checks (`interfaceAddressDoctorFindings`, `grStateDoctorFindings`) likewise
+  walk every active `vrfOSPF`.
+  <!-- source: internal/plugins/ospf/doctor.go -- checkOSPFConfigSanity, checkOSPFGracefulRestartNVS, checkGRStateForInstance -->
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.interfaceAddressDoctorFindings, ospfRuntime.grStateDoctorFindings -->
+- **The metric namespace and `network_instance` label are asserted with a
+  recording registry.** Every engine-registered metric is `ze_ospf_*` (never
+  bare `ospf_*`) and declares the `network_instance` label, proven without a
+  live scrape and cross-checked against `docs/plugin-development/metrics.md`.
+  <!-- source: internal/plugins/ospf/metrics_test.go -- TestOSPFMetricsNamespaced -->
+  <!-- source: internal/plugins/ospf/metrics_doc_test.go -- TestOSPFMetricsDocumentedAndInstanceLabeled -->
 
 ## Decision: OSPF routes are the ospf provider of `show rib`
 
@@ -51,7 +60,11 @@ same when OSPF runs forked, and typed directly the dispatcher refuses it.
 The answer is `show rib`'s routes envelope, built as `ribrows.Row` rows from
 the route set each engine's last SPF run installed: every OSPFv2 instance
 (RFC 6549) and every running OSPFv3 address family, OSPFv2 and OSPFv3 together,
-ordered by family then prefix. Each equal-cost next hop of a route is one row:
+ordered by table, family, then prefix. Bare `show rib ospf` aggregates every
+configured network instance (`default` and every named VRF), while
+`show network instance <name> rib ospf` answers strictly for `<name>` (refusing
+a named instance that has no `ospf` block configured rather than falling back
+to default). Each equal-cost next hop of a route is one row:
 
 - `protocol` is `ospf`; `family` is the canonical name of the engine's family.
 - `prefix`, `next-hop`, `interface` and `metric` come from the route and its
@@ -64,19 +77,22 @@ ordered by family then prefix. Each equal-cost next hop of a route is one row:
 - `ecmp-paths` is the route's next-hop count when it has two or more, and null
   otherwise.
 - `distance`, `age` and `hidden-reason` are null; `hidden` is false; `table` is
-  `default`.
+  `default` for default-instance routes or `<instance>` for named-instance
+  routes.
 
 The OSPF fields go under `attributes`: `area`, `origin`, `version` (2 or 3,
 which tells an OSPFv2 IPv4 route from an IPv4-over-OSPFv3 one), `instance-id`
-(the RFC 6549 or RFC 5838 Instance ID of the engine), and `tag` on an external
-route that carries one. Under `| fast-reroute` every primary next hop's row
-also carries `protected`, and a protected one `backup`, `backup-class` (the RFC
-5286 Section 3.6 class) and, for TI-LFA, `repair-labels`: the backup SPF
-computed, never a claim that it is installed. The shared keys and views of
-`show rib` narrow or replace the rows through `internal/core/rib/ribrows`, as
-on bare `show rib`.
+(the RFC 6549 or RFC 5838 Instance ID of the engine), `table-id` (the kernel
+routing table number `1000..1999`, present on named-instance rows and omitted
+on default-instance rows), and `tag` on an external route that carries one.
+Under `| fast-reroute` every primary next hop's row also carries `protected`,
+and a protected one `backup`, `backup-class` (the RFC 5286 Section 3.6 class)
+and, for TI-LFA, `repair-labels`: the backup SPF computed, never a claim that
+it is installed. The shared keys and views of `show rib` narrow or replace the
+rows through `internal/core/rib/ribrows`, as on bare `show rib`.
 
-<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, ribProviderFamilies, showRIBProvider, parseRIBProviderQuery, ribRouteSources, ribProviderAnswer, appendRIBRows, addRIBBackup -->
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, ribProviderFamilies, showRIBProvider, parseRIBProviderQuery, ribRouteSourcesForScope, ribProviderAnswer, appendRIBRows, addRIBBackup -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.executeCommand -->
 <!-- source: internal/plugins/ospf/cmd_show.go -- forwardShowRIBProvider -->
 <!-- source: internal/plugins/ospf/register.go -- registerOSPF, commandDecls -->
 <!-- source: internal/plugins/ospf/spf/install.go -- RouteEntry.RIBRouteType -->

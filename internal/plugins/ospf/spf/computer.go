@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
+
+const labelNetworkInstance = "network_instance"
 
 const (
 	DefaultSPFDelay   = 50 * time.Millisecond
@@ -91,7 +94,7 @@ type Computer struct {
 
 	mRuns     metrics.CounterVec
 	mDuration metrics.HistogramVec
-	mABR      metrics.Gauge
+	mABR      metrics.GaugeVec
 	mSummary  metrics.GaugeVec
 	mTransit  metrics.CounterVec
 
@@ -108,6 +111,10 @@ type Computer struct {
 	mFRRInstalled    metrics.GaugeVec
 	mFRRCompute      metrics.HistogramVec
 	mFRRRepairLabels metrics.GaugeVec
+
+	networkInstance string
+	seenAreas       map[string]struct{}
+	seenFRRAreas    map[string]struct{}
 }
 
 // Config configures one SPF Computer. A nil Source yields empty graphs; a nil
@@ -185,7 +192,7 @@ func NewComputer(cfg Config) *Computer {
 		lastVirtual:      make(map[VirtualLinkRequest]VirtualNeighborResult),
 		mRuns:            nop.CounterVec("", "", nil),
 		mDuration:        nop.HistogramVec("", "", nil, nil),
-		mABR:             nop.Gauge("", ""),
+		mABR:             nop.GaugeVec("", "", nil),
 		mSummary:         nop.GaugeVec("", "", nil),
 		mTransit:         nop.CounterVec("", "", nil),
 		mFRRProtected:    nop.GaugeVec("", "", nil),
@@ -193,7 +200,78 @@ func NewComputer(cfg Config) *Computer {
 		mFRRInstalled:    nop.GaugeVec("", "", nil),
 		mFRRCompute:      nop.HistogramVec("", "", nil, nil),
 		mFRRRepairLabels: nop.GaugeVec("", "", nil),
+		seenAreas:        make(map[string]struct{}),
+		seenFRRAreas:     make(map[string]struct{}),
 	}
+}
+
+// SetNetworkInstance records the network_instance Prometheus label value for
+// every metric emitted by this SPF Computer and its Installer ("default" for
+// the default instance, VRF name for a named instance).
+func (c *Computer) SetNetworkInstance(name string) {
+	c.mu.Lock()
+	c.networkInstance = name
+	c.mu.Unlock()
+	c.installer.SetNetworkInstance(name)
+}
+
+func (c *Computer) metricInstanceLocked() string {
+	if c.networkInstance == "" {
+		return ni.DefaultName
+	}
+	return c.networkInstance
+}
+
+func (c *Computer) metricInstance() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.metricInstanceLocked()
+}
+
+// DeleteInstanceGauges removes every SPF and fast-reroute gauge series
+// published for this Computer's network instance when a named VRF is removed.
+func (c *Computer) DeleteInstanceGauges() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	inst := c.metricInstanceLocked()
+	mABR := c.mABR
+	mSummary := c.mSummary
+	mProt := c.mFRRProtected
+	mUnprot := c.mFRRUnprotected
+	mInst := c.mFRRInstalled
+	mRepair := c.mFRRRepairLabels
+	areas := make([]string, 0, len(c.seenAreas))
+	for a := range c.seenAreas {
+		areas = append(areas, a)
+	}
+	clear(c.seenAreas)
+	frrAreas := make([]string, 0, len(c.seenFRRAreas))
+	for a := range c.seenFRRAreas {
+		frrAreas = append(frrAreas, a)
+	}
+	clear(c.seenFRRAreas)
+	c.mu.Unlock()
+
+	mABR.Delete(inst)
+	for _, a := range areas {
+		mSummary.Delete(a, inst)
+	}
+	classes := []string{backupClassNode, backupClassLink, backupClassDownstream, backupClassLoopFree}
+	reasons := []string{"no-lfa", "no-sr", "suppressed"}
+	for _, a := range frrAreas {
+		for _, cl := range classes {
+			mProt.Delete(a, cl, inst)
+		}
+		for _, rs := range reasons {
+			mUnprot.Delete(a, rs, inst)
+		}
+		mRepair.Delete(a, inst)
+	}
+	mInst.Delete("lfa", inst)
+	mInst.Delete("ti-lfa", inst)
+	c.installer.DeleteInstanceGauges()
 }
 
 // SetFastReroute installs the resolved fast-reroute config. When Enabled is false
@@ -245,8 +323,8 @@ func normaliseTimers(delay, hold, maxHold time.Duration) (time.Duration, time.Du
 	return delay, hold, maxHold
 }
 
-// SetMetrics registers ze_ospf_spf_runs_total{area} and
-// ze_ospf_spf_duration_seconds{area}, then forwards metrics to the Installer.
+// SetMetrics registers the SPF and fast-reroute metric series with
+// network_instance labels, then forwards metrics to the Installer.
 func (c *Computer) SetMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
@@ -254,54 +332,55 @@ func (c *Computer) SetMetrics(reg metrics.Registry) {
 	c.mu.Lock()
 	c.mRuns = reg.CounterVec(
 		"ze_ospf_spf_runs_total",
-		"Total OSPF SPF runs, by area.",
-		[]string{labelArea},
+		"Total OSPF SPF runs, by area and network instance.",
+		[]string{labelArea, labelNetworkInstance},
 	)
 	c.mDuration = reg.HistogramVec(
 		"ze_ospf_spf_duration_seconds",
-		"OSPF SPF run duration in seconds, by area.",
+		"OSPF SPF run duration in seconds, by area and network instance.",
 		spfDurationBuckets,
-		[]string{labelArea},
+		[]string{labelArea, labelNetworkInstance},
 	)
-	c.mABR = reg.Gauge(
+	c.mABR = reg.GaugeVec(
 		"ze_ospf_abr",
-		"Whether this OSPF router is currently an Area Border Router.",
+		"Whether this OSPF router is currently an Area Border Router, by network instance.",
+		[]string{labelNetworkInstance},
 	)
 	c.mSummary = reg.GaugeVec(
 		"ze_ospf_summary_lsas",
-		"Current OSPF self-originated Summary-LSAs, by area.",
-		[]string{labelArea},
+		"Current OSPF self-originated Summary-LSAs, by area and network instance.",
+		[]string{labelArea, labelNetworkInstance},
 	)
 	c.mTransit = reg.CounterVec(
 		"ze_ospf_transit_area_passes_total",
-		"Total OSPF RFC 2328 section 16.3 transit-area summary passes, by transit area.",
-		[]string{"transit_area"},
+		"Total OSPF RFC 2328 section 16.3 transit-area summary passes, by transit area and network instance.",
+		[]string{"transit_area", labelNetworkInstance},
 	)
 	c.mFRRProtected = reg.GaugeVec(
 		"ze_ospf_fast_reroute_protected_prefixes",
-		"Current OSPF prefixes with a fast-reroute backup, by area and protection class.",
-		[]string{labelArea, "class"},
+		"Current OSPF prefixes with a fast-reroute backup, by area, protection class, and network instance.",
+		[]string{labelArea, "class", labelNetworkInstance},
 	)
 	c.mFRRUnprotected = reg.GaugeVec(
 		"ze_ospf_fast_reroute_unprotected_prefixes",
-		"Current OSPF prefixes with no fast-reroute backup, by area and reason.",
-		[]string{labelArea, "reason"},
+		"Current OSPF prefixes with no fast-reroute backup, by area, reason, and network instance.",
+		[]string{labelArea, "reason", labelNetworkInstance},
 	)
 	c.mFRRInstalled = reg.GaugeVec(
 		"ze_ospf_fast_reroute_backups_installed",
-		"Current OSPF fast-reroute backups installed, by kind (lfa/ti-lfa).",
-		[]string{"kind"},
+		"Current OSPF fast-reroute backups installed, by kind (lfa/ti-lfa) and network instance.",
+		[]string{"kind", labelNetworkInstance},
 	)
 	c.mFRRCompute = reg.HistogramVec(
 		"ze_ospf_fast_reroute_compute_seconds",
-		"OSPF fast-reroute (LFA/TI-LFA) compute duration in seconds, by area.",
+		"OSPF fast-reroute (LFA/TI-LFA) compute duration in seconds, by area and network instance.",
 		spfDurationBuckets,
-		[]string{labelArea},
+		[]string{labelArea, labelNetworkInstance},
 	)
 	c.mFRRRepairLabels = reg.GaugeVec(
 		"ze_ospf_fast_reroute_ti_lfa_repair_labels",
-		"Current OSPF TI-LFA repair labels pushed, by area.",
-		[]string{labelArea},
+		"Current OSPF TI-LFA repair labels pushed, by area and network instance.",
+		[]string{labelArea, labelNetworkInstance},
 	)
 	c.mu.Unlock()
 	c.installer.SetMetrics(reg)
@@ -523,8 +602,9 @@ func (c *Computer) Run() RouteDelta {
 		candidates = append(candidates, routes...)
 		dur := time.Since(start)
 		label := area.String()
-		c.mRuns.With(label).Inc()
-		c.mDuration.With(label).Observe(dur.Seconds())
+		inst := c.metricInstance()
+		c.mRuns.With(label, inst).Inc()
+		c.mDuration.With(label, inst).Observe(dur.Seconds())
 		states[area] = spfState{Area: area, LastRun: start, Duration: dur, NodeCount: len(g.Routers) + len(g.Networks)}
 	}
 	activeAreas = canonicalAreas(activeAreas)
@@ -550,13 +630,19 @@ func (c *Computer) Run() RouteDelta {
 		candidates = c.transitAreaPass(results, candidates, virtualResults, maxPaths)
 	}
 	summary := c.strategy.OriginateSummaries(SummaryInput{Sink: summarySink, Root: root, Areas: activeAreas, FlushAreas: summaryAreas, Options: areaOptions, Ranges: areaRanges, Results: results, InterRoutes: inter, BorderRouters: border, Policies: areaPolicies})
+	inst := c.metricInstance()
 	if IsABR(activeAreas) {
-		c.mABR.Set(1)
+		c.mABR.With(inst).Set(1)
 	} else {
-		c.mABR.Set(0)
+		c.mABR.With(inst).Set(0)
 	}
+	c.mu.Lock()
 	for _, area := range summaryAreas {
-		c.mSummary.With(area.String()).Set(float64(summary.Counts[area]))
+		c.seenAreas[area.String()] = struct{}{}
+	}
+	c.mu.Unlock()
+	for _, area := range summaryAreas {
+		c.mSummary.With(area.String(), inst).Set(float64(summary.Counts[area]))
 	}
 	// Resolve the intra/inter-area table first so RFC 2328 sec 16.4 external
 	// computation can resolve the ASBR and a non-zero forwarding address against it.

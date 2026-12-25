@@ -512,25 +512,26 @@ func (e *engine) registerVirtualLinkMetrics(reg metrics.Registry) {
 		return
 	}
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
-		e.mVirtualLinks = reg.GaugeVec("ze_ospfv3_virtual_links", "Current OSPFv3 virtual links by transit area and state.", []string{labelTransitArea, labelState})
-		e.mVirtualCost = reg.GaugeVec("ze_ospfv3_virtual_link_cost", "Current OSPFv3 virtual-link cost (transit-area path cost) by transit area and remote router.", []string{labelTransitArea, "remote_router_id"})
-		e.mVirtualAdjChgs = reg.CounterVec("ze_ospfv3_virtual_link_reresolves_total", "Total OSPFv3 virtual-link reachability changes by transit area.", []string{labelTransitArea})
+		e.mVirtualLinks = reg.GaugeVec("ze_ospfv3_virtual_links", "Current OSPFv3 virtual links by transit area, state, and network instance.", []string{labelTransitArea, labelState, labelNetworkInstance})
+		e.mVirtualCost = reg.GaugeVec("ze_ospfv3_virtual_link_cost", "Current OSPFv3 virtual-link cost (transit-area path cost) by transit area, remote router, and network instance.", []string{labelTransitArea, "remote_router_id", labelNetworkInstance})
+		e.mVirtualAdjChgs = reg.CounterVec("ze_ospfv3_virtual_link_reresolves_total", "Total OSPFv3 virtual-link reachability changes by transit area and network instance.", []string{labelTransitArea, labelNetworkInstance})
 		return
 	}
-	e.mVirtualLinks = reg.GaugeVec("ze_ospf_virtual_links", "Current OSPF virtual links by transit area and state.", []string{labelTransitArea, labelState})
-	e.mVirtualCost = reg.GaugeVec("ze_ospf_virtual_link_cost", "Current OSPF virtual-link cost (transit-area path cost) by transit area and neighbor.", []string{labelTransitArea, "neighbor"})
-	e.mVirtualAdjChgs = reg.CounterVec("ze_ospf_virtual_link_adjacency_changes_total", "Total OSPF virtual-link adjacency (reachability) changes by transit area and neighbor.", []string{labelTransitArea, "neighbor"})
+	e.mVirtualLinks = reg.GaugeVec("ze_ospf_virtual_links", "Current OSPF virtual links by transit area, state, and network instance.", []string{labelTransitArea, labelState, labelNetworkInstance})
+	e.mVirtualCost = reg.GaugeVec("ze_ospf_virtual_link_cost", "Current OSPF virtual-link cost (transit-area path cost) by transit area, neighbor, and network instance.", []string{labelTransitArea, "neighbor", labelNetworkInstance})
+	e.mVirtualAdjChgs = reg.CounterVec("ze_ospf_virtual_link_adjacency_changes_total", "Total OSPF virtual-link adjacency (reachability) changes by transit area, neighbor, and network instance.", []string{labelTransitArea, "neighbor", labelNetworkInstance})
 }
 
 func (e *engine) recordVirtualAdjChangeLocked(key virtualLinkKey) {
 	if e.mVirtualAdjChgs == nil {
 		return
 	}
+	inst := e.metricInstance()
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
-		e.mVirtualAdjChgs.With(key.transit.String()).Inc()
+		e.mVirtualAdjChgs.With(key.transit.String(), inst).Inc()
 		return
 	}
-	e.mVirtualAdjChgs.With(key.transit.String(), key.neighbor.String()).Inc()
+	e.mVirtualAdjChgs.With(key.transit.String(), key.neighbor.String(), inst).Inc()
 }
 
 func (e *engine) recordVirtualMetrics() {
@@ -539,13 +540,14 @@ func (e *engine) recordVirtualMetrics() {
 	if e.mVirtualLinks == nil {
 		return
 	}
+	inst := e.metricInstance()
 	counts := make(map[types.AreaID][2]float64)
 	for key, rt := range e.virtualLinks {
 		n := counts[key.transit]
 		if rt.reachable {
 			n[0]++
 			if e.mVirtualCost != nil {
-				e.mVirtualCost.With(key.transit.String(), key.neighbor.String()).Set(float64(rt.cost))
+				e.mVirtualCost.With(key.transit.String(), key.neighbor.String(), inst).Set(float64(rt.cost))
 			}
 		} else {
 			n[1]++
@@ -553,8 +555,30 @@ func (e *engine) recordVirtualMetrics() {
 		counts[key.transit] = n
 	}
 	for area, n := range counts {
-		e.mVirtualLinks.With(area.String(), "up").Set(n[0])
-		e.mVirtualLinks.With(area.String(), ospflsdb.InterfaceStateDown).Set(n[1])
+		e.mVirtualLinks.With(area.String(), "up", inst).Set(n[0])
+		e.mVirtualLinks.With(area.String(), ospflsdb.InterfaceStateDown, inst).Set(n[1])
+	}
+}
+
+func (e *engine) deleteVirtualLinkGauges() {
+	inst := e.metricInstance()
+	e.mu.Lock()
+	mLinks := e.mVirtualLinks
+	mCost := e.mVirtualCost
+	keys := make([]virtualLinkKey, 0, len(e.virtualLinks))
+	for k := range e.virtualLinks {
+		keys = append(keys, k)
+	}
+	e.mu.Unlock()
+	for _, k := range keys {
+		area := k.transit.String()
+		if mLinks != nil {
+			mLinks.Delete(area, "up", inst)
+			mLinks.Delete(area, ospflsdb.InterfaceStateDown, inst)
+		}
+		if mCost != nil {
+			mCost.Delete(area, k.neighbor.String(), inst)
+		}
 	}
 }
 

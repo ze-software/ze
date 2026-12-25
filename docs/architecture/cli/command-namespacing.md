@@ -159,6 +159,7 @@ named instances use the instance-first prefix (`show network instance <name>
 <object>`).
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->
 <!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
 
 VRF / network-instance support is designed in
 [`plan/post-release/features/spec-vrf-0-umbrella.md`](../../../plan/post-release/features/spec-vrf-0-umbrella.md) (agreed
@@ -174,14 +175,14 @@ identically (for example, clearing a BGP peer or IS-IS adjacency in `red` when
 `default` has the same peer address or System ID). Under the Option B2
 single-process architecture, one VRF-aware process of each shared component and
 routing plugin (`iface`, `locrib`, `sysrib`, `fib-kernel`, `fib-vpp`,
-`firewall`, `static`, `sysctl`, `isis`, and the remaining routing plugins as
-their instance specs land) serves all configured instances and answers commands
-forwarded for `<name>`. Config lives under `network { instance <name> { ... } }`;
-interfaces stay VRF-free under top-level `interface`, services stay under
-`environment`, and `firewall` stays one top-level block matching on
-`network-instance`. **Family remains a trailing filter**
-(`show network instance red ospf ipv6`). So Ze lands on instance-first prefix ->
-object -> family-as-filter, and the default instance keeps the bare
+`firewall`, `static`, `sysctl`, `isis`, `ospf`, and the remaining routing
+plugins as their instance specs land) serves all configured instances and
+answers commands forwarded for `<name>`. Config lives under
+`network { instance <name> { ... } }`; interfaces stay VRF-free under top-level
+`interface`, services stay under `environment`, and `firewall` stays one
+top-level block matching on `network-instance`. **Family remains a trailing
+filter** (`show network instance red ospf ipv6`). So Ze lands on instance-first
+prefix -> object -> family-as-filter, and the default instance keeps the bare
 object-rooted form so the single-instance case pays no verbosity tax. Plugin
 self-containment holds because the `network instance` node wraps or filters
 child trees without children reaching up into it.
@@ -192,12 +193,17 @@ the interactive sessions and completion all work on the bare command and carry t
 name beside it. A command answers in an instance only when it declares it
 (`CommandDecl.Instance`, or `RegisterInstanceCommand` for a builtin or a stream). Any
 other is refused by name, never answered with the data of the default instance. Today
-`show rib`, `show rib connected`, `show rib static`, `show rib isis`, `show rib rpf`,
-`show route`, `show route lookup`, `show mtu`, and all IS-IS operational commands
-(`show isis`, `show isis neighbor`, `show isis database`, `show isis interface`,
-`show isis hostname`, `show isis spf-log`, `clear isis adjacency`, `clear isis counters`)
-declare it. `show network instance red`, with no word
-after the name, stays the command that shows one instance.
+`show rib`, `show rib connected`, `show rib static`, `show rib isis`,
+`show rib ospf`, `show rib rpf`, `show route`, `show route lookup`, `show mtu`,
+all IS-IS operational commands (`show isis`, `show isis neighbor`,
+`show isis database`, `show isis interface`, `show isis hostname`,
+`show isis spf-log`, `clear isis adjacency`, `clear isis counters`), and all
+OSPF operational commands (`show ospf*`, `show ospf ipv6*`, `clear ospf*`,
+`request ospf graceful-restart`, and OSPF debug commands) declare it.
+`show network instance red`, with no word after the name, stays the command
+that shows one instance.
+<!-- source: internal/plugins/ospf/register.go -- commandDecls -->
+<!-- source: internal/plugins/ospf/register_shapes.go -- init -->
 
 `ze interface network instance <name> routes` is the same form with the offline root
 `interface` in the place of the verb. It takes the words out with `SplitInstance` too, and
@@ -439,8 +445,14 @@ its four findings means.
 | The token-position rule for operational commands stays unchanged. BGP family selection folds from `show bgp family <afi> <safi>` into `show bgp \| limit family <afi/safi>`, and `show bgp` exposes `\| summary` across both views. | Accepting an AFI beside subcommands immediately after `show bgp`. Accepting a literal subcommand in a declared value position, or keeping `show bgp family <afi> <safi>` as a subcommand. | plan/records/ruling-bgp-family-keyword.md, plan/records/ruling-cli-structured-tree-and-pipes.md | 2026-12-08 |
 | The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`. | Sibling top-level configuration blocks `bgp-epe` and `bgp-ls-export`. | plan/records/ruling-nest-bgp-feature-config.md | 2026-12-01 |
 
-**`--version`, `-V`, `--help` and `-h` are the one exception, and they are
-additive.** Every Unix program answers them. A person meeting `ze` types one
-before any help exists to say otherwise. `ze version` and `ze help` stay the
-canonical commands. The four spellings answer beside them, and nothing else
-joins the set.
+**`--version`, `-V`, `--help` and `-h` stay additive beside `ze version` and
+`ze help`, and registered environment settings derive global GNU process
+options automatically.** Every Unix program answers `--version`/`-V` and
+`--help`/`-h` before any help exists to say otherwise. Alongside them, the
+process-option register on `cmd/ze` parses GNU `--<kebab>` options (plus
+`--no-<kebab>` for booleans and declared `CLIAliases`) derived automatically
+from registered `env.EnvEntry` keys and overridable YANG paths under
+`CLI > env > config > default` before any verb runs
+(`docs/architecture/config/environment.md`). Daemon/YANG commands and rendering
+flags remain strictly flag-free.
+<!-- source: cmd/ze/ze_core_dispatch.go -- zeParseGlobalFlags, buildCLIEnvFlagTable, lookupCLIEnvOrConfigFlag -->

@@ -1563,6 +1563,10 @@ network {
             net [ <net> ];
             ...
         }
+        ospf {
+            router-id <ipv4>;
+            ...
+        }
         redistribute {
             destination <protocol> { import <source>; }
         }
@@ -1577,17 +1581,19 @@ network {
 | `interface` | Interfaces this config declares. An interface belongs to one instance only |
 | `static` | The routes of the instance, as in `static { table default { ... } }` and with no `table` around them. The static plugin owns the block. A `bfd-profile` and an interface outside the instance are refused |
 | `isis` | IS-IS (Level 1 and Level 2, IPv4 and IPv6) inside the instance, reusing `grouping isis-instance-config` and `policy:igp-export-filter` (omitting `filter import` and default-only SRv6 locator publication). The `isis` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
-| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. Each rule's destination must have its block in the same instance (such as `destination isis`), and each imported source must declare `InstanceRoutes: true` (`connected`, `static`, `isis`) ([Redistribute Block](#redistribute-block)) |
+| `ospf` | OSPFv2 and OSPFv3 inside the instance, reusing `grouping ospf-config` and `policy:igp-export-filter` (omitting `filter import` and refusing default-only extensions: `segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`, `ldp-sync`, and OSPFv3 `ipsec`). The `ospf` plugin owns the block; interfaces outside the instance and VRF master devices are refused |
+| `redistribute` | The import rules of the instance, as in the top-level block. The redistribute orchestrator owns the block. Each rule's destination must have its block in the same instance (such as `destination isis` or `destination ospf`), and each imported source must declare `InstanceRoutes: true` (`connected`, `static`, `isis`, `ospf`) ([Redistribute Block](#redistribute-block)) |
 
 A block that breaks a rule is refused for that rule. A correct one is accepted on
 Linux with the kernel data plane. On another system the last check of the block
 refuses it with `network instance <name>: network instances need Linux`. The `vpp`
 backend is refused too. On a Linux kernel without VRF support, the refusal names
-the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`, `ospf`,
+the missing option, `CONFIG_NET_VRF`. Any other key inside an instance (`bgp`,
 `import`, `route-distinguisher`, `route-target`) is an unknown field, and the
 refusal names the keys an instance accepts.
 <!-- source: internal/plugins/static/yang/ze-static-conf.yang -- augment of /network/instance -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment of /network/instance -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment of /network/instance -->
 
 A service or protocol of the default instance cannot use an interface of a named
 one. These uses are refused on every system, with the path of the
@@ -1612,7 +1618,7 @@ A feature that runs in a named instance is judged the other way round: a BFD
 interface outside `red`.
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse.InInstance, ValidateInterfaceUses -->
 - An interface that the address of a server names after a `%`, such as `eth0` in
-  `environment log destination "[fe80::1%eth0]:514"`, or after `%25` in a URL.
+  `system log syslog host "[fe80::1%eth0]"`, or after `%25` in a URL.
 
 Every entry of a `ze:listener` list that uses `zt:listener` has the leaf
 `network-instance`, for example `environment ssh server oob network-instance mgmt`. A

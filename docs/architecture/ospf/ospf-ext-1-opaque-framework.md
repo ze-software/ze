@@ -7,12 +7,18 @@ never becomes an SPF vertex (RFC 5250 Section 3).
 
 ## Decisions
 
-- **Consumers register process-globally at `init()`, not per engine.** Opaque
-  types are owned globally (RFC 5250 Section 9), and a consumer stays
-  self-contained. The registration function is UNEXPORTED on purpose: every
-  consumer lives in the same package, and an exported name would invite an
-  out-of-package registration the carrier is not designed for.
-  <!-- source: internal/plugins/ospf/opaque_registry.go -- registerOpaqueConsumer -->
+- **Consumers register process-globally, stay consumer-agnostic, and declare an
+  instance scope.** Opaque types are owned globally (RFC 5250 Section 9), and a
+  consumer stays self-contained. Registration functions are UNEXPORTED on
+  purpose: every consumer lives in the same package, and an exported name would
+  invite an out-of-package registration the carrier is not designed for. Under
+  Option B2 multi-VRF OSPF, `registerScopedOpaqueConsumer` accepts an
+  `opaqueInstanceScope` tag (per-instance for Graceful Restart, default-only for
+  TE, Router Information, Extended Prefix/Link, and Segment Routing) and passes
+  the receiving `*engine` to `opaqueOriginateFunc` and `opaqueReceiveFunc` so
+  each VRF delivers Grace-LSAs strictly to its own engine while default-only
+  consumers never fire in named VRFs.
+  <!-- source: internal/plugins/ospf/opaque_registry.go -- registerOpaqueConsumer, registerScopedOpaqueConsumer, opaqueInstanceScope, opaqueOriginateFunc, opaqueReceiveFunc -->
   <!-- source: internal/plugins/ospf/lsdb/opaque_as.go -- OpaqueDelivery, SetOpaqueDelivery -->
 - **The Link State ID split is a codec-layer pair, not a field on the types
   leaf.** The 32-bit LS ID splits into an 8-bit Opaque Type and a 24-bit Opaque

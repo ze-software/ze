@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 )
 
@@ -32,40 +33,41 @@ func newSRMetrics(reg metrics.Registry) *srMetricsSet {
 	}
 	return &srMetricsSet{
 		enabled: reg.GaugeVec("ze_ospf_sr_enabled",
-			"Whether OSPF Segment Routing is enabled, by address family (RFC 8665/8666).",
-			[]string{"af"}),
+			"Whether OSPF Segment Routing is enabled, by address family and network instance (RFC 8665/8666).",
+			[]string{"af", labelNetworkInstance}),
 		prefixSIDs: reg.GaugeVec("ze_ospf_sr_prefix_sids",
-			"OSPF SR Prefix-SIDs, by address family and direction (originated/received).",
-			[]string{"af", labelDirection}),
+			"OSPF SR Prefix-SIDs, by address family, direction (originated/received), and network instance.",
+			[]string{"af", labelDirection, labelNetworkInstance}),
 		adjSIDs: reg.GaugeVec("ze_ospf_sr_adj_sids",
-			"OSPF SR Adjacency-SIDs advertised by this node, by address family.",
-			[]string{"af"}),
+			"OSPF SR Adjacency-SIDs advertised by this node, by address family and network instance.",
+			[]string{"af", labelNetworkInstance}),
 		labelsInstalled: reg.GaugeVec("ze_ospf_sr_labels_installed",
-			"OSPF SR MPLS forwarding entries installed, by address family and operation (push/swap/pop).",
-			[]string{"af", "op"}),
+			"OSPF SR MPLS forwarding entries installed, by address family, operation (push/swap/pop), and network instance.",
+			[]string{"af", "op", labelNetworkInstance}),
 		computeErrors: reg.CounterVec("ze_ospf_sr_label_compute_errors_total",
-			"OSPF SR label-computation errors, by address family and reason (index-out-of-range/unknown-algorithm/duplicate/bad-vl).",
-			[]string{"af", labelReason}),
+			"OSPF SR label-computation errors, by address family, reason (index-out-of-range/unknown-algorithm/duplicate/bad-vl), and network instance.",
+			[]string{"af", labelReason, labelNetworkInstance}),
 		srlbInUse: reg.GaugeVec("ze_ospf_sr_srlb_labels_in_use",
-			"OSPF SR local-block (SRLB) labels currently allocated, by address family.",
-			[]string{"af"}),
+			"OSPF SR local-block (SRLB) labels currently allocated, by address family and network instance.",
+			[]string{"af", labelNetworkInstance}),
 		malformedTLVs: reg.CounterVec("ze_ospf_sr_malformed_tlvs_total",
-			"OSPF SR malformed TLV/sub-TLV receptions, by address family and TLV kind.",
-			[]string{"af", "tlv"}),
+			"OSPF SR malformed TLV/sub-TLV receptions, by address family, TLV kind, and network instance.",
+			[]string{"af", "tlv", labelNetworkInstance}),
 	}
 }
 
 // updateFromConfig sets the config-derived gauges for one address family: enabled,
-// the count of originated Prefix-SIDs, and the SRLB labels in use.
+// the count of originated Prefix-SIDs, and the SRLB labels in use. Segment Routing
+// runs in the default network instance only (P-11).
 func (m *srMetricsSet) updateFromConfig(af string, cfg sr.SRConfig, adjInUse int) {
 	if cfg.Enabled {
-		m.enabled.With(af).Set(1)
+		m.enabled.With(af, ni.DefaultName).Set(1)
 	} else {
-		m.enabled.With(af).Set(0)
+		m.enabled.With(af, ni.DefaultName).Set(0)
 	}
-	m.prefixSIDs.With(af, "originated").Set(float64(len(cfg.Prefixes)))
-	m.adjSIDs.With(af).Set(float64(adjInUse))
-	m.srlbInUse.With(af).Set(float64(adjInUse))
+	m.prefixSIDs.With(af, "originated", ni.DefaultName).Set(float64(len(cfg.Prefixes)))
+	m.adjSIDs.With(af, ni.DefaultName).Set(float64(adjInUse))
+	m.srlbInUse.With(af, ni.DefaultName).Set(float64(adjInUse))
 }
 
 // observeMalformed counts a malformed SR TLV reception. af varies by address
@@ -73,10 +75,16 @@ func (m *srMetricsSet) updateFromConfig(af string, cfg sr.SRConfig, adjInUse int
 // carriage is wired.
 //
 //nolint:unparam // af is "ipv4" until the v3 reception path calls with "ipv6".
-func (m *srMetricsSet) observeMalformed(af, tlv string)       { m.malformedTLVs.With(af, tlv).Inc() }
-func (m *srMetricsSet) observeComputeError(af, reason string) { m.computeErrors.With(af, reason).Inc() }
+func (m *srMetricsSet) observeMalformed(af, tlv string) {
+	m.malformedTLVs.With(af, tlv, ni.DefaultName).Inc()
+}
+
+func (m *srMetricsSet) observeComputeError(af, reason string) {
+	m.computeErrors.With(af, reason, ni.DefaultName).Inc()
+}
+
 func (m *srMetricsSet) observeLabelsInstalled(af, op string, n int) {
-	m.labelsInstalled.With(af, op).Set(float64(n))
+	m.labelsInstalled.With(af, op, ni.DefaultName).Set(float64(n))
 }
 
 var (

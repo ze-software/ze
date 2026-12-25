@@ -107,7 +107,7 @@ func (i *Interface) helloTargetsLocked(now time.Time) []netip.Addr {
 		last, seen := i.nbmaLastPoll[dst]
 		if !seen || poll <= 0 || now.Sub(last) >= poll {
 			i.nbmaLastPoll[dst] = now
-			i.metrics.NBMAPolls.With(i.cfg.Name, af).Inc()
+			i.metrics.NBMAPolls.With(i.cfg.Name, af, i.metrics.instance()).Inc()
 			out = append(out, dst)
 		}
 	}
@@ -151,8 +151,9 @@ func (i *Interface) updateNBMANeighborGaugeLocked(af string) {
 			attempt++
 		}
 	}
-	i.metrics.NBMANeighbors.With(i.cfg.Name, af, "heard").Set(float64(heard))
-	i.metrics.NBMANeighbors.With(i.cfg.Name, af, "attempt").Set(float64(attempt))
+	inst := i.metrics.instance()
+	i.metrics.NBMANeighbors.With(i.cfg.Name, af, "heard", inst).Set(float64(heard))
+	i.metrics.NBMANeighbors.With(i.cfg.Name, af, "attempt", inst).Set(float64(attempt))
 }
 
 // nbmaNeighborSnapshotsLocked renders the configured NBMA neighbors for `show ospf
@@ -186,7 +187,7 @@ func (i *Interface) setPTMPHostRouteLocked(active bool) {
 	if active {
 		v = 1
 	}
-	i.metrics.PTMPHostRoutes.With(i.cfg.Name, afLabel(i.cfg.IsV6)).Set(v)
+	i.metrics.PTMPHostRoutes.With(i.cfg.Name, afLabel(i.cfg.IsV6), i.metrics.instance()).Set(v)
 }
 
 // sendUnicast sends payload to each destination, returning the first send error without

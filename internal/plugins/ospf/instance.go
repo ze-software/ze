@@ -112,8 +112,8 @@ type engine struct {
 	mVirtualAdjChgs   metrics.CounterVec
 	ifaceMetric       ospfiface.Metrics
 	neighborMetric    ospfneighbor.Metrics
-	mASBR             metrics.Gauge
-	mExternalLSAs     metrics.Gauge
+	mASBR             metrics.GaugeVec
+	mExternalLSAs     metrics.GaugeVec
 	mNSSATranslations metrics.CounterVec
 	mAuthFailures     metrics.CounterVec
 	mInstanceMismatch metrics.CounterVec
@@ -286,8 +286,16 @@ func newEngineForInstance(t Transport, codec Codec, af addressFamily, instance s
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	instLabel := metricInstanceLabel(instance)
 	neighborMetric := ospfneighbor.NopMetrics()
+	neighborMetric.NetworkInstance = instLabel
+	ifaceMetric := ospfiface.NopMetrics()
+	ifaceMetric.NetworkInstance = instLabel
 	db := ospflsdb.New(time.Now)
+	db.SetNetworkInstance(instLabel)
+	if t != nil {
+		t.SetNetworkInstance(instLabel)
+	}
 	e := &engine{
 		transport:         t,
 		dispatch:          newDispatcher(codec),
@@ -301,10 +309,10 @@ func newEngineForInstance(t Transport, codec Codec, af addressFamily, instance s
 		interfaces:        make(map[string]*ospfiface.Interface),
 		neighbors:         ospfneighbor.NewTable(neighborMetric),
 		lsdb:              db,
-		ifaceMetric:       ospfiface.NopMetrics(),
+		ifaceMetric:       ifaceMetric,
 		neighborMetric:    neighborMetric,
-		mASBR:             metrics.NopRegistry{}.Gauge("", ""),
-		mExternalLSAs:     metrics.NopRegistry{}.Gauge("", ""),
+		mASBR:             metrics.NopRegistry{}.GaugeVec("", "", nil),
+		mExternalLSAs:     metrics.NopRegistry{}.GaugeVec("", "", nil),
 		mNSSATranslations: metrics.NopRegistry{}.CounterVec("", "", nil),
 		mAuthFailures:     metrics.NopRegistry{}.CounterVec("", "", nil),
 		mInstanceMismatch: metrics.NopRegistry{}.CounterVec("", "", nil),
@@ -653,83 +661,172 @@ func (e *engine) acceptsArea(rp transport.RawPacket, h Header) bool {
 	return e.virtualLinkTargetLocked(rp.IfIndex, h) != nil
 }
 
+// metricInstanceLabel returns the Prometheus network_instance label value for
+// instance: "default" for the default instance, or the VRF name verbatim.
+func metricInstanceLabel(instance string) string {
+	if !isNamedInstanceName(instance) {
+		return ni.DefaultName
+	}
+	return instance
+}
+
+// metricInstance returns the Prometheus network_instance label value for e.
+func (e *engine) metricInstance() string {
+	return metricInstanceLabel(e.networkInstance)
+}
+
+// deleteInstanceGauges removes every gauge label cell owned by e for its
+// network_instance label when a named VRF is retired on reload/removal, so
+// removed VRFs leave no stale gauges behind.
+func (e *engine) deleteInstanceGauges() {
+	if e == nil {
+		return
+	}
+	inst := e.metricInstance()
+	e.mu.Lock()
+	mASBR := e.mASBR
+	mExt := e.mExternalLSAs
+	ifaces := make([]*ospfiface.Interface, 0, len(e.interfaces))
+	for _, ifc := range e.interfaces {
+		if ifc != nil {
+			ifaces = append(ifaces, ifc)
+		}
+	}
+	nbrs := e.neighbors
+	db := e.lsdb
+	computer := e.spf
+	tr := e.transport
+	gr := e.gr
+	ldp := e.ldpSync
+	opLSAs, opLSAsT := e.opaque.lsas, e.opaqueLSAsGauge
+	opCap, opCapT := e.opaque.capableNbrs, e.capableNbrsGauge
+	teLSAs, teLSAsT := e.te.lsas, e.teLSAsGauge
+	teDB, teDBT := e.te.databaseLnks, e.teDBLinksGauge
+	teUnreach := e.te.unreachable
+	riLSAs, riLSAsT := e.ri.lsas, e.riLSAsGauge
+	riCap, riCapT := e.ri.capabilityBit, e.riCapBitsGauge
+	extPref, extPrefT := e.ext.prefixLSAs, e.extPrefixLSAsGauge
+	extLink := e.ext.linkLSAs
+	e.mu.Unlock()
+
+	mASBR.Delete(inst)
+	mExt.Delete(inst)
+	for _, ifc := range ifaces {
+		ifc.DeleteInstanceGauges()
+	}
+	if nbrs != nil {
+		nbrs.DeleteInstanceGauges()
+	}
+	if db != nil {
+		db.DeleteInstanceGauges()
+	}
+	if computer != nil {
+		computer.DeleteInstanceGauges()
+	}
+	if tr != nil {
+		tr.DeleteInstanceGauges()
+	}
+	if gr != nil {
+		gr.deleteInstanceGauges()
+	}
+	e.deleteBFDInstanceGauges()
+	e.deleteVirtualLinkGauges()
+	if ldp != nil {
+		ldp.deleteInstanceGauges()
+	}
+	opLSAsT.deleteAll(opLSAs)
+	opCapT.deleteAll(opCap)
+	teLSAsT.deleteAll(teLSAs)
+	teDBT.deleteAll(teDB)
+	teUnreach.Delete(inst)
+	riLSAsT.deleteAll(riLSAs)
+	riCapT.deleteAll(riCap)
+	extPrefT.deleteAll(extPref)
+	extLink.Delete(inst)
+}
+
 func (e *engine) setMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
 	}
+	inst := e.metricInstance()
 	e.mu.Lock()
 	e.ifaceMetric = ospfiface.Metrics{
 		InterfaceUp: reg.GaugeVec(
 			"ze_ospf_interface_up",
-			"Current OSPF interface operational state by area and interface.",
-			[]string{labelArea, labelInterface},
+			"Current OSPF interface operational state by area, interface, and network instance.",
+			[]string{labelArea, labelInterface, labelNetworkInstance},
 		),
 		DRElections: reg.CounterVec(
 			"ze_ospf_dr_elections_total",
-			"Total OSPF DR/BDR elections that changed the elected role, by interface.",
-			[]string{labelInterface},
+			"Total OSPF DR/BDR elections that changed the elected role, by interface and network instance.",
+			[]string{labelInterface, labelNetworkInstance},
 		),
 		NBMANeighbors: reg.GaugeVec(
 			"ze_ospf_nbma_neighbors",
-			"Configured NBMA neighbor count by interface, address family, and poll state (attempt/heard).",
-			[]string{labelInterface, "af", labelState},
+			"Configured NBMA neighbor count by interface, address family, poll state (attempt/heard), and network instance.",
+			[]string{labelInterface, "af", labelState, labelNetworkInstance},
 		),
 		NBMAPolls: reg.CounterVec(
 			"ze_ospf_nbma_polls_total",
-			"Total poll-rate Hellos sent to silent NBMA neighbors by interface and address family.",
-			[]string{labelInterface, "af"},
+			"Total poll-rate Hellos sent to silent NBMA neighbors by interface, address family, and network instance.",
+			[]string{labelInterface, "af", labelNetworkInstance},
 		),
 		PTMPHostRoutes: reg.GaugeVec(
 			"ze_ospf_ptmp_host_routes",
-			"Point-to-multipoint host routes contributed by interface and address family.",
-			[]string{labelInterface, "af"},
+			"Point-to-multipoint host routes contributed by interface, address family, and network instance.",
+			[]string{labelInterface, "af", labelNetworkInstance},
 		),
+		NetworkInstance: inst,
 	}
 	e.neighborMetric = ospfneighbor.Metrics{
 		Neighbors: reg.GaugeVec(
 			"ze_ospf_neighbors",
-			"Current OSPF neighbor count by area, interface, and state.",
-			[]string{labelArea, labelInterface, labelState},
+			"Current OSPF neighbor count by area, interface, state, and network instance.",
+			[]string{labelArea, labelInterface, labelState, labelNetworkInstance},
 		),
 		AdjacenciesFull: reg.GaugeVec(
 			"ze_ospf_adjacencies_full",
-			"Current number of full OSPF adjacencies by area.",
-			[]string{labelArea},
+			"Current number of full OSPF adjacencies by area and network instance.",
+			[]string{labelArea, labelNetworkInstance},
 		),
 		NSMEvents: reg.CounterVec(
 			"ze_ospf_nsm_events_total",
-			"Total OSPF neighbor state machine events by event.",
-			[]string{"event"},
+			"Total OSPF neighbor state machine events by event and network instance.",
+			[]string{"event", labelNetworkInstance},
 		),
+		NetworkInstance: inst,
 	}
-	e.mASBR = reg.Gauge(
+	e.mASBR = reg.GaugeVec(
 		"ze_ospf_asbr",
-		"Whether this OSPF router is currently an AS Boundary Router.",
+		"Whether this OSPF router is currently an AS Boundary Router, by network instance.",
+		[]string{labelNetworkInstance},
 	)
-	e.mExternalLSAs = reg.Gauge(
+	e.mExternalLSAs = reg.GaugeVec(
 		"ze_ospf_external_lsas",
-		"Current number of self-originated OSPF Type 5 AS-External-LSAs.",
+		"Current number of self-originated OSPF Type 5 AS-External-LSAs, by network instance.",
+		[]string{labelNetworkInstance},
 	)
 	e.mNSSATranslations = reg.CounterVec(
 		"ze_ospf_nssa_translations_total",
-		"Total NSSA Type 7 to Type 5 LSA translations performed by the elected translator, by area.",
-		[]string{labelArea},
+		"Total NSSA Type 7 to Type 5 LSA translations performed by the elected translator, by area and network instance.",
+		[]string{labelArea, labelNetworkInstance},
 	)
 	e.mAuthFailures = reg.CounterVec(
 		"ze_ospf_auth_failures_total",
-		"Total OSPF packets dropped for failing authentication, by interface and reason.",
-		[]string{labelInterface, labelReason},
+		"Total OSPF packets dropped for failing authentication, by interface, reason, and network instance.",
+		[]string{labelInterface, labelReason, labelNetworkInstance},
 	)
 	e.mInstanceMismatch = reg.CounterVec(
 		"ze_ospf_instance_mismatch_drops_total",
-		"Total OSPF packets dropped because their Instance ID did not match the receiving engine's configured Instance ID (RFC 6549), by interface.",
-		[]string{labelInterface},
+		"Total OSPF packets dropped because their Instance ID did not match the receiving engine's configured Instance ID (RFC 6549), by interface and network instance.",
+		[]string{labelInterface, labelNetworkInstance},
 	)
 	// RFC 5838 §2.5: neighbors refused Full on a non-default AF for a missing AF-bit.
 	e.mAFBitMismatch = reg.CounterVec(
 		"ze_ospf_af_bit_mismatch_total",
-		"Total OSPF neighbors not brought to Full for a missing RFC 5838 AF-bit on a non-default address family, by address family.",
-		[]string{"af"},
+		"Total OSPF neighbors not brought to Full for a missing RFC 5838 AF-bit on a non-default address family, by address family and network instance.",
+		[]string{"af", labelNetworkInstance},
 	)
 	e.setOpaqueMetrics(reg)
 	e.setTEMetrics(reg)
@@ -739,6 +836,7 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.neighbors = ospfneighbor.NewTable(e.neighborMetric)
 	e.neighbors.SetHelped(e.gr.helpedNeighbor)
 	if e.lsdb != nil {
+		e.lsdb.SetNetworkInstance(inst)
 		e.lsdb.SetMetrics(reg)
 		e.neighbors.SetLSDB(e.lsdb)
 	} else {
@@ -756,13 +854,15 @@ func (e *engine) setMetrics(reg metrics.Registry) {
 	e.neighbors.SetEventSink(e.neighborEventSinkValue())
 	e.mu.Unlock()
 	if e.spf != nil {
+		e.spf.SetNetworkInstance(inst)
 		e.spf.SetMetrics(reg)
 	}
 	if e.ldpSync != nil {
+		e.ldpSync.setNetworkInstance(inst)
 		e.ldpSync.setMetrics(reg)
 	}
 	// RFC 3623 / RFC 5187 Graceful Restart series (spec-ospf-ext-9): ze_ospf_gr_* with a
-	// family label, registered for both the IPv4 engine and each OSPFv3 AF engine.
+	// family and network_instance label, registered for both the IPv4 engine and each OSPFv3 AF engine.
 	e.gr.setGRMetrics(reg)
 }
 

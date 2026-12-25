@@ -228,36 +228,36 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_ldp_bindings_total` | Counter | | ldp (LIB) |
 | `ze_ldp_hello_send_errors_total` | CounterVec | interface | ldp (discovery): one per Hello that failed to send; the first after a success is logged and raised as `doctor-ldp-hello-send-failed` |
 | `ze_ldp_hello_discards_total` | CounterVec | interface | ldp (discovery): one per malformed datagram discarded on the discovery port; the first after a quiet minute is logged and raised as `doctor-ldp-hello-discarded` |
-| `ze_ospf_packets_sent_total` | CounterVec | interface, type | ospf, ospfv3 (transport) |
-| `ze_ospf_packets_received_total` | CounterVec | interface, type | ospf, ospfv3 (transport) |
-| `ze_ospf_packets_dropped_total` | CounterVec | interface, reason | ospf, ospfv3 (transport) |
-| `ze_ospf_sockets_open` | Gauge | | ospf, ospfv3 (transport) |
-| `ze_ospf_interface_up` | GaugeVec | area, interface | ospf (iface) |
-| `ze_ospf_dr_elections_total` | CounterVec | interface | ospf (iface) |
-| `ze_ospf_neighbors` | GaugeVec | area, interface, state | ospf (neighbor) |
-| `ze_ospf_adjacencies_full` | GaugeVec | area | ospf (neighbor) |
-| `ze_ospf_nsm_events_total` | CounterVec | event | ospf (neighbor) |
-| `ze_ospf_lsdb_lsas` | GaugeVec | area, type | ospf (lsdb) |
-| `ze_ospf_lsa_originations_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsa_refreshes_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsa_purges_total` | CounterVec | type | ospf (lsdb) |
-| `ze_ospf_lsupdates_sent_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_lsupdates_received_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_lsacks_sent_total` | CounterVec | interface | ospf (lsdb) |
-| `ze_ospf_retransmissions_total` | CounterVec | area | ospf (lsdb) |
-| `ze_ospf_spf_runs_total` | CounterVec | area | ospf (spf) |
-| `ze_ospf_spf_duration_seconds` | HistogramVec | area | ospf (spf) |
-| `ze_ospf_routes_installed` | GaugeVec | type, af | ospf (spf) |
-| `ze_ospf_abr` | Gauge | | ospf (spf) |
-| `ze_ospf_summary_lsas` | GaugeVec | area | ospf (spf) |
-| `ze_ospf_asbr` | Gauge | | ospf (engine) |
-| `ze_ospf_external_lsas` | Gauge | | ospf (engine) |
-| `ze_ospf_redist_injected_total` | CounterVec | source | ospf (redistribute) |
-| `ze_ospf_redist_withdrawn_total` | CounterVec | source | ospf (redistribute) |
-| `ze_ospf_nssa_translations_total` | CounterVec | area | ospf (engine) |
-| `ze_ospf_auth_failures_total` | CounterVec | interface, reason | ospf (engine) |
-| `ze_ospf_af_instances` | GaugeVec | af | ospf (RFC 5838 multi-AF) |
-| `ze_ospf_af_bit_mismatch_total` | CounterVec | af | ospf (RFC 5838 multi-AF) |
+| `ze_ospf_packets_sent_total` | CounterVec | interface, type, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_packets_received_total` | CounterVec | interface, type, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_packets_dropped_total` | CounterVec | interface, reason, network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_sockets_open` | GaugeVec | network_instance | ospf, ospfv3 (transport) |
+| `ze_ospf_interface_up` | GaugeVec | area, interface, network_instance | ospf (iface) |
+| `ze_ospf_dr_elections_total` | CounterVec | interface, network_instance | ospf (iface) |
+| `ze_ospf_neighbors` | GaugeVec | area, interface, state, network_instance | ospf (neighbor) |
+| `ze_ospf_adjacencies_full` | GaugeVec | area, network_instance | ospf (neighbor) |
+| `ze_ospf_nsm_events_total` | CounterVec | event, network_instance | ospf (neighbor) |
+| `ze_ospf_lsdb_lsas` | GaugeVec | area, type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_originations_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_refreshes_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsa_purges_total` | CounterVec | type, network_instance | ospf (lsdb) |
+| `ze_ospf_lsupdates_sent_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_lsupdates_received_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_lsacks_sent_total` | CounterVec | interface, network_instance | ospf (lsdb) |
+| `ze_ospf_retransmissions_total` | CounterVec | area, network_instance | ospf (lsdb) |
+| `ze_ospf_spf_runs_total` | CounterVec | area, network_instance | ospf (spf) |
+| `ze_ospf_spf_duration_seconds` | HistogramVec | area, network_instance | ospf (spf) |
+| `ze_ospf_routes_installed` | GaugeVec | type, af, network_instance | ospf (spf) |
+| `ze_ospf_abr` | GaugeVec | network_instance | ospf (spf) |
+| `ze_ospf_summary_lsas` | GaugeVec | area, network_instance | ospf (spf) |
+| `ze_ospf_asbr` | GaugeVec | network_instance | ospf (engine) |
+| `ze_ospf_external_lsas` | GaugeVec | network_instance | ospf (engine) |
+| `ze_ospf_redist_injected_total` | CounterVec | source, network_instance | ospf (redistribute) |
+| `ze_ospf_redist_withdrawn_total` | CounterVec | source, network_instance | ospf (redistribute) |
+| `ze_ospf_nssa_translations_total` | CounterVec | area, network_instance | ospf (engine) |
+| `ze_ospf_auth_failures_total` | CounterVec | interface, reason, network_instance | ospf (engine) |
+| `ze_ospf_af_instances` | GaugeVec | af, network_instance | ospf (RFC 5838 multi-AF) |
+| `ze_ospf_af_bit_mismatch_total` | CounterVec | af, network_instance | ospf (RFC 5838 multi-AF) |
 | `ze_traffic_usage_ingress_port_bytes_total` | GaugeVec | interface, dst_port, protocol | traffic-usage (IPv4 and IPv6) |
 | `ze_traffic_usage_egress_port_bytes_total` | GaugeVec | interface, src_port, protocol | traffic-usage (IPv4 and IPv6) |
 | `ze_traffic_usage_ingress_bytes_total` | GaugeVec | interface, src_ip | traffic-usage (track-ip, IPv4 and IPv6) |
@@ -440,24 +440,34 @@ backend transmit call fails.
 <!-- source: internal/plugins/ospf/transport/backend_linux.go -- deliverDatagram -->
 <!-- source: internal/plugins/ospf/transport/transport.go -- SendPacket -->
 
+Every `ze_ospf_*` series carries the `network_instance` label (`default` for the
+default network instance, or the VRF name for a named network instance). When a
+named network instance is removed on reload or rollback, OSPF deletes its gauge
+label cells so removed VRFs leave no stale gauges behind.
+<!-- source: internal/plugins/ospf/instance.go -- metricInstance, deleteInstanceGauges -->
+
 The two `ospf (iface)` series track the OSPFv2 Interface State Machine:
-`ze_ospf_interface_up{area,interface}` is 1 for active point-to-point or
-broadcast interfaces and 0 for Down, passive, or loopback records;
-`ze_ospf_dr_elections_total{interface}` increments when a broadcast interface's
-elected DR or BDR changes. The three `ospf (neighbor)` series track the Neighbor
-State Machine: `ze_ospf_neighbors{area,interface,state}` gauges neighbours by
-NSM state, `ze_ospf_adjacencies_full{area}` gauges Full adjacencies, and
-`ze_ospf_nsm_events_total{event}` counts state-machine events.
+`ze_ospf_interface_up{area,interface,network_instance}` is 1 for active
+point-to-point or broadcast interfaces and 0 for Down, passive, or loopback
+records; `ze_ospf_dr_elections_total{interface,network_instance}` increments
+when a broadcast interface's elected DR or BDR changes. The three
+`ospf (neighbor)` series track the Neighbor State Machine:
+`ze_ospf_neighbors{area,interface,state,network_instance}` gauges neighbours by
+NSM state, `ze_ospf_adjacencies_full{area,network_instance}` gauges Full
+adjacencies, and `ze_ospf_nsm_events_total{event,network_instance}` counts
+state-machine events.
 
 The eight `ospf (lsdb)` series track the RFC 2328 Section 13 flooding and
-Section 14 aging machinery: `ze_ospf_lsdb_lsas{area,type}` gauges current LSDB
-entries, `ze_ospf_lsa_originations_total{type}`,
-`ze_ospf_lsa_refreshes_total{type}`, and `ze_ospf_lsa_purges_total{type}` count
-self-LSA lifecycle events, `ze_ospf_lsupdates_sent_total{interface}` and
-`ze_ospf_lsupdates_received_total{interface}` count flooding packets,
-`ze_ospf_lsacks_sent_total{interface}` counts explicit acknowledgements, and
-`ze_ospf_retransmissions_total{area}` counts retransmit-list resends.
-<!-- source: internal/plugins/ospf/lsdb/lsdb.go -- SetMetrics -->
+Section 14 aging machinery: `ze_ospf_lsdb_lsas{area,type,network_instance}`
+gauges current LSDB entries, `ze_ospf_lsa_originations_total{type,network_instance}`,
+`ze_ospf_lsa_refreshes_total{type,network_instance}`, and
+`ze_ospf_lsa_purges_total{type,network_instance}` count self-LSA lifecycle
+events, `ze_ospf_lsupdates_sent_total{interface,network_instance}` and
+`ze_ospf_lsupdates_received_total{interface,network_instance}` count flooding
+packets, `ze_ospf_lsacks_sent_total{interface,network_instance}` counts explicit
+acknowledgements, and `ze_ospf_retransmissions_total{area,network_instance}`
+counts retransmit-list resends.
+<!-- source: internal/plugins/ospf/lsdb/lsdb.go -- SetMetrics, DeleteInstanceGauges -->
 <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, RetransmitTick, sendAck -->
 
 `ReceiveUpdate` increments the received-packet counter on entry, before interface
@@ -471,14 +481,16 @@ the received count is not an accepted-LSA count.
 <!-- source: internal/plugins/ospf/neighbor/table.go -- setStateLocked, recordEventLocked -->
 
 The five `ospf (spf)` series track route computation and install state:
-`ze_ospf_spf_runs_total{area}` and `ze_ospf_spf_duration_seconds{area}` report
-SPF scheduling and runtime, `ze_ospf_routes_installed{type,af}` reports the current
-Loc-RIB-owned route count by OSPF path type and address family (RFC 5838), `ze_ospf_abr` is 1 only while this
-router has an active backbone attachment and at least one other active area, and
-`ze_ospf_summary_lsas{area}` reports current self-originated Summary-LSA count by
-area.
-<!-- source: internal/plugins/ospf/spf/computer.go -- SetMetrics and Run -->
-<!-- source: internal/plugins/ospf/spf/install.go -- SetMetrics and publishCounts -->
+`ze_ospf_spf_runs_total{area,network_instance}` and
+`ze_ospf_spf_duration_seconds{area,network_instance}` report SPF scheduling and
+runtime, `ze_ospf_routes_installed{type,af,network_instance}` reports the current
+Loc-RIB-owned route count by OSPF path type, address family (RFC 5838), and
+network instance, `ze_ospf_abr{network_instance}` is 1 only while this router
+has an active backbone attachment and at least one other active area in that
+instance, and `ze_ospf_summary_lsas{area,network_instance}` reports current
+self-originated Summary-LSA count by area and network instance.
+<!-- source: internal/plugins/ospf/spf/computer.go -- SetMetrics, Run, DeleteInstanceGauges -->
+<!-- source: internal/plugins/ospf/spf/install.go -- SetMetrics, publishCounts, DeleteInstanceGauges -->
 
 The two `isis (dis)` series are the Designated IS / pseudo-node metrics (broadcast
 LANs): `ze_isis_dis_elections_total` counts DIS elections that changed the elected
@@ -545,14 +557,15 @@ per circuit and network instance, `ze_isis_frames_dropped_total{interface,reason
 dropped on receive by reason, and `ze_isis_sockets_open{network_instance}` gauges the number of
 open IS-IS raw L2 sockets per network instance.
 
-The four `ospf (transport)` series track raw IPv4 protocol 89 socket I/O:
-`ze_ospf_packets_sent_total{interface,type}` and
-`ze_ospf_packets_received_total{interface,type}` count OSPF packets transmitted
-and received per interface, `ze_ospf_packets_dropped_total{interface,reason}`
-counts receive rejects and send failures, and `ze_ospf_sockets_open` gauges open
-OSPF raw sockets process-wide. The `ospf (iface)` and `ospf (neighbor)` series
-track interface state, DR/BDR election changes, NSM states, Full adjacencies,
-and NSM events.
+The four `ospf (transport)` series track raw IPv4 and IPv6 protocol 89 socket
+I/O: `ze_ospf_packets_sent_total{interface,type,network_instance}` and
+`ze_ospf_packets_received_total{interface,type,network_instance}` count OSPF
+packets transmitted and received per interface and network instance,
+`ze_ospf_packets_dropped_total{interface,reason,network_instance}` counts
+receive rejects and send failures, and `ze_ospf_sockets_open{network_instance}`
+gauges open OSPF raw sockets per network instance. The `ospf (iface)` and
+`ospf (neighbor)` series track interface state, DR/BDR election changes, NSM
+states, Full adjacencies, and NSM events.
 
 Dual-stack IPv6 (RFC 5308) adds **no new IS-IS series**: it sets `afi=ipv6` on the
 labelled series above and on the SPF route-install gauge

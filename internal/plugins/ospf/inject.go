@@ -137,7 +137,7 @@ func (e *engine) debugInjectOpaque(args []string) (injectResult, error) {
 			return injectResult{}, noInjectionLinkError(cmdShowInterface)
 		}
 	}
-	debugMetrics.Load().v4Inject.With(res.Scope, res.Action).Inc()
+	debugMetrics.Load().v4Inject.With(res.Scope, res.Action, e.metricInstance()).Inc()
 	return res, nil
 }
 
@@ -145,11 +145,12 @@ func (e *engine) debugInjectOpaque(args []string) (injectResult, error) {
 // LSDB calls it for each LSA that enters or leaves its injected record, under its lock. The
 // OSPFv3 address-family engines share one gauge, so it is moved and never set.
 func (e *engine) countInjectedLSA(key types.LSAKey, delta float64) {
+	inst := e.metricInstance()
 	if e.dispatch.codec.IsV6() {
-		debugMetrics.Load().v6Injected.With(v3ScopeName(key.Type)).Add(delta)
+		debugMetrics.Load().v6Injected.With(v3ScopeName(key.Type), inst).Add(delta)
 		return
 	}
-	debugMetrics.Load().v4Injected.With(OpaqueScope(key.Type).String()).Add(delta)
+	debugMetrics.Load().v4Injected.With(OpaqueScope(key.Type).String(), inst).Add(delta)
 }
 
 // notInjectedError refuses the withdrawal of an LSA the injected record does not hold. show is

@@ -110,7 +110,7 @@ func TestOpaqueConsumerPanicIsolated(t *testing.T) {
 	if !delivered {
 		t.Fatalf("consumer OnReceive was not invoked")
 	}
-	if reg.counts["ze_ospf_opaque_consumer_errors_total|5"] == 0 {
+	if reg.counts["ze_ospf_opaque_consumer_errors_total|5,default"] == 0 {
 		t.Fatalf("consumer panic did not increment ze_ospf_opaque_consumer_errors_total: %v", reg.counts)
 	}
 }

@@ -980,11 +980,12 @@ func (d *LSDB) installOriginated(area types.AreaID, lsa packet.LSA, key types.LS
 	if purge {
 		res.Entry.markPurged(d.now())
 	}
+	inst := d.metricInstanceLocked()
 	d.mu.Unlock()
 	if purge {
-		d.mPurges.With(key.Type.String()).Inc()
+		d.mPurges.With(key.Type.String(), inst).Inc()
 	} else {
-		d.mOriginations.With(key.Type.String()).Inc()
+		d.mOriginations.With(key.Type.String(), inst).Inc()
 	}
 	d.floodEntry("", types.RouterID{}, area, res.Entry)
 	d.notifyChange(area)

@@ -568,7 +568,7 @@ func (e *engine) applyTranslations(db *ospflsdb.LSDB, self types.RouterID, desir
 			changed = true
 		}
 		if _, existed := prev[network]; !existed {
-			counter.With(tr.area.String()).Inc()
+			counter.With(tr.area.String(), e.metricInstance()).Inc()
 		}
 		next[network] = tr.area
 	}
@@ -760,7 +760,7 @@ func (e *engine) applyTranslationsV6(db *ospflsdb.LSDB, self types.RouterID, des
 			changed = true
 		}
 		if _, existed := prev[key]; !existed {
-			counter.With(tr.area.String()).Inc()
+			counter.With(tr.area.String(), e.metricInstance()).Inc()
 		}
 		next[key] = tr.area
 		keep[ospflsdb.SelfLSARef{Area: types.BackboneArea, Key: v6ExternalKey(self, tr.lsid)}] = struct{}{}

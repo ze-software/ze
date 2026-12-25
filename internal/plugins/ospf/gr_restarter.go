@@ -145,7 +145,7 @@ func (m *grManager) recordGraceLSAs(results []graceOriginationResult) {
 	if slices.ContainsFunc(results, func(r graceOriginationResult) bool { return r.Installed }) {
 		m.graceSent = m.now()
 	}
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(float64(countInstalledGraceLSAs(results)))
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated", m.e.metricInstance()).Set(float64(countInstalledGraceLSAs(results)))
 }
 
 // graceLSAWait answers how long it takes until OSPF may send another Grace-LSA, 0 when it may
@@ -423,7 +423,7 @@ func (m *grManager) enterRestart(graceEnd time.Time, reason uint8, expected []os
 		m.expected[r] = false
 	}
 	m.armGraceLocked()
-	m.metrics.restarterActive.With(m.e.grFamilyLabel()).Set(1)
+	m.metrics.restarterActive.With(m.e.grFamilyLabel(), m.e.metricInstance()).Set(1)
 	m.mu.Unlock()
 }
 
@@ -612,7 +612,7 @@ func (m *grManager) leaveRestart(reason string, armed uint64) (restartExit, bool
 	}
 	left := m.clearRestartLocked()
 	if !left.prepared {
-		m.metrics.restarterExits.With(m.e.grFamilyLabel(), reason).Inc()
+		m.metrics.restarterExits.With(m.e.grFamilyLabel(), reason, m.e.metricInstance()).Inc()
 	}
 	return left, true
 }
@@ -625,8 +625,9 @@ func (m *grManager) clearRestartLocked() restartExit {
 	m.restarting = false
 	m.gracefulStop = false
 	m.disarmGraceLocked()
-	m.metrics.restarterActive.With(m.e.grFamilyLabel()).Set(0)
-	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated").Set(0)
+	inst := m.e.metricInstance()
+	m.metrics.restarterActive.With(m.e.grFamilyLabel(), inst).Set(0)
+	m.metrics.graceLSAs.With(m.e.grFamilyLabel(), "originated", inst).Set(0)
 	return left
 }
 

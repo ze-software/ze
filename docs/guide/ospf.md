@@ -778,7 +778,8 @@ OSPFv2 packets can be authenticated per interface with a key chain (RFC 2328 App
 <!-- source: internal/plugins/ospf/auth_wiring.go -- signPacket (TX), verifyPacket (RX) -->
 
 For cryptographic auth the OSPF common-header Checksum is zero, and the OSPF Packet Length covers only the header and body. The digest, preceded by a 64-bit sequence number for AuType 3, follows the body and counts only in the IP length. Digest and password comparisons are constant-time. Receive sequence checks are per neighbour for AuType 2 (RFC 2328 Appendix D keeps one sequence number for each neighbour, whatever the packet type or key), and per neighbour and packet type for AuType 3 (RFC 7474 §2). AuType 3 binds the IP source address into Apad (RFC 7474 §5) and uses a boot-count high word durably reserved in the daemon-owned state store before any packet is signed. Low-word wrap reserves another durable boot count before transmitting the wrapped sequence. If that reservation fails or cannot advance, packets are suppressed until it succeeds; no clock-derived or memory-only fallback is used.
-<!-- source: internal/plugins/ospf/state.go -- initializeState, incrementBootCount -->
+<!-- source: internal/plugins/ospf/state.go -- initializeState -->
+<!-- source: internal/plugins/ospf/boot_count.go -- bootCounter.save, bootCounter.next -->
 
 Saving the boot count is a disk write, and Ze does not wait for it to start. Until it is saved, an interface with a cryptographic key chain (AuType 2 or 3) sends nothing, so no adjacency comes up there; with `support planned-and-unplanned` graceful restart, the other interfaces of that instance wait too, until the count is saved or the grace period ends. All other interfaces and protocols run. On a healthy disk this takes milliseconds. When the disk needs more than 5 seconds, or the save fails, `ze doctor` and the log report `doctor-ospf-boot-count-pending` with the interfaces and the cause. OSPF tries again by itself, at most one minute apart, and the interfaces start once the count is saved. The report goes away then, or when a reload leaves no interface that waits for the count.
 <!-- source: internal/plugins/ospf/boot_count.go -- bootCounter, report, reconfigured -->
@@ -796,7 +797,7 @@ A reload, `ze config validate` and a start of Ze refuse the same faults as a com
 A chain with a time between two `send-lifetime` windows at which no key signs is refused too, also when that time is over or no interface uses the chain. A chain whose keys all start later is valid: OSPF waits on the interfaces that use it.
 <!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refuseRolloverGap, authSources.resolve -->
 <!-- source: internal/plugins/ospf/config.go -- validateConfig -->
-<!-- source: internal/plugins/ospf/doctor.go -- authDiagnostics, keyChainDiagnostics -->
+<!-- source: internal/plugins/ospf/doctor.go -- authDiagnosticsWithPath, keyChainDiagnostics -->
 
 To run one interface without authentication in an area that has a key chain, set `authentication { mode none }` on that interface. It then sends and accepts packets without authentication, and the other interfaces of the area keep the chain. Ze refuses `mode none` on an interface that names a `key-chain` of its own, because the two contradict each other.
 <!-- source: internal/plugins/ospf/config_auth.go -- refuseNoneWithChain -->

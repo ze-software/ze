@@ -23,18 +23,18 @@ import (
 // extMetrics is the RFC 7684 ze_ospf_ext_* series (spec-ospf-ext-4), owned by the Extended
 // Prefix/Link consumers (distinct from the ext-1 ze_ospf_opaque_* carrier series).
 type extMetrics struct {
-	prefixLSAs   metrics.GaugeVec   // labels: scope (area/as)
-	linkLSAs     metrics.Gauge      // always area scope
-	originations metrics.CounterVec // labels: opaque_type (7/8)
-	malformed    metrics.CounterVec // labels: opaque_type (7/8)
-	subtlvErrors metrics.CounterVec // labels: registry (prefix/link)
+	prefixLSAs   metrics.GaugeVec   // labels: scope (area/as), network_instance
+	linkLSAs     metrics.GaugeVec   // labels: network_instance (always area scope)
+	originations metrics.CounterVec // labels: opaque_type (7/8), network_instance
+	malformed    metrics.CounterVec // labels: opaque_type (7/8), network_instance
+	subtlvErrors metrics.CounterVec // labels: registry (prefix/link), network_instance
 }
 
 func nopExtMetrics() extMetrics {
 	nop := metrics.NopRegistry{}
 	return extMetrics{
 		prefixLSAs:   nop.GaugeVec("", "", nil),
-		linkLSAs:     nop.Gauge("", ""),
+		linkLSAs:     nop.GaugeVec("", "", nil),
 		originations: nop.CounterVec("", "", nil),
 		malformed:    nop.CounterVec("", "", nil),
 		subtlvErrors: nop.CounterVec("", "", nil),
@@ -44,11 +44,11 @@ func nopExtMetrics() extMetrics {
 // setExtMetrics registers the five ze_ospf_ext_* series on the engine's metric registry.
 func (e *engine) setExtMetrics(reg metrics.Registry) {
 	e.ext = extMetrics{
-		prefixLSAs:   reg.GaugeVec("ze_ospf_ext_prefix_lsas", "Current OSPF Extended Prefix Opaque LSAs (RFC 7684 Opaque Type 7), by flooding scope.", []string{labelScope}),
-		linkLSAs:     reg.Gauge("ze_ospf_ext_link_lsas", "Current OSPF Extended Link Opaque LSAs (RFC 7684 Opaque Type 8); always area-scoped."),
-		originations: reg.CounterVec("ze_ospf_ext_originations_total", "Total OSPF Extended Prefix/Link Opaque LSAs originated, by opaque type.", []string{labelOpaqueType}),
-		malformed:    reg.CounterVec("ze_ospf_ext_malformed_total", "Total malformed OSPF Extended Prefix/Link Opaque LSA bodies rejected on receipt (RFC 7684 sec 5), by opaque type.", []string{labelOpaqueType}),
-		subtlvErrors: reg.CounterVec("ze_ospf_ext_subtlv_errors_total", "Total registered Extended Prefix/Link sub-TLV codec panics recovered, by registry.", []string{"registry"}),
+		prefixLSAs:   reg.GaugeVec("ze_ospf_ext_prefix_lsas", "Current OSPF Extended Prefix Opaque LSAs (RFC 7684 Opaque Type 7), by flooding scope and network instance.", []string{labelScope, labelNetworkInstance}),
+		linkLSAs:     reg.GaugeVec("ze_ospf_ext_link_lsas", "Current OSPF Extended Link Opaque LSAs (RFC 7684 Opaque Type 8), by network instance; always area-scoped.", []string{labelNetworkInstance}),
+		originations: reg.CounterVec("ze_ospf_ext_originations_total", "Total OSPF Extended Prefix/Link Opaque LSAs originated, by opaque type and network instance.", []string{labelOpaqueType, labelNetworkInstance}),
+		malformed:    reg.CounterVec("ze_ospf_ext_malformed_total", "Total malformed OSPF Extended Prefix/Link Opaque LSA bodies rejected on receipt (RFC 7684 sec 5), by opaque type and network instance.", []string{labelOpaqueType, labelNetworkInstance}),
+		subtlvErrors: reg.CounterVec("ze_ospf_ext_subtlv_errors_total", "Total registered Extended Prefix/Link sub-TLV codec panics recovered, by registry and network instance.", []string{"registry", labelNetworkInstance}),
 	}
 	// Fresh tracker for the newly bound gauge so a drained scope label is zeroed on the real
 	// series rather than inheriting a stale zeroing from the nop registry.
@@ -91,7 +91,7 @@ func (e *engine) validateExtLSA(h packet.LSAHeader, body []byte) error {
 	}
 	opaqueType := packet.OpaqueTypeOf(h.LinkStateID)
 	if err := packet.ValidateExtLSABody(opaqueType, body); err != nil {
-		e.ext.malformed.With(opaqueTypeLabel(opaqueType)).Inc()
+		e.ext.malformed.With(opaqueTypeLabel(opaqueType), e.metricInstance()).Inc()
 		return err
 	}
 	return nil
@@ -103,16 +103,17 @@ func (e *engine) refreshExtMetrics() {
 	if e.lsdb == nil {
 		return
 	}
+	inst := e.metricInstance()
 	counts := map[OpaqueScope]int{}
 	for _, v := range e.lsdb.OpaqueLSAsByType(packet.ExtPrefixOpaqueType) {
 		counts[OpaqueScope(v.Scope)]++
 	}
 	samples := make([]gaugeSample, 0, len(counts))
 	for scope, n := range counts {
-		samples = append(samples, gaugeSample{labels: []string{scope.String()}, value: float64(n)})
+		samples = append(samples, gaugeSample{labels: []string{scope.String(), inst}, value: float64(n)})
 	}
 	e.extPrefixLSAsGauge.apply(e.ext.prefixLSAs, samples)
-	e.ext.linkLSAs.Set(float64(len(e.lsdb.OpaqueLSAsByType(packet.ExtLinkOpaqueType))))
+	e.ext.linkLSAs.With(inst).Set(float64(len(e.lsdb.OpaqueLSAsByType(packet.ExtLinkOpaqueType))))
 }
 
 // extPrefixScope returns the flooding scope for an Extended Prefix TLV of the given Route Type

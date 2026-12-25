@@ -74,15 +74,19 @@ func newV6EngineSetForInstance(instance string, table uint32) (*v6EngineSet, err
 	}
 	if !named {
 		m.ipsec = newSharedIPsecDataplane(defaultDataplaneSource)
-		if reg := getMetricsRegistry(); reg != nil {
-			m.afGauge = reg.GaugeVec(
-				"ze_ospf_af_instances",
-				"Current number of running OSPFv3 (RFC 5838) address-family engine instances, by address family.",
-				[]string{"af"},
-			)
-		}
+	}
+	if reg := getMetricsRegistry(); reg != nil {
+		m.afGauge = reg.GaugeVec(
+			"ze_ospf_af_instances",
+			"Current number of running OSPFv3 (RFC 5838) address-family engine instances, by address family and network instance.",
+			[]string{"af", labelNetworkInstance},
+		)
 	}
 	return m, nil
+}
+
+func (m *v6EngineSet) metricInstance() string {
+	return metricInstanceLabel(m.networkInstance)
 }
 
 // spawn constructs a v6-codec engine for af over the ospfv3 transport and wires the shared
@@ -130,7 +134,7 @@ func (m *v6EngineSet) getOrCreateLocked(af addressFamily) *engine {
 	}
 	e := m.spawn(af)
 	m.engines[af] = e
-	m.afGauge.With(af.String()).Set(1)
+	m.afGauge.With(af.String(), m.metricInstance()).Set(1)
 	return e
 }
 
@@ -167,7 +171,7 @@ func (m *v6EngineSet) apply(families []v6AFConfig, multiAF bool) error {
 		}
 		e.retire()
 		delete(m.engines, af)
-		m.afGauge.With(af.String()).Set(0)
+		m.afGauge.With(af.String(), m.metricInstance()).Set(0)
 	}
 	// Add or reconcile the desired AFs.
 	for af, fam := range want {
@@ -235,9 +239,10 @@ func (m *v6EngineSet) shutdownAll() {
 	engines := m.engines
 	m.engines = make(map[addressFamily]*engine)
 	m.mu.Unlock()
+	inst := m.metricInstance()
 	for af, e := range engines {
 		e.shutdown()
-		m.afGauge.With(af.String()).Set(0)
+		m.afGauge.With(af.String(), inst).Set(0)
 	}
 }
 
@@ -249,9 +254,16 @@ func (m *v6EngineSet) retireAll() {
 	engines := m.engines
 	m.engines = make(map[addressFamily]*engine)
 	m.mu.Unlock()
+	inst := m.metricInstance()
+	named := isNamedInstanceName(m.networkInstance)
 	for af, e := range engines {
 		e.retire()
-		m.afGauge.With(af.String()).Set(0)
+		if named {
+			e.deleteInstanceGauges()
+			m.afGauge.Delete(af.String(), inst)
+		} else {
+			m.afGauge.With(af.String(), inst).Set(0)
+		}
 	}
 }
 

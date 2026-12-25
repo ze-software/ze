@@ -69,13 +69,14 @@ func (e *engine) extPrefixOnOriginate(router types.RouterID) []opaqueOrigination
 			}
 			// Registered sub-TLV builders (a downstream application) contribute bytes; none
 			// until then, so a carrier-only router originates an empty container (AC-12).
+			inst := e.metricInstance()
 			tlv.SubTLVs = buildPrefixSubTLVs(
 				extSubTLVContext{Router: router, Prefix: adv.prefix, RouteType: adv.routeType},
-				func() { e.ext.subtlvErrors.With(extRegistryPrefix).Inc() })
+				func() { e.ext.subtlvErrors.With(extRegistryPrefix, inst).Inc() })
 			body := packet.EncodeExtPrefixLSA(packet.ExtPrefixLSA{Prefixes: []packet.ExtPrefixTLV{tlv}})
 			out = append(out, opaqueOrigination{OpaqueID: id, Area: adv.area, Scope: adv.scope, Body: body})
 			if _, existed := o.prevPrefix[key]; !existed {
-				e.ext.originations.With(opaqueTypeLabel(packet.ExtPrefixOpaqueType)).Inc()
+				e.ext.originations.With(opaqueTypeLabel(packet.ExtPrefixOpaqueType), inst).Inc()
 			}
 			desired[key] = extOrig{id: id, area: adv.area, scope: adv.scope}
 		}
@@ -240,12 +241,13 @@ func (e *engine) extPrefixOnReceive(r opaqueReceived) {
 		e.refreshExtMetrics()
 		return
 	}
+	inst := e.metricInstance()
 	lsa, err := packet.DecodeExtPrefixLSA(r.Body)
 	if err != nil {
 		// RFC 7684 sec 5: a malformed LSA MUST NOT be applied. The ext-1 carrier owns
 		// storage/reflood of the raw opaque bytes; this consumer refuses to derive any
 		// attribute from a malformed body and counts it.
-		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType)).Inc()
+		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType), inst).Inc()
 		return
 	}
 	// RFC 8665 Section 9: "For any new TLVs/sub-TLVs defined in this document, if the
@@ -253,7 +255,7 @@ func (e *engine) extPrefixOnReceive(r opaqueReceived) {
 	// MUST be ignored." The LSA yields no prefix, and this instance replaces the one
 	// whose prefixes were applied before, so those are withdrawn.
 	if srExtPrefixLengthInvalid(&lsa) {
-		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType)).Inc()
+		e.ext.malformed.With(opaqueTypeLabel(r.OpaqueType), inst).Inc()
 		e.extRecv.withdrawPrefixes(r.AdvertisingRouter, area, r.OpaqueID)
 		e.refreshExtMetrics()
 		return
@@ -277,7 +279,7 @@ func (e *engine) extPrefixOnReceive(r opaqueReceived) {
 		}
 		seen[pk] = true
 		for _, s := range tlv.SubTLVs {
-			dispatchPrefixSubTLV(s, func() { e.ext.subtlvErrors.With(extRegistryPrefix).Inc() })
+			dispatchPrefixSubTLV(s, func() { e.ext.subtlvErrors.With(extRegistryPrefix, inst).Inc() })
 		}
 		e.extRecv.applyPrefix(r.AdvertisingRouter, area, r.OpaqueID, tlv.RouteType, extNormalizeFlags(tlv), pk, r.Scope)
 	}

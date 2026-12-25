@@ -61,9 +61,9 @@ func TestTEGaugeResetOnEmptiedPopulation(t *testing.T) {
 	eng.setMetrics(reg)
 
 	adv := mustRouterID(t, "2.2.2.2")
-	// Install one TE link in the backbone area -> ze_ospf_te_database_links{area=0.0.0.0} = 1.
+	// Install one TE link in the backbone area -> ze_ospf_te_database_links{area=0.0.0.0,network_instance=default} = 1.
 	eng.teOnReceive(teReceived(OpaqueScopeArea, packet.TEOpaqueType, 1, adv, teLinkBody(t), true, false))
-	const dbKey = "ze_ospf_te_database_links|0.0.0.0"
+	const dbKey = "ze_ospf_te_database_links|0.0.0.0,default"
 	if got := reg.value(dbKey); got != 1 {
 		t.Fatalf("%s = %v after install, want 1", dbKey, got)
 	}
@@ -74,7 +74,7 @@ func TestTEGaugeResetOnEmptiedPopulation(t *testing.T) {
 		t.Fatalf("%s = %v after the population emptied, want 0 (gauge not reset)", dbKey, got)
 	}
 	// The per-scope/kind TE-LSA gauge must likewise drain to 0.
-	if got := reg.value("ze_ospf_te_lsas|area,link"); got != 0 {
-		t.Fatalf("ze_ospf_te_lsas{scope=area,kind=link} = %v after emptying, want 0", got)
+	if got := reg.value("ze_ospf_te_lsas|area,link,default"); got != 0 {
+		t.Fatalf("ze_ospf_te_lsas{scope=area,kind=link,network_instance=default} = %v after emptying, want 0", got)
 	}
 }

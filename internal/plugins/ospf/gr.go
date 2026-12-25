@@ -219,11 +219,11 @@ func (m *grManager) setGRMetrics(reg metrics.Registry) {
 		return
 	}
 	gm := grMetrics{
-		restarterActive: reg.GaugeVec("ze_ospf_gr_restarter_active", "Whether this OSPF engine is currently in graceful restart (1) or not (0), by address family.", []string{labelFamily}),
-		restarterExits:  reg.CounterVec("ze_ospf_gr_restarter_exits_total", "Total graceful-restart restarter exits, by address family and trigger reason.", []string{labelFamily, labelReason}),
-		helperSessions:  reg.GaugeVec("ze_ospf_gr_helper_sessions", "Current graceful-restart helper sessions, by address family and interface.", []string{labelFamily, labelInterface}),
-		helperExits:     reg.CounterVec("ze_ospf_gr_helper_exits_total", "Total graceful-restart helper exits, by address family and trigger reason.", []string{labelFamily, labelReason}),
-		graceLSAs:       reg.GaugeVec("ze_ospf_gr_grace_lsas", "Current graceful-restart Grace-LSAs, by address family and direction (originated/received).", []string{labelFamily, labelDirection}),
+		restarterActive: reg.GaugeVec("ze_ospf_gr_restarter_active", "Whether this OSPF engine is currently in graceful restart (1) or not (0), by address family and network instance.", []string{labelFamily, labelNetworkInstance}),
+		restarterExits:  reg.CounterVec("ze_ospf_gr_restarter_exits_total", "Total graceful-restart restarter exits, by address family, trigger reason, and network instance.", []string{labelFamily, labelReason, labelNetworkInstance}),
+		helperSessions:  reg.GaugeVec("ze_ospf_gr_helper_sessions", "Current graceful-restart helper sessions, by address family, interface, and network instance.", []string{labelFamily, labelInterface, labelNetworkInstance}),
+		helperExits:     reg.CounterVec("ze_ospf_gr_helper_exits_total", "Total graceful-restart helper exits, by address family, trigger reason, and network instance.", []string{labelFamily, labelReason, labelNetworkInstance}),
+		graceLSAs:       reg.GaugeVec("ze_ospf_gr_grace_lsas", "Current graceful-restart Grace-LSAs, by address family, direction (originated/received), and network instance.", []string{labelFamily, labelDirection, labelNetworkInstance}),
 	}
 	m.mu.Lock()
 	m.metrics = gm
@@ -232,7 +232,30 @@ func (m *grManager) setGRMetrics(reg metrics.Registry) {
 		active = 1.0
 	}
 	m.mu.Unlock()
-	gm.restarterActive.With(m.e.grFamilyLabel()).Set(active)
+	gm.restarterActive.With(m.e.grFamilyLabel(), m.e.metricInstance()).Set(active)
+}
+
+// deleteInstanceGauges removes every GR gauge series published for this
+// engine's network instance when a named VRF is removed.
+func (m *grManager) deleteInstanceGauges() {
+	if m == nil {
+		return
+	}
+	fam := m.e.grFamilyLabel()
+	inst := m.e.metricInstance()
+	m.mu.Lock()
+	gm := m.metrics
+	ifaces := make([]string, 0, len(m.helping))
+	for k := range m.helping {
+		ifaces = append(ifaces, k.iface)
+	}
+	m.mu.Unlock()
+	gm.restarterActive.Delete(fam, inst)
+	gm.graceLSAs.Delete(fam, "originated", inst)
+	gm.graceLSAs.Delete(fam, "received", inst)
+	for _, ifName := range ifaces {
+		gm.helperSessions.Delete(fam, ifName, inst)
+	}
 }
 
 // stop cancels any pending GR timers on engine shutdown and marks the manager stopped. A

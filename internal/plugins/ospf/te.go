@@ -37,8 +37,8 @@ type teMetrics struct {
 	databaseLnks metrics.GaugeVec   // labels: area
 	originations metrics.CounterVec // labels: kind
 	received     metrics.CounterVec // labels: kind, usable
-	parseErrors  metrics.CounterVec // labels: opaque_type
-	unreachable  metrics.Gauge
+	parseErrors  metrics.CounterVec // labels: opaque_type, network_instance
+	unreachable  metrics.GaugeVec   // labels: network_instance
 }
 
 func nopTEMetrics() teMetrics {
@@ -49,19 +49,19 @@ func nopTEMetrics() teMetrics {
 		originations: nop.CounterVec("", "", nil),
 		received:     nop.CounterVec("", "", nil),
 		parseErrors:  nop.CounterVec("", "", nil),
-		unreachable:  nop.Gauge("", ""),
+		unreachable:  nop.GaugeVec("", "", nil),
 	}
 }
 
 // setTEMetrics registers the six ze_ospf_te_* series on the engine's metric registry.
 func (e *engine) setTEMetrics(reg metrics.Registry) {
 	e.te = teMetrics{
-		lsas:         reg.GaugeVec("ze_ospf_te_lsas", "Current OSPF Traffic Engineering LSAs in the TED, by flooding scope and kind.", []string{labelScope, labelKind}),
-		databaseLnks: reg.GaugeVec("ze_ospf_te_database_links", "Current OSPF Traffic Engineering Database link entries, by area.", []string{labelArea}),
-		originations: reg.CounterVec("ze_ospf_te_originations_total", "Total OSPF Traffic Engineering LSAs originated, by kind.", []string{labelKind}),
-		received:     reg.CounterVec("ze_ospf_te_received_total", "Total OSPF Traffic Engineering LSAs parsed into the TED, by kind and whether usable.", []string{labelKind, "usable"}),
-		parseErrors:  reg.CounterVec("ze_ospf_te_parse_errors_total", "Total malformed OSPF Traffic Engineering LSA bodies skipped, by opaque type.", []string{labelOpaqueType}),
-		unreachable:  reg.Gauge("ze_ospf_te_unreachable_originators", "Current OSPF Type-11 inter-AS TE entries held unusable because their originator is unreachable (RFC 5250 sec 5)."),
+		lsas:         reg.GaugeVec("ze_ospf_te_lsas", "Current OSPF Traffic Engineering LSAs in the TED, by flooding scope, kind, and network instance.", []string{labelScope, labelKind, labelNetworkInstance}),
+		databaseLnks: reg.GaugeVec("ze_ospf_te_database_links", "Current OSPF Traffic Engineering Database link entries, by area and network instance.", []string{labelArea, labelNetworkInstance}),
+		originations: reg.CounterVec("ze_ospf_te_originations_total", "Total OSPF Traffic Engineering LSAs originated, by kind and network instance.", []string{labelKind, labelNetworkInstance}),
+		received:     reg.CounterVec("ze_ospf_te_received_total", "Total OSPF Traffic Engineering LSAs parsed into the TED, by kind, whether usable, and network instance.", []string{labelKind, "usable", labelNetworkInstance}),
+		parseErrors:  reg.CounterVec("ze_ospf_te_parse_errors_total", "Total malformed OSPF Traffic Engineering LSA bodies skipped, by opaque type and network instance.", []string{labelOpaqueType, labelNetworkInstance}),
+		unreachable:  reg.GaugeVec("ze_ospf_te_unreachable_originators", "Current OSPF Type-11 inter-AS TE entries held unusable because their originator is unreachable (RFC 5250 sec 5), by network instance.", []string{labelNetworkInstance}),
 	}
 	// Fresh trackers for the newly bound gauges so a drained scope/kind or area label set is
 	// zeroed on the real series rather than inheriting a stale zeroing from the nop registry.
@@ -107,9 +107,10 @@ func (e *engine) teOnReceive(r opaqueReceived) {
 		e.refreshTEMetrics()
 		return
 	}
+	inst := e.metricInstance()
 	lsa, err := packet.DecodeTELSA(r.Body)
 	if err != nil {
-		e.te.parseErrors.With(opaqueTypeLabel(r.OpaqueType)).Inc()
+		e.te.parseErrors.With(opaqueTypeLabel(r.OpaqueType), inst).Inc()
 		return
 	}
 	// RFC 5392 has no Router Address TLV for Opaque type 6; only the Link TLV is meaningful.
@@ -118,12 +119,12 @@ func (e *engine) teOnReceive(r opaqueReceived) {
 	}
 	if lsa.IsLink {
 		if err := validateReceivedTELink(r.OpaqueType, lsa.Link); err != nil {
-			e.te.parseErrors.With(opaqueTypeLabel(r.OpaqueType)).Inc()
+			e.te.parseErrors.With(opaqueTypeLabel(r.OpaqueType), inst).Inc()
 			return
 		}
 	}
 	e.ted.applyLSA(r.AdvertisingRouter, r.Area, r.Scope, r.OpaqueType, r.OpaqueID, lsa, r.Reachable)
-	e.te.received.With(teReceiveKind(r.OpaqueType, lsa), teUsableLabel(r.Scope, r.Reachable)).Inc()
+	e.te.received.With(teReceiveKind(r.OpaqueType, lsa), teUsableLabel(r.Scope, r.Reachable), inst).Inc()
 	e.refreshTEMetrics()
 }
 
@@ -175,13 +176,14 @@ func (e *engine) refreshTEMetrics() {
 	if e.ted == nil {
 		return
 	}
+	inst := e.metricInstance()
 	linkCounts := e.ted.linkCountByArea()
 	dbSamples := make([]gaugeSample, 0, len(linkCounts))
 	for area, n := range linkCounts {
-		dbSamples = append(dbSamples, gaugeSample{labels: []string{area.String()}, value: float64(n)})
+		dbSamples = append(dbSamples, gaugeSample{labels: []string{area.String(), inst}, value: float64(n)})
 	}
 	e.teDBLinksGauge.apply(e.te.databaseLnks, dbSamples)
-	e.te.unreachable.Set(float64(e.ted.unreachableCount()))
+	e.te.unreachable.With(inst).Set(float64(e.ted.unreachableCount()))
 	snap := e.ted.Snapshot()
 	// Count the parsed TE topology by scope + kind for the ze_ospf_te_lsas gauge.
 	counts := make(map[[2]string]int, len(snap.Links)+1)
@@ -198,7 +200,7 @@ func (e *engine) refreshTEMetrics() {
 	}
 	lsaSamples := make([]gaugeSample, 0, len(counts))
 	for k, n := range counts {
-		lsaSamples = append(lsaSamples, gaugeSample{labels: []string{k[0], k[1]}, value: float64(n)})
+		lsaSamples = append(lsaSamples, gaugeSample{labels: []string{k[0], k[1], inst}, value: float64(n)})
 	}
 	e.teLSAsGauge.apply(e.te.lsas, lsaSamples)
 }

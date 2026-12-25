@@ -83,8 +83,15 @@ func (e *unnumberedNetworkTypeError) Error() string {
 // adjacency but no other router learns a route to this router's address. The
 // donor counts as present under its config name or its OS device name.
 func unnumberedDonorDiagnostics(cfg ospfConfig, borrowers map[string]ifcomp.UnnumberedDonor) []diagnostic.Diagnostic {
+	return unnumberedDonorDiagnosticsWithPath(cfg, Namespace, borrowers)
+}
+
+func unnumberedDonorDiagnosticsWithPath(cfg ospfConfig, rootPath string, borrowers map[string]ifcomp.UnnumberedDonor) []diagnostic.Diagnostic {
 	if len(borrowers) == 0 {
 		return nil
+	}
+	if rootPath == "" {
+		rootPath = Namespace
 	}
 	inOSPF := make(map[string]struct{}, len(cfg.Interfaces))
 	for _, ic := range cfg.Interfaces {
@@ -102,22 +109,22 @@ func unnumberedDonorDiagnostics(cfg ospfConfig, borrowers map[string]ifcomp.Unnu
 		if _, ok := inOSPF[donor.Device]; ok {
 			continue
 		}
-		diags = append(diags, unnumberedDonorAbsent(ic.Name, donor, ic.AreaID))
+		diags = append(diags, unnumberedDonorAbsentWithPath(rootPath, ic.Name, donor, ic.AreaID))
 	}
 	return diags
 }
 
-// unnumberedDonorAbsent builds the warning: the problem, why it matters, and
-// the two editor commands that add the donor as a passive OSPF interface.
-func unnumberedDonorAbsent(name string, donor ifcomp.UnnumberedDonor, area types.AreaID) diagnostic.Diagnostic {
+// unnumberedDonorAbsentWithPath builds the warning: the problem, why it matters,
+// and the two editor commands that add the donor as a passive OSPF interface.
+func unnumberedDonorAbsentWithPath(rootPath, name string, donor ifcomp.UnnumberedDonor, area types.AreaID) diagnostic.Diagnostic {
 	var message textbuf.Buffer
-	message.Str("ospf interface ").Quoted(name).Str(" borrows its address from ").Quoted(donor.Name).
+	message.Str(rootPath).Str(" interface ").Quoted(name).Str(" borrows its address from ").Quoted(donor.Name).
 		Str(" (ipv4 unnumbered), but ").Quoted(donor.Device).Str(" is not an ospf interface. ").
 		Str("An unnumbered link advertises no route to the borrowed address, so no other router ").
 		Str("learns how to reach this router at that address.")
 	var help textbuf.Buffer
-	help.Str("Add the donor to ospf as a passive interface:\n  set ospf interfaces interface ").Str(donor.Device).
-		Str(" area ").Str(area.String()).Str("\n  set ospf interfaces interface ").Str(donor.Device).Str(" passive true")
+	help.Str("Add the donor to ospf as a passive interface:\n  set ").Str(rootPath).Str(" interfaces interface ").Str(donor.Device).
+		Str(" area ").Str(area.String()).Str("\n  set ").Str(rootPath).Str(" interfaces interface ").Str(donor.Device).Str(" passive true")
 	return diagnostic.Diagnostic{
 		Code:     codeOSPFUnnumberedDonorAbsent,
 		Severity: diagnostic.SeverityWarning,

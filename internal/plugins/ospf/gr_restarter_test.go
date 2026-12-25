@@ -362,8 +362,8 @@ func TestGraceOriginationResult(t *testing.T) {
 			if !ospflsdb.SameInstance(stored, eth1.Header) {
 				t.Errorf("stored Grace-LSA %+v != result header %+v", stored, eth1.Header)
 			}
-			if got := reg.get("ze_ospf_gr_grace_lsas", familyLabel, "originated"); got != 1 {
-				t.Errorf("ze_ospf_gr_grace_lsas{%s,originated} = %v, want 1 (installed entries only)", familyLabel, got)
+			if got := reg.get("ze_ospf_gr_grace_lsas", familyLabel, "originated", "default"); got != 1 {
+				t.Errorf("ze_ospf_gr_grace_lsas{%s,originated,default} = %v, want 1 (installed entries only)", familyLabel, got)
 			}
 		})
 	}

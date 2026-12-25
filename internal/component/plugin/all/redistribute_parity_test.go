@@ -60,8 +60,9 @@ func TestRunTimePluginsRegisterSourceAtInit(t *testing.T) {
 // state InstanceRoutes with the producers that give the routes of a network instance,
 // and asks the config door about a rule of the instance red for each source.
 //
-// VALIDATES: spec-vrf-4a AC-36 -- `import connected` and `import static` are the two
-// sources of an instance, and every other source this binary registers is refused there.
+// VALIDATES: spec-vrf-4a AC-36, spec-vrf-4g, spec-vrf-4f -- every source that
+// declares InstanceRoutes (`connected`, `static`, `isis`, `ospf`) is accepted inside
+// a named instance, and every other source this binary registers is refused there.
 // PREVENTS: a source that states instance routes and offers none, whose rule a commit
 // then accepts and which moves no route, and the reverse, a rule that would work refused.
 //
@@ -69,8 +70,9 @@ func TestRunTimePluginsRegisterSourceAtInit(t *testing.T) {
 // in the source of as112, and it is red.
 func TestInstanceRouteSourcesAreThoseThatStateThem(t *testing.T) {
 	// A source joins this list with the test that it offers the routes of an instance:
-	// TestConnectedEmitsInstanceTables and TestStaticInstanceRouteUsesItsLocRIB.
-	proved := []string{"connected", "static"}
+	// TestConnectedEmitsInstanceTables, TestStaticInstanceRouteUsesItsLocRIB,
+	// TestISISInstanceRedistributionIsolation, and TestOSPFInstanceRedistributionIsolation.
+	proved := []string{"connected", "isis", "ospf", "static"}
 
 	names := configredist.SourceNames()
 	require.Contains(t, names, "as112", "a source with no route in an instance")

@@ -38,8 +38,16 @@ it finalizes the address-bound checksum on transmit.
 - **OSPFv3 is "our OSPF" for the operator: it reuses the `ze_ospf_*` metric
   series and does not fork a `ze_ospfv3_*` namespace.** The registry is
   get-or-create by name, so the two transports share one series and the
-  `interface` label distinguishes the traffic.
+  `interface` and `network_instance` labels (`default` for the default instance,
+  VRF name for named instances) distinguish the traffic. Named-instance OSPFv3
+  transports also subscribe to table-filtered
+  `instance-addr-added`/`instance-addr-removed` events (rather than default
+  `addr-added`/`addr-removed`), reopen via `vrffollow` when their kernel VRF
+  device is recreated, and delete their gauge label cells via
+  `DeleteInstanceGauges` when the VRF retires.
   <!-- source: internal/plugins/ospf/v3/transport/metrics.go -- metrics -->
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- SetNetworkInstance, DeleteInstanceGauges -->
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- vrfOSPF.onVRFDevice -->
 - **A panic in an interface's receive path ends that interface, never the
   process.** As in OSPFv2, each interface has two receive tasks: the backend's
   socket reader (`linuxInterface.readLoop`, task `interface-read`) and the

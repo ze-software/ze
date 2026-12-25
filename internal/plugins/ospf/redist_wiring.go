@@ -18,8 +18,9 @@ import (
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
-// redistTable is the routing table whose routes the OSPF consumer imports. The
-// engine runs in the default network instance, so it is the main table.
+// redistTable is the default network instance's routing table (main table 254).
+// Named network instances register their consumers and sources against their
+// own table ID (1000..1999) in vrf_runtime.go.
 const redistTable = networkinstance.DefaultTableID
 
 var errEngineNotReady = errors.New("ospf: engine not ready for external origination")
@@ -320,30 +321,37 @@ func (e *engine) WithdrawExternal(prefix netip.Prefix) (bool, error) {
 }
 
 // wireRedistProducer connects the redistribution producer Source to the SPF
-// Computer's OnChange callback (export OSPF -> BGP). Called at OnStarted.
+// Computer's OnChange callback (export OSPF -> BGP). Passing nil detaches any
+// previous producer on VRF retirement or shutdown.
 func (e *engine) wireRedistProducer(src *ospfredistribute.Source) {
 	e.mu.Lock()
 	computer := e.spf
 	e.mu.Unlock()
-	if computer != nil && src != nil {
-		computer.SetOnChange(src.OnSPFChange)
+	if computer == nil {
+		return
 	}
+	if src == nil {
+		computer.SetOnChange(nil)
+		return
+	}
+	computer.SetOnChange(src.OnSPFChange)
 }
 
 // refreshExternalMetrics updates the ASBR gauge and the self-external-LSA count
 // gauge from the current AS-wide store.
 func (e *engine) refreshExternalMetrics(db *ospflsdb.LSDB, router types.RouterID) {
 	count := db.SelfExternalCount(router)
+	inst := e.metricInstance()
 	e.mu.Lock()
 	asbr := e.mASBR
 	ext := e.mExternalLSAs
 	e.mu.Unlock()
 	if count > 0 {
-		asbr.Set(1)
+		asbr.With(inst).Set(1)
 	} else {
-		asbr.Set(0)
+		asbr.With(inst).Set(0)
 	}
-	ext.Set(float64(count))
+	ext.With(inst).Set(float64(count))
 }
 
 // maskBytes returns the 4-byte network mask for an IPv4 prefix length.

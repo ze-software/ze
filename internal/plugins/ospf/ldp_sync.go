@@ -118,12 +118,13 @@ type ldpSyncManager struct {
 	machines map[string]*ldpSyncMachine
 	stopped  bool
 
-	onChange  func()
-	now       func() time.Time
-	afterFunc func(time.Duration, func()) ldpSyncTimer
-	alert     func(iface string)
-	log       *slog.Logger
-	metrics   ldpSyncMetrics
+	onChange        func()
+	now             func() time.Time
+	afterFunc       func(time.Duration, func()) ldpSyncTimer
+	alert           func(iface string)
+	log             *slog.Logger
+	metrics         ldpSyncMetrics
+	networkInstance string
 
 	unsub func()
 }
@@ -149,6 +150,31 @@ func newLDPSyncManager(onChange func(), log *slog.Logger) *ldpSyncManager {
 	return m
 }
 
+func (m *ldpSyncManager) setNetworkInstance(name string) {
+	m.mu.Lock()
+	m.networkInstance = name
+	m.mu.Unlock()
+}
+
+func (m *ldpSyncManager) metricInstanceLocked() string {
+	return metricInstanceLabel(m.networkInstance)
+}
+
+func (m *ldpSyncManager) deleteInstanceGauges() {
+	m.mu.Lock()
+	inst := m.metricInstanceLocked()
+	names := make([]string, 0, len(m.machines))
+	for name := range m.machines {
+		names = append(names, name)
+	}
+	ms := m.metrics
+	m.mu.Unlock()
+	for _, name := range names {
+		ms.state.Delete(name, inst)
+		ms.costOut.Delete(name, inst)
+	}
+}
+
 func (m *ldpSyncManager) setMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
@@ -158,28 +184,29 @@ func (m *ldpSyncManager) setMetrics(reg metrics.Registry) {
 	m.metrics = ldpSyncMetrics{
 		state: reg.GaugeVec(
 			"ze_ospf_ldp_sync_state",
-			"OSPF LDP-IGP sync state per interface (0=not-synchronized, 1=hold-down, 2=synchronized).",
-			[]string{labelInterface},
+			"OSPF LDP-IGP sync state per interface (0=not-synchronized, 1=hold-down, 2=synchronized), by interface and network instance.",
+			[]string{labelInterface, labelNetworkInstance},
 		),
 		transitions: reg.CounterVec(
 			"ze_ospf_ldp_sync_transitions_total",
-			"Total OSPF LDP-IGP sync state transitions, by interface and target state.",
-			[]string{labelInterface, "to"},
+			"Total OSPF LDP-IGP sync state transitions, by interface, target state, and network instance.",
+			[]string{labelInterface, "to", labelNetworkInstance},
 		),
 		holddownExpired: reg.CounterVec(
 			"ze_ospf_ldp_sync_holddown_expired_total",
-			"Total OSPF LDP-IGP sync hold-down timer expiries (link declared synchronized), by interface.",
-			[]string{labelInterface},
+			"Total OSPF LDP-IGP sync hold-down timer expiries (link declared synchronized), by interface and network instance.",
+			[]string{labelInterface, labelNetworkInstance},
 		),
 		costOut: reg.GaugeVec(
 			"ze_ospf_ldp_sync_costout_seconds",
-			"Seconds the OSPF interface has been costed out (not synchronized) by LDP-IGP sync.",
-			[]string{labelInterface},
+			"Seconds the OSPF interface has been costed out (not synchronized) by LDP-IGP sync, by interface and network instance.",
+			[]string{labelInterface, labelNetworkInstance},
 		),
 	}
+	inst := m.metricInstanceLocked()
 	// Reflect any machines that already exist (created before metrics were wired).
 	for _, mc := range m.machines {
-		m.metrics.state.With(mc.name).Set(float64(mc.state))
+		m.metrics.state.With(mc.name, inst).Set(float64(mc.state))
 	}
 }
 
@@ -190,13 +217,14 @@ func (m *ldpSyncManager) setMetrics(reg metrics.Registry) {
 func (m *ldpSyncManager) reconcileTo(desired map[string]ldpSyncConfig) {
 	m.mu.Lock()
 	changed := false
+	inst := m.metricInstanceLocked()
 	for name, mc := range m.machines {
 		if _, keep := desired[name]; keep {
 			continue
 		}
 		m.stopTimersLocked(mc)
-		m.metrics.state.With(name).Set(0)
-		m.metrics.costOut.With(name).Set(0)
+		m.metrics.state.With(name, inst).Set(0)
+		m.metrics.costOut.With(name, inst).Set(0)
 		delete(m.machines, name)
 		changed = true
 	}
@@ -205,8 +233,8 @@ func (m *ldpSyncManager) reconcileTo(desired map[string]ldpSyncConfig) {
 		if !ok {
 			mc = &ldpSyncMachine{name: name, holddown: cfg.HoldDown, cost: cfg.Cost, networkType: cfg.NetworkType, state: ldpSyncNotSynchronized, costOut: m.now()}
 			m.machines[name] = mc
-			m.metrics.state.With(name).Set(float64(ldpSyncNotSynchronized))
-			m.metrics.transitions.With(name, ldpSyncStateName(ldpSyncNotSynchronized)).Inc()
+			m.metrics.state.With(name, inst).Set(float64(ldpSyncNotSynchronized))
+			m.metrics.transitions.With(name, ldpSyncStateName(ldpSyncNotSynchronized), inst).Inc()
 			changed = true
 			continue
 		}
@@ -325,7 +353,7 @@ func (m *ldpSyncManager) onHoldDownExpiry(name string, epoch uint64) {
 	}
 	mc.holdTimer = nil
 	mc.wasSynced = true
-	m.metrics.holddownExpired.With(name).Inc()
+	m.metrics.holddownExpired.With(name, m.metricInstanceLocked()).Inc()
 	m.enterLocked(mc, ldpSyncSynchronized)
 	m.mu.Unlock()
 	m.fireChange()
@@ -362,18 +390,19 @@ func (m *ldpSyncManager) enterLocked(mc *ldpSyncMachine, newState int) {
 	transitioned := mc.state != newState
 	mc.state = newState
 	mc.epoch++
+	inst := m.metricInstanceLocked()
 	switch newState {
 	case ldpSyncSynchronized:
 		mc.costOut = time.Time{}
-		m.metrics.costOut.With(mc.name).Set(0)
+		m.metrics.costOut.With(mc.name, inst).Set(0)
 	default:
 		if mc.costOut.IsZero() {
 			mc.costOut = m.now()
 		}
 	}
-	m.metrics.state.With(mc.name).Set(float64(newState))
+	m.metrics.state.With(mc.name, inst).Set(float64(newState))
 	if transitioned {
-		m.metrics.transitions.With(mc.name, ldpSyncStateName(newState)).Inc()
+		m.metrics.transitions.With(mc.name, ldpSyncStateName(newState), inst).Inc()
 	}
 }
 
@@ -432,12 +461,13 @@ func (m *ldpSyncManager) stateFor(name string) (state int, managed bool) {
 func (m *ldpSyncManager) refreshGauges(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	inst := m.metricInstanceLocked()
 	for _, mc := range m.machines {
 		if mc.state == ldpSyncSynchronized || mc.costOut.IsZero() {
-			m.metrics.costOut.With(mc.name).Set(0)
+			m.metrics.costOut.With(mc.name, inst).Set(0)
 			continue
 		}
-		m.metrics.costOut.With(mc.name).Set(now.Sub(mc.costOut).Seconds())
+		m.metrics.costOut.With(mc.name, inst).Set(now.Sub(mc.costOut).Seconds())
 	}
 }
 

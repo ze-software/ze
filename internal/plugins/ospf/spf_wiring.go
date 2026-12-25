@@ -84,6 +84,7 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 		SummarySink: e.lsdb,
 		Strategy:    strategy,
 	})
+	e.spf.SetNetworkInstance(e.metricInstance())
 	// Graceful Restart (spec-ospf-ext-9): suppress FIB install/removal while the restarter is
 	// in-restart or performing a graceful stop, so SPF still computes but the pre-restart FIB
 	// is retained (RFC 3623 sec 2/2.1).

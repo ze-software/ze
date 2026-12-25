@@ -26,12 +26,16 @@ import (
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // ConsumerName is the single OSPF redistribution consumer name. It MUST equal the
 // source name (events.Namespace) so the generic loop-prevention evaluator
 // (route.Origin == importingProtocol) auto-rejects OSPF self-import (AC-13).
 const ConsumerName = "ospf"
+
+// labelNetworkInstance is the Prometheus label identifying the network instance.
+const labelNetworkInstance = "network_instance"
 
 // Consumer is the OSPF RedistConsumer. It owns the redistributed-prefix source
 // bookkeeping (so a withdraw, which carries no source, can label its metric) and
@@ -50,8 +54,9 @@ type Consumer struct {
 	// no-ops until SetMetrics wires a registry. The umbrella assigns exactly these
 	// two redistribution counters; failures are logged, not counted (no
 	// ze_ospf_redist_inject_failures_total series exists in the contract).
-	mInjected  metrics.CounterVec // ze_ospf_redist_injected_total{source}
-	mWithdrawn metrics.CounterVec // ze_ospf_redist_withdrawn_total{source}
+	mInjected       metrics.CounterVec // ze_ospf_redist_injected_total{source,network_instance}
+	mWithdrawn      metrics.CounterVec // ze_ospf_redist_withdrawn_total{source,network_instance}
+	networkInstance string
 
 	// srcMu guards source. The orchestrator dispatches InjectRoute/WithdrawRoute from
 	// a single EventBus subscriber today, but the map is mutated on both paths so the
@@ -120,6 +125,24 @@ func (c *Consumer) SetV4OverV3Injector(inj ExternalInjector) {
 	c.injV4OverV3 = inj
 }
 
+// SetNetworkInstance records the network_instance Prometheus label value
+// ("default" for the default instance, VRF name for a named instance).
+func (c *Consumer) SetNetworkInstance(name string) {
+	c.srcMu.Lock()
+	c.networkInstance = name
+	c.srcMu.Unlock()
+}
+
+func (c *Consumer) metricInstance() string {
+	c.srcMu.Lock()
+	inst := c.networkInstance
+	c.srcMu.Unlock()
+	if inst == "" {
+		return networkinstance.DefaultName
+	}
+	return inst
+}
+
 // SetMetrics registers the two redistribution counters this spec OWNS (umbrella
 // canonical Metrics table). A nil registry is ignored (the no-ops stay).
 func (c *Consumer) SetMetrics(reg metrics.Registry) {
@@ -128,13 +151,13 @@ func (c *Consumer) SetMetrics(reg metrics.Registry) {
 	}
 	c.mInjected = reg.CounterVec(
 		"ze_ospf_redist_injected_total",
-		"Total routes injected into OSPF as Type 5 AS-External-LSAs by the redistribution consumer, by source.",
-		[]string{"source"},
+		"Total routes injected into OSPF as Type 5 AS-External-LSAs by the redistribution consumer, by source and network instance.",
+		[]string{"source", labelNetworkInstance},
 	)
 	c.mWithdrawn = reg.CounterVec(
 		"ze_ospf_redist_withdrawn_total",
-		"Total routes withdrawn from OSPF Type 5 AS-External-LSAs by the redistribution consumer, by source.",
-		[]string{"source"},
+		"Total routes withdrawn from OSPF Type 5 AS-External-LSAs by the redistribution consumer, by source and network instance.",
+		[]string{"source", labelNetworkInstance},
 	)
 }
 
@@ -278,7 +301,7 @@ func (c *Consumer) judgeRoute(ctx context.Context, fam family.Family, entry conf
 		return prefix, ext, false
 	}
 	c.rememberSource(prefix, src)
-	c.mInjected.With(src).Inc()
+	c.mInjected.With(src, c.metricInstance()).Inc()
 	return prefix, ext, true
 }
 
@@ -330,7 +353,7 @@ func (c *Consumer) removeRoute(_ context.Context, fam family.Family, prefixStr s
 	if !removed {
 		return // never injected; nothing to withdraw
 	}
-	c.mWithdrawn.With(src).Inc()
+	c.mWithdrawn.With(src, c.metricInstance()).Inc()
 }
 
 // compile-time assertion: *Consumer satisfies the generic RedistConsumer.

@@ -65,9 +65,15 @@ This path is Linux-only.
   <!-- source: internal/component/ike/dataplane/socket_require_linux.go -- RequireSocketIPsec -->
   <!-- source: internal/plugins/ospf/ipsec_install.go -- transportSocketProtector -->
   <!-- test: internal/plugins/ospf/rfc5838_ipsec_socket_integration_linux_test.go -- TestOSPFv3TransportSocketRequiresIPsec -->
-- **One installer per v6 engine**, hooked into the per-address-family engine
-  spawn rather than a single engine. Metric registration is name-idempotent, so
-  per-engine registration is safe.
+- **One installer per default-instance v6 engine; named instances omit IPsec
+  altogether.** OSPFv3 IPsec runs in the default network instance only and is
+  refused in named instances during config verification. In the default
+  instance, each address-family engine spawn hooks an `ipsecInstaller` backed by
+  `sharedIPsecDataplane`, and metric registration is name-idempotent so
+  per-engine registration is safe. A named-instance `v6EngineSet` omits the
+  IPsec installer and never constructs a `sharedIPsecDataplane`, so
+  `removeLeftovers()` never runs against default-instance kernel XFRM entries.
+  <!-- source: internal/plugins/ospf/register_multiaf.go -- newV6EngineSetForInstance, v6EngineSet.spawn -->
   <!-- source: internal/plugins/ospf/ipsec_metrics.go -- ipsecMetrics -->
   <!-- source: internal/plugins/ospf/config_ipsec.go -- parseIPsec -->
 - **An interface is protected before OSPF can read its socket, and does not open

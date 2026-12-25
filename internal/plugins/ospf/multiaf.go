@@ -183,7 +183,7 @@ func (e *engine) afBitAccepted(afBit bool) bool {
 	if afBit {
 		return true
 	}
-	e.mAFBitMismatch.With(e.af.String()).Inc()
+	e.mAFBitMismatch.With(e.af.String(), e.metricInstance()).Inc()
 	return false
 }
 

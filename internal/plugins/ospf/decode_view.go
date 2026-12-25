@@ -162,7 +162,7 @@ func (e *engine) decodeOpaqueBody(row *opaqueDetailLSA, opaqueType uint8, body [
 			return
 		}
 		// Typed decode failed: count it and fall through to the generic rendering.
-		debugMetrics.Load().v4Decode.With(opaqueTypeLabel(opaqueType)).Inc()
+		debugMetrics.Load().v4Decode.With(opaqueTypeLabel(opaqueType), e.metricInstance()).Inc()
 	}
 	tlvs, err := packet.DecodeOpaqueTLVs(body)
 	for _, t := range tlvs {
@@ -171,7 +171,7 @@ func (e *engine) decodeOpaqueBody(row *opaqueDetailLSA, opaqueType uint8, body [
 	if err != nil {
 		row.Malformed = true
 		row.BodyHex = hex.EncodeToString(body)
-		debugMetrics.Load().v4Decode.With(opaqueTypeLabel(opaqueType)).Inc()
+		debugMetrics.Load().v4Decode.With(opaqueTypeLabel(opaqueType), e.metricInstance()).Inc()
 		if row.Decoder == "" {
 			row.Decoder = decoderRaw
 		}

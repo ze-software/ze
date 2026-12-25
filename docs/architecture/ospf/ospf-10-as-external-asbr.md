@@ -20,18 +20,26 @@ computation, bidirectional redistribution, and `default-information originate`.
   <!-- source: internal/plugins/ospf/spf/external.go -- resolveForwarding, betterExternal -->
   <!-- source: internal/plugins/ospf/redistribute/redistribute.go -- ExternalInjector, OptionalInjector -->
 - **The redistribution source name and the consumer name are both the single
-  string `ospf`.** The generic loop-prevention evaluator then rejects OSPF
-  self-import with no OSPF-specific code.
-  <!-- source: internal/plugins/ospf/redistribute/source.go -- source -->
-  <!-- source: internal/plugins/ospf/redistribute/consumer.go -- consumer -->
+  string `ospf`, and redistribution is isolated per network-instance table.**
+  `RegisterOSPFSources` declares `InstanceRoutes: true`, and each `vrfOSPF`
+  registers its own per-table `Consumer` (`configredist.ReregisterConsumer(table, c)`
+  and `configredist.UnregisterConsumer(table, c)` on retirement) carrying its
+  isolated export filter chain, alongside its own per-table `Source`
+  (`NewSourceForTable(bus, table)`). The generic loop-prevention evaluator
+  rejects OSPF self-import with no OSPF-specific code.
+  <!-- source: internal/plugins/ospf/redistribute/source.go -- RegisterOSPFSources, NewSourceForTable -->
+  <!-- source: internal/plugins/ospf/redistribute/consumer.go -- Consumer -->
+  <!-- source: internal/plugins/ospf/vrf_runtime.go -- vrfOSPF.startWiring, vrfOSPF.detachRedistribution -->
 - **The producer keeps the route set its SPF deltas built and answers a replay
-  request with it.** The redistribute orchestrator's late-join replay, and its
-  reload and rollback reconciliation, judge only what each producer sends back
-  for a request, so a producer that emitted deltas alone left a widened import
-  chain with nothing to admit until the next SPF run. The answer is one IPv4
-  batch carrying the request's replay ID, emitted under the lock that orders the
-  deltas, so a replay never revives a route a later delta removed.
-  <!-- source: internal/plugins/ospf/redistribute/source.go -- Source.Replay, Source.recordAndSend -->
+  request with it, stamped with its owning routing table.** The redistribute
+  orchestrator's late-join replay, and its reload and rollback reconciliation,
+  judge only what each producer sends back for a request, so a producer that
+  emitted deltas alone left a widened import chain with nothing to admit until
+  the next SPF run. Each `vrfOSPF`'s `Source` stamps `Table: table` (`254` for
+  default, `1000..1999` for named instances) on every live delta and on every
+  replay batch, emitted under the lock that orders the deltas, so a replay never
+  revives a route a later delta removed or crosses between VRFs.
+  <!-- source: internal/plugins/ospf/redistribute/source.go -- Source.Replay, Source.recordAndSend, emitDeltaForTable -->
 - **An external origination MinLSInterval defers starts the maintenance
   worker.** RFC 2328 Section 12.4 delays the next instance by up to
   MinLSInterval, and the worker's tick generates it by replaying every retained
@@ -43,10 +51,12 @@ computation, bidirectional redistribution, and `default-information originate`.
 - **`default-information originate` lives on the engine, not in the
   redistribution package**, because it reads engine and LSDB state. `always`
   originates unconditionally. The bare form originates only while a NON-OSPF
-  default exists in the Loc-RIB, re-evaluated at config-apply and live through a
-  Loc-RIB change watcher. OSPF runs in-process and shares the `locrib.Default()`
-  singleton, so the engine reads the RIB directly.
-  <!-- source: internal/plugins/ospf/default.go -- applyDefaultInformation -->
+  default exists in that instance's Loc-RIB, re-evaluated at config-apply and
+  live through a per-table Loc-RIB change watcher. Each `vrfOSPF` reads and
+  watches `locrib.DefaultTables().Table(table)` for its own routing table (`254`
+  for default, `1000..1999` for named instances) so a default route in one VRF
+  never triggers or withdraws origination in another.
+  <!-- source: internal/plugins/ospf/default.go -- applyDefaultInformation, watchDefaultRoute, hasNonOSPFDefault -->
 - **Every default-route decision asks the address family first.** One function
   answers which default prefix this engine advertises and which Loc-RIB family
   its condition reads. IPv4 OSPFv2 and IPv4-over-OSPFv3 instances use 0.0.0.0/0;

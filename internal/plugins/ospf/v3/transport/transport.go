@@ -171,8 +171,9 @@ type Transport struct {
 	eventsWired bool
 	teardown    []func()
 
-	metrics *transportMetrics
-	wg      sync.WaitGroup
+	metrics         *transportMetrics
+	networkInstance string
+	wg              sync.WaitGroup
 }
 
 // New constructs a Transport over backend. Production passes NewBackend(); tests
@@ -192,6 +193,38 @@ func New(backend Backend) *Transport {
 
 // SetMetrics installs the telemetry registry; the four transport series register
 // against it.
+// SetNetworkInstance records the network_instance Prometheus label value for
+// every metric emitted by this transport ("default" for the default instance,
+// VRF name for a named instance).
+func (t *Transport) SetNetworkInstance(name string) {
+	t.mu.Lock()
+	t.networkInstance = name
+	t.mu.Unlock()
+}
+
+func (t *Transport) metricInstanceLocked() string {
+	if t.networkInstance == "" {
+		return ni.DefaultName
+	}
+	return t.networkInstance
+}
+
+func (t *Transport) metricInstance() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.metricInstanceLocked()
+}
+
+// DeleteInstanceGauges removes the open-socket gauge series for this
+// transport's network instance when a named VRF is removed.
+func (t *Transport) DeleteInstanceGauges() {
+	t.mu.Lock()
+	m := t.metrics
+	inst := t.metricInstanceLocked()
+	t.mu.Unlock()
+	m.socketsOpen.Delete(inst)
+}
+
 func (t *Transport) SetMetrics(reg metrics.Registry) {
 	if reg == nil {
 		return
@@ -711,7 +744,7 @@ func (t *Transport) publishSecured(st *ifaceState) bool {
 	}
 	t.opening = nil
 	t.interfaces[st.name] = st
-	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
+	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
 	return true
 }
 
@@ -774,7 +807,7 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 		return nil
 	}
 	delete(t.interfaces, name)
-	t.metrics.socketsOpen.Set(float64(len(t.interfaces) * socketsPerInterface))
+	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
 	onDown := t.onDown
 	t.mu.Unlock()
 
@@ -789,13 +822,13 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 
 func (t *Transport) dropRecorder(name string) DropRecorder {
 	return func(reason string) {
-		t.metrics.packetsDropped.With(name, reason).Inc()
+		t.metrics.packetsDropped.With(name, reason, t.metricInstance()).Inc()
 	}
 }
 
 // RecordDrop increments the dropped-packets counter for an interface and reason.
 func (t *Transport) RecordDrop(name, reason string) {
-	t.metrics.packetsDropped.With(name, reason).Inc()
+	t.metrics.packetsDropped.With(name, reason, t.metricInstance()).Inc()
 }
 
 func (t *Transport) interfaceInstance(name string) (types.InstanceID, bool) {
@@ -825,7 +858,7 @@ func (t *Transport) rxLoop(st *ifaceState) {
 			// Drop a datagram too short to carry the 16-byte OSPFv3 common header
 			// before any field is read (RFC 5340 §A.3.1).
 			if len(pkt.Payload) < packet.CommonHeaderLen {
-				t.metrics.packetsDropped.With(st.name, dropShort).Inc()
+				t.metrics.packetsDropped.With(st.name, dropShort, t.metricInstance()).Inc()
 				continue
 			}
 			// RFC 5340 §4.2.1: discard a packet whose Instance ID does not match the
@@ -833,11 +866,11 @@ func (t *Transport) rxLoop(st *ifaceState) {
 			// header field the transport reads.
 			if want, known := t.interfaceInstance(st.name); known {
 				if got, ok := packet.PeekInstanceID(pkt.Payload); !ok || got != want {
-					t.metrics.packetsDropped.With(st.name, dropInstanceMismatch).Inc()
+					t.metrics.packetsDropped.With(st.name, dropInstanceMismatch, t.metricInstance()).Inc()
 					continue
 				}
 			}
-			t.metrics.packetsReceived.With(st.name, packetTypeLabel(pkt.Payload)).Inc()
+			t.metrics.packetsReceived.With(st.name, packetTypeLabel(pkt.Payload), t.metricInstance()).Inc()
 			// The queue outlives the socket. The packet says when its socket closed, and
 			// the engine drops it then.
 			pkt.Closed = st.stop
@@ -889,10 +922,10 @@ func (t *Transport) SendPacket(name string, dst netip.Addr, payload []byte) erro
 		packet.FinalizePacketChecksum(src, dst, payload)
 	}
 	if err := st.handle.Send(dst, src, payload); err != nil {
-		t.metrics.packetsDropped.With(name, dropSendError).Inc()
+		t.metrics.packetsDropped.With(name, dropSendError, t.metricInstance()).Inc()
 		return err
 	}
-	t.metrics.packetsSent.With(name, packetTypeLabel(payload)).Inc()
+	t.metrics.packetsSent.With(name, packetTypeLabel(payload), t.metricInstance()).Inc()
 	return nil
 }
 
@@ -936,10 +969,10 @@ func (t *Transport) SendPacketRouted(name string, dst, src netip.Addr, payload [
 		err = st.handle.Send(dst, src, payload)
 	}
 	if err != nil {
-		t.metrics.packetsDropped.With(name, dropSendError).Inc()
+		t.metrics.packetsDropped.With(name, dropSendError, t.metricInstance()).Inc()
 		return err
 	}
-	t.metrics.packetsSent.With(name, packetTypeLabel(payload)).Inc()
+	t.metrics.packetsSent.With(name, packetTypeLabel(payload), t.metricInstance()).Inc()
 	return nil
 }
 

@@ -45,11 +45,19 @@ type retransmitLSDB interface {
 	NoteUpdateSent(string, types.AreaID, []packet.LSA)
 }
 
+type neighborGaugeKey struct {
+	area  string
+	iface string
+	state string
+}
+
 type Table struct {
 	mu        sync.RWMutex
 	cfg       map[string]InterfaceConfig
 	neighbors map[tableKey]*Neighbor
 	metrics   Metrics
+	seenNbrs  map[neighborGaugeKey]struct{}
+	seenFull  map[string]struct{}
 	sink      EventSink
 	sender    Sender
 	encoder   Encoder
@@ -79,6 +87,8 @@ func NewTable(m Metrics) *Table {
 		cfg:       make(map[string]InterfaceConfig),
 		neighbors: make(map[tableKey]*Neighbor),
 		metrics:   m,
+		seenNbrs:  make(map[neighborGaugeKey]struct{}),
+		seenFull:  make(map[string]struct{}),
 		encoder:   v4Encoder{},
 		now:       time.Now,
 	}
@@ -767,22 +777,58 @@ func (t *Table) setStateLocked(n *Neighbor, next state) eventEmission {
 	default:
 		panic("BUG: invalid OSPF neighbor state")
 	}
+	inst := t.metrics.instance()
+	areaStr := n.AreaID.String()
 	if prev != stateDown {
-		t.metrics.Neighbors.With(n.AreaID.String(), n.InterfaceName, prev.String()).Set(float64(t.countStateLocked(n.AreaID, n.InterfaceName, prev)))
+		prevStr := prev.String()
+		t.seenNbrs[neighborGaugeKey{area: areaStr, iface: n.InterfaceName, state: prevStr}] = struct{}{}
+		t.metrics.Neighbors.With(areaStr, n.InterfaceName, prevStr, inst).Set(float64(t.countStateLocked(n.AreaID, n.InterfaceName, prev)))
 	}
 	if next != stateDown {
-		t.metrics.Neighbors.With(n.AreaID.String(), n.InterfaceName, next.String()).Set(float64(t.countStateLocked(n.AreaID, n.InterfaceName, next)))
+		nextStr := next.String()
+		t.seenNbrs[neighborGaugeKey{area: areaStr, iface: n.InterfaceName, state: nextStr}] = struct{}{}
+		t.metrics.Neighbors.With(areaStr, n.InterfaceName, nextStr, inst).Set(float64(t.countStateLocked(n.AreaID, n.InterfaceName, next)))
 	}
 	snap := snapshotOf(n, t.now())
 	switch {
 	case prev != stateFull && next == stateFull:
-		t.metrics.AdjacenciesFull.With(n.AreaID.String()).Inc()
+		t.seenFull[areaStr] = struct{}{}
+		t.metrics.AdjacenciesFull.With(areaStr, inst).Inc()
 		return eventEmission{up: true, snap: snap}
 	case prev == stateFull && next != stateFull:
-		t.metrics.AdjacenciesFull.With(n.AreaID.String()).Dec()
+		t.seenFull[areaStr] = struct{}{}
+		t.metrics.AdjacenciesFull.With(areaStr, inst).Dec()
 		return eventEmission{down: true, snap: snap}
 	default:
 		return eventEmission{}
+	}
+}
+
+// DeleteInstanceGauges removes every neighbor and full-adjacency gauge series
+// published for this table's network instance when a named VRF is removed.
+func (t *Table) DeleteInstanceGauges() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	inst := t.metrics.instance()
+	nbrs := make([]neighborGaugeKey, 0, len(t.seenNbrs))
+	for k := range t.seenNbrs {
+		nbrs = append(nbrs, k)
+	}
+	clear(t.seenNbrs)
+	areas := make([]string, 0, len(t.seenFull))
+	for a := range t.seenFull {
+		areas = append(areas, a)
+	}
+	clear(t.seenFull)
+	m := t.metrics
+	t.mu.Unlock()
+	for _, k := range nbrs {
+		m.Neighbors.Delete(k.area, k.iface, k.state, inst)
+	}
+	for _, a := range areas {
+		m.AdjacenciesFull.Delete(a, inst)
 	}
 }
 
@@ -797,7 +843,7 @@ func (t *Table) countStateLocked(area types.AreaID, interfaceName string, st sta
 }
 
 func (t *Table) recordEventLocked(event string) {
-	t.metrics.NSMEvents.With(event).Inc()
+	t.metrics.NSMEvents.With(event, t.metrics.instance()).Inc()
 }
 
 // recordNeighborEventLocked records the last NSM event on the neighbor (for the ext-14

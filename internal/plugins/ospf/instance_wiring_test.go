@@ -5,6 +5,7 @@
 package ospf
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -170,13 +171,37 @@ func TestOSPFInstanceConfigNeedAndDelivery(t *testing.T) {
 		}
 	})
 
-	// Expected RED in Phase 1 (reaches the Phase 1 OnExecuteInstanceCommand stub
-	// returning "OSPF in network instance red is not yet implemented"; turns
-	// GREEN once Phase 3/4 wire per-instance engines and command dispatch).
 	t.Run("named-instance command dispatch", func(t *testing.T) {
 		installTopologyAddressBackend(t)
 		f := newOSPFRuntimeRollbackFixture(t, "socket")
 		f.assertRuntime(t, 17, 5)
+
+		// Before `red` has an ospf block configured, querying it must be refused
+		// rather than falling back to the default instance.
+		_, err := f.engine.mux.CallAnswer(f.ctx, testExecuteCommandMethod, rpc.ExecuteCommandInput{
+			Serial:        "named-red-unconfigured",
+			Command:       cmdShowProcess,
+			Instance:      testOSPFInstanceName,
+			InstanceTable: 1001,
+		})
+		require.Error(t, err, "unconfigured show network instance red ospf RPC must be refused")
+		assert.Contains(t, err.Error(), "OSPF is not configured in network instance red")
+		assert.Contains(t, err.Error(), "set network instance red ospf router-id")
+
+		// Apply a named-instance OSPF block for `red` alongside default.
+		f.callback(t, "ze-plugin-callback:config-verify", rpc.ConfigVerifyInput{
+			Sections: []rpc.ConfigSection{
+				{Root: Namespace, Data: runtimeRollbackConfigA},
+				{Root: instanceRoot, NetworkInstance: testOSPFInstanceName, Table: 1001, Interfaces: []string{"eth0"}, Data: testRedOSPFData},
+			},
+		})
+		f.callback(t, "ze-plugin-callback:config-apply", rpc.ConfigApplyInput{
+			Sections: []rpc.ConfigDiffSection{
+				{Root: Namespace, Changed: runtimeRollbackConfigA},
+				{Root: instanceRoot, NetworkInstance: testOSPFInstanceName, Table: 1001, Interfaces: []string{"eth0"}, Changed: testRedOSPFData},
+			},
+		})
+		f.callback(t, "ze-plugin-callback:config-committed", map[string]string{"transaction-id": "add-red"})
 
 		answer, err := f.engine.mux.CallAnswer(f.ctx, testExecuteCommandMethod, rpc.ExecuteCommandInput{
 			Serial:        "named-red-show-ospf",
@@ -185,9 +210,15 @@ func TestOSPFInstanceConfigNeedAndDelivery(t *testing.T) {
 			InstanceTable: 1001,
 		})
 		require.NoError(t, err, "show network instance red ospf RPC must complete")
-		_, collapseErr := rpc.CollapseAnswer(answer)
+		doc, collapseErr := rpc.CollapseAnswer(answer)
 		require.NoError(t, answer.Err(), "show network instance red ospf answer must reach terminator")
 		require.NoError(t, collapseErr, "show network instance red ospf answer must collapse")
-		require.Empty(t, answer.Message(), "show network instance red ospf must succeed once multi-VRF dispatch is implemented")
+		require.Empty(t, answer.Message(), "show network instance red ospf must succeed once configured")
+
+		var env struct {
+			RouterID string `json:"router-id"`
+		}
+		require.NoError(t, json.Unmarshal(doc, &env))
+		assert.Equal(t, testOSPFInstanceRID, env.RouterID, "named instance command must answer from red's own engine")
 	})
 }

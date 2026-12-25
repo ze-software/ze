@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -117,6 +118,9 @@ type LSDB struct {
 	mUpdatesReceived metrics.CounterVec
 	mAcksSent        metrics.CounterVec
 	mRetransmissions metrics.CounterVec
+	networkInstance  string
+	seenMu           sync.Mutex
+	seenLSAs         map[[2]string]struct{}
 }
 
 // TimerConfig carries the RFC fixed timers plus per-interface defaults. Tests can
@@ -165,6 +169,7 @@ func New(now func() time.Time) *LSDB {
 		mUpdatesReceived: nop.CounterVec("", "", nil),
 		mAcksSent:        nop.CounterVec("", "", nil),
 		mRetransmissions: nop.CounterVec("", "", nil),
+		seenLSAs:         make(map[[2]string]struct{}),
 	}
 }
 
@@ -327,10 +332,64 @@ func (d *LSDB) notifyContentChange(area types.AreaID, lsType types.LSType) {
 
 // Metric label names for the OSPF LSDB and flooding series.
 const (
-	labelArea      = "area"
-	labelInterface = "interface"
-	labelLSAType   = "type"
+	labelArea            = "area"
+	labelInterface       = "interface"
+	labelLSAType         = "type"
+	labelNetworkInstance = "network_instance"
 )
+
+// SetNetworkInstance records the network_instance Prometheus label value for
+// every metric emitted by this LSDB ("default" for the default instance, VRF
+// name for a named instance).
+func (d *LSDB) SetNetworkInstance(name string) {
+	d.mu.Lock()
+	d.networkInstance = name
+	d.mu.Unlock()
+}
+
+func (d *LSDB) metricInstanceLocked() string {
+	if d.networkInstance == "" {
+		return ni.DefaultName
+	}
+	return d.networkInstance
+}
+
+func (d *LSDB) metricInstance() string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.metricInstanceLocked()
+}
+
+// DeleteInstanceGauges removes every LSDB size gauge series published for this
+// LSDB's network instance when a named VRF is removed.
+func (d *LSDB) DeleteInstanceGauges() {
+	if d == nil {
+		return
+	}
+	d.mu.RLock()
+	mLSAs := d.mLSAs
+	inst := d.metricInstanceLocked()
+	d.mu.RUnlock()
+
+	d.seenMu.Lock()
+	keys := make([][2]string, 0, len(d.seenLSAs))
+	for k := range d.seenLSAs {
+		keys = append(keys, k)
+	}
+	clear(d.seenLSAs)
+	d.seenMu.Unlock()
+
+	for _, k := range keys {
+		mLSAs.Delete(k[0], k[1], inst)
+	}
+}
+
+func (d *LSDB) setLSASize(areaStr, typStr, inst string, count float64) {
+	d.seenMu.Lock()
+	d.seenLSAs[[2]string{areaStr, typStr}] = struct{}{}
+	d.seenMu.Unlock()
+	d.mLSAs.With(areaStr, typStr, inst).Set(count)
+}
 
 // SetMetrics registers the OSPF LSDB/flooding series owned by spec ospf-7.
 func (d *LSDB) SetMetrics(reg metrics.Registry) {
@@ -338,14 +397,14 @@ func (d *LSDB) SetMetrics(reg metrics.Registry) {
 		return
 	}
 	d.mu.Lock()
-	d.mLSAs = reg.GaugeVec("ze_ospf_lsdb_lsas", "Current OSPF LSAs in the link-state database, by area and LSA type.", []string{labelArea, labelLSAType})
-	d.mOriginations = reg.CounterVec("ze_ospf_lsa_originations_total", "Total OSPF self-originated LSAs, by LSA type.", []string{labelLSAType})
-	d.mRefreshes = reg.CounterVec("ze_ospf_lsa_refreshes_total", "Total OSPF self-originated LSA refreshes, by LSA type.", []string{labelLSAType})
-	d.mPurges = reg.CounterVec("ze_ospf_lsa_purges_total", "Total OSPF LSAs purged at MaxAge, by LSA type.", []string{labelLSAType})
-	d.mUpdatesSent = reg.CounterVec("ze_ospf_lsupdates_sent_total", "Total OSPF Link State Update packets sent by flooding, by interface.", []string{labelInterface})
-	d.mUpdatesReceived = reg.CounterVec("ze_ospf_lsupdates_received_total", "Total OSPF Link State Update packets received by flooding, by interface.", []string{labelInterface})
-	d.mAcksSent = reg.CounterVec("ze_ospf_lsacks_sent_total", "Total OSPF Link State Acknowledgment packets sent by flooding, by interface.", []string{labelInterface})
-	d.mRetransmissions = reg.CounterVec("ze_ospf_retransmissions_total", "Total OSPF LSA retransmissions by area.", []string{labelArea})
+	d.mLSAs = reg.GaugeVec("ze_ospf_lsdb_lsas", "Current OSPF LSAs in the link-state database, by area, LSA type, and network instance.", []string{labelArea, labelLSAType, labelNetworkInstance})
+	d.mOriginations = reg.CounterVec("ze_ospf_lsa_originations_total", "Total OSPF self-originated LSAs, by LSA type and network instance.", []string{labelLSAType, labelNetworkInstance})
+	d.mRefreshes = reg.CounterVec("ze_ospf_lsa_refreshes_total", "Total OSPF self-originated LSA refreshes, by LSA type and network instance.", []string{labelLSAType, labelNetworkInstance})
+	d.mPurges = reg.CounterVec("ze_ospf_lsa_purges_total", "Total OSPF LSAs purged at MaxAge, by LSA type and network instance.", []string{labelLSAType, labelNetworkInstance})
+	d.mUpdatesSent = reg.CounterVec("ze_ospf_lsupdates_sent_total", "Total OSPF Link State Update packets sent by flooding, by interface and network instance.", []string{labelInterface, labelNetworkInstance})
+	d.mUpdatesReceived = reg.CounterVec("ze_ospf_lsupdates_received_total", "Total OSPF Link State Update packets received by flooding, by interface and network instance.", []string{labelInterface, labelNetworkInstance})
+	d.mAcksSent = reg.CounterVec("ze_ospf_lsacks_sent_total", "Total OSPF Link State Acknowledgment packets sent by flooding, by interface and network instance.", []string{labelInterface, labelNetworkInstance})
+	d.mRetransmissions = reg.CounterVec("ze_ospf_retransmissions_total", "Total OSPF LSA retransmissions by area and network instance.", []string{labelArea, labelNetworkInstance})
 	d.mu.Unlock()
 	d.publishAllSizeMetrics()
 }
@@ -752,6 +811,7 @@ func (d *LSDB) publishAllSizeMetrics() {
 		}
 	}
 	opaqueASCount := len(d.asOpaque.entries)
+	inst := d.metricInstanceLocked()
 	d.mu.RUnlock()
 	for area, typesForArea := range areas {
 		for _, typ := range typesForArea {
@@ -759,10 +819,10 @@ func (d *LSDB) publishAllSizeMetrics() {
 		}
 	}
 	if asCount > 0 {
-		d.mLSAs.With("as", types.LSTypeASExternal.String()).Set(float64(asCount))
+		d.setLSASize("as", types.LSTypeASExternal.String(), inst, float64(asCount))
 	}
 	if opaqueASCount > 0 {
-		d.mLSAs.With("as", types.LSTypeOpaqueAS.String()).Set(float64(opaqueASCount))
+		d.setLSASize("as", types.LSTypeOpaqueAS.String(), inst, float64(opaqueASCount))
 	}
 }
 
@@ -801,7 +861,7 @@ func (d *LSDB) publishSizeMetricLocked(area types.AreaID, typ types.LSType) {
 			}
 		}
 	}
-	d.mLSAs.With(areaLabel, typ.String()).Set(float64(count))
+	d.setLSASize(areaLabel, typ.String(), d.metricInstanceLocked(), float64(count))
 }
 
 func (d *LSDB) publishSizeMetric(area types.AreaID, typ types.LSType) {

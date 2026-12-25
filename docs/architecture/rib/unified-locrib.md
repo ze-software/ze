@@ -154,10 +154,12 @@ per route for the table beyond copying a number.
 
 `locrib.DefaultTables()` returns the process-wide set, and `locrib.Default()`
 returns the main table of that set. Every producer in the tree installs in the
-main table. Three of them — `connected`, `static`, and `isis` — also install
-the routes of a network instance in the table of that instance. A plugin can name another table in `route-install`
+main table. Four of them — `connected`, `static`, `isis`, and `ospf` — also
+install the routes of a network instance in the table of that instance. A plugin
+can name another table in `route-install`
 (`docs/architecture/forked-route-install.md`). Both answer nil in a forked
 plugin.
+<!-- source: internal/plugins/ospf/spf_wiring.go -- engine.initSPF, engine.initSPFWithLocRIB -->
 
 `TableSet.OnChange` subscribes a handler to every table, those created later
 included: a new store is subscribed before any caller can reach it, so no

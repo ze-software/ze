@@ -166,7 +166,7 @@ type AckInput struct {
 // ReceiveUpdate runs the RFC 2328 Section 13 receive procedure for every LSA in
 // an LS Update. Packet header authentication and area validation are upstream.
 func (d *LSDB) ReceiveUpdate(in ReceiveInput) string {
-	d.mUpdatesReceived.With(in.Interface).Inc()
+	d.mUpdatesReceived.With(in.Interface, d.metricInstance()).Inc()
 	iface, ok := d.interfaceByName(in.Interface)
 	if !ok {
 		return "interface"
@@ -907,7 +907,7 @@ func (d *LSDB) RetransmitTick(now time.Time) int {
 			entry.sent = true
 			entry.last = now
 			sends = append(sends, send{iface: nbr.Interface, dst: neighborAddr(*iface, nbr.RouterID), area: entry.area, lsa: lsa})
-			d.mRetransmissions.With(areaLabel(entry.area)).Inc()
+			d.mRetransmissions.With(areaLabel(entry.area), d.metricInstanceLocked()).Inc()
 		}
 	}
 	d.mu.Unlock()
@@ -1150,7 +1150,7 @@ func (d *LSDB) sendLSUpdate(iface string, dst netip.Addr, area types.AreaID, lsa
 	// RFC 2328 Section 8.1
 	_ = tx(iface, d.linkDestination(iface, dst), buf)
 	d.NoteUpdateSent(iface, area, lsas)
-	d.mUpdatesSent.With(iface).Inc()
+	d.mUpdatesSent.With(iface, d.metricInstance()).Inc()
 }
 
 // NoteUpdateSent records that lsas, copies of the LSAs of this database, left now in a Link State
@@ -1209,7 +1209,7 @@ func (d *LSDB) sendAck(iface string, dst netip.Addr, area types.AreaID, headers 
 	buf := enc.EncodeLSAck(routerID, area, packet.LSAck{Headers: headers})
 	// RFC 2328 Section 8.1
 	_ = tx(iface, d.linkDestination(iface, dst), buf)
-	d.mAcksSent.With(iface).Inc()
+	d.mAcksSent.With(iface, d.metricInstance()).Inc()
 }
 
 // linkDestination is the IP destination of a Link State Update or a Link State

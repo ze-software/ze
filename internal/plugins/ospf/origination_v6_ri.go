@@ -96,7 +96,7 @@ func (e *engine) v6OriginateRIScope(router types.RouterID, scope OpaqueScope, ar
 		})
 		if ok {
 			count++
-			e.ri.originations.With(e.afLabel(), scope.String()).Inc()
+			e.ri.originations.With(e.afLabel(), scope.String(), e.metricInstance()).Inc()
 		}
 		keep[ospflsdb.SelfLSARef{Area: area, Key: key}] = struct{}{}
 	}

@@ -123,8 +123,11 @@ func newSharedBootCounter(state stateClient) *bootCounter {
 }
 
 // start registers e for the router's durable boot count and does not wait for a
-// disk write. If the count is already held, e receives it immediately; if a write
-// is already in flight, e joins the waiters without sending a second increment.
+// disk write. A newly registered engine verifies the saved boot count via the
+// read-only checkSavedBootCount before joining, so a store that became corrupt
+// or unavailable after boot is caught immediately on reload/undo. Once checked,
+// if the count is already held, e receives it immediately without sending a
+// second global increment; if a write is already in flight, e joins the waiters.
 //
 // It answers an error when a read of the saved count shows that no save can work: the
 // store is unavailable or unreadable, or the count is corrupt or used up. A save that
@@ -136,31 +139,24 @@ func (b *bootCounter) start(e *engine) error {
 		b.effects.Unlock()
 		return nil
 	}
-	w := b.engines[e]
-	if w == nil {
+	w, known := b.engines[e]
+	if !known {
 		w = &bootCountWaiter{}
 		b.engines[e] = w
 	}
+	alreadyDelivered := w.delivered
 	b.mu.Lock()
-	held := b.held
-	current := b.current
 	asked := b.asked
 	if b.state == nil && e.state != nil {
 		b.state = e.state
 	}
 	state := b.state
 	b.mu.Unlock()
-
-	if held {
-		if !w.delivered {
-			w.delivered = true
-			e.auth.setBootCount(current, b.next)
-			e.startHeldInterfaces()
-		}
+	if alreadyDelivered {
 		b.effects.Unlock()
 		return nil
 	}
-	if asked {
+	if known && asked {
 		if b.late != "" {
 			b.warnEngine(e, w)
 		}
@@ -173,22 +169,49 @@ func (b *bootCounter) start(e *engine) error {
 		state = e.state
 	}
 	err := checkSavedBootCount(b.ctx, state)
-	if err == nil {
-		b.requestInitial(state)
-		return nil
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		b.effects.Lock()
+		if existing, ok := b.engines[e]; ok && !existing.delivered {
+			b.clearEngineReport(e, existing)
+			delete(b.engines, e)
+		}
+		b.effects.Unlock()
+		return fmt.Errorf("ospf: initialize durable boot count: %w", err)
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		b.requestInitial(state)
-		b.reportSlowRead()
-		return nil
-	}
+
 	b.effects.Lock()
-	if existing, ok := b.engines[e]; ok && !existing.delivered {
-		b.clearEngineReport(e, existing)
-		delete(b.engines, e)
+	if b.stopped {
+		b.effects.Unlock()
+		return nil
+	}
+	b.mu.Lock()
+	held := b.held
+	current := b.current
+	asked = b.asked
+	b.mu.Unlock()
+	if held {
+		if existing, ok := b.engines[e]; ok && !existing.delivered {
+			existing.delivered = true
+			e.auth.setBootCount(current, b.next)
+			e.startHeldInterfaces()
+		}
+		b.effects.Unlock()
+		return nil
+	}
+	if asked {
+		if existing, ok := b.engines[e]; ok && b.late != "" {
+			b.warnEngine(e, existing)
+		}
+		b.effects.Unlock()
+		return nil
 	}
 	b.effects.Unlock()
-	return fmt.Errorf("ospf: initialize durable boot count: %w", err)
+
+	b.requestInitial(state)
+	if errors.Is(err, context.DeadlineExceeded) {
+		b.reportSlowRead()
+	}
+	return nil
 }
 
 // checkSavedBootCount reads the saved count and refuses one that cannot be raised. An

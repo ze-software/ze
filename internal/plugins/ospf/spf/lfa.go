@@ -148,8 +148,12 @@ type candResult struct {
 // per-area outcome.
 func (c *Computer) publishFRRMetrics(stats map[types.AreaID]areaFRRStats, dur time.Duration) {
 	c.mu.Lock()
+	inst := c.metricInstanceLocked()
 	mProt, mUnprot := c.mFRRProtected, c.mFRRUnprotected
 	mInst, mCompute, mRepair := c.mFRRInstalled, c.mFRRCompute, c.mFRRRepairLabels
+	for area := range stats {
+		c.seenFRRAreas[area.String()] = struct{}{}
+	}
 	c.mu.Unlock()
 	classes := []string{backupClassNode, backupClassLink, backupClassDownstream, backupClassLoopFree}
 	reasons := []string{"no-lfa", "no-sr", "suppressed"}
@@ -157,18 +161,18 @@ func (c *Computer) publishFRRMetrics(stats map[types.AreaID]areaFRRStats, dur ti
 	for area, st := range stats {
 		label := area.String()
 		for _, cl := range classes {
-			mProt.With(label, cl).Set(float64(st.protected[cl]))
+			mProt.With(label, cl, inst).Set(float64(st.protected[cl]))
 		}
 		for _, rs := range reasons {
-			mUnprot.With(label, rs).Set(float64(st.unprotected[rs]))
+			mUnprot.With(label, rs, inst).Set(float64(st.unprotected[rs]))
 		}
-		mRepair.With(label).Set(float64(st.repairLabels))
-		mCompute.With(label).Observe(dur.Seconds())
+		mRepair.With(label, inst).Set(float64(st.repairLabels))
+		mCompute.With(label, inst).Observe(dur.Seconds())
 		installedLFA += st.installed["lfa"]
 		installedTILFA += st.installed["ti-lfa"]
 	}
-	mInst.With("lfa").Set(float64(installedLFA))
-	mInst.With("ti-lfa").Set(float64(installedTILFA))
+	mInst.With("lfa", inst).Set(float64(installedLFA))
+	mInst.With("ti-lfa", inst).Set(float64(installedTILFA))
 }
 
 // attachAllBackups runs the RFC 5286 base LFA and TI-LFA fallback for every

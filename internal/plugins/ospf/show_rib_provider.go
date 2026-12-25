@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/family"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -109,6 +110,9 @@ type ribRowAttributes struct {
 	// Tag is an external route's tag from its LSA, absent on a route that
 	// carries none.
 	Tag *uint32 `json:"tag,omitempty"`
+	// TableID is the routing table number of a named network instance
+	// (1000..1999), omitted on default-instance rows.
+	TableID *uint32 `json:"table-id,omitempty"`
 	// Protected is present under `| fast-reroute` only: whether SPF computed
 	// a backup for this primary next hop.
 	Protected    *bool    `json:"protected,omitempty"`
@@ -120,10 +124,12 @@ type ribRowAttributes struct {
 // ribRouteSource is the routes one OSPF engine computed, with the identity
 // each of its rows carries.
 type ribRouteSource struct {
-	family     family.Family
-	version    uint8
-	instanceID uint8
-	routes     []ospfspf.RouteEntry
+	networkInstance string
+	table           uint32
+	family          family.Family
+	version         uint8
+	instanceID      uint8
+	routes          []ospfspf.RouteEntry
 }
 
 // ribProviderQuery is a forwarded show rib line: show rib's own operations,
@@ -133,15 +139,53 @@ type ribProviderQuery struct {
 	fastReroute bool
 }
 
-// showRIBProvider answers the hidden command: the routes every OSPFv2 and
-// OSPFv3 engine computed, as the show rib routes envelope, narrowed by the
-// forwarded operations.
+// showRIBProvider answers the hidden command across all configured instances
+// (bare `show rib ospf`) or strictly for one named or default network instance
+// (`show network instance <name> rib ospf`). Querying a named instance with no
+// OSPF block configured is refused rather than answered with default data.
+func (rt *ospfRuntime) showRIBProvider(instance sdk.CommandInstance, pipes []sdk.PipeOperation) (string, any, error) {
+	query, err := parseRIBProviderQuery(pipes)
+	if err != nil {
+		return rpc.StatusError, "", err
+	}
+	if isNamedInstance(instance) {
+		v := rt.instance(instance.Name)
+		if v == nil {
+			return rpc.StatusError, "", unconfiguredOSPFInstanceError(instance.Name)
+		}
+		return rpc.StatusDone, ribProviderAnswer(ribRouteSourcesForScope(v.name, v.table, v.base, v.instances, v.v6set), &query), nil
+	}
+	if instance.Name == ni.DefaultName {
+		v := rt.instance(ni.DefaultName)
+		if v == nil {
+			return rpc.StatusError, "", unconfiguredDefaultOSPFInstanceError()
+		}
+		return rpc.StatusDone, ribProviderAnswer(ribRouteSourcesForScope("", ni.DefaultTableID, v.base, v.instances, v.v6set), &query), nil
+	}
+	var sources []ribRouteSource
+	for _, v := range rt.allInstances() {
+		sources = append(sources, ribRouteSourcesForScope(v.name, v.table, v.base, v.instances, v.v6set)...)
+	}
+	return rpc.StatusDone, ribProviderAnswer(sources, &query), nil
+}
+
+// showRIBProvider answers the hidden command for one instance's engines: the
+// routes every OSPFv2 and OSPFv3 engine computed, as the show rib routes
+// envelope, narrowed by the forwarded operations.
 func showRIBProvider(e *engine, inst *instanceManager, v6 *v6EngineSet, pipes []sdk.PipeOperation) (string, any, error) {
 	query, err := parseRIBProviderQuery(pipes)
 	if err != nil {
 		return rpc.StatusError, "", err
 	}
-	return rpc.StatusDone, ribProviderAnswer(ribRouteSources(e, inst, v6), &query), nil
+	var (
+		netInst string
+		table   = ni.DefaultTableID
+	)
+	if e != nil {
+		netInst = e.networkInstance
+		table = e.routingTable()
+	}
+	return rpc.StatusDone, ribProviderAnswer(ribRouteSourcesForScope(netInst, table, e, inst, v6), &query), nil
 }
 
 // parseRIBProviderQuery reads the operations the dispatcher forwarded: the
@@ -171,15 +215,16 @@ func parseRIBProviderQuery(pipes []sdk.PipeOperation) (ribProviderQuery, error) 
 	return query, nil
 }
 
-// ribRouteSources answers the routes of every running OSPF engine: each
-// OSPFv2 instance in Instance ID order, then each OSPFv3 address family in
-// RFC 5838 range order.
-func ribRouteSources(e *engine, inst *instanceManager, v6 *v6EngineSet) []ribRouteSource {
+// ribRouteSourcesForScope answers the routes of every running OSPF engine in
+// one network instance (default or named), carrying its instance name and
+// routing table ID onto each source.
+func ribRouteSourcesForScope(instance string, table uint32, e *engine, inst *instanceManager, v6 *v6EngineSet) []ribRouteSource {
 	var sources []ribRouteSource
 	if inst != nil {
 		for _, id := range inst.sortedIDs() {
 			if eng, ok := inst.engineFor(id); ok {
 				sources = append(sources, ribRouteSource{
+					networkInstance: instance, table: table,
 					family: family.IPv4Unicast, version: ribVersionOSPFv2, instanceID: id, routes: eng.ribRoutes(),
 				})
 			}
@@ -188,6 +233,7 @@ func ribRouteSources(e *engine, inst *instanceManager, v6 *v6EngineSet) []ribRou
 		// Without a multi-instance manager the base engine is the one
 		// OSPFv2 instance, Instance ID 0 (RFC 6549 Section 2).
 		sources = append(sources, ribRouteSource{
+			networkInstance: instance, table: table,
 			family: family.IPv4Unicast, version: ribVersionOSPFv2, routes: e.ribRoutes(),
 		})
 	}
@@ -197,6 +243,7 @@ func ribRouteSources(e *engine, inst *instanceManager, v6 *v6EngineSet) []ribRou
 	for _, af := range v6.runningAFs() {
 		if v3, ok := v6.instanceFor(af); ok {
 			sources = append(sources, ribRouteSource{
+				networkInstance: instance, table: table,
 				family: af.family(), version: ribVersionOSPFv3, instanceID: v3.instanceID, routes: v3.eng.ribRoutes(),
 			})
 		}
@@ -229,7 +276,10 @@ func ribProviderAnswer(sources []ribRouteSource, query *ribProviderQuery) any {
 		if c := a.Prefix.Addr().Compare(b.Prefix.Addr()); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits())
+		if c := cmp.Compare(a.Prefix.Bits(), b.Prefix.Bits()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.TableID, b.TableID)
 	})
 	return ribrows.Answer(rows, &query.rows)
 }
@@ -242,10 +292,21 @@ func ribProviderAnswer(sources []ribRouteSource, query *ribProviderQuery) any {
 // hops of equal-preference candidates into it (spf.selectBestRoutes), so
 // every row is a path OSPF chose. Its distance is null, because the Loc-RIB
 // ranks an OSPF path at the distance configured for the protocol, never at
-// one OSPF gives it. Its table is the main table, the only one the Loc-RIB
-// OSPF installs into holds. No row is hidden: OSPF hides no route it
-// computed, and the Loc-RIB import gate's verdict is bare show rib's answer.
+// one OSPF gives it. Its table is "default" for the default instance and the
+// instance name (with attributes.table-id) for a named network instance. No
+// row is hidden: OSPF hides no route it computed, and the Loc-RIB import
+// gate's verdict is bare show rib's answer.
 func appendRIBRows(rows []ribRow, protocol string, source *ribRouteSource, query *ribProviderQuery) []ribRow {
+	named := isNamedInstanceName(source.networkInstance)
+	tableName := ribrows.Text(routingtable.MainTableName)
+	var attrTableID *uint32
+	var rowTableID uint32
+	if named {
+		tableName = ribrows.Text(source.networkInstance)
+		tid := source.table
+		attrTableID = &tid
+		rowTableID = tid
+	}
 	for i := range source.routes {
 		route := &source.routes[i]
 		row := ribRow{
@@ -254,13 +315,15 @@ func appendRIBRows(rows []ribRow, protocol string, source *ribRouteSource, query
 			Protocol:  protocol,
 			Selected:  true,
 			Metric:    route.Metric,
-			Table:     ribrows.Text(routingtable.MainTableName),
+			Table:     tableName,
+			TableID:   rowTableID,
 			RouteType: ribrows.Text(ribRouteTypeName(route)),
 			Attributes: ribRowAttributes{
 				Area:       route.AreaID.String(),
 				Origin:     route.Origin.String(),
 				Version:    source.version,
 				InstanceID: source.instanceID,
+				TableID:    attrTableID,
 			},
 		}
 		if route.HasTag {
