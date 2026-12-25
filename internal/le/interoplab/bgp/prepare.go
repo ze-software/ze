@@ -87,6 +87,19 @@ var scenarioKernelCapabilities = map[string][]string{
 	scenarioAddressGroupURLNginx: {"firewall-nftables"},
 }
 
+// vrfKernelCapability is the capability of a scenario that puts an interface of Ze
+// in a network instance.
+const vrfKernelCapability = "iface-vrf"
+
+// zeWritesNetSysctls reports whether ze writes sysctls of its network namespace
+// while the scenario in directory scenario runs.
+func zeWritesNetSysctls(scenario string) bool {
+	if slices.Contains(scenarioKernelCapabilities[filepath.Base(scenario)], vrfKernelCapability) {
+		return true
+	}
+	return regularFile(filepath.Join(scenario, "keepalived.conf"))
+}
+
 func scenarioPlans(root, producer, suffix string, sources []interoplab.ScenarioSource) ([]interoplab.ScenarioPlan, error) {
 	candidates, err := subnetCandidates()
 	if err != nil {
@@ -605,6 +618,10 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 		zeArguments = append(zeArguments, dockerEntrypointFlag, "tini")
 		zeCommand = append([]string{"--", zeLeDaemonPath}, zeCommand...)
 	}
+	// A scenario with a network instance needs the same grant: Ze holds the three
+	// l3mdev_accept settings at 0 and refuses to start when it cannot
+	// (docs/architecture/iface/management.md).
+	//
 	// A scenario carrying keepalived.conf runs ze as a VRRP router, and VRRP
 	// writes sysctls once it knows its interface (applyDataplaneSysctls,
 	// internal/plugins/vrrp/dataplane_linux.go): per-device knobs on the
@@ -619,7 +636,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	// net/ and every mount denied. The net.* knobs stay confined to the
 	// container's own network namespace.
 	appArmorProfile := ""
-	if regularFile(filepath.Join(scenario, "keepalived.conf")) {
+	if zeWritesNetSysctls(scenario) {
 		zeArguments = append(zeArguments, interoplab.NetSysctlWriteArguments()...)
 		appArmorProfile = interoplab.NetSysctlAppArmorProfileName
 	}

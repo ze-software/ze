@@ -190,10 +190,12 @@ func (r *Runner) runTest(ctx context.Context, rec *Record, opts *RunOptions) (pa
 	// was invisible: it is one `.ci` with no `cmd=` line and a second local
 	// address away from being the 180-second deadline the exabgp-compat suite
 	// paid (plan/journal/failing-gate-prints-no-cause.md).
-	if err := ensureBindAddresses(rec); err != nil {
-		rec.Error = err
-		rec.FailureType = FailTypeLoopbackMissing
-		return false
+	if bindsOnHost(rec, netnsModeActive()) {
+		if err := ensureBindAddresses(rec); err != nil {
+			rec.Error = err
+			rec.FailureType = FailTypeLoopbackMissing
+			return false
+		}
 	}
 
 	// Use new orchestration if RunCommands present

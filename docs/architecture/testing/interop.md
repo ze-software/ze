@@ -1671,7 +1671,11 @@ namespace-wide `net/ipv4/conf/all/rp_filter` and
 `net/ipv4/icmp_errors_use_inbound_ifaddr` (`applyDataplaneSysctls`,
 `internal/plugins/vrrp/dataplane_linux.go`), and
 `TestVRRPWritesOnlyLabGrantedSysctls` records every write it makes and checks
-the profile grants each. In the IPsec lab the NAT box, strongSwan and ze hold
+the profile grants each. The ze of a scenario with a network instance (one that
+names the kernel capability `iface-vrf`) takes the same grant
+(`zeWritesNetSysctls`, `internal/le/interoplab/bgp/prepare.go`): Ze holds
+`raw_l3mdev_accept`, `tcp_l3mdev_accept` and `udp_l3mdev_accept` at 0 and refuses
+to start when it cannot. In the IPsec lab the NAT box, strongSwan and ze hold
 `NET_ADMIN`, and ze also holds `BPF`, because `vpn ipsec application-override
 deny` (the default) loads and attaches its setsockopt guard and fails the apply
 without it (`capabilityBPF`, `internal/le/interoplab/ipsec/ipsec.go`). In every

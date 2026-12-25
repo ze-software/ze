@@ -604,3 +604,25 @@ func TestRunTestPreflightsThePeerPath(t *testing.T) {
 	assert.Contains(t, rec.Error.Error(), absentULA, "the failing address must be named")
 	assert.Contains(t, rec.Error.Error(), "./le setup", "the supported route must be named")
 }
+
+// TestBindsOnHost holds which tests need the addresses they bind on the host.
+//
+// VALIDATES: a test that runs in its own network namespace is not refused for an
+// address that only the host lacks.
+// PREVENTS: loopback_address_missing for redistribute-as112-announce in a guest,
+// whose own loopback has no fd00::2, before the runner could give the address to
+// the namespace of the test.
+//
+// MUTATION: answer true whatever the mode is.
+func TestBindsOnHost(t *testing.T) {
+	steps := &Record{RunCommands: []RunCommand{{Exec: "le test peer --bind fd00::2"}}}
+	if bindsOnHost(steps, true) {
+		t.Error("a test with its own namespace must not depend on the addresses of the host")
+	}
+	if !bindsOnHost(&Record{}, true) {
+		t.Error("a test without steps runs on the host in every mode")
+	}
+	if !bindsOnHost(steps, false) {
+		t.Error("without a namespace the host must have the addresses")
+	}
+}

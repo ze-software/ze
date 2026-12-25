@@ -60,6 +60,17 @@ func ensureBindAddresses(rec *Record) error {
 	return nil
 }
 
+// bindsOnHost reports whether the processes of rec run in the network namespace of
+// the host, so that the host must have the addresses they bind. A test with a
+// namespace of its own gets them there (provisionNetnsLoopback), and what the host
+// has then says nothing about it. Only a test with steps gets such a namespace.
+func bindsOnHost(rec *Record, netnsMode bool) bool {
+	if len(rec.RunCommands) == 0 {
+		return true
+	}
+	return !netnsMode
+}
+
 // namespaceLoopbackAddresses answers each address that rec binds and that the
 // loopback of a new network namespace does not have, once. A new namespace has
 // 127.0.0.0/8 and ::1. The addresses that ./le setup gave the host stay in the

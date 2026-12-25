@@ -83,3 +83,17 @@ func TestNonVRRPLabZeNamesNoAppArmorProfile(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: Ze of a scenario with a network instance can write the sysctls of its
+// container, and Ze of a scenario without one cannot.
+// PREVENTS: Ze refusing to start in the lab because raw_l3mdev_accept stays 1.
+//
+// MUTATION: ask only for keepalived.conf in zeWritesNetSysctls.
+func TestNetworkInstanceLabZeWritesItsSysctls(t *testing.T) {
+	if !zeWritesNetSysctls(filepath.Join(t.TempDir(), bfdInstanceAuthScenario)) {
+		t.Error("the scenario with a network instance gets no write access")
+	}
+	if zeWritesNetSysctls(filepath.Join(t.TempDir(), "bfd-frr")) {
+		t.Error("a scenario that writes no sysctl gets write access")
+	}
+}
