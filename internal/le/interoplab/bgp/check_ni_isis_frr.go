@@ -32,21 +32,11 @@ const (
 	zeShowNIRIBISIS      = "show network instance " + niISISInstanceName + " rib isis"
 )
 
-// niISISNeighborEnvelope decodes the JSON answer of `show network instance red isis neighbor`.
-type niISISNeighborEnvelope struct {
-	Neighbors []niISISNeighborRow `json:"neighbors"`
-}
-
 // niISISNeighborRow is the part of one IS-IS adjacency row this checker judges.
 type niISISNeighborRow struct {
 	SystemID  string `json:"system-id"`
 	Interface string `json:"interface"`
 	State     string `json:"state"`
-}
-
-// niISISDatabaseEnvelope decodes the JSON answer of `show network instance red isis database`.
-type niISISDatabaseEnvelope struct {
-	LSPs []niISISDatabaseRow `json:"lsps"`
 }
 
 // niISISDatabaseRow is the part of one LSDB summary row this checker judges.
@@ -188,12 +178,12 @@ func requireFRRNIISISNeighborUp(output string) error {
 // requireZeNIISISNeighborUp checks that Ze's `show network instance red isis
 // neighbor` JSON reports FRR's system ID Up on `eth0`.
 func requireZeNIISISNeighborUp(output string) error {
-	var env niISISNeighborEnvelope
-	if err := json.Unmarshal([]byte(output), &env); err != nil {
+	var rows []niISISNeighborRow
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return fmt.Errorf("decode Ze network instance %s IS-IS neighbors: %w; output: %s",
 			niISISInstanceName, err, strings.TrimSpace(output))
 	}
-	for _, row := range env.Neighbors {
+	for _, row := range rows {
 		if row.SystemID != niISISFRRSystemID {
 			continue
 		}
@@ -222,14 +212,14 @@ func requireFRRNIISISDatabaseHasZe(output string) error {
 // isis database` holds FRR's router LSP (`0000.0000.0002.00-00`) at both Level
 // 1 and Level 2.
 func requireZeNIISISDatabaseHasFRR(output string) error {
-	var env niISISDatabaseEnvelope
-	if err := json.Unmarshal([]byte(output), &env); err != nil {
+	var rows []niISISDatabaseRow
+	if err := json.Unmarshal([]byte(output), &rows); err != nil {
 		return fmt.Errorf("decode Ze network instance %s IS-IS database: %w; output: %s",
 			niISISInstanceName, err, strings.TrimSpace(output))
 	}
 	hasL1 := false
 	hasL2 := false
-	for _, row := range env.LSPs {
+	for _, row := range rows {
 		if row.LSPID != niISISFRRLSPID {
 			continue
 		}

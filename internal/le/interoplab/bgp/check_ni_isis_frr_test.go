@@ -54,8 +54,8 @@ func niISISFRRCheckerBranches(t *testing.T) {
 
 	const (
 		frrNeighGood = "Area RED:\n  System Id           Interface   L  State        Holdtime SNPA\n  ze-ni-red           eth0        3  Up            27       0242.ac1e.0002\n"
-		zeNeighGood  = `{"neighbors":[{"system-id":"0000.0000.0002","interface":"eth0","level":"l1","state":"up"}]}`
-		zeDBGood     = `{"lsps":[{"lsp-id":"0000.0000.0001.00-00","level":"l1"},{"lsp-id":"0000.0000.0002.00-00","level":"l1"},{"lsp-id":"0000.0000.0002.00-00","level":"l2"}]}`
+		zeNeighGood  = `[{"system-id":"0000.0000.0002","interface":"eth0","level":"l1","state":"up"}]`
+		zeDBGood     = `[{"lsp-id":"0000.0000.0001.00-00","level":"l1"},{"lsp-id":"0000.0000.0002.00-00","level":"l1"},{"lsp-id":"0000.0000.0002.00-00","level":"l2"}]`
 		zeRIBGood    = `{"routes":[{"prefix":"203.0.113.1/32","table":"red","attributes":{"table-id":1001}},{"prefix":"2001:db8:113::1/128","table":"red","attributes":{"table-id":1001}}]}`
 	)
 
@@ -73,8 +73,8 @@ func niISISFRRCheckerBranches(t *testing.T) {
 		{"FRR database lacks Ze", requireFRRNIISISDatabaseHasZe("frr-ni-red.00-00 0x00000002"), false},
 
 		{"Ze database has FRR L1 and L2", requireZeNIISISDatabaseHasFRR(zeDBGood), true},
-		{"Ze database lacks FRR L2", requireZeNIISISDatabaseHasFRR(`{"lsps":[{"lsp-id":"0000.0000.0002.00-00","level":"l1"}]}`), false},
-		{"Ze database lacks FRR L1", requireZeNIISISDatabaseHasFRR(`{"lsps":[{"lsp-id":"0000.0000.0002.00-00","level":"l2"}]}`), false},
+		{"Ze database lacks FRR L2", requireZeNIISISDatabaseHasFRR(`[{"lsp-id":"0000.0000.0002.00-00","level":"l1"}]`), false},
+		{"Ze database lacks FRR L1", requireZeNIISISDatabaseHasFRR(`[{"lsp-id":"0000.0000.0002.00-00","level":"l2"}]`), false},
 		{"Ze database invalid JSON", requireZeNIISISDatabaseHasFRR("{"), false},
 
 		{"Ze RIB has both prefixes in red/1001", requireZeNIISISRIBHasFRRPrefixes(zeRIBGood), true},
