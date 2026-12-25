@@ -105,7 +105,7 @@ func sameFilter(a, b *firewall.Chain) bool {
 // path) in a filter chain, whose every term needs an Accept or a Drop;
 // Limit in a filter chain when VPP does what the term says (planTerm,
 // refuseLimitsBesideNAT, refuseLimitsSharedByChains); SNAT, DNAT and
-// Masquerade in a NAT chain only (verifyNATChain). SetMark is refused by
+// Masquerade in a NAT chain only (planNAT). SetMark is refused by
 // planTerm.
 //
 // Everything else is rejected with a specific error naming the
@@ -123,6 +123,9 @@ func Verify(desired []firewall.Table) error {
 			}
 			errs = append(errs, err)
 		}
+	}
+	if _, err := planNAT(desired); err != nil {
+		errs = append(errs, err)
 	}
 	if err := refuseLimitsBesideNAT(desired); err != nil {
 		errs = append(errs, err)
@@ -185,7 +188,8 @@ func verifyChain(tbl *firewall.Table, ch *firewall.Chain) error {
 			tbl.OperatorName(), ch.Name)
 	}
 	if ch.Type == firewall.ChainNAT {
-		return verifyNATChain(tbl, ch)
+		// planNAT owns every NAT chain, term, cross-table, and filter-beside-NAT check.
+		return nil
 	}
 	var errs []error
 	for i := range ch.Terms {
@@ -194,150 +198,6 @@ func verifyChain(tbl *firewall.Table, ch *firewall.Chain) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// verifyNATChain validates terms in a NAT chain for VPP NAT44-ED
-// compatibility. NAT chains use VPP's NAT44-ED plugin instead of ACLs.
-//
-// Accepted NAT actions: SNAT, DNAT, Masquerade.
-// Accepted matches in DNAT terms: protocol, destination port, destination
-// address, and source address (these map to static mapping fields).
-//
-// SNAT and Masquerade only accept terms with no match constraints: VPP NAT44
-// applies to the whole inside interface, so a source address match would not
-// narrow translation and is refused.
-func verifyNATChain(tbl *firewall.Table, ch *firewall.Chain) error {
-	var errs []error
-	for i := range ch.Terms {
-		term := &ch.Terms[i]
-		tag := natTag(tbl.Name, ch.Name, term.Name)
-		if len(tag) > aclTagMaxLen {
-			errs = append(errs, fmt.Errorf("table %q chain %q term %q: NAT tag %q exceeds VPP's %d-byte limit; shorten names",
-				tbl.OperatorName(), ch.Name, term.Name, tag, aclTagMaxLen))
-			continue
-		}
-		prefix := termLocation(tbl, ch, term)
-		if err := verifyNATTerm(prefix, term); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func verifyNATTerm(prefix string, term *firewall.Term) error {
-	var errs []error
-	var hasNATAction bool
-	var hasSrcNAT, hasDstNAT bool
-	for _, a := range term.Actions {
-		switch v := a.(type) {
-		case firewall.SNAT:
-			hasNATAction = true
-			hasSrcNAT = true
-			if err := verifyNATAddrFamily(prefix, "snat", v.Address, v.AddressEnd); err != nil {
-				errs = append(errs, err)
-			}
-		case firewall.Masquerade:
-			hasNATAction = true
-			hasSrcNAT = true
-			if v.Port != 0 || v.PortEnd != 0 {
-				errs = append(errs, fmt.Errorf("%s: masquerade port mapping not supported by backend vpp", prefix))
-			}
-			if v.Flags != 0 {
-				errs = append(errs, fmt.Errorf("%s: masquerade flags not supported by backend vpp", prefix))
-			}
-		case firewall.DNAT:
-			hasNATAction = true
-			hasDstNAT = true
-			if err := verifyNATAddrFamily(prefix, "dnat", v.Address, v.AddressEnd); err != nil {
-				errs = append(errs, err)
-			}
-		case firewall.Accept, firewall.Drop, firewall.FlowOffload:
-			// Verdict actions are valid alongside NAT actions.
-		default:
-			errs = append(errs, fmt.Errorf("%s: action %T not supported in NAT chain by backend vpp", prefix, a))
-		}
-	}
-	if !hasNATAction {
-		errs = append(errs, fmt.Errorf("%s: NAT chain term has no NAT action (snat/dnat/masquerade)", prefix))
-	}
-	if hasSrcNAT {
-		if err := verifyNATSourceMatches(prefix, term); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if hasDstNAT {
-		if err := verifyNATDestMatches(prefix, term); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func verifyNATSourceMatches(prefix string, term *firewall.Term) error {
-	for _, m := range term.Matches {
-		switch v := m.(type) {
-		case firewall.MatchInputInterfaceKind:
-			return fmt.Errorf("%s: match on input-interface kind %q not supported with snat/masquerade by backend vpp (VPP has no Linux device kinds); use backend kernel", prefix, v.Kind)
-		case firewall.MatchSourceAddress:
-			return opererr.New(
-				prefix+": source-address match is not supported with snat/masquerade by backend vpp",
-				"VPP NAT44 applies to the whole inside interface and does not narrow translation by source address",
-				"delete the source-address match from this term, or set firewall backend kernel and set interface backend kernel",
-			)
-		case firewall.MatchDestinationPort, firewall.MatchDestinationAddress,
-			firewall.MatchProtocol:
-			return fmt.Errorf("%s: destination/protocol match not supported with snat/masquerade by backend vpp (VPP NAT44 applies to all traffic on inside interfaces)", prefix)
-		default:
-			return fmt.Errorf("%s: match %T not supported in NAT chain by backend vpp", prefix, m)
-		}
-	}
-	return nil
-}
-
-func verifyNATDestMatches(prefix string, term *firewall.Term) error {
-	var hasProto, hasPort bool
-	for _, m := range term.Matches {
-		switch v := m.(type) {
-		case firewall.MatchProtocol:
-			hasProto = true
-		case firewall.MatchDestinationPort:
-			hasPort = true
-		case firewall.MatchDestinationAddress:
-			// Accepted: a destination address narrows the mapping scope.
-			if err := verifyOnePrefix(prefix, "destination-address", v.Prefixes); err != nil {
-				return err
-			}
-		case firewall.MatchSourceAddress:
-			// Accepted: a source address narrows the mapping scope.
-			if err := verifyOnePrefix(prefix, "source-address", v.Prefixes); err != nil {
-				return err
-			}
-		case firewall.MatchDestinationLocal:
-			return fmt.Errorf("%s: destination-local match not supported with dnat by backend vpp (a VPP NAT44 static mapping names a fixed external address and has no lookup of the router's own addresses); use backend kernel, or name the router's address with destination-address", prefix)
-		case firewall.MatchInputInterfaceKind:
-			return fmt.Errorf("%s: match on input-interface kind %q not supported with dnat by backend vpp (VPP has no Linux device kinds); use backend kernel", prefix, v.Kind)
-		case firewall.MatchFIBType:
-			return fmt.Errorf("%s: fib match not supported with dnat by backend vpp (a VPP NAT44 static mapping has no kernel FIB route-type lookup); use backend kernel", prefix)
-		default:
-			return fmt.Errorf("%s: match %T not supported with dnat by backend vpp (only protocol, destination port/address, source address)", prefix, m)
-		}
-	}
-	if !hasProto {
-		return fmt.Errorf("%s: dnat requires a protocol match (VPP NAT44 static mapping needs an L4 protocol)", prefix)
-	}
-	if !hasPort {
-		return fmt.Errorf("%s: dnat requires a destination port match (VPP NAT44 static mapping needs an external port)", prefix)
-	}
-	return nil
-}
-
-func verifyNATAddrFamily(prefix, action string, addrs ...netip.Addr) error {
-	for _, a := range addrs {
-		if a.IsValid() && a.Is6() {
-			return fmt.Errorf("%s: %s address %s is IPv6, but VPP NAT44-ED only supports IPv4", prefix, action, a)
-		}
-	}
-	return nil
 }
 
 func verifyTerm(tbl *firewall.Table, ch *firewall.Chain, index int) error {

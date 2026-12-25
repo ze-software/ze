@@ -159,6 +159,44 @@ interface {
 }
 EOF_BOND_TWO
 
+tmpfs=conflict-bond-nat.conf:refused=config-plugin-verify:terminator=EOF_BOND_NAT
+vpp {
+	plugins {
+		lacp true;
+	}
+}
+
+interface {
+	backend vpp;
+	ethernet eth0 {
+	}
+	bond bond0 {
+		member [ eth0 ];
+	}
+}
+
+firewall {
+	backend vpp;
+	table wan-nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface eth0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_BOND_NAT
+
 # --- Valid controls (AC-3, AC-4) ---
 
 tmpfs=valid-single-feature.conf:terminator=EOF_VALID_SINGLE
@@ -472,6 +510,29 @@ wait bond bond0 member eth1
 send discard all
 wait Session changes discarded
 
+# AC-18 (spec-vpp-nat44-pool-ownership): delete interface referenced by a VPP
+# firewall NAT term is refused, and deleting the NAT term together with the
+# interface passes verify and reaches iface apply.
+send set firewall backend vpp
+send set firewall table wan-nat family ip
+send set firewall table wan-nat chain srcnat type nat
+send set firewall table wan-nat chain srcnat hook postrouting
+send set firewall table wan-nat chain srcnat priority 100
+send set firewall table wan-nat chain srcnat policy accept
+send set firewall table wan-nat chain srcnat term out when output-interface eth2
+send set firewall table wan-nat chain srcnat term out then masquerade
+send delete interface ethernet eth2
+send commit now
+wait commit blocked:
+send show | errors
+wait cannot delete VPP interface "eth2"
+wait wan-nat
+send delete firewall table wan-nat chain srcnat term out
+send commit now
+wait ifacevpp: VPP connector not ready
+send discard all
+wait Session changes discarded
+
 # AC-4 + AC-7: deleting unreferenced LCP-paired dummy passes verify and
 # reaches iface apply/decompose (which stops only because no live VPP runs).
 send delete interface dummy d-free
@@ -574,3 +635,18 @@ expect=file:path=base.conf:contains=tunnel tun-gretap
 expect=file:path=base.conf:contains=tunnel tun-ipip
 expect=file:path=base.conf:contains=tunnel tun-vxlan
 expect=file:path=base.conf:contains=ethernet eth1
+
+# --- Static role conflict check for VPP firewall NAT (AC-18) ---
+
+cmd=foreground:seq=18:exec=ze config validate conflict-bond-nat.conf:exit=1:timeout=20s
+expect=stdout:contains=has conflicting roles
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=wan-nat
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=19:exec=ze doctor config conflict-bond-nat.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=wan-nat

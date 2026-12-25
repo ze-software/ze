@@ -3,6 +3,7 @@
 package firewallvpp
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
@@ -16,5 +17,8 @@ func init() {
 	}
 	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
 		panic("BUG: firewallvpp: interface role provider registration failed: " + err.Error())
+	}
+	if err := config.RegisterTreeValidator(natMasqueradeTreeValidatorName, verifyVPPNATTree); err != nil {
+		panic("BUG: firewallvpp: NAT tree validator registration failed: " + err.Error())
 	}
 }

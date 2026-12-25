@@ -241,11 +241,25 @@ func filterChain(name string, hook firewall.ChainHook, terms ...firewall.Term) f
 func TestVerifyRefusesAHiddenChain(t *testing.T) {
 	web := acceptTerm("web", firewall.MatchProtocol{Protocol: "tcp"}, destinationPort(80))
 	input := filterChain("in", firewall.HookInput, web)
-	nat := natChain(firewall.HookPrerouting, firewall.Term{
-		Name:    "publish",
-		Matches: []firewall.Match{firewall.MatchProtocol{Protocol: "tcp"}, destinationPort(80)},
-		Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("10.0.0.1"), Port: 8080}},
+	preAllow := filterChain("in", firewall.HookPrerouting, web)
+	preAllow.Priority = -101
+	srcNAT := natChain(firewall.HookPostrouting, firewall.Term{
+		Name:    "out",
+		Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+		Actions: []firewall.Action{firewall.Masquerade{}},
 	})
+	srcNAT.Name = "srcnat"
+	dstNAT := natChain(firewall.HookPrerouting, firewall.Term{
+		Name: "web-dnat",
+		Matches: []firewall.Match{
+			firewall.MatchInputInterface{Name: "wan0"},
+			firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
+			firewall.MatchProtocol{Protocol: "tcp"},
+			destinationPort(443),
+		},
+		Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("10.0.0.5"), Port: 8443}},
+	})
+	dstNAT.Name = "dstnat"
 	other := func(chain firewall.Chain) firewall.Table {
 		return firewall.Table{Name: "lan", Family: firewall.FamilyInet, Chains: []firewall.Chain{chain}}
 	}
@@ -255,7 +269,7 @@ func TestVerifyRefusesAHiddenChain(t *testing.T) {
 		want   []string // Empty for accepted tables.
 	}{
 		{name: "one for each direction", tables: simpleTable(input, filterChain("out", firewall.HookOutput, web))},
-		{name: "beside a nat chain", tables: simpleTable(input, nat)},
+		{name: "beside a nat chain", tables: []firewall.Table{{Name: "wan", Family: firewall.FamilyIP, Chains: []firewall.Chain{preAllow, srcNAT, dstNAT}}}},
 		{name: "the same rules on both hooks", tables: simpleTable(input, filterChain("fwd", firewall.HookForward, web))},
 		{
 			name: "one table", tables: simpleTable(input, filterChain("fwd", firewall.HookForward)),

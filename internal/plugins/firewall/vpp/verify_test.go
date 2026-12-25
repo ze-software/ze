@@ -444,51 +444,81 @@ func natTable(chains ...firewall.Chain) []firewall.Table {
 }
 
 func TestVerifyAcceptsMasqueradeInNATChain(t *testing.T) {
-	tables := natTable(natChain(firewall.HookPostrouting, firewall.Term{
-		Name:    "masq",
-		Actions: []firewall.Action{firewall.Masquerade{}},
-	}))
+	tables := []firewall.Table{{
+		Name:   "nat",
+		Family: firewall.FamilyIP,
+		Chains: []firewall.Chain{natChain(firewall.HookPostrouting, firewall.Term{
+			Name:    "masq",
+			Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+			Actions: []firewall.Action{firewall.Masquerade{}},
+		})},
+	}}
 	if err := Verify(tables); err != nil {
 		t.Fatalf("masquerade in NAT chain should be accepted, got %v", err)
 	}
 }
 
 func TestVerifyAcceptsSNATInNATChain(t *testing.T) {
-	tables := natTable(natChain(firewall.HookPostrouting, firewall.Term{
-		Name:    "snat",
-		Actions: []firewall.Action{firewall.SNAT{Address: netip.MustParseAddr("1.2.3.4")}},
-	}))
+	tables := []firewall.Table{{
+		Name:   "nat",
+		Family: firewall.FamilyIP,
+		Chains: []firewall.Chain{natChain(firewall.HookPostrouting, firewall.Term{
+			Name:    "snat",
+			Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+			Actions: []firewall.Action{firewall.SNAT{Address: netip.MustParseAddr("1.2.3.4")}},
+		})},
+	}}
 	if err := Verify(tables); err != nil {
 		t.Fatalf("SNAT in NAT chain should be accepted, got %v", err)
 	}
 }
 
 func TestVerifyAcceptsDNATInNATChain(t *testing.T) {
-	tables := natTable(natChain(firewall.HookPrerouting, firewall.Term{
+	srcChain := natChain(firewall.HookPostrouting, firewall.Term{
+		Name:    "out",
+		Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+		Actions: []firewall.Action{firewall.Masquerade{}},
+	})
+	srcChain.Name = "srcnat"
+	dstChain := natChain(firewall.HookPrerouting, firewall.Term{
 		Name: "dnat",
 		Matches: []firewall.Match{
+			firewall.MatchInputInterface{Name: "wan0"},
+			firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
 		},
 		Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("10.0.0.1"), Port: 8080}},
-	}))
+	})
+	dstChain.Name = "dstnat"
+	tables := []firewall.Table{{Name: "nat", Family: firewall.FamilyIP, Chains: []firewall.Chain{srcChain, dstChain}}}
 	if err := Verify(tables); err != nil {
-		t.Fatalf("DNAT with protocol+port match in NAT chain should be accepted, got %v", err)
+		t.Fatalf("DNAT with source NAT, interface, /32 destination, protocol, and port should be accepted, got %v", err)
 	}
 }
 
 func TestVerifyRejectsSNATWithDestMatch(t *testing.T) {
-	tables := natTable(natChain(firewall.HookPostrouting, firewall.Term{
-		Name:    "snat-filtered",
-		Matches: []firewall.Match{firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}}},
-		Actions: []firewall.Action{firewall.SNAT{Address: netip.MustParseAddr("1.2.3.4")}},
-	}))
+	tables := []firewall.Table{{
+		Name:   "nat",
+		Family: firewall.FamilyIP,
+		Chains: []firewall.Chain{natChain(firewall.HookPostrouting, firewall.Term{
+			Name: "snat-filtered",
+			Matches: []firewall.Match{
+				firewall.MatchOutputInterface{Name: "wan0"},
+				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+			},
+			Actions: []firewall.Action{firewall.SNAT{Address: netip.MustParseAddr("1.2.3.4")}},
+		})},
+	}}
 	err := Verify(tables)
 	if err == nil {
 		t.Fatal("SNAT with destination match should be rejected")
 	}
-	if !strings.Contains(err.Error(), "destination/protocol match not supported with snat") {
-		t.Errorf("want destination match rejection message, got %v", err)
+	if !strings.Contains(err.Error(), "destination-port match is not supported with snat") {
+		t.Errorf("want destination-port match rejection message, got %v", err)
+	}
+	if !strings.Contains(err.Error(), kernelFix) {
+		t.Errorf("want %q in message, got %v", kernelFix, err)
 	}
 }
 
@@ -884,7 +914,7 @@ func TestVPPVerifyRejectsFIBAndAcceptsNoneTCPFlags(t *testing.T) {
 		if err == nil {
 			t.Fatal("fib match with dnat must be refused by backend vpp")
 		}
-		for _, want := range []string{"fib match not supported with dnat", "backend vpp", "use backend kernel"} {
+		for _, want := range []string{"fib match not supported with dnat", "backend vpp", kernelFix} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("want %q in message, got %v", want, err)
 			}

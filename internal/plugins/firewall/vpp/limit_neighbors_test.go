@@ -166,12 +166,18 @@ func TestVerifyLimitAfterADropAndAnAccept(t *testing.T) {
 func TestLimitBesideNAT(t *testing.T) {
 	limited := familyTable(firewall.FamilyIP, portTerm("ssh", "tcp", 22, 22, bytesASecond(1_000_000, 0), firewall.Accept{}))
 	open := familyTable(firewall.FamilyIP, portTerm("ssh", "tcp", 22, 22, firewall.Accept{}))
+	open[0].Chains[0].Hook = firewall.HookPrerouting
+	open[0].Chains[0].Priority = -101
 	nat := []firewall.Table{{
 		Name: "nat", Family: firewall.FamilyIP,
 		Chains: []firewall.Chain{{
 			Name: "postrouting", IsBase: true, Type: firewall.ChainNAT,
 			Hook: firewall.HookPostrouting, Policy: firewall.PolicyAccept,
-			Terms: []firewall.Term{{Name: "out", Actions: []firewall.Action{firewall.Masquerade{}}}},
+			Terms: []firewall.Term{{
+				Name:    "out",
+				Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+				Actions: []firewall.Action{firewall.Masquerade{}},
+			}},
 		}},
 	}}
 	for name, tables := range map[string][]firewall.Table{

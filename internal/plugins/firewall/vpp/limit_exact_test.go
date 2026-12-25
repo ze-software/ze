@@ -8,6 +8,7 @@ package firewallvpp
 import (
 	"math"
 	"math/bits"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -66,16 +67,30 @@ func TestPolicerBurstMinimum(t *testing.T) {
 // lists a policer, so that the next apply cannot find its own policer.
 func TestVerifyNameLengths(t *testing.T) {
 	nat := func(term string) []firewall.Table {
-		ch := baseChain(firewall.Term{
-			Name: term,
-			Matches: []firewall.Match{
-				firewall.MatchProtocol{Protocol: "tcp"},
-				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
-			},
-			Actions: []firewall.Action{firewall.DNAT{Port: 8080}},
-		})
-		ch.Type, ch.Hook = firewall.ChainNAT, firewall.HookPrerouting
-		return simpleTable(ch)
+		src := firewall.Chain{
+			Name: "srcnat", IsBase: true, Type: firewall.ChainNAT,
+			Hook: firewall.HookPostrouting, Priority: 100, Policy: firewall.PolicyAccept,
+			Terms: []firewall.Term{{
+				Name:    "out",
+				Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "wan0"}},
+				Actions: []firewall.Action{firewall.Masquerade{}},
+			}},
+		}
+		dst := firewall.Chain{
+			Name: "input", IsBase: true, Type: firewall.ChainNAT,
+			Hook: firewall.HookPrerouting, Priority: -100, Policy: firewall.PolicyAccept,
+			Terms: []firewall.Term{{
+				Name: term,
+				Matches: []firewall.Match{
+					firewall.MatchInputInterface{Name: "wan0"},
+					firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
+					firewall.MatchProtocol{Protocol: "tcp"},
+					firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+				},
+				Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("10.0.0.1"), Port: 8080}},
+			}},
+		}
+		return []firewall.Table{{Name: "wan", Family: firewall.FamilyIP, Chains: []firewall.Chain{src, dst}}}
 	}
 	acl := func(chain string) []firewall.Table {
 		ch := baseChain(acceptTerm("web"))

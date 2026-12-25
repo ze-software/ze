@@ -15,25 +15,37 @@ import (
 // that names a Go type.
 func TestInputKindMatchReaders(t *testing.T) {
 	kind := []firewall.Match{firewall.MatchInputInterfaceKind{Kind: "vrf"}}
-	cases := map[string][]firewall.Table{
-		"filter": simpleTable(baseChain(firewall.Term{
-			Name: "t", Matches: kind, Actions: []firewall.Action{firewall.Accept{}},
-		})),
-		"masquerade": natTable(natChain(firewall.HookPostrouting, firewall.Term{
-			Name: "t", Matches: kind, Actions: []firewall.Action{firewall.Masquerade{}},
-		})),
-		"dnat": natTable(natChain(firewall.HookPrerouting, firewall.Term{
-			Name: "t", Matches: kind,
-			Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("192.0.2.1"), Port: 80}},
-		})),
+	cases := map[string]struct {
+		tables  []firewall.Table
+		wantFix string
+	}{
+		"filter": {
+			tables: simpleTable(baseChain(firewall.Term{
+				Name: "t", Matches: kind, Actions: []firewall.Action{firewall.Accept{}},
+			})),
+			wantFix: "use backend kernel",
+		},
+		"masquerade": {
+			tables: natTable(natChain(firewall.HookPostrouting, firewall.Term{
+				Name: "t", Matches: kind, Actions: []firewall.Action{firewall.Masquerade{}},
+			})),
+			wantFix: kernelFix,
+		},
+		"dnat": {
+			tables: natTable(natChain(firewall.HookPrerouting, firewall.Term{
+				Name: "t", Matches: kind,
+				Actions: []firewall.Action{firewall.DNAT{Address: netip.MustParseAddr("192.0.2.1"), Port: 80}},
+			})),
+			wantFix: kernelFix,
+		},
 	}
-	for name, tables := range cases {
-		err := Verify(tables)
+	for name, tc := range cases {
+		err := Verify(tc.tables)
 		if err == nil {
 			t.Errorf("%s: the match is accepted", name)
 			continue
 		}
-		for _, want := range []string{`input-interface kind "vrf"`, "use backend kernel"} {
+		for _, want := range []string{`input-interface kind "vrf"`, tc.wantFix} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the refusal does not say %q: %v", name, want, err)
 			}

@@ -1,0 +1,1780 @@
+# Test: firewall backend vpp accepts only exact NAT44-ED forms and refuses every other form with its fix.
+# Question: does `ze config validate` accept the three exact VPP NAT forms
+#           (`masquerade` with `output-interface` and one IPv4 address, `snat`
+#           with `output-interface`, and `dnat` with `input-interface`, one /32
+#           `destination-address`, `protocol tcp|udp` and one `destination-port`
+#           beside a source NAT term on the same interface, plus filter chains
+#           at `prerouting` priority < -100 and `postrouting` priority > 100),
+#           refuse every unsupported form from "Refused at commit" with exit 1,
+#           location, reason and fix (including both backends to kernel where
+#           needed), and accept the kernel-only forms when both `firewall
+#           backend` and `interface backend` are `kernel`?
+# VALIDATES: spec-vpp-nat44-pool-ownership AC-14, AC-15, AC-16, and the
+#            masquerade multi-address tree check through `ze config validate`.
+# PREVENTS: VPP NAT silently accepting forms that translate nothing, translate
+#           the wrong packets, open an inside server wider than configured, or
+#           filter on the wrong side of NAT translation.
+
+option=needs-build-tag:value=ze_vpp:state=present
+
+# --- Accepted VPP NAT forms ---
+
+stdin=vpp-masq-dnat-ok:terminator=EOF_VPP_MASQ_DNAT_OK
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.10/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table wan-nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+			term dns {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol udp;
+					destination-port 53;
+				}
+				then {
+					dnat {
+						to "10.0.0.6:53";
+					}
+				}
+			}
+		}
+		chain pre-filter {
+			type filter;
+			hook prerouting;
+			priority -101;
+			policy accept;
+			term allow-web {
+				when {
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+		chain post-filter {
+			type filter;
+			hook postrouting;
+			priority 101;
+			policy accept;
+			term allow-out {
+				when {
+					source-address 203.0.113.10/32;
+					protocol tcp;
+					source-port 1024-65535;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_VPP_MASQ_DNAT_OK
+
+stdin=vpp-snat-ok:terminator=EOF_VPP_SNAT_OK
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table wan-nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					snat {
+						to "203.0.113.10-203.0.113.20";
+					}
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8080";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_VPP_SNAT_OK
+
+# --- Refused at commit (AC-14, AC-15, AC-16, masquerade multi-address tree check) ---
+
+# 1a. snat without output-interface
+stdin=refuse-snat-no-oif:terminator=EOF_REFUSE_SNAT_NO_OIF
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				then {
+					snat {
+						to 203.0.113.10;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_NO_OIF
+
+# 1b. masquerade without output-interface
+stdin=refuse-masq-no-oif:terminator=EOF_REFUSE_MASQ_NO_OIF
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_NO_OIF
+
+# 1c. masquerade with wildcard output-interface
+stdin=refuse-masq-wildcard:terminator=EOF_REFUSE_MASQ_WILDCARD
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface "wan*";
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_WILDCARD
+
+# 1d. snat with interface-group output-interface
+stdin=refuse-snat-iface-group:terminator=EOF_REFUSE_SNAT_IFGROUP
+policy {
+	interface-group wans {
+		interface [ wan0 wan1 ];
+	}
+}
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface @wans;
+				}
+				then {
+					snat {
+						to 203.0.113.10;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_IFGROUP
+
+# 2a. masquerade with destination-address match beside output-interface
+stdin=refuse-masq-dst-addr:terminator=EOF_REFUSE_MASQ_DST
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+					destination-address 192.0.2.0/24;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_DST
+
+# 2b. snat with protocol and destination-port beside output-interface
+stdin=refuse-snat-proto-port:terminator=EOF_REFUSE_SNAT_PROTO
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					snat {
+						to 203.0.113.10;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_PROTO
+
+# 3a. second source NAT action in the same term
+stdin=refuse-two-srcnat-same-term:terminator=EOF_REFUSE_TWO_SAME_TERM
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term both {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+					snat {
+						to 203.0.113.10;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_TWO_SAME_TERM
+
+# 3b. second source NAT action in another table
+stdin=refuse-two-srcnat-tables:terminator=EOF_REFUSE_TWO_TABLES
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat-a {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out1 {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+	table nat-b {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out2 {
+				when {
+					output-interface wan1;
+				}
+				then {
+					snat {
+						to 203.0.113.20;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_TWO_TABLES
+
+# 4a. dnat without a source NAT term
+stdin=refuse-dnat-no-srcnat:terminator=EOF_REFUSE_DNAT_NO_SRCNAT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_NO_SRCNAT
+
+# 4b. dnat on a different interface than source NAT
+stdin=refuse-dnat-other-iface:terminator=EOF_REFUSE_DNAT_OTHER_IFACE
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan1;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_OTHER_IFACE
+
+# 5a. dnat without input-interface
+stdin=refuse-dnat-no-iif:terminator=EOF_REFUSE_DNAT_NO_IIF
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_NO_IIF
+
+# 5b. dnat without destination-address
+stdin=refuse-dnat-no-dstaddr:terminator=EOF_REFUSE_DNAT_NO_DSTADDR
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_NO_DSTADDR
+
+# 5c. dnat without /32 destination-address (prefix /24)
+stdin=refuse-dnat-prefix24:terminator=EOF_REFUSE_DNAT_PREFIX24
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.0/24;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_PREFIX24
+
+# 6. dnat with source-address (warns that deleting opens server to everyone)
+stdin=refuse-dnat-src-addr:terminator=EOF_REFUSE_DNAT_SRC
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					source-address 198.51.100.0/24;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_SRC
+
+# 7. dnat with source-port
+stdin=refuse-dnat-src-port:terminator=EOF_REFUSE_DNAT_SRCPORT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					source-port 1024-65535;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_SRCPORT
+
+# 8. dnat with wildcard input-interface
+stdin=refuse-dnat-wildcard:terminator=EOF_REFUSE_DNAT_WILDCARD
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface "wan*";
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_WILDCARD
+
+# 9. duplicate dnat external address, protocol and port
+stdin=refuse-dnat-duplicate:terminator=EOF_REFUSE_DNAT_DUP
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web1 {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+			term web2 {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.6:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_DUP
+
+# 10a. dnat with port range
+stdin=refuse-dnat-port-range:terminator=EOF_REFUSE_DNAT_PORTRANGE
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 8000-8080;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8000";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_PORTRANGE
+
+# 10b. dnat with non-TCP/UDP protocol (sctp)
+stdin=refuse-dnat-proto-sctp:terminator=EOF_REFUSE_DNAT_SCTP
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol sctp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_SCTP
+
+# 10c. dnat with target address range
+stdin=refuse-dnat-target-range:terminator=EOF_REFUSE_DNAT_TARGETRANGE
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5-10.0.0.6:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_TARGETRANGE
+
+# 11a. snat with port
+stdin=refuse-snat-port:terminator=EOF_REFUSE_SNAT_PORT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					snat {
+						to "203.0.113.10:10000";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_PORT
+
+# 11b. masquerade with port-range
+stdin=refuse-masq-port-range:terminator=EOF_REFUSE_MASQ_PORTRANGE
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade {
+						port-range "1024-65535";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_PORTRANGE
+
+# 11c. masquerade with random flag
+stdin=refuse-masq-random:terminator=EOF_REFUSE_MASQ_RANDOM
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade {
+						random;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_RANDOM
+
+# 12a. masquerade in family inet
+stdin=refuse-masq-inet:terminator=EOF_REFUSE_MASQ_INET
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family inet;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_INET
+
+# 12b. snat with IPv6 target
+stdin=refuse-snat-ipv6:terminator=EOF_REFUSE_SNAT_IPV6
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip6;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					snat {
+						to 2001:db8::1;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_IPV6
+
+# 13. tree check: masquerade interface with two configured IPv4 addresses
+stdin=refuse-masq-two-addrs:terminator=EOF_REFUSE_MASQ_TWOADDRS
+interface {
+	backend vpp;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.10/24 203.0.113.11/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_MASQ_TWOADDRS
+
+# 14a. snat outside postrouting (hook input)
+stdin=refuse-snat-hook-input:terminator=EOF_REFUSE_SNAT_HOOK
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook input;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					snat {
+						to 203.0.113.10;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_SNAT_HOOK
+
+# 14b. dnat outside prerouting (hook output)
+stdin=refuse-dnat-hook-output:terminator=EOF_REFUSE_DNAT_HOOK
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook output;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_DNAT_HOOK
+
+# 15a. policy drop on a NAT chain
+stdin=refuse-nat-policy-drop:terminator=EOF_REFUSE_NAT_POLICY_DROP
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy drop;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_NAT_POLICY_DROP
+
+# 15b. drop action in a NAT term
+stdin=refuse-nat-drop-action:terminator=EOF_REFUSE_NAT_DROP_ACT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_NAT_DROP_ACT
+
+# 16a. redirect in NAT chain
+stdin=refuse-nat-redirect:terminator=EOF_REFUSE_NAT_REDIRECT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term redir {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					redirect {
+						to 8080;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_NAT_REDIRECT
+
+# 16b. exclude in NAT chain
+stdin=refuse-nat-exclude:terminator=EOF_REFUSE_NAT_EXCLUDE
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term skip {
+				when {
+					destination-address 10.0.0.0/8;
+				}
+				then {
+					exclude;
+				}
+			}
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_NAT_EXCLUDE
+
+# 16c. destination-local in NAT chain
+stdin=refuse-nat-dst-local:terminator=EOF_REFUSE_NAT_DST_LOCAL
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table nat {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					destination-local;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_NAT_DST_LOCAL
+
+# 17a. AC-16: arriving filter chain matching destination-address beside NAT
+stdin=refuse-filter-in-dst-beside-nat:terminator=EOF_REFUSE_FILTER_IN
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term web {
+				when {
+					destination-address 10.0.0.5/32;
+					protocol tcp;
+					destination-port 8443;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_FILTER_IN
+
+# 17b. AC-16: leaving filter chain matching source-address beside NAT
+stdin=refuse-filter-out-src-beside-nat:terminator=EOF_REFUSE_FILTER_OUT
+interface {
+	backend vpp;
+}
+firewall {
+	backend vpp;
+	table wan {
+		family ip;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term out {
+				when {
+					output-interface wan0;
+				}
+				then {
+					masquerade;
+				}
+			}
+		}
+		chain out {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+			term lan {
+				when {
+					source-address 10.0.0.0/24;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSE_FILTER_OUT
+
+# --- Positive kernel controls (both backends kernel) ---
+
+stdin=kernel-controls:terminator=EOF_KERNEL_CONTROLS
+interface {
+	backend kernel;
+	ethernet wan0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.10/24 203.0.113.11/24 ];
+			}
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table nat {
+		family inet;
+		chain srcnat {
+			type nat;
+			hook postrouting;
+			priority 100;
+			policy accept;
+			term skip {
+				when {
+					destination-address 10.0.0.0/8;
+				}
+				then {
+					exclude;
+				}
+			}
+			term out1 {
+				when {
+					output-interface wan0;
+					source-address 10.0.0.0/24;
+				}
+				then {
+					masquerade {
+						port-range "1024-65535";
+					}
+				}
+			}
+			term out2 {
+				when {
+					output-interface wan1;
+				}
+				then {
+					snat {
+						to "203.0.113.20:10000";
+					}
+				}
+			}
+		}
+		chain dstnat {
+			type nat;
+			hook prerouting;
+			priority -100;
+			policy accept;
+			term web {
+				when {
+					input-interface wan0;
+					source-address 198.51.100.0/24;
+					destination-address 203.0.113.10/32;
+					protocol tcp;
+					destination-port 443;
+				}
+				then {
+					dnat {
+						to "10.0.0.5:8443";
+					}
+				}
+			}
+			term redir {
+				when {
+					protocol tcp;
+					destination-port 80;
+				}
+				then {
+					redirect {
+						to 8080;
+					}
+				}
+			}
+		}
+		chain in {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term web {
+				when {
+					destination-address 10.0.0.5/32;
+					protocol tcp;
+					destination-port 8443;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+		chain out {
+			type filter;
+			hook output;
+			priority 0;
+			policy accept;
+			term lan {
+				when {
+					source-address 10.0.0.0/24;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+}
+EOF_KERNEL_CONTROLS
+
+# --- Commands & assertions ---
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-masq-dnat-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-snat-ok
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=refuse-snat-no-oif
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=output-interface
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=refuse-masq-no-oif
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=output-interface
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=refuse-masq-wildcard
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=refuse-snat-iface-group
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=refuse-masq-dst-addr
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=destination-address
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=refuse-snat-proto-port
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=refuse-two-srcnat-same-term
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "both"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=refuse-two-srcnat-tables
+expect=exit:code=1
+expect=stdout:contains=out1
+expect=stdout:contains=out2
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=refuse-dnat-no-srcnat
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=refuse-dnat-other-iface
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=refuse-dnat-no-iif
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=input-interface
+
+cmd=foreground:seq=14:exec=ze config validate -:stdin=refuse-dnat-prefix24
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=destination-address
+
+cmd=foreground:seq=15:exec=ze config validate -:stdin=refuse-dnat-src-addr
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=source-address
+expect=stdout:contains=opens
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=16:exec=ze config validate -:stdin=refuse-dnat-src-port
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=17:exec=ze config validate -:stdin=refuse-dnat-wildcard
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=18:exec=ze config validate -:stdin=refuse-dnat-duplicate
+expect=exit:code=1
+expect=stdout:contains=web1
+expect=stdout:contains=web2
+
+cmd=foreground:seq=19:exec=ze config validate -:stdin=refuse-dnat-port-range
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=20:exec=ze config validate -:stdin=refuse-dnat-proto-sctp
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=21:exec=ze config validate -:stdin=refuse-dnat-target-range
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=22:exec=ze config validate -:stdin=refuse-snat-port
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=23:exec=ze config validate -:stdin=refuse-masq-port-range
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=24:exec=ze config validate -:stdin=refuse-masq-inet
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=family ip
+
+cmd=foreground:seq=25:exec=ze config validate -:stdin=refuse-masq-two-addrs
+expect=exit:code=1
+expect=stdout:contains=wan0
+expect=stdout:contains=snat
+
+cmd=foreground:seq=26:exec=ze config validate -:stdin=refuse-snat-hook-input
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=postrouting
+
+cmd=foreground:seq=27:exec=ze config validate -:stdin=refuse-dnat-hook-output
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=prerouting
+
+cmd=foreground:seq=28:exec=ze config validate -:stdin=refuse-nat-policy-drop
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat"
+
+cmd=foreground:seq=29:exec=ze config validate -:stdin=refuse-nat-drop-action
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+
+cmd=foreground:seq=30:exec=ze config validate -:stdin=refuse-nat-redirect
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "redir"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=31:exec=ze config validate -:stdin=refuse-nat-exclude
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "skip"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=32:exec=ze config validate -:stdin=refuse-filter-in-dst-beside-nat
+expect=exit:code=1
+expect=stdout:contains=hook prerouting
+expect=stdout:contains=-100
+
+cmd=foreground:seq=33:exec=ze config validate -:stdin=refuse-filter-out-src-beside-nat
+expect=exit:code=1
+expect=stdout:contains=hook postrouting
+expect=stdout:contains=100
+
+cmd=foreground:seq=34:exec=ze config validate -:stdin=kernel-controls
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=35:exec=ze config validate -:stdin=refuse-dnat-no-dstaddr
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "dstnat" term "web"
+expect=stdout:contains=destination-address
+
+cmd=foreground:seq=36:exec=ze config validate -:stdin=refuse-masq-random
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
+
+cmd=foreground:seq=37:exec=ze config validate -:stdin=refuse-snat-ipv6
+expect=exit:code=1
+expect=stdout:contains=table "nat" chain "srcnat" term "out"
+
+cmd=foreground:seq=38:exec=ze config validate -:stdin=refuse-nat-dst-local
+expect=exit:code=1
+expect=stdout:contains=destination-local

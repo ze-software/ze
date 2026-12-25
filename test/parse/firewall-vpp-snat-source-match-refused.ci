@@ -2,15 +2,16 @@
 # Question: does `ze config validate` refuse `snat` and `masquerade` terms that
 #           carry `when { source-address ... }` under `firewall backend vpp`,
 #           naming table, chain, term and VPP NAT44 whole-interface behavior,
-#           while accepting the same `snat` without `source-address` on `vpp`
-#           and with `source-address` on `kernel`?
+#           while accepting the same `snat` with `output-interface` and without
+#           `source-address` on `vpp` and with `source-address` on `kernel`?
 #           A unit test cannot prove the VPP firewall verifier is reached
 #           through `ze config validate` over parsed YANG NAT chains.
-# VALIDATES: spec-dataplane-compatibility-guard AC-6 -- VPP NAT44 applies to
-#            the whole inside interface, so a source-address match on `snat` or
-#            `masquerade` is refused instead of silently ignored.
+# VALIDATES: spec-dataplane-compatibility-guard AC-6 and spec-vpp-nat44-pool-ownership
+#            AC-15 -- VPP NAT44 translates every new connection leaving the outside
+#            interface, so a source-address match on `snat` or `masquerade` is
+#            refused instead of silently ignored.
 # PREVENTS: operators writing a scoped `snat`/`masquerade` under VPP and having
-#           every source on the inside interface translated silently.
+#           every source leaving the output interface translated silently.
 stdin=vpp-snat-src:terminator=EOF_SNAT_SRC
 interface {
 	backend vpp;
@@ -26,6 +27,7 @@ firewall {
 			policy accept;
 			term lan-snat {
 				when {
+					output-interface wan0;
 					source-address 10.0.0.0/24;
 				}
 				then {
@@ -54,6 +56,7 @@ firewall {
 			policy accept;
 			term lan-masq {
 				when {
+					output-interface wan0;
 					source-address 10.0.0.0/24;
 				}
 				then {
@@ -79,6 +82,9 @@ firewall {
 			priority 100;
 			policy accept;
 			term all-snat {
+				when {
+					output-interface wan0;
+				}
 				then {
 					snat {
 						to 198.51.100.1;
@@ -105,6 +111,7 @@ firewall {
 			policy accept;
 			term lan-snat {
 				when {
+					output-interface wan0;
 					source-address 10.0.0.0/24;
 				}
 				then {
@@ -121,12 +128,14 @@ EOF_KERN_OK
 cmd=foreground:seq=1:exec=ze config validate -:stdin=vpp-snat-src
 expect=exit:code=1
 expect=stdout:contains=table "nat" chain "postrouting" term "lan-snat"
-expect=stdout:contains=VPP NAT44 applies to the whole inside interface
+expect=stdout:contains=VPP NAT44 translates every new connection that leaves by the interface
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-masq-src
 expect=exit:code=1
 expect=stdout:contains=table "nat" chain "postrouting" term "lan-masq"
-expect=stdout:contains=VPP NAT44 applies to the whole inside interface
+expect=stdout:contains=VPP NAT44 translates every new connection that leaves by the interface
+expect=stdout:contains=set firewall backend kernel and set interface backend kernel
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=vpp-snat-ok
 expect=exit:code=0
