@@ -1,13 +1,15 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5, ingress rule 2. The test change is only the cleanup of testRun. Forbidden: a route from a Peer whose OTC is not the Peer's AS kept eligible. Red, by reading: TestOTCIngressFilter reject_peer_otc_mismatch (OTC 65099, Peer AS 65003, answer must be FilterWithdraw) when checkOTCIngress loses the comparison; no other rule withdraws that input. accept_peer_otc_matches (OTC 65003) is red when a matching OTC is judged a leak, or when the route is stamped. That negative asserts not-withdraw and not a precise accept, so a FilterReject answer would pass it; evaluateOTCIngress returns no reject today. Not proved here: the engine's application of the withdraw answer, which reactor TestWithdrawVerdictReactorRails covers with no tag for this row.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 2, by reading. Forbidden: a route from a Peer whose OTC is not the Peer's AS kept eligible. TestOTCIngressFilter reject_peer_otc_mismatch goes red when the comparison is removed. TestRFC9234MixedUpdateLeakFromPeer goes red when native NLRI beside a VPNv4 MP attribute escapes the check. The negative accept_peer_otc_matches now requires FilterModify exactly, and no OTC set; it goes red when an equal value is refused. The mixed form is proved at the filter answer, not on the wire.",
   "requirement_sha": "d6339ba62c2c3e53",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromPeer": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "0be3991c3e1b7b74"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "71d50bffca5f28bd",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "71d50bffca5f28bd"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromPeer": "efe1cf1bb0f0cdf3",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "878ccd4018f4249a",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter#2": "878ccd4018f4249a"
   },
   "verdict": "enforced"
 }

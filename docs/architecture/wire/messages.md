@@ -250,8 +250,12 @@ does not apply, because RFC 4271 Section 6.3 assigns it to the legacy NLRI field
 only. A typed family whose own splitter cannot walk the section sends the same. An SR Policy NLRI of the wrong length for its AFI
 is treat-as-withdraw (RFC 9830 Section 5). An AS_SET or AS_CONFED_SET segment in
 AS_PATH or AS4_PATH is treat-as-withdraw (RFC 9774 Section 3), and on AS4_PATH it
-outranks the attribute discard AS 0 earns (RFC 7606 Section 3(h)).
+outranks the attribute discard AS 0 earns (RFC 7606 Section 3(h)). An OTC Attribute
+(code 35) whose length is not 4 is treat-as-withdraw (RFC 9234 Section 5) on every
+session and for every address family, with or without a BGP Role.
 
+<!-- source: internal/component/bgp/message/rfc9234.go -- validateOTCAttr -->
+<!-- test: internal/component/bgp/message/rfc9234_otc_length_test.go TestRFC9234OTCLengthNotFourIsTreatAsWithdraw -->
 <!-- source: internal/component/bgp/message/rfc7606.go -- ValidateUpdateRFC7606Peer, validateNextHopAttr, validateNextHopValue, incorrectMPAttributeReset -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- rfc7606NLRISyntaxAction, rfc7606ResetNotification -->
 

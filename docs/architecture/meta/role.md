@@ -147,9 +147,35 @@ A `PeerFilterInfo` field would need the reactor to populate it, which puts
 role knowledge into a shared package that owns none (`ai/rules/plugins.md`).
 The meta key is the seam this pipeline already has for exactly this.
 
+## Address family of a mixed UPDATE
+
+A filter judges a whole received UPDATE. The reactor does not split it by family
+before the import list or the export list. RFC 9234 Section 5 scopes the
+procedures to IPv4 and IPv6 unicast, so `isPayloadUnicast` decides from the
+announcements: native NLRI first, then MP_REACH_NLRI, then MP_UNREACH_NLRI. Native
+NLRI is always IPv4 unicast, so an MP attribute beside it never hides it.
+
+When the UPDATE also announces a family out of scope, the answer is a `family`
+remove of `ipv4/unicast` where that is safe, and the other family continues:
+
+| Verdict | Answer for native NLRI beside an out-of-scope MP_REACH_NLRI |
+|---------|--------------------------------------------------------------|
+| Ingress leak | Remove `ipv4/unicast`. Withdraw the UPDATE when it also withdraws IPv4 unicast routes, because the removal drops those withdrawals |
+| Ingress malformed OTC | Withdraw the UPDATE |
+| Egress refusal by the source role or the export set | Remove `ipv4/unicast`: this destination was sent no IPv4 unicast route of this source |
+| Egress refusal by the OTC value | Reject the UPDATE. The destination can hold an earlier version without OTC, and the export step does not withdraw what a removal drops |
+| OTC added, either direction | The `otc` set applies to the UPDATE, so the other family carries it too |
+
+Both filters declare the `family` read because the engine takes a `family` remove
+only from a filter that reads it.
+
+<!-- source: internal/component/bgp/plugins/role/otc.go -- readUpdateFamilies, isPayloadUnicast, leakSparesOtherFamily, refusalSparesOtherFamily -->
+<!-- source: internal/component/bgp/plugins/role/otc_filter.go -- nativeFamilyRemove, otcFilterDecls -->
+
 ## Performance
 
-Ingress: one `findOTC()` wire scan per UPDATE.
+Ingress: one `findOTC()` wire scan and one family scan per UPDATE. A leak
+scans the families once more.
 
 Egress first scans `isPayloadUnicast` per destination peer. On a
 public-to-public eBGP session, `privateOTCLeavesPublicAS` then checks for
@@ -362,6 +388,16 @@ Every route the plugin refuses is counted, by reason:
 |--------|---------|
 | `ze_role_route_rejects_total{reason}` | `leak`, `malformed-otc` |
 | `ze_role_route_suppressions_total{reason}` | `otc-present`, `private-otc`, `source-role`, `export-set`, `role-unrecorded` |
+
+`malformed-otc` does not count received routes. The engine judges the length of
+every received OTC Attribute before the import list runs, on sessions with and
+without a role, and withdraws the routes of a malformed one. The check in this
+plugin decides only for `show policy test import update`, which gives the
+import list the bytes that an operator typed, with no such validation before
+it. Without the check, that test would read a malformed OTC as absent and
+answer that the route is accepted.
+<!-- source: internal/component/bgp/message/rfc9234.go -- validateOTCAttr -->
+<!-- source: internal/component/bgp/reactor/policy_dryrun.go -- PolicyDryRun -->
 
 `private-otc` is the Internet-facing boundary refusal: an advertised unicast
 route carries a Private Use OTC, and its destination is an external session

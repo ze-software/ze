@@ -2,6 +2,17 @@
   {
     "rid": "RFC9234-5-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromCustomer",
+    "unit-sha": "b6e253c09142fb55",
+    "claim-sha": "5150d64eaec84077",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::isPayloadUnicast",
+    "producer-sha": "b02e703e6ce33523",
+    "break": "line 264: \"families.nativeNLRI\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress",
     "unit-sha": "6c29611ee00bd008",
     "claim-sha": "4eee8185954811bf",
@@ -20,5 +31,17 @@
     "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCIngress",
     "producer-sha": "a2326791096ae4c7",
     "break": "body of checkOTCIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9234-5-1",
+    "polarity": "positive",
+    "unit": "test/plugin/role-otc-mixed-update-leak.ci",
+    "unit-sha": "7d9262454bde61d1",
+    "claim-sha": "f6a0fc7d9d81f68a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::isPayloadUnicast",
+    "producer-sha": "b02e703e6ce33523",
+    "break": "line 264: \"families.nativeNLRI\" -\u003e \"false\"",
+    "citation": "expect=bgp:conn=1:seq=2:withdrawn=180A0100"
   }
 ]

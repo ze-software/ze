@@ -1,0 +1,172 @@
+# Test: does a peer with NO role get a malformed OTC route withdrawn, with its session kept?
+# A unit test proves the verdict. It cannot prove that the running daemon applies the
+# verdict on a session where the role plugin inserts no filter.
+#
+# RFC 9234 Section 5: "The OTC Attribute is considered malformed if the length value is
+# not 4. An UPDATE message with a malformed OTC Attribute SHALL be handled using the
+# approach of "treat-as-withdraw" [RFC7606]."
+#
+# RFC requirement: RFC9234-5-12 positive -- no peer of the daemon has a role. The source
+# announces 10.1.0.0/24, then announces it again with an OTC Attribute of length 3: the
+# receiver, which held the route, gets its withdrawal. A second route, 10.2.0.0/24, comes
+# only with an OTC Attribute of length 5 and is never announced to the receiver.
+# RFC requirement: RFC9234-5-12 negative -- on the same session, the first announcement of
+# 10.1.0.0/24 carries an OTC Attribute of length 4 and reaches the receiver as an
+# announcement that still holds that OTC.
+#
+# VALIDATES: the source session stays up: the fence route 10.0.0.0/24, sent on the same
+#            connection after both malformed UPDATEs, reaches the receiver.
+# PREVENTS: a malformed OTC from a peer with no role being installed and relayed.
+# MUTATION: in internal/component/bgp/message/rfc7606.go init, remove the attrValidators
+#           entry of attrCodeOTC. The receiver then gets a second announcement of
+#           10.1.0.0/24 at seq=2, not a withdrawal.
+
+option=timeout:value=20s
+
+# Barrier: the receiver writes receiver.up on its first UPDATE (the initial-sync EOR of
+# Ze). The source holds its UPDATEs until that file exists, so the first announcement and
+# its withdrawal cannot cancel out before the receiver is a forward target.
+
+# Source peer (AS 65001). Every UPDATE carries ORIGIN IGP, AS_PATH [65001] and
+# NEXT_HOP 1.1.1.1.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=bind:value=127.0.0.1
+option=asn:value=65001
+option=linger:value=true
+option=await-file:path=receiver.up
+# seq=1: 10.1.0.0/24, OTC length 4: C0 23 04 0000FDE9 (65001).
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE940030401010101C023040000FDE9180A0100
+# seq=2: 10.1.0.0/24, OTC length 3: C0 23 03 0000FD.
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0035020000001A4001010040020602010000FDE940030401010101C023030000FD180A0100
+# seq=3: 10.2.0.0/24, OTC length 5: C0 23 05 0000FDE900.
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C4001010040020602010000FDE940030401010101C023050000FDE900180A0200
+# seq=4: the fence 10.0.0.0/24, no OTC.
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+EOF_SOURCE
+
+# Receiver (AS 65002).
+stdin=receiver:terminator=EOF_RECEIVER
+option=tcp_connections:value=1
+option=bind:value=127.0.0.2
+option=asn:value=65002
+option=linger:value=true
+option=established-file:path=receiver.up
+# seq=1 NEGATIVE: the announcement, with the length-4 OTC ahead of the NLRI.
+expect=bgp:conn=1:seq=1:contains=C023040000FDE9180A0100
+# seq=2 POSITIVE: the withdrawal.
+expect=bgp:conn=1:seq=2:withdrawn=180A0100
+# seq=3: the fence.
+expect=bgp:conn=1:seq=3:announced=180A0000
+
+# 10.2.0.0/24 and the malformed attributes never reach the receiver.
+reject=bgp:conn=1:pattern=180A0200
+reject=bgp:conn=1:pattern=C023030000FD
+reject=bgp:conn=1:pattern=C023050000FDE900
+EOF_RECEIVER
+
+# Native compiled fixture: waits until the route server forwarded the fence, then stops
+# the daemon.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		receive {
+			allow none;
+		}
+		send {
+			allow none;
+		}
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint shutdown-after-up {
+		external {
+			run "le test fixture plugin/otc-malformed-without-role-withdraws";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer source-peer {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			rs-client true;
+			asn {
+				local 65000
+				remote 65001
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+	peer receiver-peer {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.2
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65002
+			}
+			router-id 1.2.3.4
+			rs-client true
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=receiver
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=exit:code=0
+# The receive verdict itself. The log is limited to one record a second for each peer and
+# attribute code, so the length 5 verdict is counted as suppressed.
+expect=stderr:contains=description="RFC 9234 Section 5: OTC length 3 is not 4"
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

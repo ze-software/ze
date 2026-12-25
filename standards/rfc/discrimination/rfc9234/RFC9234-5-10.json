@@ -2,13 +2,35 @@
   {
     "rid": "RFC9234-5-10",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed",
-    "unit-sha": "a12ba38cdb0b0a65",
-    "claim-sha": "23849f39b4c35a1b",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestOTCEgressVPNWithdrawalReachesProvider",
+    "unit-sha": "a246a8474d51c674",
+    "claim-sha": "da80d0f243f6a24e",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
-    "producer-sha": "d97369eea02981d4",
-    "break": "line 526: \"return true\" -\u003e \"return false\""
+    "producer-sha": "34be0a4381e83a7d",
+    "break": "line 724: \"!isPayloadUnicast(payload)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-10",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakSparesVPN",
+    "unit-sha": "1f104c8cdeabede1",
+    "claim-sha": "a394ab8907e55355",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::decideOTCIngress",
+    "producer-sha": "03e0933a56c1d8a5",
+    "break": "line 479: \"leakSparesOtherFamily(payload)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-10",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily",
+    "unit-sha": "92a91494efd75b97",
+    "claim-sha": "681fff81c0aa96d3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::isPayloadUnicast",
+    "producer-sha": "b02e703e6ce33523",
+    "break": "line 271: \"families.hasUnreach\" -\u003e \"false\""
   },
   {
     "rid": "RFC9234-5-10",
@@ -25,12 +47,12 @@
     "rid": "RFC9234-5-10",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly",
-    "unit-sha": "ccb2835f472b84cc",
-    "claim-sha": "1430cab89b0f8550",
+    "unit-sha": "1770f0fe7c14804a",
+    "claim-sha": "5b4025637d3e8fec",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
-    "producer-sha": "ae266dd2d74f47fa",
-    "break": "line 537: \"return true\" -\u003e \"return false\""
+    "producer-sha": "34be0a4381e83a7d",
+    "break": "line 724: \"!isPayloadUnicast(payload)\" -\u003e \"false\""
   },
   {
     "rid": "RFC9234-5-10",
@@ -42,5 +64,17 @@
     "producer": "internal/component/bgp/plugins/role/otc.go::OTCEgressFilter",
     "producer-sha": "ae266dd2d74f47fa",
     "break": "line 536: \"!isPayloadUnicast(payload)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-10",
+    "polarity": "positive",
+    "unit": "test/plugin/role-otc-mixed-update-leak.ci",
+    "unit-sha": "7d9262454bde61d1",
+    "claim-sha": "27bb0d5a55e6ebea",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::decideOTCIngress",
+    "producer-sha": "03e0933a56c1d8a5",
+    "break": "line 479: \"leakSparesOtherFamily(payload)\" -\u003e \"false\"",
+    "citation": "expect=bgp:conn=1:seq=3:announced=0000FDE8000000010A0800"
   }
 ]

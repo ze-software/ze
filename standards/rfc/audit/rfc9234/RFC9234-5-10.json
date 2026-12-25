@@ -1,19 +1,26 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. TestOTCEgressUnicastOnly claims that no OTC is applied to a multicast route, but its destination has no LocalAS, so OTCEgressFilter queues no stamp even with the family gate removed, and the route is accepted either way. Its record breaks the return value, which proves the accept and not the claim. Survivor, by reading: isPayloadUnicast taking SAFI 2 in MP_REACH_NLRI as unicast leaves every tagged test green, and a multicast route to a Customer is then stamped. TestOTCEgressNonUnicastWithdrawalNotProcessed cannot fail on its no-stamp claim either: a withdrawal is never stamped. What is proved: TestOTCNonUnicastWithdrawalSkipsOTCProcedures, for VPNv4 on egress and EVPN on ingress, TestIsPayloadUnicastMPUnreachFamily, for withdrawals and VPNv4 in MP_REACH, and the negative TestOTCEgressStampMod, that IPv4 unicast is stamped. The code complies by reading, and the untagged TestIsPayloadUnicast and role-otc-unicast-scope.ci cover the survivor. To close: LocalAS 65000 on the destination of TestOTCEgressUnicastOnly, with a record that breaks the gate.",
-  "requirement_sha": "2374441580699bca",
+  "code": {
+    "internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily": "6cd2cbcf73410582"
+  },
+  "note": "Audited 2026-12-25, by reading. Tested: \"applicable only for the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases\". Without the isPayloadUnicast gate, TestOTCEgressVPNWithdrawalReachesProvider goes red (withdrawal refused), as do TestOTCEgressUnicastOnly (multicast stamped) and TestOTCNonUnicastWithdrawalSkipsOTCProcedures. The mixed-UPDATE test and .ci go red when a leak also removes the VPN routes. The negative TestOTCEgressStampMod goes red when unicast is exempt. Gap: \"MUST NOT be applied to other address families by default\". In a mixed UPDATE, VPN routes are withdrawn with a leak beside an IPv4 withdrawal, carry the added OTC, and are withheld when the OTC value refuses the UPDATE. Producer: internal/component/bgp/plugins/role/otc.go::leakSparesOtherFamily.",
+  "requirement_sha": "494ba31da0734244",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestOTCEgressVPNWithdrawalReachesProvider": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakSparesVPN": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "0be3991c3e1b7b74",
+    "test/plugin/role-otc-mixed-update-leak.ci": "ceaf03266639080b"
   },
   "units": {
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestOTCEgressVPNWithdrawalReachesProvider": "d67322e83522b1af",
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakSparesVPN": "a157d9cbcccb9a1a",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestIsPayloadUnicastMPUnreachFamily": "951fbe646d051a7b",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressNonUnicastWithdrawalNotProcessed": "a425d071c1f06300",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampMod": "f93d6481581516a5",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "b5eda616e8dd5557",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "3eaac62c8d686d59"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressUnicastOnly": "293b60628055f835",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCNonUnicastWithdrawalSkipsOTCProcedures": "3eaac62c8d686d59",
+    "test/plugin/role-otc-mixed-update-leak.ci": "ceaf03266639080b"
   },
-  "verdict": "weak"
+  "verdict": "partial"
 }

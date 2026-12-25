@@ -1,21 +1,29 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5: 'An UPDATE message with a malformed OTC Attribute SHALL be handled using the approach of treat-as-withdraw'. The sentence names no role. Every tagged test uses a peer with a role, and the code obeys only there: otcInsertions puts otc-ingress on role peers alone, decideOTCIngress returns before findOTC when the peer has no role config, and attrValidators in message/rfc7606.go has no entry for code 35, though the flags of OTC are judged on every session. So a unicast UPDATE with an OTC of another length from a peer with no role is accepted, and no tagged test shows it. On egress findOTC reports it as absent, so checkOTCEgress does not withhold it from a Provider. Proved for a role peer: lengths 0, 3, 5 and 8 answer FilterWithdraw with no set, length 4 does not, and role-otc-malformed-treat-as-withdraw.ci shows the exact withdrawal and the kept announcement on the wire. To close: judge the length on every session, as the flags are, with a tagged test of a peer with no role. The earlier enforced verdicts did not consider that peer.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, by reading. Required: treat-as-withdraw for an UPDATE whose OTC length is not 4, on every session. TestRFC9234OTCLengthNotFourIsTreatAsWithdraw goes red when validateOTCAttr accepts another length or leaves attrValidators; it covers eBGP and iBGP, IPv4, IPv6 and VPNv4. otc-malformed-without-role-withdraws.ci goes red the same way, on a peer with no role. The negatives go red when length 4 is refused. The role plugin's own check now follows that validator, so its unit tests prove only the plugin's answer, not the receive path.",
   "requirement_sha": "7101647356070194",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "55ee8e4cc6c88d82",
-    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "55ee8e4cc6c88d82",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "b90b4d8be463dcf7",
+    "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthFourIsAccepted": "a6bf381fd66d6bf5",
+    "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthNotFourIsTreatAsWithdraw": "a6bf381fd66d6bf5",
+    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "96f335352fd651c2",
+    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "96f335352fd651c2",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "0be3991c3e1b7b74",
+    "test/plugin/otc-malformed-without-role-withdraws.ci": "8e53ee800ad6e8ca",
+    "test/plugin/otc-malformed-without-role-withdraws.ci#2": "8e53ee800ad6e8ca",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci": "91bb4d9d44595005",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci#2": "91bb4d9d44595005"
   },
   "units": {
+    "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthFourIsAccepted": "0ef0f7cf09d76c42",
+    "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthNotFourIsTreatAsWithdraw": "a04547198dc156ac",
     "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw": "c9d88290e5b696c1",
-    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "a7f2b2c7e1461d7b",
+    "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw": "8cae8d4330f0dfb0",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "a8f63ea4d0fba230",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressMalformedTreatAsWithdraw": "d121ff96a21f899b",
+    "test/plugin/otc-malformed-without-role-withdraws.ci": "8e53ee800ad6e8ca",
+    "test/plugin/otc-malformed-without-role-withdraws.ci#2": "8e53ee800ad6e8ca",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci": "91bb4d9d44595005",
     "test/plugin/role-otc-malformed-treat-as-withdraw.ci#2": "91bb4d9d44595005"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

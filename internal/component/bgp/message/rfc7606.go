@@ -1,6 +1,7 @@
 // Design: docs/architecture/wire/messages.md — BGP message types
 // RFC: rfc/short/rfc7606.md — revised error handling for UPDATE messages
 // Related: attr_discard.go — ATTR_TOMBSTONE in-place marker implementation
+// Related: rfc9234.go — the OTC length validator in the attrValidators table
 
 package message
 
@@ -747,6 +748,7 @@ func init() {
 	attrValidators[attrCodeExtCommunity] = validateExtCommunityAttr
 	attrValidators[attrCodeLargeCommunity] = validateLargeCommunityAttr
 	attrValidators[attribute.AttrAIGP] = validateAIGPAttr
+	attrValidators[attrCodeOTC] = validateOTCAttr // RFC 9234 Section 5
 }
 
 // validateAttribute checks a single attribute per RFC 7606 Section 7.

@@ -54,14 +54,14 @@ func TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw(t *testing.T) {
 }
 
 // RFC requirement: RFC9234-5-12 negative -- an OTC Attribute of length 4 is not
-// malformed: the same UPDATE with a four-octet OTC from a Provider is accepted
-// unchanged, and its announcement is not turned into a withdrawal.
+// malformed: the same UPDATE with a four-octet OTC from a Provider is not
+// turned into a withdrawal, and the filter does not set the OTC Attribute on it.
 //
 // VALIDATES: length 4 is the one well-formed OTC length.
 // PREVENTS: treat-as-withdraw firing on a valid OTC.
 func TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw(t *testing.T) {
 	out := rfc9234OTCIngress(t, 4)
-	require.NotEqual(t, sdk.FilterWithdraw, out.Action)
+	require.Equal(t, sdk.FilterModify, out.Action)
 	_, stamped := answerOTC(t, out)
 	assert.False(t, stamped, "a well-formed OTC from a Provider leaves the UPDATE's attributes unchanged")
 }

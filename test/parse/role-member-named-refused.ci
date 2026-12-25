@@ -6,6 +6,9 @@
 #            the filter list and the reference, and config validate exits 1.
 # PREVENTS:  an operator moving, duplicating or deactivating a procedure
 #            RFC 9234 Section 5 says the operator MUST NOT be able to modify.
+# RFC requirement: RFC9234-5-11 positive -- an import list that places the OTC ingress procedure itself with bgp-role:otc-ingress is refused by ze config validate, exit code 1, naming the peer, the list and the procedure.
+# MUTATION: in internal/component/bgp/plugins/role/otc_filter.go otcInsertions, set
+#           Required to false on the ingress member: the configuration is accepted.
 stdin=config:terminator=EOF_CONF
 bgp {
 	router-id 1.2.3.4

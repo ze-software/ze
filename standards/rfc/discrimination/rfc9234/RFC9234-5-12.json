@@ -1,6 +1,28 @@
 [
   {
     "rid": "RFC9234-5-12",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthFourIsAccepted",
+    "unit-sha": "22c6729f1d18c1b4",
+    "claim-sha": "bca16551f79065d7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc9234.go::validateOTCAttr",
+    "producer-sha": "0e6e82ecfdeb1599",
+    "break": "line 29: \"length == otcAttrOctets\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-12",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc9234_otc_length_test.go::TestRFC9234OTCLengthNotFourIsTreatAsWithdraw",
+    "unit-sha": "e29c232a3f3469cd",
+    "claim-sha": "02adc21c82cfe216",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc9234.go::validateOTCAttr",
+    "producer-sha": "0e6e82ecfdeb1599",
+    "break": "line 29: \"length == otcAttrOctets\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC9234-5-12",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfAnyLengthButFourIsTreatedAsWithdraw",
     "unit-sha": "b8ebf1baf3242fa9",
@@ -14,8 +36,8 @@
     "rid": "RFC9234-5-12",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw",
-    "unit-sha": "fadfa969bb9f8486",
-    "claim-sha": "d72d3b6c70abc7fb",
+    "unit-sha": "a7d7c4bb07923055",
+    "claim-sha": "afd0b012d68ad2d4",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/role/otc.go::findOTC",
     "producer-sha": "26ba284f79356960",
@@ -31,6 +53,30 @@
     "producer": "internal/component/bgp/plugins/role/otc_filter.go::evaluateOTCIngress",
     "producer-sha": "edccc09dae3b0301",
     "break": "line 164: \"sdk.FilterWithdraw\" -\u003e \"sdk.FilterAccept\""
+  },
+  {
+    "rid": "RFC9234-5-12",
+    "polarity": "negative",
+    "unit": "test/plugin/otc-malformed-without-role-withdraws.ci",
+    "unit-sha": "aa5f44071068e290",
+    "claim-sha": "9059d679a6924a4a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc9234.go::validateOTCAttr",
+    "producer-sha": "0e6e82ecfdeb1599",
+    "break": "line 29: \"length == otcAttrOctets\" -\u003e \"false\"",
+    "citation": "expect=bgp:conn=1:seq=1:contains=C023040000FDE9180A0100"
+  },
+  {
+    "rid": "RFC9234-5-12",
+    "polarity": "positive",
+    "unit": "test/plugin/otc-malformed-without-role-withdraws.ci",
+    "unit-sha": "aa5f44071068e290",
+    "claim-sha": "3b94f3beda8c0fc0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc9234.go::validateOTCAttr",
+    "producer-sha": "0e6e82ecfdeb1599",
+    "break": "line 29: \"length == otcAttrOctets\" -\u003e \"true\"",
+    "citation": "expect=bgp:conn=1:seq=2:withdrawn=180A0100"
   },
   {
     "rid": "RFC9234-5-12",

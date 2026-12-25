@@ -89,9 +89,8 @@ func TestRFC9234OTCNotStampedOutsideTheDownstreamScope(t *testing.T) {
 	})
 }
 
-// RFC requirement: RFC9234-5-11 positive -- every operator setting the role
-// configuration offers is set to its most permissive value (strict mode on, an
-// export set naming every role), and the Section 5 procedures still run: a
+// RFC requirement: RFC9234-5-11 positive -- with strict mode on and an export
+// set naming every role on each peer, the Section 5 procedures still run: a
 // route without OTC from a Provider gains OTC 64500 (the Provider's AS) on
 // ingress, a route carrying OTC from a Customer is refused on ingress, a route
 // carrying OTC is still withheld from a Provider on egress, and a route without

@@ -1,15 +1,9 @@
 {
-  "code": {
-    "internal/component/bgp/message/rfc7606.go": "2bd4edef8b356739",
-    "internal/core/bgp/attribute/attribute.go": "1ce8d4ce78e91ce5",
-    "internal/core/bgp/attribute/flags_spec.go": "f1550ab0bf6daf57",
-    "internal/core/bgp/attribute/register.go": "0b71947a985d8aa1"
-  },
-  "note": "Independent rejudgment against full RFC 4271 Section 5 (\"BGP implementations MUST recognize all well-known attributes.\"), Section 4.3 attribute definitions, and RFC 7606 after commit c80065f769 changed internal/core/bgp/attribute/attribute.go. The single-line edit in attribute.go (attrLenWithContext line 386 calling Unwrap(attr)) does not touch attrCodeNames, recognizedCodes, markRecognized, RegisterName, or Recognized(). All five RFC 4271 well-known codes (ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF, ATOMIC_AGGREGATE) remain declared in coreAttributes (flags_spec.go) with WellKnownFlags() and marked recognized in register.go init() via RegisterName. Both tagged test units are unchanged and were re-read: positive TestRFC4271WellKnownAttributesAreRecognized passes a complete valid iBGP/ASN4 bundle containing all five well-known attributes (plus optional MED and AGGREGATOR) through ValidateUpdateRFC7606 and requires exact RFC7606ActionNone, where ValidateUpdateRFC7606Peer immediately session-resets (NOTIFICATION 3/2) any well-known code failing Recognized(); negative TestRFC4271WellKnownAttributeErrorsAreCaught provides the accurately scoped supplementary listed-malformation and ORIGIN-flags/absence controls (not claiming independent per-code recognition or malformed AS_PATH). Both mutant discrimination records (attribute.go::Recognized and rfc7606.go::validateMEDAttr) remain intact.",
+  "note": "Audited 2026-12-25 against RFC 4271 Section 5, by reading. Required: all well-known attributes are recognized. The producer change adds a length validator for code 35 (OTC), an optional attribute that neither tagged test sends; it does not touch the recognition guard. TestRFC4271WellKnownAttributesAreRecognized sends ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF and ATOMIC_AGGREGATE and requires exactly RFC7606ActionNone. It goes red when Recognized() loses one of the five, because ValidateUpdateRFC7606Peer then answers session reset. TestRFC4271WellKnownAttributeErrorsAreCaught goes red when a listed malformed length or ORIGIN flag is accepted; its claim says that it does not prove recognition of each code.",
   "requirement_sha": "f8435bdc5fe5a8dd",
   "tests": {
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "4a52fe47930aab88",
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributesAreRecognized": "4a52fe47930aab88"
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "9f97701732d4448e",
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributesAreRecognized": "9f97701732d4448e"
   },
   "units": {
     "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "e79f8269d4173a35",

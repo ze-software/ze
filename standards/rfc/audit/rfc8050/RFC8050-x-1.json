@@ -2,8 +2,8 @@
   "note": "Independent re-audit at HEAD against RFC 8050 Section 2: \"The Advertisement of Multiple Paths [RFC7911] extension for BGP alters the encoding of the BGP Network Layer Reachability Information (NLRI) format for withdraws and announcements. Therefore, new BGP4MP/BGP4MP_ET subtypes as defined in [RFC6396] are required to signal to an MRT parser how to parse the NLRI.\" In internal/component/bgp/reactor/rfc8050_collision_epoch_test.go, helper testMRTWinningCollision updated its FSM state check from PeerStateActive to PeerStatePassive (2ad584a09e) and added a wait for initial-sync EORs before raw socket writes (71f471f36f), keeping all directional OPEN and subtype assertions unchanged. All six tagged test entries continue to verify all four ADD-PATH subtypes (8, 9, 10, 11) vs base subtypes (1, 4, 6, 7) across 2-byte/4-byte AS, BGP4MP/BGP4MP_ET, and live collision handoff. Verdict remains enforced.",
   "requirement_sha": "6194d833939a66b9",
   "tests": {
-    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN": "97b31a48c6afe88b",
-    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN#2": "97b31a48c6afe88b",
+    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN": "d83e227d19bb8272",
+    "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN#2": "d83e227d19bb8272",
     "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming": "b2739c74df09981c",
     "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming#2": "b2739c74df09981c",
     "internal/plugins/mrt/rfc8050_message_addpath_as2_test.go::TestRFC8050BGP4MPAddPathAS2Subtypes": "0115f8254c8503e2",

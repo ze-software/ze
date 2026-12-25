@@ -13,9 +13,108 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// updateFamilies says which NLRI sections of one UPDATE name routes. An UPDATE has
+// up to four: the native Withdrawn Routes and NLRI fields (RFC 4271 Section 4.3,
+// IPv4 unicast), MP_REACH_NLRI and MP_UNREACH_NLRI (RFC 4760 Sections 3 and 4). A
+// neighbor can combine them, so one UPDATE can hold routes of several families.
+type updateFamilies struct {
+	nativeNLRI      bool
+	nativeWithdrawn bool
+	// reach is the family of MP_REACH_NLRI when hasReach is set. reachTruncated is
+	// set when the attribute is too short to name one.
+	reach          family.Family
+	hasReach       bool
+	reachTruncated bool
+	// unreach is the family of MP_UNREACH_NLRI when hasUnreach is set.
+	unreach    family.Family
+	hasUnreach bool
+}
+
+// readUpdateFamilies reads the sections of an UPDATE body in one walk of its
+// attributes, in whatever order they come. framed is false when the section lengths
+// do not fit the body.
+func readUpdateFamilies(payload []byte) (families updateFamilies, framed bool) {
+	attrs := extractAttrsFromPayload(payload)
+	if attrs == nil {
+		return updateFamilies{}, false
+	}
+	// RFC 4271 Section 4.3: withdrawnLen(2) + withdrawn + attrLen(2) + attrs + NLRI.
+	withdrawnLen := int(binary.BigEndian.Uint16(payload[0:2]))
+	families.nativeWithdrawn = withdrawnLen > 0
+	families.nativeNLRI = len(payload) > 2+withdrawnLen+2+len(attrs)
+
+	off := 0
+	for off < len(attrs) {
+		code, valStart, hdrLen, attrLen, ok := attrHeaderAt(attrs, off)
+		if !ok {
+			break
+		}
+		switch code {
+		case mpReachAttrCode:
+			if !families.hasReach {
+				families.hasReach = true
+				families.reach, ok = mpFamilyOf(attrs[valStart : valStart+attrLen])
+				families.reachTruncated = !ok
+			}
+		case mpUnreachAttrCode:
+			if !families.hasUnreach {
+				families.unreach, families.hasUnreach = mpFamilyOf(attrs[valStart : valStart+attrLen])
+			}
+		}
+		off += hdrLen + attrLen
+	}
+	return families, true
+}
+
+// mpFamilyOf reads the family that opens the value of MP_REACH_NLRI and of
+// MP_UNREACH_NLRI: AFI(2) + SAFI(1). named is false when the value is shorter.
+func mpFamilyOf(value []byte) (fam family.Family, named bool) {
+	if len(value) < 3 {
+		return family.Family{}, false
+	}
+	return family.Family{AFI: family.AFI(binary.BigEndian.Uint16(value[0:2])), SAFI: family.SAFI(value[2])}, true
+}
+
+// inOTCScope reports whether the OTC procedures apply to routes of fam.
+//
+// RFC 9234 Section 5: "The described ingress and egress procedures are applicable only for
+// the address families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1
+// (unicast) in both cases and MUST NOT be applied to other address
+// families by default."
+func inOTCScope(fam family.Family) bool {
+	if fam.SAFI != family.SAFIUnicast {
+		return false
+	}
+	return fam.AFI == family.AFIIPv4 || fam.AFI == family.AFIIPv6
+}
+
+// announcesBesideOTCScope reports whether the UPDATE announces native IPv4 unicast
+// routes and, in MP_REACH_NLRI, routes of a family the OTC procedures MUST NOT be
+// applied to. It is the one shape where a verdict for the whole UPDATE reaches
+// announced routes outside the scope: MP_REACH_NLRI holds one family.
+func (f *updateFamilies) announcesBesideOTCScope() bool {
+	if !f.nativeNLRI {
+		return false
+	}
+	if !f.hasReach {
+		return false
+	}
+	return !f.reachTruncated && !inOTCScope(f.reach)
+}
+
+// withdrawsIPv4Unicast reports whether the UPDATE also withdraws IPv4 unicast
+// routes, in either encoding.
+func (f *updateFamilies) withdrawsIPv4Unicast() bool {
+	if f.nativeWithdrawn {
+		return true
+	}
+	return f.hasUnreach && f.unreach == family.IPv4Unicast
+}
 
 // OTC attribute constants.
 // RFC 9234 Section 5: OTC is type 35, Optional Transitive (flags 0xC0), 4-byte ASN value.
@@ -131,10 +230,18 @@ func attrHeaderAt(attrs []byte, off int) (code byte, valStart, hdrLen, attrLen i
 // families AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast) in both cases
 // and MUST NOT be applied to other address families by default."
 //
-// The family is read from MP_REACH_NLRI (RFC 4760 Section 3) when the UPDATE
-// advertises, and from MP_UNREACH_NLRI (Section 4) when it only withdraws.
-// MP_REACH wins when both are present: it carries the routes being advertised,
-// which is what the procedures act on.
+// The procedures act on the routes an UPDATE announces, so the announcements
+// decide, in this order:
+//
+//  1. Native NLRI (RFC 4271 Section 4.3) is IPv4 unicast, so the UPDATE is in
+//     scope, whatever family an MP attribute beside it names. Without this a
+//     neighbor hides a leaked IPv4 route behind one VPN route or withdrawal.
+//  2. Else MP_REACH_NLRI (RFC 4760 Section 3) names the family.
+//  3. Else the UPDATE only withdraws, and MP_UNREACH_NLRI (Section 4) names it.
+//
+// An UPDATE in scope can also announce a family out of scope, and
+// announcesBesideOTCScope tells that shape apart. An UPDATE out of scope can still
+// withdraw unicast routes. That leaks nothing: a withdrawal carries no route.
 //
 // Reading MP_UNREACH is not cosmetic. Inspecting only code 14 meant EVERY
 // MP_UNREACH-only UPDATE -- a VPNv4, EVPN, flowspec or multicast withdrawal --
@@ -147,46 +254,22 @@ func attrHeaderAt(attrs []byte, off int) (code byte, valStart, hdrLen, attrLen i
 // true there is a positive family determination, not an absence-of-evidence
 // default (ai/rules/evidence.md).
 func isPayloadUnicast(payload []byte) bool {
-	attrs := extractAttrsFromPayload(payload)
-	if attrs == nil {
-		return true // Malformed or empty: treat as unicast (fail-open for OTC)
+	families, framed := readUpdateFamilies(payload)
+	// refuse-by-default: guards decideOTCIngress and OTCEgressFilter -- true runs the leak checks, so a body that does not frame is never exempt from them
+	if !framed {
+		return true
 	}
-
-	var unreachAFI uint16
-	var unreachSAFI byte
-	haveUnreach := false
-
-	off := 0
-	for off < len(attrs) {
-		code, valStart, hdrLen, attrLen, ok := attrHeaderAt(attrs, off)
-		if !ok {
-			break
-		}
-
-		switch code {
-		case mpReachAttrCode:
-			// MP_REACH_NLRI: AFI (2 bytes) + SAFI (1 byte) at start of value.
-			if attrLen < 3 {
-				return true // Malformed MP_REACH: treat as unicast
-			}
-			afi := binary.BigEndian.Uint16(attrs[valStart : valStart+2])
-			safi := attrs[valStart+2]
-			return (afi == 1 || afi == 2) && safi == 1
-		case mpUnreachAttrCode:
-			// Recorded, not returned: attribute order is not guaranteed, so an
-			// MP_REACH later in the same UPDATE must still win.
-			if attrLen >= 3 && !haveUnreach {
-				unreachAFI = binary.BigEndian.Uint16(attrs[valStart : valStart+2])
-				unreachSAFI = attrs[valStart+2]
-				haveUnreach = true
-			}
-		}
-
-		off += hdrLen + attrLen
+	// RFC 4271 Section 4.3: the NLRI field holds IPv4 unicast, whatever the MP
+	// attributes beside it name.
+	if families.nativeNLRI {
+		return true
 	}
-
-	if haveUnreach {
-		return (unreachAFI == 1 || unreachAFI == 2) && unreachSAFI == 1
+	if families.hasReach {
+		// An MP_REACH_NLRI too short to name a family: the procedures run.
+		return families.reachTruncated || inOTCScope(families.reach)
+	}
+	if families.hasUnreach {
+		return inOTCScope(families.unreach)
 	}
 
 	// Neither MP attribute: RFC 4271 native encoding, IPv4 unicast.
@@ -249,6 +332,9 @@ const (
 	otcAccept        = 0 // Route accepted (possibly with OTC stamped)
 	otcRejectLeak    = 1 // Route rejected: leak detection
 	otcTreatWithdraw = 2 // Route rejected: malformed OTC (treat-as-withdraw)
+	// otcRejectLeakNative is otcRejectLeak for the native IPv4 unicast routes
+	// alone: the UPDATE also announces a family outside the OTC scope, which stays.
+	otcRejectLeakNative = 3
 )
 
 // checkOTCIngress applies RFC 9234 Section 5 ingress rules.
@@ -390,6 +476,9 @@ func (r *roleRun) decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte)
 		r.recordDrop(dropLeak, src.Address, remoteRole)
 		r.log.Debug("OTC ingress reject: route leak",
 			"peer", src.Address, "remote-role", remoteRole)
+		if leakSparesOtherFamily(payload) {
+			decision.result = otcRejectLeakNative
+		}
 		return decision
 	case otcTreatWithdraw:
 		r.recordDrop(dropMalformedOTC, src.Address, remoteRole)
@@ -409,6 +498,23 @@ func (r *roleRun) decideOTCIngress(src filterapi.PeerFilterInfo, payload []byte)
 		decision.stampASN = stampASN
 	}
 	return decision
+}
+
+// leakSparesOtherFamily reports whether a leak found on ingress can be answered by
+// removing the native IPv4 unicast routes alone, so that the routes MP_REACH_NLRI
+// announces for a family outside the OTC scope stay.
+//
+// The removal is a family remove of ipv4/unicast. The import step withdraws the
+// announced routes that it removes, but it drops the withdrawals of that family
+// with them. So an UPDATE that also withdraws IPv4 unicast routes is withdrawn
+// whole: a lost withdrawal keeps a dead route in the RIB for as long as the session
+// lasts.
+func leakSparesOtherFamily(payload []byte) bool {
+	families, framed := readUpdateFamilies(payload)
+	if !framed {
+		return false
+	}
+	return families.announcesBesideOTCScope() && !families.withdrawsIPv4Unicast()
 }
 
 // resolveSrcRole returns OUR configured role toward the source peer, which is
@@ -521,6 +627,88 @@ func (r *roleRun) resolvePeerRole(capRole string, cfg *peerRoleConfig) string {
 	return role
 }
 
+// sourceRoleSuppressed reports whether the source peer's relationship to us keeps
+// each of its routes from a destination that IS destRemoteRole to us, and answers
+// our role toward that source.
+//
+// meta["src-role"] stores our LOCAL role for the source peer (from config "import" keyword).
+// Our local role maps to the source peer's type:
+//
+//	customer  → source IS Provider    peer     → source IS Peer
+//	rs-client → source IS RS          rs       → source IS RS-Client
+//	provider  → source IS Customer (the only source allowed to transit)
+//
+// RFC 9234 Section 3.1: "Customer: MAY propagate any route learned from a
+// Customer, or that is locally originated, to a Provider. All other routes
+// MUST NOT be propagated." The RS-Client and Peer roles carry the same
+// sentence towards an RS and a Peer. An RS-Client is not a Customer, and
+// Section 5 ingress rule 3 adds no OTC to a route received from one, so this
+// source-role check is the only thing that stops it.
+func (r *roleRun) sourceRoleSuppressed(destRemoteRole string, meta map[string]any, srcCfg *peerRoleConfig) (srcRole string, suppressed bool) {
+	if destRemoteRole != roleProvider && destRemoteRole != rolePeer && destRemoteRole != roleRS {
+		return "", false
+	}
+	srcRole = r.resolveSrcRole(meta, srcCfg)
+	return srcRole, srcRole == roleCustomer || srcRole == rolePeer || srcRole == roleRSClient || srcRole == roleRS
+}
+
+// exportSetExcludes reports whether the operator's export set of the source leaves
+// out a destination whose OPEN announced destCapRole, and answers the role name the
+// set was compared with. A source that states no set excludes nothing.
+//
+// Capability-only on purpose: "unknown" is an operator-selected export
+// target for peers whose role we do not know (config.go), not an
+// unanswered question. That covers a peer that announced no role AND a
+// peer whose OPEN was never recorded -- Thomas ruled the second one in on
+// 2026-08-03, see the suppression block in OTCEgressFilter. See
+// resolvePeerRole's scope note.
+func exportSetExcludes(srcCfg *peerRoleConfig, destCapRole string) (destRole string, excluded bool) {
+	destRole = destCapRole
+	if destRole == "" {
+		destRole = roleUnknown
+	}
+	if srcCfg == nil {
+		return destRole, false
+	}
+	if len(srcCfg.resolvedExport) == 0 {
+		return destRole, false
+	}
+	return destRole, !slices.Contains(srcCfg.resolvedExport, destRole)
+}
+
+// refusalSparesOtherFamily reports whether a refusal OTCEgressFilter answered can be
+// limited to the native IPv4 unicast routes, so that the routes MP_REACH_NLRI
+// announces for a family outside the OTC scope are still sent.
+//
+// It is so only when the refusal comes from the two peers and not from the route:
+// the source-role check or the export set. Then no IPv4 unicast route of this source
+// was sent to this destination under this configuration, and removing the family from
+// the UPDATE leaves nothing behind there. A reload that changes the role or the export
+// set makes the reactor judge what it sent again (changedRoleExports).
+//
+// A refusal that reads the OTC value is different. The
+// destination can hold an earlier version that carried no OTC, the export step does
+// not withdraw what a family remove drops, and that version would stay: the leak the
+// check exists to stop. A reject withdraws it, with every route of the UPDATE.
+func (r *roleRun) refusalSparesOtherFamily(src, dest filterapi.PeerFilterInfo, payload []byte, meta map[string]any) bool {
+	families, framed := readUpdateFamilies(payload)
+	if !framed {
+		return false
+	}
+	if !families.announcesBesideOTCScope() {
+		return false
+	}
+	srcCfg, _ := r.getFilterConfig(src.Address.String(), src.Name, src.GroupName)
+	destCfg, destCapRole := r.getFilterConfig(dest.Address.String(), dest.Name, dest.GroupName)
+	if destCfg != nil {
+		if _, suppressed := r.sourceRoleSuppressed(r.resolvePeerRole(destCapRole, destCfg), meta, srcCfg); suppressed {
+			return true
+		}
+	}
+	_, excluded := exportSetExcludes(srcCfg, destCapRole)
+	return excluded
+}
+
 // OTCEgressFilter decides one UPDATE toward one destination peer. The filter
 // the loader inserts on export (bgp-role:otc-egress, otc_filter.go) calls it
 // with the session facts it reads, and answers false as a reject and a queued
@@ -568,25 +756,12 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 	// Gao-Rexford leak prevention (meta-based safety net):
 	// Routes from a Provider/Peer/RS/RS-Client source must not be sent to a
 	// Provider/Peer/RS destination.
-	// meta["src-role"] stores our LOCAL role for the source peer (from config "import" keyword).
-	// Our local role maps to the source peer's type:
-	//   customer  → source IS Provider    peer     → source IS Peer
-	//   rs-client → source IS RS          rs       → source IS RS-Client
-	//   provider  → source IS Customer (the only source allowed to transit)
-	// RFC 9234 Section 3.1: "Customer: MAY propagate any route learned from a
-	// Customer, or that is locally originated, to a Provider. All other routes
-	// MUST NOT be propagated." The RS-Client and Peer roles carry the same
-	// sentence towards an RS and a Peer. An RS-Client is not a Customer, and
-	// Section 5 ingress rule 3 adds no OTC to a route received from one, so this
-	// source-role check is the only thing that stops it.
-	if destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS {
-		srcRole := r.resolveSrcRole(meta, srcCfg)
-		if srcRole == roleCustomer || srcRole == rolePeer || srcRole == roleRSClient || srcRole == roleRS {
-			r.recordDrop(dropSourceRole, dest.Address, destRemoteRole)
-			r.log.Debug("OTC egress suppress (src-role)",
-				"src", src.Address, "src-role", srcRole, "dest", dest.Address, "dest-role", destRemoteRole)
-			return false
-		}
+	// RFC 9234 Section 3.1 (quoted on sourceRoleSuppressed).
+	if srcRole, suppressed := r.sourceRoleSuppressed(destRemoteRole, meta, srcCfg); suppressed {
+		r.recordDrop(dropSourceRole, dest.Address, destRemoteRole)
+		r.log.Debug("OTC egress suppress (src-role)",
+			"src", src.Address, "src-role", srcRole, "dest", dest.Address, "dest-role", destRemoteRole)
+		return false
 	}
 
 	// Export role filtering: check if destination role is in the allowed set.
@@ -600,70 +775,58 @@ func (r *roleRun) OTCEgressFilter(src, dest filterapi.PeerFilterInfo, payload []
 	// originated or API-injected route) reach a Customer WITHOUT OTC, so the
 	// customer could leak it upward with nothing for a compliant neighbor to
 	// catch, which is the entire purpose of the attribute.
-	if srcCfg != nil && len(srcCfg.resolvedExport) > 0 {
-		// Capability-only on purpose: "unknown" is an operator-selected export
-		// target for peers whose role we do not know (config.go), not an
-		// unanswered question. That covers a peer that announced no role AND a
-		// peer whose OPEN was never recorded -- Thomas ruled the second one in on
-		// 2026-08-03, see the suppression block below. See resolvePeerRole's
-		// scope note.
-		destRole := destCapRole
-		if destRole == "" {
-			destRole = roleUnknown
+	if destRole, excluded := exportSetExcludes(srcCfg, destCapRole); excluded {
+		// Operator policy, not an RFC gate -- but just as invisible when it
+		// fires, and a mistyped export set is exactly how a peer's routes
+		// disappear. Counted under its own reason so it is distinguishable
+		// from the RFC suppressions above.
+		//
+		// OWNER RULING, 2026-08-03 (R6-1 / Q-1 in
+		// plan/spec-fixit-stored-route-relay-hardening.md). Thomas decided
+		// that a destination whose role was NEVER RECORDED still matches an
+		// explicit `export { unknown }`: "KEEP MATCHING. Pin it as intended."
+		// `unknown` is the operator's own word for "this peer's role is not
+		// known to us", and an unrecorded peer is in exactly that state, so
+		// honoring the token literally changes no working config. The
+		// accepted cost is stated in the spec: during a validate-open RPC
+		// failure or a plugin respawn, ze advertises to a peer whose role is
+		// genuinely unknown.
+		//
+		// So roleUnknown in exportSetExcludes is a TOTAL answer over the
+		// destination-role state, the membership test always evaluates a
+		// defined input, and reaching this branch is a policy DECISION --
+		// which is what forwardUpdateCore counts it as, and what the
+		// stored-route relay reports as a handled route.
+		// TestExportSetUnrecordedStillMatchesExplicitUnknown
+		// (role_recorded_test.go) is the test of that decision; do not
+		// re-open it without a fresh owner ruling.
+		//
+		// The recorded/unrecorded split below is therefore a DIAGNOSIS for
+		// the operator, not a second decision. A recorded empty role means
+		// this peer's OPEN declared none. An UNRECORDED role means no OPEN
+		// was ever seen for this peer, which broadcastValidateOpen
+		// (internal/component/bgp/server/validate.go) reaches whenever it
+		// skips the plugin and lets the session establish anyway. Both
+		// suppress here, identically, and always have. What the second one
+		// now does is SAY SO (ai/rules/evidence.md): its own counter, and
+		// recordDrop's first-occurrence WARN. It used to be reported as an
+		// export-set decision against role "unknown", which sent an operator
+		// to check a policy when the thing to check was validate-open.
+		//
+		// The recorded lookup is taken HERE, on the cold suppression path,
+		// rather than beside the config read above: the accepting path never
+		// needs it and must not pay a second lock (ai/rules/performance.md).
+		recorded := r.remoteRoleRecorded(dest.Address.String(), dest.Name)
+		reason := dropExportSet
+		if !recorded {
+			reason = dropRoleUnrecorded
 		}
-		if !slices.Contains(srcCfg.resolvedExport, destRole) {
-			// Operator policy, not an RFC gate -- but just as invisible when it
-			// fires, and a mistyped export set is exactly how a peer's routes
-			// disappear. Counted under its own reason so it is distinguishable
-			// from the RFC suppressions above.
-			//
-			// OWNER RULING, 2026-08-03 (R6-1 / Q-1 in
-			// plan/spec-fixit-stored-route-relay-hardening.md). Thomas decided
-			// that a destination whose role was NEVER RECORDED still matches an
-			// explicit `export { unknown }`: "KEEP MATCHING. Pin it as intended."
-			// `unknown` is the operator's own word for "this peer's role is not
-			// known to us", and an unrecorded peer is in exactly that state, so
-			// honoring the token literally changes no working config. The
-			// accepted cost is stated in the spec: during a validate-open RPC
-			// failure or a plugin respawn, ze advertises to a peer whose role is
-			// genuinely unknown.
-			//
-			// So roleUnknown above is a TOTAL answer over the destination-role
-			// state, the membership test always evaluates a defined input, and
-			// reaching this branch is a policy DECISION -- which is what
-			// forwardUpdateCore counts it as, and what the stored-route relay
-			// reports as a handled route.
-			// TestExportSetUnrecordedStillMatchesExplicitUnknown
-			// (role_recorded_test.go) is the test of that decision; do not
-			// re-open it without a fresh owner ruling.
-			//
-			// The recorded/unrecorded split below is therefore a DIAGNOSIS for
-			// the operator, not a second decision. A recorded empty role means
-			// this peer's OPEN declared none. An UNRECORDED role means no OPEN
-			// was ever seen for this peer, which broadcastValidateOpen
-			// (internal/component/bgp/server/validate.go) reaches whenever it
-			// skips the plugin and lets the session establish anyway. Both
-			// suppress here, identically, and always have. What the second one
-			// now does is SAY SO (ai/rules/evidence.md): its own counter, and
-			// recordDrop's first-occurrence WARN. It used to be reported as an
-			// export-set decision against role "unknown", which sent an operator
-			// to check a policy when the thing to check was validate-open.
-			//
-			// The recorded lookup is taken HERE, on the cold suppression path,
-			// rather than beside the config read above: the accepting path never
-			// needs it and must not pay a second lock (ai/rules/performance.md).
-			recorded := r.remoteRoleRecorded(dest.Address.String(), dest.Name)
-			reason := dropExportSet
-			if !recorded {
-				reason = dropRoleUnrecorded
-			}
-			r.recordDrop(reason, dest.Address, destRole)
-			r.log.Debug("OTC egress suppress (export set)",
-				"src", src.Address, "dest", dest.Address, "dest-role", destRole,
-				"role-recorded", recorded,
-				"export", srcCfg.resolvedExport)
-			return false // Destination role not in export set.
-		}
+		r.recordDrop(reason, dest.Address, destRole)
+		r.log.Debug("OTC egress suppress (export set)",
+			"src", src.Address, "dest", dest.Address, "dest-role", destRole,
+			"role-recorded", recorded,
+			"export", srcCfg.resolvedExport)
+		return false // Destination role not in export set.
 	}
 
 	// RFC 9234 Section 5: "If a route is to be advertised to a Customer, a Peer,

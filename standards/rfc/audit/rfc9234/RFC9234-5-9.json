@@ -2,7 +2,7 @@
   "note": "Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressStampLocalASN is only the cleanup of testRun. The sentence is about private AS numbers behind an Internet-facing AS, and stands beside the duty to keep a set OTC unchanged, so Ze refuses the route and does not rewrite it. Red, by reading: the negative TestRFC9234PrivateOTCDoesNotLeavePublicEgress, on both transports and at the four ends of the RFC 6996 ranges, when privateOTCLeavesPublicAS admits one or a rewrite is queued; TestPublicOTCBoundaryStillStampsUnmarkedRoutes when the stamp is not 64497; TestPrivateOTCBoundaryPreservesOtherSessions on a refusal of the local OTC, a public upstream OTC, a private or internal session, or a withdrawal; TestOTCEgressStampLocalASN when the stamp takes the source or destination AS. The last uses 64999, itself a Private Use number, so it proves the choice of LocalAS and not the public boundary. The check runs only where a role activates the egress member.",
   "requirement_sha": "0d1b5fb6f1229d3e",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampLocalASN": "b90b4d8be463dcf7",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressStampLocalASN": "0be3991c3e1b7b74",
     "internal/component/bgp/plugins/role/rfc9234_private_otc_test.go::TestPrivateOTCBoundaryPreservesOtherSessions": "90cdc7ed07efa6f1",
     "internal/component/bgp/plugins/role/rfc9234_private_otc_test.go::TestPublicOTCBoundaryStillStampsUnmarkedRoutes": "90cdc7ed07efa6f1",
     "internal/component/bgp/plugins/role/rfc9234_private_otc_test.go::TestRFC9234PrivateOTCDoesNotLeavePublicEgress": "90cdc7ed07efa6f1"

@@ -1,13 +1,15 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5, egress rule 2. The test change is only the cleanup of testRun. Forbidden: a route with OTC sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressWireBytesCheck, three exact refusals, when checkOTCEgress drops one of the three roles. The source has no role config and no metadata and the destination has no LocalAS, so the source-role rule, the export set and the Private Use boundary cannot give the refusal. The negatives, OTC to a Customer and no OTC to a Provider, are accepted, and are red on a refusal that ignores the role or the OTC. Not proved here: the withdrawal of an earlier version the destination holds, which ForwardUpdate sends on a policy reject.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, egress rule 2, by reading. Forbidden: a route that carries OTC sent to a Provider, Peer or RS. TestOTCEgressWireBytesCheck gives the source no role, so only the OTC rule can refuse; it goes red when checkOTCEgress drops one of the three destinations. Its negatives go red when the rule also refuses a Customer, or a route without OTC. TestRFC9234MixedUpdateOTCNotSentToProvider goes red when native NLRI beside a VPNv4 MP attribute escapes the check.",
   "requirement_sha": "041f5055e7ddc27a",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateOTCNotSentToProvider": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "0be3991c3e1b7b74"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b411e1b498be4f63",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "b411e1b498be4f63"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateOTCNotSentToProvider": "7caa0ceaf8fd37ab",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0768d947b0298e2e",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck#2": "0768d947b0298e2e"
   },
   "verdict": "enforced"
 }

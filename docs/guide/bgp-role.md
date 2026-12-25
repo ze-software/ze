@@ -92,7 +92,7 @@ The complement feeds the RFC MUST gates only. The `export` set below still reads
 
 | Condition | Action |
 |-----------|--------|
-| OTC is malformed | Treat-as-withdraw (RFC 7606) |
+| OTC is malformed (its length is not 4) | Treat-as-withdraw (RFC 7606), also from a peer with no role |
 | OTC present, peer is Customer or RS-Client | Route leak, mark ineligible |
 | OTC present, peer is Peer, OTC value is not the peer's AS | Route leak, mark ineligible |
 | OTC absent, peer is Provider, Peer, or RS | Add OTC with the peer's AS |
@@ -118,10 +118,24 @@ Both tables act on a *route*, so OTC processing is bounded twice:
 
 | Bound | Effect |
 |-------|--------|
-| Address family | Only AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast). The family comes from MP_REACH_NLRI, or from MP_UNREACH_NLRI when the UPDATE only withdraws, so a VPN, EVPN, flowspec or multicast **withdrawal** is excluded exactly as its announcement is, per RFC 9234 Section 5's "MUST NOT be applied to other address families by default" |
+| Address family | Only AFI 1 (IPv4) and AFI 2 (IPv6) with SAFI 1 (unicast). Native IPv4 routes are always in scope, whatever else the UPDATE carries. Without them, the family comes from MP_REACH_NLRI, or from MP_UNREACH_NLRI when the UPDATE only withdraws, so a VPN, EVPN, flowspec or multicast **withdrawal** is excluded exactly as its announcement is, per RFC 9234 Section 5's "MUST NOT be applied to other address families by default" |
 | Reachable NLRI | OTC is added only to an UPDATE that advertises a route. A withdraw-only UPDATE, an MP_UNREACH-only UPDATE and an End-of-RIB marker are forwarded untouched. Adding an attribute to them would produce a message RFC 4271 Section 4.3 says must not carry path attributes, which RFC 7606 Section 5.2 lets a conforming peer escalate to a session reset |
 
 <!-- source: internal/component/bgp/plugins/role/otc.go -- isPayloadUnicast, payloadAdvertisesNLRI -->
+
+A neighbor can send native IPv4 routes and VPN routes in one UPDATE. Ze then
+withdraws a leaked IPv4 route and keeps the VPN routes. In four cases the
+VPN routes share the result of the IPv4 routes, because one UPDATE has one set of
+attributes:
+
+- The UPDATE leaks an IPv4 route and also withdraws IPv4 routes. Ze withdraws all
+  its routes, so that no withdrawal is lost.
+- The OTC attribute is malformed. RFC 9234 Section 5 applies treat-as-withdraw to
+  the whole UPDATE.
+- Ze adds OTC. The VPN routes of that UPDATE carry it too.
+- On send, Ze suppresses the UPDATE for the OTC value it carries. Ze also withholds
+  its VPN routes from that peer.
+<!-- source: internal/component/bgp/plugins/role/otc.go -- leakSparesOtherFamily, refusalSparesOtherFamily -->
 
 Suppression is not bounded by the second rule: a route that already carries OTC
 is withheld from a Provider, Peer, or RS whether or not this particular UPDATE
@@ -184,6 +198,11 @@ Every drop is counted, and the first one of each reason raises a warning that na
 
 The label set is bounded at seven series per metric. Peer identity is in the log line, never in a label.
 
+`malformed-otc` counts only the UPDATEs that you give to
+`show policy test import update`. Ze withdraws a malformed OTC received from a peer
+before the role plugin sees it, and logs `RFC 9234 Section 5: OTC length <n> is not 4`.
+<!-- source: internal/component/bgp/message/rfc9234.go -- validateOTCAttr -->
+
 `private-otc` identifies a route withheld at public eBGP egress because its OTC
 still names a Private Use ASN. The route remains available to destinations
 inside that private domain; its attribute is not replaced or removed.
@@ -208,7 +227,7 @@ plugin declares this through the generic `any-peer` insertion scope.
 
 The members run the RFC 9234 Section 5 procedures described above, the same
 way whether `bgp-role` runs inside Ze or as its own process. On import a
-leaked route is withdrawn, as is an UPDATE whose OTC is malformed, and a
+leaked route is withdrawn, and a
 route that must carry OTC gets it; on export a route that must not reach
 the peer is not sent, and one that must carry OTC gets the local AS.
 
@@ -280,7 +299,7 @@ because RFC 7454 is a Best Current Practice: name it as
 
 ## Without Role
 
-A peer with no role has no OTC ingress procedure and no inserted upstream check: no relationship is declared for that session. Its export list still runs the OTC egress procedure while any peer declares a role, so a source's export set cannot be bypassed by omitting the destination's role. With no roles anywhere, no OTC members are inserted.
+A peer with no role has no OTC ingress procedure and no inserted upstream check: no relationship is declared for that session. Its export list still runs the OTC egress procedure while any peer declares a role, so a source's export set cannot be bypassed by omitting the destination's role. With no roles anywhere, no OTC members are inserted. One rule of RFC 9234 Section 5 needs no role: a route with a malformed OTC is withdrawn on every session.
 
 ze says so rather than passing in silence. The role plugin writes ONE warning naming how many peers and dynamic groups declare no role and the first few by name, each time it installs a config (at start and at every reload) and when `ze config validate` checks one. `ze doctor` reports every one of them under `doctor-bgp-peer-no-role`. All three read the same set, so they always name the same peers.
 

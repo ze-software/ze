@@ -1,15 +1,19 @@
 {
-  "note": "Re-judged 2026-11-02 by an independent auditor who authored none of db53ccc34d. RFC 9234 Section 5 (row text): \"If a route with the OTC Attribute is received from a Customer or an RS-Client, then it is a route leak and MUST be considered ineligible (see Section 3).\" db53ccc34d deleted OTCIngressFilter, which had no non-test caller since the ingress hook removal, and moved its test call sites onto the live bgp-role:otc-ingress filter answer through evaluateRoleFilter (otcIngressAnswer, answerOTC, answerMeta). Every input payload and source role is unchanged; an old reject maps to the FilterWithdraw verdict, an old accept-unmodified to a non-withdraw verdict with no otc set, and an old stamp to FilterModify with the otc set at the expected ASN. The tests now judge the decision the shipped filter returns rather than a dead wrapper, so for the decision this row binds they are stronger than before. The engine's application of a withdraw or modify verdict is the shared filter-chain mechanism, proven by reactor TestWithdrawVerdictReactorRails and TestBuildWithdrawalPayload_IPv4, which carry no tag for this row. Verdict unchanged: enforced. Earlier judgement follows. non-compliant: OTC route from Customer or RS-Client accepted. TestCheckOTCIngress reject_customer_with_otc and reject_rs_client_with_otc assert otcRejectLeak; TestOTCIngressGateRunsForADynamicGroupMember asserts accept=false for an RS-Client member; negative accept_provider_has_otc/accept_rs_has_otc assert otcAccept",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 1, by reading. Forbidden: a route with OTC from a Customer or RS-Client kept eligible. TestCheckOTCIngress goes red when either role is dropped. TestRFC9234MixedUpdateLeakFromCustomer goes red when isPayloadUnicast ignores native NLRI beside a VPNv4 MP attribute, placed before or after OTC. role-otc-mixed-update-leak.ci then sees a second announcement of 10.1.0.0/24 in place of its withdrawal, and 10.2.0.0/24. The negative goes red when a route with OTC from a Provider is refused. Not proved by a tag: that an IPv4 route already held is withdrawn when the leak comes beside a VPNv4 MP_REACH_NLRI, because 10.2.0.0/24 was never held.",
   "requirement_sha": "af215f89cdddb4ff",
   "tests": {
     "internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go::TestOTCIngressGateRunsForADynamicGroupMember": "3dbf486637b16e52",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress#2": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromCustomer": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress#2": "0be3991c3e1b7b74",
+    "test/plugin/role-otc-mixed-update-leak.ci": "ceaf03266639080b"
   },
   "units": {
     "internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go::TestOTCIngressGateRunsForADynamicGroupMember": "381455aa1d6b1ebf",
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateLeakFromCustomer": "b8527140a9a83df2",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "a8f63ea4d0fba230",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress#2": "a8f63ea4d0fba230"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress#2": "a8f63ea4d0fba230",
+    "test/plugin/role-otc-mixed-update-leak.ci": "ceaf03266639080b"
   },
   "verdict": "enforced"
 }

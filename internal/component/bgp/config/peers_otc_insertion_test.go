@@ -13,6 +13,11 @@ import (
 // installs the required export procedure on a destination with no role, while
 // ingress stays per-peer. Method: resolve real config with the compiled role
 // registration, including an all-roleless control and a forbidden deactivation.
+//
+// RFC requirement: RFC9234-5-11 positive -- an export list that deactivates the OTC egress procedure with inactive:bgp-role:otc-egress, on a peer with no role, is refused when the peers are built while another peer declares a role.
+//
+// MUTATION: in role/otc_filter.go otcInsertions, set Required to false on the
+// egress member: the configuration with the deactivated member is accepted.
 func TestOTCExportInsertionReachesRolelessDestination(t *testing.T) {
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{"bgp-role"} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })

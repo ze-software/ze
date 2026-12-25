@@ -405,11 +405,11 @@ func TestOTCIngressFilter(t *testing.T) {
 		assert.Equal(t, uint32(65002), asn)
 	})
 
-	// RFC requirement: RFC9234-5-2 negative -- a route with OTC from a Peer whose OTC value equals the Peer's AS number is not a leak and is accepted.
+	// RFC requirement: RFC9234-5-2 negative -- a route with OTC from a Peer whose OTC value equals the Peer's AS number is not a leak: it is not withdrawn, and the filter does not set OTC on it.
 	t.Run("accept_peer_otc_matches", func(t *testing.T) {
 		src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65003}
 		out := otcIngressAnswer(t, src, buildTestPayload(buildTestAttrs(65003), nil))
-		assert.NotEqual(t, sdk.FilterWithdraw, out.Action)
+		assert.Equal(t, sdk.FilterModify, out.Action)
 		_, stamped := answerOTC(t, out)
 		assert.False(t, stamped)
 	})
@@ -585,7 +585,7 @@ func TestOTCEgressFilter(t *testing.T) {
 			"src IS Provider (our role=customer), dest=provider: suppress")
 	})
 
-	// RFC requirement: RFC9234-3.1-1 negative -- a route learned from a Customer (our role Provider) may be propagated to a Provider destination, so the prohibition is scoped to Provider/Peer/RS-learned routes.
+	// RFC requirement: RFC9234-3.1-1 negative -- a route learned from a Customer (our role Provider) may be propagated to a Provider destination, so the prohibition is scoped to Provider/Peer/RS/RS-Client-learned routes.
 	t.Run("src_role_provider_to_provider_accept", func(t *testing.T) {
 		// src-role "provider" = we are provider = source IS Customer → accept to Provider.
 		src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.7")}
@@ -1380,7 +1380,9 @@ func TestOTCEgressExistingOTCNotRewrittenToLocalASN(t *testing.T) {
 // VALIDATES: AC-7 — Non-unicast egress skips OTC processing entirely.
 // PREVENTS: OTC applied to non-unicast families.
 //
-// RFC requirement: RFC9234-5-10 positive -- OTC egress processing is skipped for a non-unicast (multicast) family, so no OTC is applied outside AFI 1/2 SAFI 1.
+// RFC requirement: RFC9234-5-10 positive -- an IPv4 multicast (AFI 1, SAFI 2) announcement without OTC, sent to a Customer over a session whose local AS is 65000, is accepted and gets no OTC, while the same announcement in IPv4 unicast is stamped.
+//
+// MUTATION: in otc.go OTCEgressFilter, remove the isPayloadUnicast check: OTC 65000 is queued.
 func TestOTCEgressUnicastOnly(t *testing.T) {
 	setFilterState(map[string]*peerRoleConfig{
 		"10.0.0.1": {role: roleProvider},
@@ -1404,13 +1406,24 @@ func TestOTCEgressUnicastOnly(t *testing.T) {
 	multicastPayload := buildTestPayload(attrs, nil)
 
 	src := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.1")}
-	dest := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.5")}
+	// The local AS is the value of the stamp. Without it no family is stamped, and the
+	// family check decides nothing.
+	dest := filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.5"), LocalAS: 65000}
 	meta := map[string]any{"src-role": roleCustomer}
 
 	var mods filterapi.ModAccumulator
 	accept := OTCEgressFilter(src, dest, multicastPayload, meta, &mods)
 	assert.True(t, accept, "non-unicast always accepted")
 	assert.Equal(t, 0, mods.Len(), "no OTC mod for non-unicast")
+
+	// Control: the same announcement in IPv4 unicast (SAFI 1) is stamped.
+	unicastPayload := buildTestPayload(append(origin, buildMPReachAttr(1, 1)...), nil)
+	var unicastMods filterapi.ModAccumulator
+	require.True(t, OTCEgressFilter(src, dest, unicastPayload, meta, &unicastMods))
+	ops := unicastMods.Ops()
+	require.Len(t, ops, 1, "a unicast announcement on this session gets OTC")
+	assert.Equal(t, otcAttrCode, ops[0].Code)
+	assert.Equal(t, uint32(65000), binary.BigEndian.Uint32(ops[0].Buf))
 }
 
 // VALIDATES: the otc-ingress filter skips OTC processing for non-unicast families.
@@ -1741,7 +1754,7 @@ func TestIsPayloadUnicastTruncatedMPReach(t *testing.T) {
 //
 // RFC requirement: RFC9234-5-5 positive -- a route already carrying OTC is suppressed (not propagated) to a Provider, Peer, or RS destination.
 // RFC requirement: RFC9234-5-5 negative -- an OTC route to a Customer, and a route without OTC to a Provider, are not suppressed, so the rule is scoped.
-// RFC requirement: RFC9234-5-11 positive -- the wire-bytes OTC suppression runs unconditionally, independent of any source role configuration, so the procedure cannot be disabled by operator config.
+// RFC requirement: RFC9234-5-11 positive -- a route carrying OTC is still withheld from a Provider, a Peer and an RS when the operator configures no role for its source, so leaving that role out does not turn the suppression off.
 func TestOTCEgressWireBytesCheck(t *testing.T) {
 	// Only destination peer has role config. Source peer has none.
 	setFilterState(map[string]*peerRoleConfig{
@@ -2077,9 +2090,6 @@ func TestIsPayloadUnicastMPUnreachFamily(t *testing.T) {
 // non-unicast withdrawal through the egress filter.
 // PREVENTS: a VPNv4 withdrawal being processed by the OTC procedures at all --
 // the MUST NOT in "MUST NOT be applied to other address families by default".
-//
-// RFC requirement: RFC9234-5-10 positive -- OTC egress processing is skipped
-// for a non-unicast MP_UNREACH-only UPDATE.
 func TestOTCEgressNonUnicastWithdrawalNotProcessed(t *testing.T) {
 	src, dest := customerEgressPeers(t)
 

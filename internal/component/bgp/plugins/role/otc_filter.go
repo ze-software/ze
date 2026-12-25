@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -53,13 +54,17 @@ const (
 // finds a malformed value fails the member before it runs, which would
 // answer the filter's on-error instead of the withdrawal. A failure rejects
 // (fail closed): a route this plugin cannot judge is never sent on.
+//
+// Both declare the family read for the answer it admits, not for its value: the
+// engine takes a family remove (nativeFamilyRemove) only from a filter that reads
+// family. The evaluator reads the families from the body.
 func otcFilterDecls() []sdk.FilterDecl {
 	return []sdk.FilterDecl{
 		{
 			Name:      otcIngressFilterName,
 			Direction: sdk.FilterImport,
 			Reads: []string{
-				fieldRaw,
+				fieldRaw, policy.FieldFamily.String(),
 				policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldPeerAS.String(),
 				policyview.FieldIBGP.String(),
@@ -71,7 +76,7 @@ func otcFilterDecls() []sdk.FilterDecl {
 			Name:      otcEgressFilterName,
 			Direction: sdk.FilterExport,
 			Reads: []string{
-				fieldRaw, fieldSrcRole.String(),
+				fieldRaw, policy.FieldFamily.String(), fieldSrcRole.String(),
 				policyview.FieldPeerName.String(), policyview.FieldPeerGroup.String(),
 				policyview.FieldPeerAddress.String(), policyview.FieldLocalAS.String(),
 				policyview.FieldPeerAS.String(), policyview.FieldIBGP.String(),
@@ -164,6 +169,12 @@ func (r *roleRun) evaluateOTCIngress(route *sdk.FilterRoute) (*sdk.FilterUpdateO
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterWithdraw}, nil
 	}
 	sets := make([]rpc.FilterSet, 0, 3)
+	if decision.result == otcRejectLeakNative {
+		// RFC 9234 Section 5: the leaked IPv4 unicast routes are ineligible, and
+		// the procedures "MUST NOT be applied to other address families by
+		// default". The import step withdraws the routes this removes.
+		sets = append(sets, nativeFamilyRemove())
+	}
 	if decision.srcRole != "" {
 		sets = append(sets, textSet(fieldSrcRole, decision.srcRole))
 	}
@@ -199,8 +210,17 @@ func (r *roleRun) evaluateOTCEgress(route *sdk.FilterRoute) (*sdk.FilterUpdateOu
 	}
 	var mods filterapi.ModAccumulator
 	keep := r.OTCEgressFilter(session.source, session.peer, route.Raw(), meta, &mods)
+	spareOther := !keep && r.refusalSparesOtherFamily(session.source, session.peer, route.Raw(), meta)
 	clear(meta)
 	otcEgressMeta.Put(meta)
+	if spareOther {
+		// RFC 9234 Section 5: the procedures "MUST NOT be applied to other address
+		// families by default", so the other family's routes are still sent.
+		return &sdk.FilterUpdateOutput{
+			Action: sdk.FilterModify,
+			Sets:   []rpc.FilterSet{nativeFamilyRemove()},
+		}, nil
+	}
 	if !keep {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}, nil
 	}
@@ -229,6 +249,16 @@ func textSet(field policy.Field, value string) rpc.FilterSet {
 // otcSet sets the otc field to asn.
 func otcSet(asn uint32) rpc.FilterSet {
 	return rpc.FilterSet{Field: fieldOTC.String(), Action: rpc.FilterSetActionSet, Value: strconv.AppendUint(nil, uint64(asn), 10)}
+}
+
+// nativeFamilyRemove removes the IPv4 unicast routes from the UPDATE and leaves the
+// routes of its other families. The engine takes it only from a filter that declares
+// the family read (otcFilterDecls).
+func nativeFamilyRemove() rpc.FilterSet {
+	return rpc.FilterSet{
+		Field: policy.FieldFamily.String(), Action: rpc.FilterSetActionRemove,
+		Value: strconv.AppendQuote(nil, family.IPv4Unicast.String()),
+	}
 }
 
 // otcSession is what the OTC filters read beside the UPDATE body: the

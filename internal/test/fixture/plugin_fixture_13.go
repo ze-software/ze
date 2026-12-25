@@ -38,6 +38,7 @@ func init() {
 	Register("plugin/rfc7606-reset", passivePlugin13("rfc7606-test"))
 	Register("plugin/rfc7606-withdraw", rfc7606Withdraw13, StopsDaemon)
 	Register("plugin/rfc9774-as-set-receive-treat-as-withdraw", routeServerReplay13("shutdown-after-up", "10.0.0.0/24", false), StopsDaemon)
+	Register("plugin/otc-malformed-without-role-withdraws", routeServerReplay13("shutdown-after-up", "10.0.0.0/24", false), StopsDaemon)
 	Register("plugin/rfc9552-52-rs-opaque-withdraw-peer-down", opaqueWithdraw13, StopsDaemon)
 }
 

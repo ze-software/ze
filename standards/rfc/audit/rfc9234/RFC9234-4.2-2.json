@@ -1,14 +1,14 @@
 {
-  "note": "Re-judged against RFC 9234 Section 4.2 ('If the Roles do not correspond, the BGP speaker MUST reject the connection using the Role Mismatch Notification (code 2, subcode 11).') after commit 571440bec9 removed the always-empty group string parameter from test helper broadcastValidateOpen (which still passes \"\" verbatim to broadcastStampedValidateOpen) and updated its calls in TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy, TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy, and TestOpenRefusedWhileValidatorDown (pure unparam lint fix). Read standards/rfc/full/rfc9234.txt Section 4.2, standards/rfc/short/rfc9234.md, validate.go, validate_helpers_test.go, and rfc9234_validate_test.go. Zero assertions or behaviors changed: wire tests (role-mismatch-notification.ci, peer-open-role-complement.ci), unit role-pair tests (TestValidateOpenRolePair_InvalidPairs, TestValidateOpenRolePair_ValidPairs, TestValidateOpenRolePairRunsForADynamicGroupMember), and fail-closed server validator tests all continue to enforce RFC 9234 Section 4.2 in both polarities.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 4.2, by reading. Required: reject with code 2, subcode 11 when the Roles do not correspond. TestValidateOpenRolePair_InvalidPairs goes red when validRolePairs admits a wrong pair or the codes change; ValidPairs when it loses a pair. role-mismatch-notification.ci asserts the exact NOTIFICATION bytes and peer-open-role-complement.ci the accepted pair. The server tests go red when a validator that has no connection, fails its RPC or has exited counts as consent, or when that refusal loses 2/11. They prove Ze's fail-closed choice, not the comparison of Roles, which the role tests and the two .ci files prove. A peer with no Role policy is accepted.",
   "requirement_sha": "5e84240229d8ad8d",
   "tests": {
     "internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go::TestValidateOpenRolePairRunsForADynamicGroupMember": "3dbf486637b16e52",
     "internal/component/bgp/plugins/role/rfc9234_validate_test.go::TestValidateOpenRolePair_InvalidPairs": "8064b6dabf4a8794",
     "internal/component/bgp/plugins/role/rfc9234_validate_test.go::TestValidateOpenRolePair_ValidPairs": "8064b6dabf4a8794",
-    "internal/component/bgp/server/rfc9234_validate_test.go::TestAskOpenValidatorsLeavesASilentPluginPending": "d124f635b68497ff",
-    "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy": "d124f635b68497ff",
-    "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy": "d124f635b68497ff",
-    "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown": "d124f635b68497ff",
+    "internal/component/bgp/server/rfc9234_validate_test.go::TestAskOpenValidatorsLeavesASilentPluginPending": "baad57fe1b4c8d66",
+    "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy": "baad57fe1b4c8d66",
+    "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy": "baad57fe1b4c8d66",
+    "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown": "baad57fe1b4c8d66",
     "test/plugin/peer-open-role-complement.ci": "e279c3f2aae0ea5a",
     "test/plugin/role-mismatch-notification.ci": "b5e1e8bd38e2af3b"
   },
@@ -19,7 +19,7 @@
     "internal/component/bgp/server/rfc9234_validate_test.go::TestAskOpenValidatorsLeavesASilentPluginPending": "9bd11f15c8740234",
     "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenAcceptsAPeerWithNoPerPeerPolicy": "733f40325e256a1f",
     "internal/component/bgp/server/rfc9234_validate_test.go::TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy": "75ad6af414f71f3b",
-    "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown": "3a95f18b5a4b8d7f",
+    "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown": "d54ce0c08d53aae0",
     "test/plugin/peer-open-role-complement.ci": "e279c3f2aae0ea5a",
     "test/plugin/role-mismatch-notification.ci": "b5e1e8bd38e2af3b"
   },

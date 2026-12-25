@@ -1,24 +1,24 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 3.1. The test change is only the cleanup of the learned roles, now a field of testRun. Forbidden: a route that came from a Provider, a Peer, an RS or an RS-Client sent to a Provider, a Peer or an RS. Red, by reading: TestOTCEgressFilter when OTCEgressFilter drops one of the four source roles (customer to a Provider, peer to a Peer and an RS, rs-client to a Provider, rs to all three) or one of the three destination roles. These payloads carry no OTC and the source has no role config, so neither the OTC rule nor an export set can withhold the route. TestOTCEgressSuppressProviderLearnedWithoutMeta is red when resolveSrcRole loses the config fallback. Negatives: a Customer route to a Provider, and an RS-Client route to a Customer and an RS-Client, are accepted. One negative claim calls the prohibition scoped to Provider/Peer/RS-learned routes; it also covers an RS-Client, as the later tags say. Not judged: a source with no role config, whose relationship Ze does not know and which it does not withhold.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 3.1, by reading. Forbidden: a route from a Provider, Peer, RS or RS-Client sent to a Provider, Peer or RS. TestOTCEgressFilter uses payloads with no OTC and a source with no role config, so only sourceRoleSuppressed can refuse; it goes red when that function drops one of the four source roles or one of the three destination roles. TestOTCEgressSuppressProviderLearnedWithoutMeta goes red when resolveSrcRole loses the config fallback. Negatives: a Customer route to a Provider, and an RS-Client route to a Customer and an RS-Client, are accepted. Not proved by a tag: the family removal in an UPDATE that also carries VPN routes (TestMixedUpdateSourceRefusalSparesVPN has no tag). Not judged: a source with no role.",
   "requirement_sha": "dd09c11c76e8af3a",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "0be3991c3e1b7b74"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "6792d75aa86a5974",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "6792d75aa86a5974",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#2": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#3": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#4": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#5": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#6": "922d858a21ae4646",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressFilter#7": "922d858a21ae4646",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressSuppressProviderLearnedWithoutMeta": "a8a028725082ea94"
   },
   "verdict": "enforced"

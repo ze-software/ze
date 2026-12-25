@@ -1,15 +1,17 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5, ingress rule 3. The test changes are only the cleanup of testRun. Forbidden: a route with no OTC from a Provider, a Peer or an RS left with none, or given another AS. Red, by reading: TestOTCIngressFilter stamp_from_provider, which wants FilterModify with otc 65002, the remote AS, in the answer of the filter; TestCheckOTCIngress stamp_from_provider, stamp_from_peer and stamp_from_rs when checkOTCIngress drops one of the three roles or returns another AS. Negatives: no stamp for a Customer or an RS-Client, nor for a withdrawal in either encoding (payloadAdvertisesNLRI). Peer and RS are proved at checkOTCIngress alone, not through the filter, and the positive tag claims the Provider only. Not proved: the stamp of a route in MP_REACH_NLRI, so IPv6, and the write of the otc set into the route, which policychain TestOwnerAttributeNumberSets covers with no tag for this row.",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, ingress rule 3, by reading. Required: a route without OTC from a Provider, Peer or RS gets OTC with the AS of the sender. TestCheckOTCIngress goes red when one of the three roles is dropped; stamp_from_provider goes red when the value is not the sender's AS. TestRFC9234MixedUpdateStampFromProvider goes red when native NLRI beside a VPNv4 MP attribute is not stamped. The negatives go red when a Customer's route, or an UPDATE that only withdraws, is stamped. Peer and RS are proved only at checkOTCIngress, and no tagged test stamps an IPv6 route.",
   "requirement_sha": "2ee81cb8e6e90e03",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnMPUnreachOnly": "b90b4d8be463dcf7",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnPureWithdrawal": "b90b4d8be463dcf7"
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateStampFromProvider": "8e6df8f69a3b2025",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnMPUnreachOnly": "0be3991c3e1b7b74",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnPureWithdrawal": "0be3991c3e1b7b74"
   },
   "units": {
+    "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateStampFromProvider": "66a6982abade9989",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress": "a8f63ea4d0fba230",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "71d50bffca5f28bd",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter": "878ccd4018f4249a",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnMPUnreachOnly": "cd676382c6b5ec6d",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressNoStampOnPureWithdrawal": "a46b5599fe968ee2"
   },

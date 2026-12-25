@@ -1,13 +1,19 @@
 {
-  "note": "Rejudged 2026-12-24 against RFC 9234 Section 5. The test changes are only the cleanup of testRun; the weakness is older. Proved: with strict set and an export set of all roles, TestRFC9234OTCProceduresSurviveOperatorSettings still wants the ingress stamp, the ingress withdraw, the egress refusal and the egress stamp, and is red when one of them obeys those settings. TestOTCEgressWireBytesCheck proves that the refusal needs no role config of the source, and no more; its claim says that operator config cannot disable the procedure. Not proved: the way an operator would modify the procedures, a filter list that names or deactivates bgp-role:otc-ingress or bgp-role:otc-egress. Survivor, by reading: Required set to false in otcInsertions leaves both tagged tests green, because they call the filters directly. The code refuses such a list, and test/parse/role-member-inactive-refused.ci, role-member-named-refused.ci and TestOTCExportInsertionReachesRolelessDestination check it, but none has a tag for this row. To close: tag those tests with a record, and cut the two claims to what they set (role transit-asns is not set either).",
+  "note": "Audited 2026-12-25 against RFC 9234 Section 5, by reading. Forbidden: an operator able to modify the procedures. TestOTCExportInsertionReachesRolelessDestination goes red when the egress member of otcInsertions loses Required: an export list that deactivates bgp-role:otc-egress is then accepted. The two role-member .ci files go red when the ingress member loses it. TestRFC9234OTCProceduresSurviveOperatorSettings goes red when strict or an export set switches off a procedure, and TestOTCEgressWireBytesCheck when the refusal needs a role on the source. The single-polarity annotation agrees with the code: no setting disables a procedure, and checkOTCEgress runs before the export set is read.",
   "requirement_sha": "78a1a888b502be21",
   "tests": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "052f940b584906a2",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b90b4d8be463dcf7"
+    "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "1670e8bf5f5019bb",
+    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "05328106438ca1b8",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0be3991c3e1b7b74",
+    "test/parse/role-member-inactive-refused.ci": "5444fccf678e94bb",
+    "test/parse/role-member-named-refused.ci": "3efa27dff30f6cbe"
   },
   "units": {
-    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "1c4fe9f926d8cc87",
-    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "b411e1b498be4f63"
+    "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "5e7d14e00fca03c6",
+    "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "2615053717a3caac",
+    "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0768d947b0298e2e",
+    "test/parse/role-member-inactive-refused.ci": "5444fccf678e94bb",
+    "test/parse/role-member-named-refused.ci": "3efa27dff30f6cbe"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

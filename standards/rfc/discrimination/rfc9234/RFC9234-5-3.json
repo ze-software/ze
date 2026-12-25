@@ -1,6 +1,17 @@
 [
   {
     "rid": "RFC9234-5-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateStampFromProvider",
+    "unit-sha": "736814b158d8ac71",
+    "claim-sha": "ec7d9e7518e65252",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::isPayloadUnicast",
+    "producer-sha": "b02e703e6ce33523",
+    "break": "line 264: \"families.nativeNLRI\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestCheckOTCIngress",
     "unit-sha": "6c29611ee00bd008",
@@ -14,7 +25,7 @@
     "rid": "RFC9234-5-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCIngressFilter",
-    "unit-sha": "d2c2a33287ffbc95",
+    "unit-sha": "4ccc573f696e88ca",
     "claim-sha": "6f5124ef5c62a693",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCIngress",

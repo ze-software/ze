@@ -2,23 +2,58 @@
   {
     "rid": "RFC9234-5-11",
     "polarity": "positive",
+    "unit": "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination",
+    "unit-sha": "d589d9fa90a614b5",
+    "claim-sha": "f14a5e6a265835da",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc_filter.go::otcInsertions",
+    "producer-sha": "4e5201085929ae42",
+    "break": "line 109: \"Required: true\" -\u003e \"Required: false\""
+  },
+  {
+    "rid": "RFC9234-5-11",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings",
     "unit-sha": "fb451a726a530a0b",
-    "claim-sha": "a61fef83e23d897c",
+    "claim-sha": "11f88baea9a9115b",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCIngress",
-    "producer-sha": "a2326791096ae4c7",
-    "break": "line 287: \"return otcAccept, remoteASN\" -\u003e \"return otcAccept, 0\""
+    "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCEgress",
+    "producer-sha": "a5bc55397ca30828",
+    "break": "line 391: \"destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS\" -\u003e \"false\""
   },
   {
     "rid": "RFC9234-5-11",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck",
     "unit-sha": "0d1b6100e4714152",
-    "claim-sha": "d56a6dd73588c647",
+    "claim-sha": "61048dd7a66cdfec",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::checkOTCEgress",
     "producer-sha": "a5bc55397ca30828",
-    "break": "line 305: \"destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS\" -\u003e \"false\""
+    "break": "line 391: \"destRemoteRole == roleProvider || destRemoteRole == rolePeer || destRemoteRole == roleRS\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-11",
+    "polarity": "positive",
+    "unit": "test/parse/role-member-inactive-refused.ci",
+    "unit-sha": "f16f737f9353a93c",
+    "claim-sha": "a1133c5745773d9a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc_filter.go::otcInsertions",
+    "producer-sha": "4e5201085929ae42",
+    "break": "line 104: \"Required: true\" -\u003e \"Required: false\"",
+    "citation": "expect=stdout:contains=peer peer1: the import filter list names bgp-role:otc-ingress, which its plugin inserts itself"
+  },
+  {
+    "rid": "RFC9234-5-11",
+    "polarity": "positive",
+    "unit": "test/parse/role-member-named-refused.ci",
+    "unit-sha": "af16c1bb3f4c7af4",
+    "claim-sha": "39ab3e21c9696d02",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc_filter.go::otcInsertions",
+    "producer-sha": "4e5201085929ae42",
+    "break": "line 104: \"Required: true\" -\u003e \"Required: false\"",
+    "citation": "expect=stdout:contains=peer peer1: the import filter list names bgp-role:otc-ingress, which its plugin inserts itself"
   }
 ]

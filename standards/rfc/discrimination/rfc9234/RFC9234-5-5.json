@@ -2,6 +2,17 @@
   {
     "rid": "RFC9234-5-5",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go::TestRFC9234MixedUpdateOTCNotSentToProvider",
+    "unit-sha": "264ee1f37de35f4c",
+    "claim-sha": "b9e1158e2edc2dab",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/otc.go::isPayloadUnicast",
+    "producer-sha": "b02e703e6ce33523",
+    "break": "line 264: \"families.nativeNLRI\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9234-5-5",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck",
     "unit-sha": "0d1b6100e4714152",
     "claim-sha": "a1a981bcde97050c",
