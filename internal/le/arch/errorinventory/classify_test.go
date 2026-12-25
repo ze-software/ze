@@ -491,3 +491,69 @@ func TestErrorInventoryFindsEachWriter(t *testing.T) {
 		t.Errorf("the scan found %d rows, want %d:\n%s", len(rows), len(want), strings.Join(found, "\n"))
 	}
 }
+
+// VALIDATES: fragments does not recurse into unshadowed len or cap arguments,
+// so renaming an unrelated string literal in a slice's initializer leaves a
+// writer's message unchanged and produces no false addedRows finding, while a
+// locally shadowed len still contributes its argument fragments.
+// PREVENTS: an untouched fmt.Fprintf(os.Stderr, ..., len(items)) call from
+// absorbing logger or loader string literals from items's initializer and
+// triggering a false error-inventory refusal on unrelated refactors.
+func TestErrorInventoryIgnoresLenCapBuiltinArguments(t *testing.T) {
+	const path = "internal/component/config/count.go"
+	sourceWithLogger := func(loggerName string) string {
+		return `package config
+
+import (
+	"fmt"
+	"os"
+)
+
+func report(load func(any) []string, logger func(string) any) {
+	items := load(logger("` + loggerName + `"))
+	fmt.Fprintf(os.Stderr, "count: %d\n", len(items)) // case:len
+	fmt.Fprintf(os.Stderr, "cap: %d\n", cap(items))   // case:cap
+}
+
+func shadowedLen() {
+	len := func(s string) string { return s }
+	fmt.Fprintf(os.Stderr, "shadow: %s\n", len("ze status")) // case:shadowed-len
+}
+`
+	}
+
+	beforeSource := sourceWithLogger("hub.aaa")
+	afterSource := sourceWithLogger("aaa")
+	beforeRows := scanSources(t, map[string]string{path: beforeSource})
+	afterRows := scanSources(t, map[string]string{path: afterSource})
+
+	cases := []struct {
+		marker      string
+		wantMessage string
+		wantStatus  Status
+	}{
+		{"case:len", "count: %d\n", StatusPlain},
+		{"case:cap", "cap: %d\n", StatusPlain},
+		{"case:shadowed-len", "shadow: %s\n ze status", StatusPlainNamesCommand},
+	}
+	for _, tc := range cases {
+		t.Run(tc.marker, func(t *testing.T) {
+			beforeRow := rowAt(t, beforeRows, path, lineOf(t, beforeSource, tc.marker))
+			if beforeRow.Message != tc.wantMessage {
+				t.Errorf("before message = %q, want %q", beforeRow.Message, tc.wantMessage)
+			}
+			afterRow := rowAt(t, afterRows, path, lineOf(t, afterSource, tc.marker))
+			if afterRow.Message != tc.wantMessage {
+				t.Errorf("after message = %q, want %q", afterRow.Message, tc.wantMessage)
+			}
+			if afterRow.Status != tc.wantStatus {
+				t.Errorf("after status = %s, want %s", afterRow.Status, tc.wantStatus)
+			}
+		})
+	}
+
+	added := addedRows(beforeRows, afterRows, []string{path})
+	if len(added.Findings) != 0 {
+		t.Errorf("addedRows reported %d false finding(s) after renaming initializer literal: %+v", len(added.Findings), added.Findings)
+	}
+}

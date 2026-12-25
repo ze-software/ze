@@ -645,9 +645,10 @@ func (sc scope) messageText(message []ast.Expr) string {
 
 // fragments appends the string literals expr is built from, in source
 // order: through a concatenation, a call's receiver chain and arguments (a
-// format, a textbuf chain), a name's bound value, and for a name declared
-// with no value (a textbuf.Buffer), the method chains written on it before
-// the use.
+// format, a textbuf chain; skipping unshadowed len/cap calls, which yield
+// integers rather than string fragments), a name's bound value, and for a
+// name declared with no value (a textbuf.Buffer), the method chains written
+// on it before the use.
 func (sc scope) fragments(expr ast.Expr, depth int, out *[]string) {
 	if depth > resolveDepthMax {
 		return
@@ -664,6 +665,9 @@ func (sc scope) fragments(expr ast.Expr, depth int, out *[]string) {
 		sc.fragments(node.X, depth+1, out)
 		sc.fragments(node.Y, depth+1, out)
 	case *ast.CallExpr:
+		if sc.isIntegerBuiltinCall(node.Fun) {
+			return
+		}
 		if selector, isSelector := ast.Unparen(node.Fun).(*ast.SelectorExpr); isSelector {
 			if !sc.isImport(selector.X) {
 				sc.fragments(selector.X, depth+1, out)
@@ -675,6 +679,28 @@ func (sc scope) fragments(expr ast.Expr, depth int, out *[]string) {
 	case *ast.Ident:
 		sc.identFragments(node, depth, out)
 	}
+}
+
+// isIntegerBuiltinCall reports whether fun names the unshadowed predeclared
+// len or cap builtin. Both yield an integer and never contribute string
+// fragments from their argument's initializer.
+func (sc scope) isIntegerBuiltinCall(fun ast.Expr) bool {
+	ident, isIdent := ast.Unparen(fun).(*ast.Ident)
+	if !isIdent {
+		return false
+	}
+	switch ident.Name {
+	case "len", "cap":
+	default:
+		return false
+	}
+	if _, shadowed := sc.binding(ident); shadowed {
+		return false
+	}
+	if _, isPackageFunc := sc.index.funcs[sc.file.dir][ident.Name]; isPackageFunc {
+		return false
+	}
+	return true
 }
 
 // identFragments appends the fragments a name's binding is built from.
