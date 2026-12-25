@@ -54,6 +54,10 @@ type ListenerEndpoint struct {
 	// Zone is the zone the entry's address is written with, eth0 in fe80::1%eth0.
 	// The type of `ip` accepts none today. Conflict detection does not read it.
 	Zone string
+	// Instance is the network instance the socket opens in, as the entry writes
+	// it. Empty is the default instance, as "default" is, so read it through
+	// InstanceName or Device and never compare it as it is.
+	Instance string
 }
 
 // ListenerService describes one ze:listener service the YANG schema declares: its
@@ -91,6 +95,9 @@ type ListenerService struct {
 	// HasEnabledLeaf is true when the schema parent container declares an
 	// "enabled" child, which gates collection.
 	HasEnabledLeaf bool
+	// OpensInInstances is true when the service can open its socket in a named
+	// network instance (RegisterListenerInstances).
+	OpensInInstances bool
 }
 
 // DiscoverListenerServices walks the schema tree and returns all services
@@ -197,6 +204,8 @@ func buildListenerService(ln *ListNode, fullPath []string, parentNode Node) List
 		DefaultIP:      defaultIP,
 		DefaultPort:    defaultPort,
 		HasEnabledLeaf: hasEnabled,
+
+		OpensInInstances: listenerInstancesFor(name),
 	}
 }
 
@@ -582,6 +591,7 @@ func parseListenerEntry(svc ListenerService, protocol, key string, entry *Tree) 
 	}
 	endpoint.Path = listenerAddressPath(svc, key)
 	endpoint.Zone = zone
+	endpoint.Instance, _ = entry.Get(listenerInstanceLeaf)
 	return endpoint
 }
 
@@ -597,7 +607,8 @@ type ListenerConflict struct {
 // (0.0.0.0 for IPv4, :: for IPv6) conflict with any address in the same family.
 // `::` on a service that did not register RegisterListenerV6Only is dual-stack
 // and conflicts with every IPv4 address too; otherwise IPv4 and IPv6 addresses
-// do not conflict. Cross-protocol (TCP:N vs UDP:N) never conflicts. Returns an
+// do not conflict. Cross-protocol (TCP:N vs UDP:N) never conflicts, and neither
+// do endpoints of different network instances. Returns an
 // error naming both conflicting entries, and the fix, if a conflict is found.
 func ValidateListenerConflicts(endpoints []ListenerEndpoint) error {
 	if c := FindListenerConflict(endpoints); c != nil {
@@ -635,8 +646,13 @@ func ProtocolLabel(p string) string {
 // conflicts returns true if two endpoints bind to overlapping
 // protocol:ip:port (or inclusive port-range) bindings. Endpoints on different
 // protocols never clash at the kernel level even if they share ip:port. An
-// empty Protocol field is treated as TCP.
+// empty Protocol field is treated as TCP. Endpoints in different network
+// instances never clash either, wildcard addresses included: the kernel keeps
+// the ports of each VRF device apart.
 func conflicts(a, b ListenerEndpoint) bool {
+	if a.InstanceName() != b.InstanceName() {
+		return false
+	}
 	if ProtocolLabel(a.Protocol) != ProtocolLabel(b.Protocol) {
 		return false
 	}
@@ -669,7 +685,7 @@ func portsOverlap(a, b ListenerEndpoint) bool {
 
 // conflictError says why two conflicting endpoints cannot both bind, and for the
 // dual-stack case what to remove. Both entries are named so the operator finds
-// them in the config.
+// them in the config, with their network instance unless it is the default one.
 func conflictError(a, b ListenerEndpoint) error {
 	protocol := ProtocolLabel(a.Protocol)
 	if wide, v4, ok := dualStackPair(a, b); ok {
@@ -680,11 +696,11 @@ func conflictError(a, b ListenerEndpoint) error {
 		return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) cannot both bind: "+
 			"`::` on %s is dual-stack and already accepts IPv4 on %s, so the IPv4 bind fails "+
 			"with \"address already in use\"; remove `%s` from %s, or replace `::` with the IPv6 addresses to serve",
-			wide.Service, protocol, endpointHostPort(wide), v4.Service, protocol, endpointHostPort(v4),
+			wide.Service, protocol, endpointPlace(wide), v4.Service, protocol, endpointPlace(v4),
 			wide.Service, portDesc, v4.IP, v4.Service)
 	}
 	return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) bind to the same endpoint",
-		a.Service, protocol, endpointHostPort(a), b.Service, ProtocolLabel(b.Protocol), endpointHostPort(b))
+		a.Service, protocol, endpointPlace(a), b.Service, ProtocolLabel(b.Protocol), endpointPlace(b))
 }
 
 // endpointPortLabel formats e's port as "N" for a single port or "N-M" for an

@@ -16,7 +16,7 @@ import (
 )
 
 // referenceSourceName names the ze:reference source of the
-// network-instance-name type (ze-network-instance-conf.yang).
+// network-instance-name type (ze-types.yang).
 const referenceSourceName = pluginName
 
 // networkInstanceReference answers the network instances one config holds:

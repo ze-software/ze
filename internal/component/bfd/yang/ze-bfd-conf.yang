@@ -3,7 +3,7 @@ module ze-bfd-conf {
     prefix bfd;
 
     import ze-extensions { prefix ze; }
-    import ze-network-instance-conf { prefix network-instance; }
+    import ze-types { prefix zt; }
 
     description
         "Bidirectional Forwarding Detection (BFD) configuration for Ze.
@@ -14,6 +14,10 @@ module ze-bfd-conf {
          without a protocol client; protocol-driven sessions (from BGP,
          OSPF, static routes) are created at runtime via the plugin
          Service interface and do not appear here.";
+
+    revision 2026-12-25 {
+        description "The type of network-instance comes from ze-types.";
+    }
 
     revision 2026-12-24 {
         description "The leaf that names the network instance of a session is network-instance. It was vrf.";
@@ -77,7 +81,7 @@ module ze-bfd-conf {
 
     grouping session-network-instance {
         leaf network-instance {
-            type network-instance:network-instance-name;
+            type zt:network-instance-name;
             default "default";
             description "The network instance the session runs in. The default is default. Any other
                 name has to be an entry of network { instance <name> { ... } }, and the session

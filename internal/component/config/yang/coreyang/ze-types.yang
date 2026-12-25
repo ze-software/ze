@@ -5,6 +5,10 @@ module ze-types {
 
     description "Common types for ZeBGP configuration";
 
+    revision 2026-12-25 {
+        description "Add network-instance-label and network-instance-name, moved from ze-network-instance-conf.";
+    }
+
     revision 2026-12-24 {
         description "Add explicit source-address and listener-source-address typedefs and groupings.";
     }
@@ -869,6 +873,22 @@ module ze-types {
     typedef configured-interface {
         type string;
         ze:reference "configured-interface";
+    }
+
+    typedef network-instance-label {
+        type string {
+            length "1..15";
+            pattern "[a-zA-Z0-9_][a-zA-Z0-9_.-]*";
+        }
+        description "Characters and length of a network instance name. A Linux device
+                     carries the name, so it holds at most 15 bytes.";
+    }
+
+    typedef network-instance-name {
+        type network-instance-label;
+        ze:reference "network-instance";
+        description "Name of a network instance this config holds: default, or an entry
+                     of network { instance <name> { ... } }.";
     }
 
     typedef mac-address {

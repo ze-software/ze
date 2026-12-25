@@ -16,6 +16,9 @@ import (
 // and the configured names, and the interface leaf-list of an instance takes
 // the interfaces the config declares. Both refuse any other name.
 // PREVENTS: a reference to an instance or an interface that does not exist.
+//
+// MUTATION: take ze:reference off network-instance-name in ze-types.yang and
+// regenerate the YANG glue, and the leaf offers no instance and takes "green".
 func TestNetworkInstanceReferenceSource(t *testing.T) {
 	t.Run("instance name", func(t *testing.T) {
 		t.Cleanup(yangtest.UseModule(t, "ze-probe-instance-name.yang", `module ze-probe-instance-name {
@@ -24,9 +27,10 @@ func TestNetworkInstanceReferenceSource(t *testing.T) {
     prefix probe;
     import ze-network-instance-conf { prefix network-instance; }
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
     augment "/network-instance:network" {
         leaf probe-member {
-            type network-instance:network-instance-name;
+            type zt:network-instance-name;
             description "A leaf that names a network instance.";
             ze:help "Test network instance.";
         }

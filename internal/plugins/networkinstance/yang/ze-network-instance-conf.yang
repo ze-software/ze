@@ -10,26 +10,14 @@ module ze-network-instance-conf {
          default instance always exists and is not configured. This module owns the
          name, the kernel table and the interfaces of an instance. A module that adds
          a block to an instance augments /network/instance, and a module with a leaf
-         that names an instance imports network-instance-name from here.";
+         that names an instance uses network-instance-name from ze-types.";
+
+    revision 2026-12-25 {
+        description "The typedefs network-instance-label and network-instance-name moved to ze-types.";
+    }
 
     revision 2026-12-21 {
         description "Initial revision.";
-    }
-
-    typedef network-instance-label {
-        type string {
-            length "1..15";
-            pattern "[a-zA-Z0-9_][a-zA-Z0-9_.-]*";
-        }
-        description "Characters and length of a network instance name. A Linux device
-                     carries the name, so it holds at most 15 bytes.";
-    }
-
-    typedef network-instance-name {
-        type network-instance-label;
-        ze:reference "network-instance";
-        description "Name of a network instance this config holds: default, or an entry
-                     of network { instance <name> { ... } }.";
     }
 
     container network {
@@ -50,7 +38,7 @@ module ze-network-instance-conf {
             ze:help "Named network instance (VRF).";
 
             leaf name {
-                type network-instance-label;
+                type zt:network-instance-label;
                 description
                     "The list key. Ze refuses default, all and lo, and refuses the name of
                      a configured interface, because the instance and the interface would

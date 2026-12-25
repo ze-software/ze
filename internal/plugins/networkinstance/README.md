@@ -19,4 +19,4 @@ Owns the `network-instance` system plugin: the YANG schemas for `network { insta
 ## Packages here
 
 - `.` -- `network-instance` plugin registration, config tree validator, reference source, and `show network instance`.
-- `yang` -- Embeds and registers `ze-network-instance-conf`, which exports the `network-instance-name` type, and `ze-network-instance-cmd`.
+- `yang` -- Embeds and registers `ze-network-instance-conf` and `ze-network-instance-cmd`. The `network-instance-name` type, which names the reference source of this plugin, is in `internal/component/config/yang/coreyang/ze-types.yang`.

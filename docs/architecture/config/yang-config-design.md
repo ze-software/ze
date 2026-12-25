@@ -1656,7 +1656,12 @@ block. `RegisterEntryTreeValidator` checks each entry of a list, including
 an empty entry, and identifies each failure by its concrete key. For example,
 a failure at `policy/address-group[bad]` leaves the other groups in place.
 Validation, commit and reload still refuse the whole configuration.
+A check of one entry that needs another part of the config uses
+`RegisterLocatedTreeValidator`: its callback sees the whole tree and answers
+several failures, each with its own block path. A failure without a block path
+refuses the start as a whole.
 <!-- source: internal/component/config/tree_validators.go -- RegisterScopedTreeValidator, RegisterEntryTreeValidator, validateOriginalTreeAll -->
+<!-- source: internal/component/config/tree_validators_located.go -- RegisterLocatedTreeValidator, TreeFailure -->
 <!-- source: internal/component/config/loader.go -- LoadConfigForStart, LoadConfig -->
 
 `RegisterServiceBlock` identifies a service that can stay down.
@@ -2386,7 +2391,7 @@ Use the shared typedef. Do not re-express the same constraint a second way.
 | ASN, port | `zt:asn`, `zt:asn2`, `zt:port`, `zt:listener-port` | an inline `uint32` or `uint16` with a copied range |
 | Community, route distinguisher, address family | `zt:community`, `zt:route-distinguisher`, `zt:address-family` | a per-module pattern for the same shape |
 | MAC address | `zt:mac-address` | a per-plugin `ze:validate "mac-address"` |
-| The name of a network instance | `network-instance-name` from `ze-network-instance-conf.yang`, whose `ze:reference` accepts `default` and the instances the config declares | a local string type with a copied length and pattern |
+| The name of a network instance | `zt:network-instance-name`, whose `ze:reference` accepts `default` and the instances the config declares | a local string type with a copied length and pattern |
 | Duration or other dimensioned value | an unsigned integer leaf with a `units` statement | `type string` for a duration; the unit implied only in the description |
 
 Three leaves that take either family are still strings with a `ze:validate`: the
