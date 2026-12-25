@@ -1,378 +1,632 @@
-# Spec: dataplane-seams-2 -- The Resolved Interface Index Carries Its Dataplane (Skeleton)
+# Spec: dataplane-seams-2 -- The Resolved Interface Index Carries Its Dataplane
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Priority | P3 |
 | Subsystem | vpp |
-| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Backend index guard coverage affects existing dual-backend callers; establish reachability before repair, rather than assert an unmeasured VPP failure. |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Absorbs Finding 12, D-8, and AC-36 from `plan/post-release/features/spec-vpp-failure-lifecycle.md` and the 2026-12-22 VPP `sw_if_index` reuse journal row. |
 | Scope | plugin |
 | Depends | `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` (finding F-2) |
 | Phase | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-`iface.Resolve` returns a `Binding` whose `Ifindex` field is an `int`. When the
-kernel backend is active that int is a Linux kernel interface index. When the
-VPP backend is active the same field carries a VPP `sw_if_index`. The two are
-not interchangeable, and programming one where the other is expected is a bug.
+`iface.Resolve` returns a `Binding` whose exported `Ifindex` field is a bare `int`. When the Linux kernel backend is active, that integer is a Linux kernel interface index; when the VPP backend is active, the same field carries a VPP `sw_if_index`. The two namespaces are incompatible, and passing one integer where the other is expected silently programs the wrong interface or fails with an opaque OS error.
 
-This is by design. The static-interface-nexthops ruling records
-the ruling: one resolver serves both dataplanes, the VPP iface backend publishes
-its `sw_if_index` through `iface.InterfaceInfo.Index` into `Binding.Ifindex`, and
-no second resolution path may be introduced. `iface.ActiveBackendName()` was
-added as the guard, and chosen over a config-time pairing check specifically
-because `LoadBackend` swaps the backend live at runtime.
+Per scope-gate decision D-2 (2026-08-07), Ze keeps one interface resolver (`internal/component/iface`) and `ActiveBackendName`, and moves dataplane enforcement onto the extraction path so callers cannot read an untyped index by forgetting a guard. While the check remains a runtime check (because `LoadBackend` swaps backends live at runtime), unexporting `Binding.Ifindex` and deleting untyped `iface.ResolveIndex` makes forgetting the dataplane check a compile-time failure across the repository.
 
-**What this spec changes is the enforcement, not the design.** The guard is
-currently a function each caller must remember to call. Make the raw index
-reachable only through an accessor that names the dataplane the caller is about
-to program, and that errors when the active backend is not that dataplane. A
-caller then cannot skip the check by forgetting it.
+This spec closes five closely coupled seams in the same interface-index boundary:
 
-The check stays a runtime check. Which backend is loaded is a runtime fact, so
-compile-time safety is not available here and must not be claimed.
-
-**Scope-gate decision (D-2, 2026-08-07, user):** keep one resolver, keep
-`ActiveBackendName`, move the check onto the extraction path. Reopening the
-one-resolver design was offered and rejected.
-
-### Why this is medium, not small
-
-About thirteen non-test call sites read `Binding.Ifindex`, and exactly one calls
-`iface.ActiveBackendName()` before using it. Every other site appears to assume a
-kernel index. Enumerating what each site actually wants is the bulk of the work,
-and it comes before any type change.
-
-**The table below was built from grep output, not by reading each producing
-function. Every row marked unverified must be confirmed against its function
-before the design gate (`ai/rules/evidence.md`).**
-
-| Call site | Appears to want | Guards today | Verified |
-|-----------|-----------------|--------------|----------|
-| `internal/plugins/static/backend_vpp_linux.go` | VPP `sw_if_index` | Yes, `ActiveBackendName() != "vpp"` rejects, and a non-positive index is rejected | Read |
-| `internal/plugins/static/backend_linux.go` | kernel ifindex | No | Unverified |
-| `internal/plugins/vrrp/register.go` | kernel ifindex | No | Unverified |
-| `internal/plugins/vrrp/transport/backend_linux.go` | kernel ifindex | No | Unverified |
-| `internal/plugins/iface/ra/sender_linux.go` | kernel ifindex (passed to `net.Interface` and an IPv6 control message) | No | Unverified |
-| `internal/plugins/trafficusage/monitor.go` | kernel ifindex | Rejects non-positive only | Unverified |
-| `internal/plugins/flowexport/sampling_worker.go` | kernel ifindex (index to name map) | No | Unverified |
-| `internal/plugins/flowexport/sampling/tc_linux.go` | kernel ifindex (Linux traffic control) | No | Unverified |
-| `internal/plugins/ospf/transport/backend_linux.go` | kernel ifindex | No | Unverified |
-| `internal/plugins/ospf/v3/transport/backend_linux.go` | kernel ifindex | No | Unverified |
-| `internal/plugins/isis/transport/backend_linux.go` | kernel ifindex | No | Unverified |
-| `internal/component/ike/dataplane/xfrm_linux.go` | kernel ifindex (XFRM policy) | No | Unverified |
-| `internal/component/l2tp/pppoe/resolve.go` | kernel ifindex | No | Unverified |
-
-**The open question the enumeration answers.** Every unguarded site above is
-Linux-tagged, but a Linux host can load the VPP iface backend. Whether these
-sites are reachable at all under a VPP iface backend, and what the correct index
-would be there (plausibly the LCP TAP's kernel index rather than the VPP
-`sw_if_index`), is not established. Answer it per site before designing the
-accessor. If some sites are genuinely unreachable under VPP, say so with
-evidence rather than assuming it.
-
-### Moved in on 2026-12-22: an index VPP gave to another interface
-
-This part came from `spec-bgp-netns`. It asks the
-same question one step later: the index is for the right dataplane, but does it
-still belong to the interface Ze means? It was read from source, not run.
-
-**The problem.** VPP can give the index of a deleted interface to an interface
-created later, and the event that reports a deletion carries the index and no
-name (Facts of `docs/research/vpp-deployment-reference.md`). The VPP interface
-backend keeps one map from Ze names to indexes (`nameMap`) and trusts it.
-
-- A late report: `handleEvent` in `internal/plugins/iface/vpp/monitor.go` finds
-  the name by the index, so it removes the name of the live interface that now
-  has the index, and announces that interface down.
-- A missed report: the old name stays on an index that another interface now
-  has. An address, MTU, admin state, LCP pair or delete then reaches that one.
-- A missed report whose index is not in use again: the next apply reads the
-  interface with `GetLink`, which fails, so the apply fails before it creates
-  anything.
-
-**Why a check at the delete is not enough.** `decomposeIfaceOperations` in
-`internal/component/iface/operation.go` runs one `remove-address` operation for
-each address before it removes the interface. Each one goes to the held index,
-so a check in `DeleteInterface` alone comes after the damage.
-
-**The approach to design.** One mark on each interface Ze creates in VPP,
-checked at every use of the index: addresses, MTU, admin state, LCP pair,
-membership and delete. An LCP pair is not that mark, because VLANs and tunnels
-have none, and LCP can be disabled. What VPP offers as a mark is not
-established. The check and the use are two messages, so the design must also say
-what happens when the index changes hands between them.
-
-**Also moved in.** The undo of a removed dummy (`applyIfaceOperation`) calls
-`CreateDummy` alone, so the dummy has no LCP pair until the next apply.
-
-### Added on 2026-12-22: state VPP keeps for an index whose interface is gone
-
-Read in Ze and in the VPP v26.06 source, not run. That VPP gives the index to
-the new interface in these cases is inferred.
-
-`ReplaceMPLSInput` (`internal/plugins/iface/vpp/mplsinput.go`) and
-`ReplaceIPv4RPF` (`internal/plugins/iface/vpp/rpf.go`) read back what VPP holds
-and skip an interface that already reads as set. VPP keeps both records for a
-deleted index while it removes the feature itself. A tunnel whose settings
-changed is deleted and created again in one apply, before both calls. If the
-new tunnel gets the old index, Ze skips it: its labeled frames are dropped, or
-its source check is off and spoofed packets pass. Sending the same RPF mode
-again for the same table changes nothing in VPP, so the repair must turn the
-check off first.
+1. **Backend-typed `iface.Binding` and atomic resolver API (`internal/component/iface`).** Unexport `Binding.ifindex` and attach unexported `backend`; add `VPPIndex()`, `KernelIndex()`, opaque `LinkIdentity` / `SameLink`, `CheckResolvable`, and `ResolveLinuxControl` / `LinuxControlBackend` (replacing `LinuxIndexBackend`); fix backend-switch TOCTOU and missing `<= 0` checks by capturing `(backend, backendName, generation)` atomically in `resolver`.
+2. **Repo-wide call-site migration, live VPP control-plane fixes (absorbing `spec-vpp-failure-lifecycle` Finding 12 / D-8 / AC-36), and kernel-only traffic-usage gate.** Migrate every non-test and test consumer of `Binding.Ifindex` and `ResolveIndex`: switch OSPFv2, OSPFv3, IS-IS, LDP, and RA to `ResolveLinuxControl` so they bind the LCP TAP's `(hostName, linuxIndex)` in Ze's network namespace (refusing cleanly with `vpp lcp enabled true` when no LCP pair exists); guard kernel-only dataplane callers (VRRP, `trafficusage`, `flowexport/sampling`, PPPoE client, IKE XFRM) with `ResolveForBackend("kernel", name)` + `KernelIndex()`, and declare `DataPlaneFeatures` (`Planes: ["kernel"]`) in `internal/plugins/trafficusage/register.go` so `traffic usage` is refused at commit/reload/validate on VPP per `docs/architecture/core-design.md` (matching `flowexport` and `vrrp`'s existing `ze:backend "kernel"`); migrate `static/link.go` to `LinkIdentity` and `static/locrib.go` to `CheckResolvable`.
+3. **VPP `sw_if_index` identity/tag verification and monitor safety (`internal/plugins/iface/vpp`, `internal/component/iface/already_gone.go`).** Verify VPP's `SwInterfaceDump` tag (`"ze:" + name` for Ze-created interfaces; native name + no `"ze:"` tag for physical ports) in a central `resolveVerified` before every mutating VPP RPC and `DeleteInterface` (including parameterized `b.deleters` that no longer capture raw `idx` in closures); ensure `CreateVLAN` stamps `"ze:" + subName` and records `b.made[subName]` before `SetAdminUp(subName)` or error-path `DeleteInterface(subName)` runs; preserve `ErrStaleInterfaceIndex` in `already_gone.go` (`takenAway`); evict missed external deletes as `ErrInterfaceNotFound`; make `monitor.handleEvent` honor `wasReleased` and live-occupant checks so delayed `ev.Deleted` notifications never wipe a reused index.
+4. **Managed-interface rollback LCP pair restore (`internal/component/iface`).** Ensure rolling back a removed dummy (or other managed) interface invokes `remakeHostSide` unconditionally after `makeAgain` and before `giveBack` restores addresses, followed by `FinishHostSides`, even when `applyIfaceOperation`'s undo already recreated the VPP interface.
+5. **Create-time MPLS input and IPv4 uRPF scrubbing on newly allocated `sw_if_index` (`internal/plugins/iface/vpp`).** Because `ReplaceMPLSInput` (`mplsinput.go`) and `ReplaceIPv4RPF` (`rpf.go`) query live VPP state (`mpls.MplsInterfaceDump` / `urpf.UrpfInterfaceDump`) with no local per-index cache, an external deletion or prior crash can leave VPP's per-index MPLS enable count or uRPF mode populated when VPP reuses `idx`. Add `clearNewInputFeatures(idx)` under `b.inputMu` right after VPP allocates a fresh `idx` (in `finishCreate` and in `CreateVLAN` before `SetAdminUp`): it queries `mplsEnabledInterfaces()` and `urpfInstalledIPv4()` and sends `mpls.SwInterfaceSetMplsEnable{SwIfIndex: idx, Enable: false}` or `urpf.UrpfUpdate{IsInput: true, Mode: urpf.URPF_API_MODE_OFF, Af: ip_types.ADDRESS_IP4, SwIfIndex: idx}` only when VPP reports `idx` enabled. Meanwhile Pillar 3 routes every `DeleteInterface` through `resolveVerified` with parameterized `b.deleters`, eliminating the unverified deleter-only path so `releaseInputFeatures(idx)` runs on every Ze-initiated delete.
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `docs/features/interfaces.md` - named by the `// Design:` annotation on `internal/component/iface/backend.go`
-- [ ] `ai/rules/evidence.md` - guards fail closed; a zero value must never be a valid-looking answer
+- [ ] `ai/doors/system.md` - platform boundaries, backend isolation, and interface ownership
+  → Decision: Consumers resolve logical interface names solely through `internal/component/iface` and never import backend plugin packages.
+  → Constraint: Keep one resolver in `internal/component/iface`; do not introduce parallel per-protocol resolvers.
+- [ ] `docs/architecture/iface/logical-name-resolution.md` - single resolver, `Binding`, `ResolveForBackend`, `ResolveVPPIndex`, `ResolveLinuxIndex`
+  → Decision: One resolver serves both `kernel` and `vpp` backends (D-2); callers extract typed indices matching the plane they program.
+  → Constraint: Cache invalidation and backend capture must stay atomic across `LoadBackend` / `CloseBackend` switches (`activeBackendGeneration`).
+- [ ] `docs/features/interfaces.md` - interface lifecycle, managed devices, LCP host-side behavior, declarative config mutations
+  → Decision: Interface mutations are declarative through config/commit; no `request interface` mutation command exists.
+  → Constraint: Rollback of removed managed interfaces must restore both the dataplane interface and its host-side LCP TAP pair with addresses.
+- [ ] `docs/architecture/core-design.md` - canonical plane names (`kernel`, `vpp`) and data-plane separation
+  → Decision: Every data-plane selector and backend uses `"kernel"` or `"vpp"`; kernel-only features fail closed when interfaces run on VPP.
+  → Constraint: Never pass a VPP `sw_if_index` into a kernel netlink, TC, XFRM, or socket API.
+- [ ] `docs/research/vpp-deployment-reference.md` - VPP v26.06 facts, LCP pairs, and VPP failure-lifecycle rulings
+  → Decision: Absorbs Finding 12 / D-8 / AC-36: Linux control-plane sockets on VPP bind only to an LCP TAP in Ze's network namespace and refuse with `vpp lcp enabled true` when absent.
+  → Constraint: Never adopt or bind an arbitrary Linux device whose ifindex happens to match VPP's `sw_if_index`.
+- [ ] `docs/architecture/mpls/mpls-kernel.md` - MPLS input enablement and Linux/VPP index resolution for MPLS/LDP
+  → Decision: LDP control sockets use the Linux control-plane interface name/ifindex; VPP MPLS input tracking must not skip programming on reused indices.
+  → Constraint: Scrub MPLS input state when VPP allocates a new `sw_if_index` as well as on delete.
+- [ ] `docs/architecture/config/apply-ordering.md` - interface apply and rollback ordering
+  → Decision: Managed-interface removal rollback restores device, host-side LCP pair, and addresses in order.
+  → Constraint: `remakeHostSide` must run before address restoration and must not be skipped when `CreateDummy` undo already ran.
+- [ ] `docs/architecture/vpp-host-tuning.md` - VPP host-side tuning and LCP TAP expectations
+  → Decision: Host-side TAP devices live in Ze's network namespace when `vpp lcp enabled true` settles to `placeOwn`.
+  → Constraint: Only `placeOwn` pairs matching Ze's netns satisfy `ResolveLinuxControl`.
 
-### Learned Summaries
-- [ ] The static-interface-nexthops ruling (record retired with the learned corpus) - the ruling this spec strengthens
-  → Decision: one resolver, two dataplanes, on purpose. No second resolution path.
-  → Decision: a runtime accessor was chosen over a config-verify pairing check because `LoadBackend` swaps the backend live. A config-time check cannot replace it.
-  → Constraint: a zero or invalid resolved index must be rejected, never emitted. Index 0 is VPP `local0`.
-- [ ] `docs/architecture/iface/logical-name-resolution.md` - `Binding` is a pure value type over the backend; no second resolver
-
-### Related Specs
-- [ ] `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` - the parent, finding F-2
-- [ ] `plan/post-release/features/spec-finish-vpp-stub.md` - related native VPP coverage work; the retired Python emulator is not an implementation prerequisite
-
-**Key insights:** (minimal context to resume after compaction)
-- The design is settled and is not being revisited. Only the enforcement moves.
-- The enumeration is the work. Do it before designing the accessor.
-- Index 0 is VPP `local0`, so returning zero on failure is a valid-looking wrong answer.
+**Key insights:**
+- Zero references to `iface.Binding` exist under `pkg/`, so unexporting `Binding.Ifindex` is strictly internal (Risk R-4 is cleared).
+- `hostSideState` (`internal/plugins/iface/vpp/host_side_state.go`) already tracks `hostName`, `linuxIndex`, `settled.kind == placeOwn`, and `pair.netns == settled.netns` in `ownLinuxIndex`, so `LinuxControlDevice` extends existing state directly.
+- `finishCreate` (`internal/plugins/iface/vpp/kept.go`) already stamps `"ze:" + name` via `SwInterfaceTagAddDel` and `mtu.go` (`dumpByIndex`) already queries `SwInterfaceDump` by `SwIfIndex`, so `resolveVerified` needs no new VPP patch or tag scheme.
+- `already_gone.go` (`takenAway` / `unlessUndone`) would silently hide a stale-index refusal if not explicitly exempted for `ErrStaleInterfaceIndex`.
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (verified 2026-08-07)
-- [ ] `internal/component/iface/iface.go` - `Binding` is a value type carrying `Ifindex int`, `OsName`, `OperMAC`, `PermMAC`, `MTU`, `State`
-- [ ] `internal/component/iface/backend.go` - `RegisterBackend`, `LoadBackend`, `GetBackend`, `ActiveBackendName`, `CloseBackend`. One backend is active at a time and `LoadBackend` swaps it at runtime
-- [ ] `internal/plugins/iface/vpp/query.go` - fills `InterfaceInfo.Index` from the VPP `sw_if_index`
-
-**Source files to read before design:**
-- [ ] every call site in the enumeration table above
-- [ ] `internal/component/iface/resolve.go` - `bindingFromInfo`, the producer of `Binding`
-- [ ] `internal/plugins/iface/vpp/naming.go`, `internal/plugins/iface/vpp/monitor.go`, `internal/plugins/iface/vpp/ifacevpp.go`, `internal/plugins/iface/vpp/lcp.go`, `internal/plugins/iface/vpp/bond.go` - the name map, the deletion report, and every use of a held index
-- [ ] `internal/component/iface/operation.go` - the operations that remove an interface, and their undo
+**Source files read:**
+- [ ] `internal/component/iface/iface.go` - defines `Binding` with exported `Ifindex int` and no `backend` provenance field, plus `LinkEvent` with `Index int`.
+- [ ] `internal/component/iface/backend.go` - manages `activeBackend`, `activeBackendName`, and `activeBackendGeneration` under `backendsMu` via `LoadBackend`, `CloseBackend`, `RequireActiveBackend`, and `requireActiveBackendLocked`.
+- [ ] `internal/component/iface/resolve.go` - implements `resolver`, `cache` (map without backend generation), `Resolve`, untyped `ResolveIndex`, and `ResolveVPPIndex` (checks `ActiveBackendName()` separately from cached `Resolve()`, creating a TOCTOU window).
+- [ ] `internal/component/iface/resolve_backend.go` - implements `ResolveBackend` and `ResolveForBackend` using `requireActiveBackendLocked` and `activeBackendGeneration` while bypassing the ordinary `resolver` cache.
+- [ ] `internal/component/iface/resolve_kernel.go` - defines `LinuxIndexBackend` (`LinuxIndex(index int) (int, error)`) and `ResolveLinuxIndex` (calls `ResolveIndex` then `GetBackend()` separately — a TOCTOU window — returns `index` on `"kernel"` without checking `<= 0`, and returns only an `int` without the Linux TAP name or a `vpp lcp enabled true` refusal).
+- [ ] `internal/component/iface/native_access.go` - reads `b.Ifindex` after `ResolveForBackend("kernel", ...)` / `ResolveBackend`.
+- [ ] `internal/component/iface/already_gone.go` - `takenAway` calls `unlessUndone`, suppressing errors whenever `GetLink`/`ListInterfaces` no longer show `name`.
+- [ ] `internal/component/iface/operation.go`, `instance_operation.go`, `remade_device.go`, `instance_undo.go`, `host_side.go`, `host_side_apply.go`, `config_apply.go` - `removeWhole` runs `applyIfaceOperation`'s undo (`CreateDummy`) before `wholeDevices.remake`, causing `makeAgain` to see `GetLink` succeed and skip `recreateManagedInterface` -> `remakeHostSide`.
+- [ ] `internal/plugins/iface/vpp/ifacevpp.go`, `kept.go`, `delete.go`, `naming.go`, `monitor.go`, `query.go`, `host_side.go`, `host_side_state.go`, `lcp.go`, `bond.go`, `mtu.go`, `mirror.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`, `wireguard_routes.go`, `qos_vlan.go`, `mplsinput.go`, `rpf.go` - `finishCreate` stamps `"ze:" + name`; `CreateVLAN` calls `SetAdminUp(subName)` (and error-path `DeleteInterface(subName)`) BEFORE `finishCreate(subName, "vlan", subIdx)`; `resolveIndex` returns cached `nameMap` index without querying VPP; `b.deleters` closures capture raw `idx` and `deleteByKind` invokes them even when `resolveErr != nil`; `monitor.handleEvent` calls `removeReported(idx)` without checking `released[idx]`, wiping `m.addresses[idx]` and emitting `EventDown` on reused indices; `mplsinput.go` and `rpf.go` hold no local cache and query live VPP via `mpls.MplsInterfaceDump` / `urpf.UrpfInterfaceDump`, sending `mpls.SwInterfaceSetMplsEnable` and `urpf.UrpfUpdate`; `delete.go` runs `releaseInputFeatures(idx)` on Ze-initiated deletes (`resolveErr == nil`) but no create-time scrub runs after external deletes or crashes.
+- [ ] `internal/plugins/iface/netlink/native_access_linux.go` - `captureNativeVLANDirect` calls `ResolveForBackend("kernel", ...)` and reads `b.Ifindex`.
+- [ ] `internal/plugins/static/backend_vpp_linux.go`, `backend_linux.go`, `link.go`, `locrib.go` - backends already call `ResolveVPPIndex`/`ResolveLinuxIndex`; `link.go` compares `b.Ifindex` against `LinkEvent.Index`; `locrib.go` calls `ResolveIndex` for existence only.
+- [ ] `internal/plugins/fib/vpp/backend.go`, `kernel/nexthop_linux.go`, `kernel/mplsentry_linux.go` - already migrated to `ResolveVPPIndex` and `ResolveLinuxIndex`.
+- [ ] `internal/plugins/ospf/transport/backend_linux.go`, `internal/plugins/ospf/v3/transport/backend_linux.go`, `internal/plugins/isis/transport/backend_linux.go`, `internal/plugins/ldp/register.go`, `internal/plugins/iface/ra/sender_linux.go` - read `b.Ifindex` or `b.OsName` from `iface.Resolve` and pass them into Linux sockets / `net.InterfaceByName` / `AF_PACKET`, breaking on VPP.
+- [ ] `internal/plugins/vrrp/register.go`, `internal/plugins/vrrp/transport/backend_linux.go`, `internal/plugins/trafficusage/monitor.go`, `internal/plugins/trafficusage/register.go`, `internal/plugins/flowexport/sampling/link_linux.go`, `internal/plugins/flowexport/sampling/tc_linux.go`, `internal/component/l2tp/pppoe/resolve.go`, `dataplane/kernel/prepare.go`, `dataplane/vpp/prepare.go`, `internal/component/ike/engine/unmatched_xfrm_interface.go`, `internal/component/ike/dataplane/xfrm_linux.go` - kernel-only callers read `b.Ifindex` or `ResolveIndex` without backend checks (`trafficusage/register.go` also lacks `DataPlaneFeatures` for `"kernel"`, whereas `vrrp` carries `ze:backend "kernel"` and `flowexport`/`l2tp`/`ike` declare `DataPlaneFeatures`; `ike/dataplane/xfrm_linux.go` reads `netlink.XfrmPolicy.Ifindex`, not `iface.Binding`).
 
 **Behavior to preserve:**
-- One resolver. No second resolution path (learned 1185, 950).
-- `LoadBackend` swapping the active backend at runtime.
-- The existing rejection in `static/backend_vpp_linux.go`: a non-positive index is refused with an actionable error naming the interface.
-- Every current caller's resolution semantics. This spec changes how the index is reached, not what it resolves to.
+- Single `iface` resolver architecture (D-2): one `Resolve` cache, `ActiveBackendName`, `ResolveBackend`, `ResolveForBackend`, `ResolveVPPIndex`, and `ResolveLinuxIndex`.
+- All kernel dataplane behavior for static routes, FIB, OSPF, OSPFv3, IS-IS, LDP, RA, VRRP, `trafficusage`, `flowexport/sampling`, PPPoE, and IKE XFRM when the `kernel` backend is active.
+- Already-gone idempotence in `takenAway` (`already_gone.go`) when an interface is genuinely absent (`ErrInterfaceNotFound`).
+- Existing `"ze:" + name` VPP tagging in `finishCreate` and startup recovery in `populateNameMap`.
+- Existing `clearNewVLANQoS` (`qos_vlan.go`) and `trackNewWireguard` (`wireguard_routes.go`) create-time hygiene patterns.
 
 **Behavior to change:**
-- How the raw index is obtained. After this spec the check happens on the extraction path rather than in each caller.
-- The VPP interface backend uses an index only while it still belongs to the interface Ze created.
-- The undo of a removed dummy gives it its LCP pair back.
+- `Binding.Ifindex` becomes unexported (`ifindex int` + `backend string`), reachable only via `VPPIndex()`, `KernelIndex()`, `LinkIdentity()`, and `SameLink(LinkEvent)`. Untyped `iface.ResolveIndex` is replaced by `iface.CheckResolvable` and removed.
+- `resolver` captures `(backend, activeBackendName, activeBackendGeneration)` atomically under `backendsMu` on every resolution path and stamps ordinary cache entries with `generation`; `ResolveVPPIndex` (`resolve.go`) routes through `ResolveForBackend("vpp", name)` + `VPPIndex()`; `ResolveLinuxIndex` rejects `<= 0` on kernel and delegates to `ResolveLinuxControl`.
+- `LinuxIndexBackend` (`LinuxIndex`) becomes `LinuxControlBackend` returning `LinuxControlDevice{Name, Index}`; VPP's `LinuxControlDevice` returns the `placeOwn` LCP TAP `(hostName, linuxIndex)` or refuses with an `opererr` naming the interface and `vpp lcp enabled true`.
+- OSPFv2, OSPFv3, IS-IS, LDP, and RA resolve via `ResolveLinuxControl` (and `wanResolver.holdsDefault` via `ResolveLinuxIndex`); kernel-only callers resolve via `ResolveForBackend("kernel", name)` + `KernelIndex()`, and `trafficusage/register.go` declares `DataPlaneFeatures` (`Planes: ["kernel"]`) per `docs/architecture/core-design.md`; `static/link.go` compares `LinkIdentity`; `static/locrib.go` calls `CheckResolvable`.
+- `internal/plugins/iface/vpp` verifies `SwInterfaceDump(idx)` identity via `resolveVerified` under `opMu` before every mutator and `DeleteInterface` (with parameterized `b.deleters` eliminating the unverified deleter-only path), stamps `"ze:" + subName` and runs `clearNewInputFeatures(subIdx)` in `CreateVLAN` before `SetAdminUp(subName)` / error-path `DeleteInterface(subName)`, refuses stale/reused indices with `ErrStaleInterfaceIndex` (unmasked by `already_gone.go`), evicts missed external deletes as `ErrInterfaceNotFound`, guards `monitor.handleEvent` against reused indices, and scrubs live VPP MPLS input (`mpls.SwInterfaceSetMplsEnable`) and IPv4 uRPF (`urpf.UrpfUpdate`) at create time (`clearNewInputFeatures`) when `mpls_interface_dump` / `urpf_interface_dump` show stale state on a reused `sw_if_index`.
+- `wholeDevices.remake` unconditionally invokes `remakeHostSide` after `makeAgain` and before `giveBack`, followed by `FinishHostSides`.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Active backend registry and generation tracking | `internal/component/iface/backend.go` (`LoadBackend`, `CloseBackend`, `backendsMu`, `activeBackendGeneration`, `requireActiveBackendLocked`) | Swaps or closes the active backend atomically under `backendsMu`, incrementing `activeBackendGeneration` on every `LoadBackend` / `CloseBackend` transition | Extends: reuses `backendsMu`, `activeBackendGeneration`, and `requireActiveBackendLocked` inside `resolver.resolve`, `ResolveVPPIndex`, and `ResolveLinuxControl` so ordinary cache hits and non-kernel lookups share the same generation safety as `ResolveBackend` |
+| Shared logical interface resolver | `internal/component/iface/resolve.go`, `resolve_backend.go` (`resolver`, `Resolve`, `ResolveVPPIndex`, `ResolveBackend`, `ResolveForBackend`) | Resolves logical names to `Binding` and VPP indices via a single cached resolver; `ResolveBackend` already captures `activeBackendGeneration` | Extends: adds unexported `backend`/`ifindex`, generation-stamped cache entries, `VPPIndex()`, `KernelIndex()`, `LinkIdentity`, `CheckResolvable`, and atomic generation capture in `Resolve` and `ResolveVPPIndex`; removes untyped `ResolveIndex` |
+| Linux index bridge on non-kernel backends | `internal/component/iface/resolve_kernel.go` (`LinuxIndexBackend`, `ResolveLinuxIndex`) and `internal/plugins/iface/vpp/host_side_state.go` (`hostSideState.ownLinuxIndex`) | Maps VPP `sw_if_index` to the LCP TAP's Linux ifindex when `settled.kind == placeOwn` | Replaces `LinuxIndexBackend` (`LinuxIndex`) with `LinuxControlBackend` returning `LinuxControlDevice{Name, Index}` and extends `ownLinuxIndex` to `ownLinuxDevice` with actionable `vpp lcp enabled true` `opererr` refusals |
+| VPP interface ownership tagging and single-index dump | `internal/plugins/iface/vpp/kept.go` (`finishCreate`), `query.go` (`populateNameMap`), `mtu.go` (`dumpByIndex`) | Stamps `"ze:" + name` on create, recovers mappings on reconnect, and dumps one `sw_if_index` | Extends: adds central `resolveVerified(ctx, name)` built on `dumpByIndexOptional` to verify tag/native-name before every mutation and delete, parameterizes `b.deleters` by verified `idx`, and ensures `CreateVLAN` tags and records `b.made` before `SetAdminUp` |
+| VPP create-time per-index hygiene and delete-time input-feature release | `internal/plugins/iface/vpp/qos_vlan.go` (`clearNewVLANQoS`), `wireguard_routes.go` (`trackNewWireguard`), `delete.go` (`releaseInputFeatures`), `mplsinput.go` (`mplsEnabledInterfaces`, `setMPLSInput`), `rpf.go` (`urpfInstalledIPv4`, `urpfUpdate`) | Scrubs VLAN QoS and WireGuard routes on newly allocated `sw_if_index`, and queries VPP to disable MPLS input (`mpls.SwInterfaceSetMplsEnable`) and IPv4 uRPF (`urpf.UrpfUpdate`) on Ze-initiated `DeleteInterface` | Extends: adds `clearNewInputFeatures(idx)` using the same live-VPP read-back pattern (`mplsEnabledInterfaces` / `urpfInstalledIPv4`) from `finishCreate` and `CreateVLAN` to scrub residual state after external deletes or crashes |
+| VPP monitor delete tracking | `internal/plugins/iface/vpp/naming.go` (`forgetDeleted`, `removeReported`, `released`), `monitor.go` (`handleEvent`) | Tracks Ze-deleted indices in `released[idx]` and processes `ev.Deleted` notifications | Extends: returns `wasReleased` from `removeReported(idx)` so `handleEvent` skips wiping a reused index's addresses or emitting false `EventDown`, and verifies live occupants on unexpected external deletes |
+| Managed-interface removal rollback | `internal/component/iface/remade_device.go` (`wholeDevices.remake`), `instance_operation.go` (`removeWhole`), `host_side_apply.go` (`remakeHostSide`, `FinishHostSides`) | Rebuilds removed managed devices and restores addresses on commit rollback | Extends: invokes `remakeHostSide` unconditionally after `makeAgain` and before `giveBack`, followed by `FinishHostSides`, so dummy rollback restores its LCP TAP even when `CreateDummy` undo already ran |
+| Already-gone deletion tolerance | `internal/component/iface/already_gone.go` (`takenAway`, `unlessUndone`) | Suppresses removal errors when the target interface is already absent from the backend | Extends: refuses to suppress `iface.ErrStaleInterfaceIndex` so VPP index-reuse refusals always surface with their fix |
+| Plugin data-plane feature gate | `internal/component/plugin/registry` (`DataPlaneFeatures`, as used by `internal/plugins/flowexport/register.go`) | Refuses kernel-only features at commit/reload/`ze config validate` when interfaces run on VPP, and disables + reports them via `ze doctor` at start | Extends: registers `DataPlaneFeatures` (`Planes: ["kernel"]`) on `internal/plugins/trafficusage/register.go` so `traffic usage` obeys `docs/architecture/core-design.md` at config time as well as runtime |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/iface/logical-name-resolution.md` | Where the resolver lives, and what it returns | `internal/component/iface` | "`Binding` is a pure value type: `Ifindex`, `OsName`, `OperMAC`, `PermMAC`, `MTU`, `State`." | departs | Per scope-gate decision D-2 (2026-08-07), preserves the single `iface` resolver and `ResolveForBackend`, while departing from the documented exported `Binding.Ifindex`, untyped `ResolveIndex`, `LinuxIndexBackend`, and generation-free ordinary cache by unexporting `ifindex` + `backend` behind `VPPIndex()` / `KernelIndex()` / `LinkIdentity`, replacing `ResolveIndex` with `CheckResolvable`, replacing `LinuxIndexBackend` with `LinuxControlBackend`, and stamping ordinary cache entries with `activeBackendGeneration`. |
+| `standards/rfc/short/rfc2328.md` | Compliance Checklist | `internal/plugins/ospf/transport` | "[RFC2328-4.4-1] [MUST] Support for receiving and sending IP multicast datagrams, along with the appropriate lower-level protocol support, is required. (§4.4)" | agrees | Switching OSPFv2 transport to `ResolveLinuxControl` binds multicast sockets (`224.0.0.5` / `224.0.0.6`) to the verified Linux LCP TAP interface on VPP and to the kernel device on `kernel`, restoring RFC 2328 Section 4.4 multicast delivery on VPP. |
+| `standards/rfc/short/rfc2328.md` | Compliance Checklist | `internal/plugins/ospf/transport`, `internal/plugins/iface/vpp` | "[RFC2328-4.4-3] [MUST] Indications must be passed from these protocols to OSPF as the network interface goes up and down. (§4.4)" | agrees | Guarding `vpp/monitor.go` against delayed `ev.Deleted` on reused `sw_if_index` prevents false interface-down indications to OSPF while preserving genuine link-down delivery. |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface`, `internal/plugins/iface` | "`ze init` claims every discovered device by default, including the ones another program owns." | agrees | Touches no `ze init` device-claiming logic. |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface`, `internal/plugins/iface` | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`." | agrees | Touches no `ze init --confirm` prompt handling. |
+| `docs/features/interfaces.md` | Design decisions | `internal/component/iface`, `internal/plugins/iface` | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` mutation command" | agrees | Adds zero CLI mutation commands or RPCs, and ensures declarative rollback restores LCP pairs cleanly. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support." | agrees | Touches no BGP route-flap dampening logic. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer cooldown" | agrees | Touches no BGP re-advertisement cooldown logic. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed" | agrees | Touches no BGP candidate-family re-advertisement logic. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "A peer's link scope is published by the watch fan-out, the configuration reload and the establishment" | agrees | Touches no BGP peer link-scope publication logic. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "A commit that removes an address BGP uses is refused. When the address goes away in another way, Ze handles it, on every backend." | agrees | Stops `vpp/monitor.go` from wiping live addresses or emitting spurious `EventDown` on reused `sw_if_index`, keeping BGP address-watch reactions accurate. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | `internal/component/iface` | "The loss of its local address does not stop an established session. When the session leaves Established while the address is gone, the peer is dormant" | agrees | Touches no BGP peer dormancy state machine. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface`, `internal/plugins/static`, `internal/plugins/vrrp`, `internal/plugins/flowexport` | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | Enforces the same `"kernel"` vs `"vpp"` plane boundary at runtime index extraction across every consumer. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Does not alter config validation or start/commit/reload verdict consistency. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | Touches no firewall verifier or firewall YANG annotations. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface`, `internal/plugins/iface/vpp` | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | Uses canonical plane names `"kernel"` and `"vpp"` exclusively on `Binding`, `KernelIndex()`, `VPPIndex()`, and `ResolveForBackend`. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration" | agrees | Touches no BGP export filter or next-hop rewriting logic. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two authoring forms" | agrees | Touches no BGP export policy authoring or compilation. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | Touches no BGP built-in policy chain steps. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | Touches no BGP export chain folding or raw override provenance. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4" | agrees | Touches no policy next-hop validation. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes" | agrees | Touches no BGP route origination or next-hop forwarding. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Every automatic filter-chain member Ze inserts — both built-in BGP engine steps" | agrees | Touches no implied-filter seam or BGP filter chains. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | Touches no service startup fault-isolation policy. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the interfaces run on VPP" | agrees | Touches no start-time service exclusion or doctor reporting. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall" | agrees | Touches no essential-service boot-holding policy. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Each plugin registers its own implied entry in `plugin { mandatory { } }`. The operator's explicit value wins." | agrees | Touches no `plugin mandatory` declarations. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Touches no boot management-plane recovery mode. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | Preserves existing plugin failure handling unchanged. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | Touches no BGP reactor locking or peer list publication. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The two reactor commands that write to a peer's session under the reactor lock `r.mu` (`sendRouteRefreshContext`, `SoftClearPeer`) choose their peers under the lock, release it, and then write." | agrees | Touches no BGP reactor command locking. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | Touches no BGP peer startup error reporting. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Touches no BGP peer commit retry logic. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Touches no firewall YANG syntax. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/ldp`, `internal/plugins/static` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model rather than bypassing system-RIB arbitration" | agrees | Preserves `locrib`/`sysrib` MPLS ingress arbitration unchanged; updates only LDP control-socket resolution and static existence check. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze provides the built-in `admin` and `read-only` authorization profiles that `docs/guide/authorization.md` promises" | agrees | Touches no authorization profiles. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix." | agrees | Touches no BGP prefix-list or address-group matching. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already uses" | agrees | Touches no BGP router-id sharing logic. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | Touches no policy-route or startup rescue logic. |
+| `docs/architecture/core-design.md` | Design decisions | `internal/component/iface` | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path" | agrees | Touches no startup earlier-configuration rescue path. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface`, `internal/plugins/vrrp` | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it, selector words included" | agrees | Adds or alters zero CLI commands, subcommands, or pipes. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere" | agrees | Touches no pipe execution or protocol provider hand-off. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | Touches no BGP graceful restart marker storage. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above" | agrees | Touches no CLI text or table rendering. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`show bgp peer` and `show bgp family` are retired into `show bgp`" | agrees | Touches no `show bgp` command tree. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration editing and `commit`; no `request interface` command (`migrate`, `up`, `down`, `mtu`, `mac`) exists" | agrees | Adds zero `request interface` mutation commands. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change the machine's state directly, in place of the Unix commands." | agrees | Preserves shell `ze interface` commands and adds no CLI interface mutation command. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Each operational subject owns one rich, logically nested data tree. Its bare default prints what an operator needs with no pipe." | agrees | Touches no operational data trees or lazy depth rendering. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`\| status` and `\| summary` are standard pipe commands across subjects. Server-side indexed narrowing uses `\| limit <key> <value>`." | agrees | Touches no standard pipe commands or narrowing operators. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally." | agrees | Touches no terminal-width auto-fit rendering. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze." | agrees | Touches no operational answer shapes or decoration. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`peer` vs `address` field names across all five `show bgp` peer-row commands" | agrees | Touches no `show bgp` peer-row fields. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Uniform route payload shape and pipe lookup: every BGP route row, `\| best` included, is one row" | agrees | Touches no BGP route payload shapes. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every command that has `\| limit` keys declares one default selector: one of its `\| limit` keys, or a default `\| first` count" | agrees | Touches no command default-selector declarations. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "When the one word typed after a command names a view that command registers (one of its pipe operations or pipe aliases), Ze runs that view" | agrees | Touches no command view-word rewrite logic. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A word left over after a command's declared grammar, and after the view-word or default-selector rewrite, is refused by the dispatcher" | agrees | Touches no CLI dispatcher grammar checking. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every command declares, for each of its `\| limit` keys, the type of the key's value, and has its default key" | agrees | Touches no `\| limit` key type declarations. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family as its type" | agrees | Touches no `show bgp` address-family key validation. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Before the first release Ze owes no backward compatibility to its own earlier command spellings." | agrees | Touches no command-spelling handling. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that command's child commands" | agrees | Touches no command view/child registration. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A configured object whose name is the word of a child command, below a command that selects that object by its default `\| limit` key" | agrees | Touches no object-name shadowing warnings or `ValidateIfaceName`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The one word typed after `show bgp rib` is an IP form and only an IP form" | agrees | Touches no `show bgp rib` or `show rib` selectors. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`\| limit` is pre-processing: it narrows the command's own data, in the daemon or the plugin, before the command answers." | agrees | Touches no pipe pre/post-processing ordering. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The BGP peers are their own subject, `show bgp peer`, singular as every command is" | agrees | Touches no `show bgp peer` command placement. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`show bgp peer` answers the peer rows themselves, a list, not the overview record" | agrees | Touches no `show bgp peer` row structure. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does" | agrees | Touches no `show bgp \| summary` view. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos `State\|#Active/Received/Accepted/Damped` form" | agrees | Touches no `show bgp \| summary` state cell or route counts. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A transition row of `show bgp peer \| history` names the configured peer in `name`, not `peer`" | agrees | Touches no `show bgp peer \| history` rows. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | Touches no operational JSON keys or CLI table column headings. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "On `show bgp peer`, the default key is `name`. `show bgp peer Check` means `show bgp peer \| limit name Check`." | agrees | Touches no `show bgp peer` default key. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "The main session reads this as `show bgp peer \| limit ip 127.0.0.2`, matching one remote IPv4 or IPv6 address." | agrees | Touches no `show bgp peer \| limit ip`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001." | agrees | Touches no `show bgp peer \| limit asn`. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "On `show bgp peer`, `name` selects a configured name only. A remote address, list or address pattern belongs to `ip`." | agrees | Touches no `show bgp peer` `name`/`ip` disambiguation. |
+| `docs/architecture/api/commands.md` | Design decisions | `internal/component/iface` | "A named commit holds announcements through its own action, `request commit announce <name> peer <selector> text <update text>`." | agrees | Touches no BGP named commit announcements. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/iface` | "The token-position rule for operational commands stays unchanged." | agrees | Adds or alters zero operational commands. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | `internal/component/iface` | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | Touches no BGP EPE or LS-export configuration paths. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/plugins/ldp`, `internal/plugins/vrrp` | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile compiled from its filter" | agrees | Adds or alters zero engine/bus wire messages or RPC operations. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/plugins/ldp`, `internal/plugins/vrrp` | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Touches no engine-to-plugin event queue policy. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/plugins/ldp`, `internal/plugins/vrrp` | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails" | agrees | Touches no optional-plugin boot failure handling. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `internal/plugins/ldp`, `internal/plugins/vrrp` | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant (`AllowsASSetOrigination`)" | agrees | Touches no ExaBGP `AS_SET` grant or process spawning. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface`, `internal/plugins/vrrp` | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" | agrees | Makes zero YANG schema or cache changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator." | agrees | Makes zero YANG cache generation changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active overlays" | agrees | Touches no CLI or config editor key handling. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | Makes zero YANG module augment changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Touches no BGP BFD YANG leaves. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all BFD clients on the BGP form" | agrees | Touches no BFD client YANG grammar. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A session editor (SSH, attached console) offers adoption when it opens: it lists the other sessions of the same user@origin" | agrees | Touches no editor session adoption. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The adoption offer is by identity (account and origin). It does not check whether the earlier session's connection is still open" | agrees | Touches no editor session adoption identity rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Adopting requires the `config set` permission, the one typing the same changes needs" | agrees | Touches no editor session adoption permissions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Only the sessions of the same user and the same origin are offered for adoption or can be adopted." | agrees | Touches no editor session adoption scoping. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The config editor's session verbs are verb first: `show sessions` lists the editing sessions" | agrees | Touches no config editor session verbs. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The allow and deny source lists of a service are checked by the service itself, on the connection or datagram it receives." | agrees | Touches no service source-list enforcement. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists, and the firewall enforces them" | agrees | Touches no WireGuard source-list firewall integration. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes." | agrees | Touches no policy address-group references. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | Touches no empty address-group commit validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | Touches no `none` address-list validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Touches no literal `[ none ]` blocking rule validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The row above that begins "One keyword, `none`" is superseded where it refuses a blocking rule naming a group that holds `none`" | agrees | Touches no `none` address-group blocking rule validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own" | agrees | Touches no policy/firewall named definition registries. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "An address group names each source of its members by the form of its entries: `cidr [ ... ]`" | agrees | Touches no policy address-group member-source leaves. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A list may name a defined empty group alongside other members." | agrees | Touches no empty-group mixed-list validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`" | agrees | Touches no policy group list names. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups." | agrees | Touches no firewall table family validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | Touches no service ACL precedence. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Equal-length matches on both service lists deny access. This applies to literals and expanded groups alike." | agrees | Touches no service ACL tie-breaking. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | Touches no management lockout confirmed-commit rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | Touches no startup `policy` root pruning protection. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies." | agrees | Touches no IPsec bypass/discard policy expansion limits. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | Touches no address-group source exclusivity rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | Touches no address-group `url` handling. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | Touches no address-group `invert yes` modifier. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`. Refuse inversion on an empty placeholder or explicit `none`." | agrees | Touches no address-group inversion rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups at commit" | agrees | Touches no dynamic address-group inversion limits. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Add `policy { address-pair-group <name> { pair <id> { source <cidr\|host>; destination <cidr\|host>; } } }`" | agrees | Touches no policy address-pair-group definitions. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Add `external` as a 6th mutually exclusive firewall-augmented membership source" | agrees | Touches no `external` policy address-group source. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The two 2026-12-18 rows above are superseded where they add `policy address-pair-group`" | agrees | Touches no address-pair-group removal or `external` sets. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface`, `internal/plugins/vrrp` | "When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef and reach it through YANG import (uses / type) rather than defining the same YANG twice." | agrees | Makes zero YANG schema changes. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules, and `key-chain` for IS-IS and OSPF key references." | agrees | Touches no `tcp-mss` or `key-chain` YANG leaves. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Every service that contacts a configured server states the source address of its packets: an IP address, or `auto`" | agrees | Touches no outbound service `source-address` rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The source address of the row above is set on each server, not once for the service" | agrees | Touches no per-server `source-address` rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Ze has no built-in server. It contacts no outside service, a DNS or whois server for example, that the configuration does not name." | agrees | Touches no external server defaults or contacts. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/ike/engine` | "An IPsec peer that Ze connects to follows the source address rule of a server: its `local-address` is an IP address or `auto`" | agrees | Touches no IPsec peer `local-address` validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "Completion lists the well-known public DNS servers (Google, Cloudflare and others) and the known whois servers" | agrees | Touches no DNS/whois completion tables. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "On a service that binds its own listeners (`service dns-resolver`, `environment mcp`, `l2tp auth radius`), outbound `source-address` also accepts `listener`" | agrees | Touches no `source-address listener` or `source-listener` validation. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/iface` | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration start path: startup never cuts or prunes `policy`." | agrees | Touches no startup `policy` rescue handling. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/plugins/ospf/transport`, `internal/plugins/isis/transport`, `internal/plugins/ldp`, `internal/plugins/vrrp` | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration" | agrees | Touches no offline config-parse external plugin query-mode validation. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | `internal/plugins/ospf/transport`, `internal/plugins/isis/transport`, `internal/plugins/ldp`, `internal/plugins/vrrp` | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP filters and capability plugins, `ospf`, `isis`) runs as one VRF-aware process serving all network instances (Option B2)" | agrees | Keeps OSPF, IS-IS, LDP, and VRRP using the single in-process `iface` resolver without changing plugin process topology. |
+| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload" | agrees | Touches no hub managed-listener certificate reload paths. |
+| `docs/architecture/fleet-config.md` | Design decisions | `internal/component/iface` | "An authorized operator can commit the first or a later version of a declared device’s configuration while it is offline, through the post-release fleet web surface." | agrees | Touches no fleet web config rollout paths. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it" | agrees | Touches no VPP process management or supervision policy. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly" | agrees | Touches no VPP startup/restart mechanism. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured, Ze continues from where it is" | agrees | Touches no VPP failure adoption policy; `resolveVerified` only guards stale/reused `sw_if_index` mutations. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | Touches no VPP crash-withdrawal model while keeping live interface state accurate on index reuse. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss." | agrees | Touches no VPP alive-test or loss timers. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "As soon as a loss is declared, Ze makes sure the process is terminal (kill through the retained pidfd, then wait for the exit proof)" | agrees | Touches no VPP pidfd kill or restart path. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "(1) Inside the single timer Ze reconnects to the same pidfd-proven process and a full readback of what it installed" | agrees | Touches no VPP recovery forms. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed interfaces down in Ze's model, so IGP and BGP react) only when neither recovery form succeeds" | agrees | Touches no VPP restart route-withdrawal timing. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings and adapts." | agrees | Touches no systemd unit inspection or restart adaptation. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Two limits. The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed alive test is the loss declaration." | agrees | Touches no VPP reconnect-and-verify timers. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Form (1) adopts on the presence of data" | agrees | Touches no VPP Form (1) adoption or background reconciliation semantics. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery." | agrees | Touches no VPP recovery deadline or crash-loop limit. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the VPP-backed interfaces come up in Ze's model" | agrees | Touches no VPP post-withdrawal retry backoff. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers." | agrees | Touches no VPP loss-time protocol timers or withdrawal suppression. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed" | agrees | Touches no VPP socket pidfd unit check. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze's own VPP build is always installed with Ze: no installation of Ze is without it." | agrees | Touches no VPP packaging or installation layout. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none" | agrees | Touches no VPP binary discovery or launch fallback. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Every Ze patch is ported to VPP version 26, and that one version is used everywhere." | agrees | Targets VPP v26.06 with no new VPP patches required. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out." | agrees | Touches no appliance image build configuration. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "nFPM stays the tool that assembles the package, the package follows Debian Policy, and the APT and DNF repository comes after the first release." | agrees | Touches no nFPM or package repository assembly. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP" | agrees | Keeps this spec in `plan/post-release/features/` without affecting the first release. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze starts VPP only in a way that it controls: it spawns the process itself, which the appliance needs, or it drives a systemd unit" | agrees | Touches no VPP process-control startup paths. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Who starts VPP and which VPP runs are two questions. Ze controls how VPP runs and starts, and may delegate the starting to systemd." | agrees | Touches no VPP systemd delegation or build identity checks. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files, so one file is deployed." | agrees | Touches no embedded VPP extraction or hash verification. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Without Ze's own VPP, Ze refuses to run the VPP backend." | agrees | Touches no VPP binary attestation, version check, or startup refusal; leaves VPP build verification unchanged. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "A DEB, an RPM and every other package carry the same single `ze` program, with VPP inside it" | agrees | Touches no DEB/RPM packaging. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "Ze does not work with a VPP that is not its own: it reports it and does not use it." | agrees | Touches no VPP version/build attestation checks. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "The time between two tries to start VPP doubles, up to a maximum that is not long." | agrees | Touches no VPP start-retry backoff. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/iface/vpp` | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze's model only when VPP has stayed up for a wait." | agrees | Touches no VPP post-crash recovery hold-down wait. |
+| `docs/research/vpp-deployment-reference.md` | Facts | `internal/plugins/iface/vpp` | "In VPP v26.06, deleting an interface also deletes its LCP pair." | agrees | Pillar 4 relies on this fact: deleting a VPP dummy during commit also destroys its LCP pair, so commit rollback must invoke `remakeHostSide` unconditionally even after `CreateDummy` undo already recreated the VPP dummy. |
+| `docs/research/vpp-deployment-reference.md` | Facts | `internal/plugins/iface/vpp` | "VPP v26.06 can give the index of a deleted interface to an interface created later, because both come from one pool of free indexes. The `sw_interface_event` message that reports a deletion carries the index and no name." | agrees | Pillar 3 directly addresses both consequences: `resolveVerified` checks `"ze:" + name` / native name before every mutator and delete, and `monitor.handleEvent` checks `wasReleased` and probes VPP on unexpected `ev.Deleted` so delayed delete events cannot wipe a new occupant's addresses or emit a false `EventDown`. |
+| `docs/research/vpp-deployment-reference.md` | Facts | `internal/plugins/iface/vpp` | "In VPP v26.06 with `lcp-sync` on, an address added to or removed from an interface that has an LCP pair is written to the Linux device inside the request, before VPP answers it. When Linux refuses the address, VPP logs a warning and answers success. `lcp_itf_pair_create` gives the Linux device the MAC address, the MTU and the link state of the VPP interface, and no address the interface already has." | agrees | Pillar 4 runs `remakeHostSide` before `giveBack` restores addresses (and runs `FinishHostSides` afterwards) specifically because `lcp_itf_pair_create` does not copy pre-existing addresses onto the recreated TAP. |
+| `docs/research/vpp-deployment-reference.md` | Facts | `internal/plugins/iface/vpp` | "In VPP v26.06 the CLI command `lcp lcp-sync on` copies the admin state, the MTU and every address of each paired interface to its Linux device, also when `lcp-sync` is on already. With `lcp-sync` on, a change of the admin state or of the MTU of a paired interface does the same for that interface and its sub-interfaces." | agrees | Pillar 4 invokes `FinishHostSides` after `remakeHostSide` and `giveBack` so any address already present on the recreated VPP interface is synced onto its restored TAP via `lcp lcp-sync on`. |
+| `docs/research/vpp-deployment-reference.md` | Facts | `internal/plugins/iface/vpp` | "In VPP v26.06, deleting an interface without first turning off MPLS input and receive IPv4 uRPF leaves the per-`sw_if_index` MPLS enable count and uRPF mode populated in VPP's tables while VPP tears down the interface's feature-arc nodes; a later interface allocated that reused `sw_if_index` then appears enabled in `mpls_interface_dump` and `urpf_interface_dump`, so `ReplaceMPLSInput` and `ReplaceIPv4RPF` skip programming it. Whether `sw_interface_set_mpls_enable` with `enable=false` on a `sw_if_index` whose enable count is already zero succeeds or returns a non-zero retval is unmeasured." | agrees | Pillar 5's `clearNewInputFeatures(idx)` queries `mplsEnabledInterfaces()` (`mpls_interface_dump`) and `urpfInstalledIPv4()` (`urpf_interface_dump`) before disabling stale entries at create time, avoiding blind `enable=false` on count 0 while settling this `unverified` fact on `ze-vpp-deployment:latest` during implementation (presented under `### Choices for Thomas`). |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | `internal/component/iface` | "An enabled image server names the interfaces it listens on, one or several, and Ze refuses the configuration when it names none." | agrees | Touches no image-server listener or binding validation. |
+| `docs/architecture/update-building.md` | Design decisions | `internal/plugins/static` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | Touches no BGP FlowSpec UPDATE building. |
+| `docs/architecture/update-building.md` | Design decisions | `internal/plugins/static` | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write that carries the stored sent receipt and no replay marker" | agrees | Touches no BGP RIB rebuild or replay revision semantics. |
+| `docs/features/dns-resolver.md` | Design decisions | `internal/component/iface` | "Ze itself never reads or uses `resolv.conf` on any platform" | agrees | Touches no DNS resolver or `resolv.conf` paths. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "The short form at the edge of the tree is a screen display only." | agrees | Makes zero config printer or syntax changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A list the printer groups into one multi-entry block prints its entry on the list's own line, on a screen an operator reads" | agrees | Touches no grouped-list screen printing. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missing mandatory field or a duplicate remote address) is not shown in the view under that context's path" | agrees | Touches no config editor validation-hint display. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A deactivated list entry never shares its key with another entry of the same list." | agrees | Touches no deactivated-entry key uniqueness rules. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "`ze config edit -f` refuses a config name the folder's store holds as a stored config" | agrees | Touches no `ze config edit -f` checks. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alone." | agrees | Touches no BGP TCP-MD5 configuration leaves. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused" | agrees | Touches no BGP dynamic-group overlap validation. |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/plugins/static` | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know, in the configuration `ze start` reads leaves down only the peers that route reaches" | agrees | Touches no BGP watchdog route validation. |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/ospf/transport`, `internal/plugins/isis/transport` | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | Touches no interop suite capability gating. |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/ospf/transport`, `internal/plugins/isis/transport` | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | Touches no ExaBGP 4.2 api-flow fixture matching. |
+| `docs/architecture/testing/interop.md` | Design decisions | `internal/plugins/ospf/transport`, `internal/plugins/isis/transport` | "Repair the scoped VPN helper startup race in spec #4." | agrees | Touches no scoped VPN helper startup logic. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/l2tp/pppoe` | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules: a live VPP that Ze cannot adopt is killed and restarted" | agrees | Switches PPPoE index extraction to `KernelIndex()` / `VPPIndex()` without changing VPP lifecycle teardown. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/l2tp/pppoe` | "When Ze adopts the VPP, retained owners are read back by exact identity over the new connection of the same pidfd-proven process" | agrees | Touches no PPPoE retained-owner readback on VPP adoption. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/l2tp/pppoe` | "Adoption happens only inside the single VPP loss timer: a reconnect to the same pidfd-proven process whose full readback matches (option C) keeps the sessions." | agrees | Touches no PPPoE VPP adoption timing. |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | `internal/component/l2tp/pppoe` | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms." | agrees | Switches PPPoE's already-guarded kernel and VPP `prepare.go` files to `KernelIndex()` / `VPPIndex()` and guards `pppoe/resolve.go` with `KernelIndex()`, preserving VPP lifecycle adoption and session teardown untouched. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/trafficusage` | "Static policy groups hold values without per-entry expiry. This applies when policy groups replace firewall table sets." | agrees | Touches no firewall tables or static policy groups. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/trafficusage` | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | Touches no dynamic firewall sets. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/trafficusage` | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | Touches no dynamic firewall set expiry refresh. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/trafficusage` | "The 2026-12-13 cross-table row above is narrowed under the Linux `nf_tables` limit: restrict each `dynamic` address group to at most one firewall table" | agrees | Touches no dynamic address-group single-table scoping. |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `internal/plugins/trafficusage` | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads via in-place chain and rule updates" | agrees | Touches no firewall reload preservation. |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | `internal/plugins/static` | "The RIB code the reactor code are based on the same commit compile and therefore the families implemented are the same in both side" | agrees | Updates only `static/locrib.go` existence check to `iface.CheckResolvable`, leaving Loc-RIB families and arbitration untouched. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "Start interfaces first, then configured SSH independently of BGP, then routing protocols in routing priority order." | agrees | Preserves boot/apply ordering while making interface removal rollback restore LCP pairs cleanly. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | Touches no routing-protocol startup priority ordering. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "Start configured SSH without waiting for VPP firewall programming. Enforce service access rules from the first connection." | agrees | Touches no SSH startup ordering or service access rules. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "Stagger eligible routing protocol starts by one second, starting the first immediately." | agrees | Touches no routing-protocol startup staggering. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits." | agrees | Touches no configuration apply sequence ordering. |
+| `docs/architecture/hub-architecture.md` | Design decisions | `internal/component/iface` | "Order BGP in the routing configuration apply sequence by `rib distance ebgp` (default 20) when any eBGP peer is configured" | agrees | Touches no BGP apply-sequence distance ordering. |
+| `docs/research/l2tpv2-ze-integration.md` | Design decisions | `internal/component/l2tp/pppoe` | "The rate of a subscriber has one setting for every backend." | agrees | Introduces no backend-specific subscriber configuration leaves; updates only internal index extraction in PPPoE prepare/resolve files. |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `internal/component/ike/engine` | "The IPsec engine (the `ike` plugin) runs inside the daemon only, for now, and a process of its own (`external { run "ze plugin ike"; }`) is refused." | agrees | Migrates `readXFRMInterface` inside the in-process IKE engine to `ResolveForBackend("kernel", name)` + `KernelIndex()` with no process-boundary change. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- A plugin or component holds a logical interface name from config and calls `iface.Resolve`.
+- Logical interface name (`string`) supplied by an internal plugin or component calling `iface.Resolve`, `iface.ResolveForBackend`, `iface.ResolveVPPIndex`, `iface.ResolveLinuxControl`, `iface.ResolveLinuxIndex`, or `iface.CheckResolvable`.
+- Config apply / rollback operations entering `internal/component/iface` (`applyIfaceOperation`, `removeWhole`, `wholeDevices.remake`) and mutating / deleting calls entering `internal/plugins/iface/vpp` (`vppBackendImpl`), plus asynchronous VPP `SwInterfaceEvent` notifications entering `monitor.handleEvent`.
 
 ### Transformation Path
-1. `iface.Resolve` reaches the single active backend.
-2. The backend returns an `InterfaceInfo` whose `Index` means whatever that backend's index namespace means.
-3. `bindingFromInfo` copies it into `Binding.Ifindex`.
-4. The caller uses the int, today with no obligation to state which dataplane it is addressing.
+1. **Atomic backend + generation capture (`internal/component/iface/backend.go`, `resolve.go`, `resolve_backend.go`, `resolve_kernel.go`):** Under `backendsMu`, `resolver` captures `(activeBackend, activeBackendName, activeBackendGeneration)` (using `requireActiveBackendLocked` for required-backend calls). An ordinary cache entry hits only if `entry.backendName == backendName && entry.generation == generation`. On cache miss, `resolver` queries the captured `backend`, stamps `Binding{..., ifindex: idx, backend: backendName}`, and re-checks `activeBackendGeneration == generation` under `backendsMu` before caching or returning.
+2. **Typed index extraction (`Binding.VPPIndex`, `Binding.KernelIndex`, `ResolveLinuxControl`, `LinkIdentity`):**
+   - VPP callers call `ResolveVPPIndex(name)` (`resolve.go`, which delegates to `ResolveForBackend("vpp", name)` + `b.VPPIndex()`), verifying `backend == "vpp"`, `ifindex > 0`, and `uint64(ifindex) < uint64(^uint32(0))`.
+   - Kernel dataplane callers call `ResolveForBackend("kernel", name)` + `b.KernelIndex()`, verifying `backend == "kernel"` and `ifindex > 0` (`trafficusage/register.go` also declares `DataPlaneFeatures` for `"kernel"` so `traffic usage` is refused at commit/reload/validate on VPP).
+   - Linux control-plane socket callers (`ospf`, `ospfv3`, `isis`, `ldp`, `iface/ra`) call `ResolveLinuxControl(name)`: on `"kernel"` this validates `KernelIndex()` and returns `(b.OsName, kIdx)`; on `"vpp"` (`LinuxControlBackend`) it calls `vppBackendImpl.LinuxControlDevice(vppIdx)` -> `hostSideState.ownLinuxDevice(vppIdx)` which returns `(hostName, linuxIndex)` only when `settled.kind == placeOwn && pair.netns == settled.netns && hostName != "" && linuxIndex > 0`, and otherwise returns an `opererr` naming the interface and `vpp lcp enabled true`.
+   - Monitor recreation callers (`static/link.go`) compare `b.LinkIdentity()` with `ev.LinkIdentity()` (carrying `(backend, index)` privately); existence callers (`static/locrib.go`) call `CheckResolvable(name)`.
+3. **VPP create-time scrubbing and verified mutation/delete (`internal/plugins/iface/vpp/`):**
+   - On create (`finishCreate` and `CreateVLAN`), right after VPP allocates `idx`, Ze records `b.made[name] = true`, stamps `"ze:" + name` (`SwInterfaceTagAddDel`), and runs `clearNewInputFeatures(idx)` under `b.inputMu` (querying live VPP via `mplsEnabledInterfaces()` / `urpfInstalledIPv4()` and sending `mpls.SwInterfaceSetMplsEnable{SwIfIndex: idx, Enable: false}` or `urpf.UrpfUpdate{IsInput: true, Mode: urpf.URPF_API_MODE_OFF, Af: ip_types.ADDRESS_IP4, SwIfIndex: idx}` only when VPP reports `idx` enabled) alongside `clearNewVLANQoS` (`qos_vlan.go`) / `trackNewWireguard` (`wireguard_routes.go`), registers `name -> idx` in `nameMap` (clearing any prior `released[idx]`), and registers any kind-specific deleter as `func(on *vppBackendImpl, idx interface_types.InterfaceIndex) error`. In `CreateVLAN`, tagging, recording `b.made[subName]`, and `clearNewInputFeatures(subIdx)` run BEFORE `inheritParentMTU`, QoS setup, `SetAdminUp(subName)`, or any error-path `DeleteInterface(subName)` so every subsequent `resolveVerified` check passes.
+   - On every mutating RPC, `GetLink` / `detailsByName`, and `DeleteInterface`, `vppBackendImpl` acquires `opMu` and calls `resolveVerified(name)`, which runs `dumpByIndexOptional(idx)`:
+     - Absent in VPP -> evicts `(name, idx)` and returns wrapped `iface.ErrInterfaceNotFound`.
+     - Tag mismatch (`madeByZe` expects `Tag == "ze:" + name`; physical port expects `InterfaceName == nativeName && !strings.HasPrefix(Tag, "ze:")`) -> evicts ONLY `toIndex[name]`, sends zero mutating RPCs, and returns `opererr` wrapping `iface.ErrStaleInterfaceIndex`.
+     - Verified -> runs the RPC with verified `idx`. On `DeleteInterface`, every delete goes through `resolveVerified` (no unverified deleter-only path remains), invokes `releaseInputFeatures(idx)`, removes LCP pairs, deletes `idx` (passing verified `idx` into any kind-specific `b.deleters` hook), records `forgetDeleted(idx, subs)`, and clears `m.addresses[idx]` synchronously.
+4. **Already-gone exemption (`internal/component/iface/already_gone.go`):** `takenAway` checks `errors.Is(err, ErrStaleInterfaceIndex)` before `unlessUndone` so stale-index refusals always propagate to the operator.
+5. **VPP monitor delete safety (`internal/plugins/iface/vpp/monitor.go`, `naming.go`):** On `ev.Deleted`, `removeReported(idx)` returns `(name, wasReleased)`. If `wasReleased` is true, `handleEvent` skips clearing `m.addresses[idx]` and skips emitting `EventDown`. If `wasReleased` is false (external delete), `handleEvent` probes `dumpByIndexOptional(idx)` before touching `m.addresses[idx]` or evicting a live occupant.
+6. **Managed-interface rollback LCP restore (`internal/component/iface/remade_device.go`):** `wholeDevices.remake` runs `makeAgain`, then unconditionally calls `remakeHostSide` before `giveBack` restores addresses, then calls `FinishHostSides` so addresses are synced onto the restored LCP TAP.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| caller ↔ iface component | `iface.Resolve`, returning a value type | No |
-| iface component ↔ active backend | `iface.Backend`, one implementation at a time | No |
-| caller ↔ kernel | raw socket bind, netlink sockets, Linux traffic control, XFRM, all expecting a kernel index | No |
-| caller ↔ VPP | binary API, expecting a `sw_if_index` | No |
+| Internal plugin/component ↔ `internal/component/iface` | In-process Go API (`ResolveForBackend`, `ResolveVPPIndex`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `CheckResolvable`, `Binding.VPPIndex`, `Binding.KernelIndex`, `LinkIdentity`) | Yes (compile-time enforced by unexporting `Binding.Ifindex` and deleting `ResolveIndex`) |
+| `internal/component/iface` ↔ `internal/plugins/iface/vpp` | In-process `Backend` + `LinuxControlBackend` Go interfaces | Yes (`vppBackendImpl` compile-time interface assertion) |
+| `internal/plugins/iface/vpp` ↔ VPP daemon | VPP binary API over govpp (`SwInterfaceDump`, `SwInterfaceTagAddDel`, `MplsInterfaceDump`, `SwInterfaceSetMplsEnable`, `UrpfInterfaceDump`, `UrpfUpdate`, kind-specific delete/mutate RPCs) | Yes (unit mock channel + post-implementation VPP v26.06 deployment run) |
+| Control-plane protocols (`ospf`, `ospfv3`, `isis`, `ldp`, `ra`) ↔ Linux kernel | Linux sockets (`net.InterfaceByName`, `IP_ADD_MEMBERSHIP`, `IPV6_PKTINFO`, `SockaddrLinklayer`) using `LinuxControlDevice{Name, Index}` | Yes (unit tests + VPP LCP deployment run) |
+
+### Changed-Wire Census
+
+No network wire format, bus event/command JSON schema, YANG configuration schema, CLI/REST/gRPC payload, or `pkg/` SDK wire protocol changes in this spec. Every changed symbol is an internal Go type or method under `internal/component/iface` and its internal callers.
+
+**Search evidence:** Ran `grep -rn 'iface\.Binding\b' pkg/ --include='*.go'` (0 hits, confirming zero external SDK exposure) and `grep -rn '\.Ifindex\b\|ResolveIndex\b\|ResolveVPPIndex\b\|ResolveLinuxIndex\b' internal/ pkg/ --include='*.go' | grep -v '_test\.go:'` (positive controls: `internal/plugins/static/backend_vpp_linux.go` calling `ResolveVPPIndex`, `internal/plugins/ospf/transport/backend_linux.go` reading `b.Ifindex`, `internal/plugins/static/locrib.go` calling `ResolveIndex`, and `internal/component/ike/engine/unmatched_xfrm_interface.go` calling `ResolveIndex`; all non-test hits accounted for in the table below).
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| Internal Go `iface.Binding` / `Resolve*` API | writer | `internal/component/iface/iface.go`, `resolve.go`, `resolve_backend.go`, `resolve_kernel.go` (`resolver.resolve`, `ResolveVPPIndex`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `CheckResolvable`) | Repo grep confirms `internal/component/iface` is the sole producer of `iface.Binding` and `Resolve*Index`; zero hits in `pkg/` | Change: unexport `Binding.ifindex` + `backend`, add typed accessors & `LinkIdentity`, atomic generation capture, `ResolveLinuxControl`, delete `ResolveIndex` |
+| Internal Go `iface.Binding` / `Resolve*` API | reader | `internal/plugins/static/backend_vpp_linux.go`, `static/backend_linux.go`, `internal/plugins/fib/vpp/backend.go`, `fib/kernel/nexthop_linux.go`, `fib/kernel/mplsentry_linux.go` | Positive-control grep hits already calling `ResolveVPPIndex` and `ResolveLinuxIndex` | Preserve call sites; automatically inherit atomic generation checks and kernel `<= 0` rejection |
+| Internal Go `iface.Binding` / `Resolve*` API | reader | `internal/component/l2tp/pppoe/dataplane/kernel/prepare.go`, `dataplane/vpp/prepare.go`, `internal/plugins/iface/netlink/native_access_linux.go`, `internal/component/iface/native_access.go` | Grep hits reading `b.Ifindex` after `ResolveForBackend` | Change: switch to `KernelIndex()` / `VPPIndex()` (and package-internal `binding.ifindex` in `iface/native_access.go`) |
+| Internal Go `iface.Binding` / `Resolve*` API | reader | `internal/plugins/ospf/transport/backend_linux.go`, `ospf/v3/transport/backend_linux.go`, `isis/transport/backend_linux.go`, `ldp/register.go`, `iface/ra/sender_linux.go` | Grep and source reads show `b.Ifindex` / `b.OsName` passed straight to Linux sockets / `net.InterfaceByName` | Change: switch to `ResolveLinuxControl` (`dev.Name`, `dev.Index`) and `ResolveLinuxIndex` (`wanResolver.holdsDefault`) |
+| Internal Go `iface.Binding` / `Resolve*` API | reader | `internal/plugins/vrrp/register.go`, `vrrp/transport/backend_linux.go`, `trafficusage/monitor.go`, `flowexport/sampling/link_linux.go`, `flowexport/sampling/tc_linux.go`, `l2tp/pppoe/resolve.go`, `ike/engine/unmatched_xfrm_interface.go` | Grep and source reads show unguarded `b.Ifindex` or `ResolveIndex` passed to netlink, TC, PPPoE client, or XFRM | Change: switch to `ResolveForBackend("kernel", name)` + `KernelIndex()` |
+| Internal Go `iface.Binding` / `Resolve*` API | reader | `internal/plugins/static/link.go`, `internal/plugins/static/locrib.go` | Source reads show `link.go` compares `b.Ifindex` against `LinkEvent.Index`, and `locrib.go` discards `ResolveIndex` int | Change: switch `link.go` to `LinkIdentity` comparison and `locrib.go` to `CheckResolvable` |
+| Internal Go `iface.LinuxControlBackend` | writer | `internal/plugins/iface/vpp/host_side.go` (`vppBackendImpl.LinuxControlDevice`), `host_side_state.go` (`hostSideState.ownLinuxDevice`) | Sole production implementer of `LinuxIndexBackend` found in `internal/plugins/iface/vpp/host_side.go` | Change: return `LinuxControlDevice{Name, Index}` on `placeOwn` matching netns; refuse with `vpp lcp enabled true` `opererr` otherwise |
+| Internal Go `iface.LinuxControlBackend` | reader | `internal/component/iface/resolve_kernel.go` (`ResolveLinuxControl`, `ResolveLinuxIndex`) | Sole caller of `LinuxIndexBackend` in `internal/component/iface/resolve_kernel.go` | Change: invoke `LinuxControlBackend.LinuxControlDevice(index)` atomically under captured backend generation |
 
 ### Integration Points
-- `internal/component/iface` - where `Binding` and the accessor live
-- every call site in the enumeration table
+- `internal/component/iface.Resolver` (`resolve.go`, `resolve_backend.go`, `resolve_kernel.go`) — single resolution entry point extended in place.
+- `internal/plugins/iface/vpp.vppBackendImpl` (`ifacevpp.go`, `kept.go`, `delete.go`, `naming.go`, `monitor.go`, `host_side.go`, `host_side_state.go`, `mplsinput.go`, `rpf.go`) — implements `LinuxControlBackend`, `resolveVerified`, parameterized `b.deleters`, safe `monitor.handleEvent`, and `clearNewInputFeatures`.
+- `internal/component/iface/already_gone.go` (`takenAway`) and `remade_device.go` (`wholeDevices.remake`) — rollback and deletion error-handling integration.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Every consumer resolves through `internal/component/iface` (`ResolveVPPIndex`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `ResolveForBackend` + typed accessor, `CheckResolvable`); VPP mutations all pass through `resolveVerified`. |
+| No unintended coupling (components stay isolated) | Yes | Zero consumers import `internal/plugins/iface/vpp` or `internal/plugins/iface/netlink`; VPP exposes its LCP TAP strictly via `iface.LinuxControlBackend`. |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extends the single `iface` resolver (D-2), `hostSideState.ownLinuxIndex`, `finishCreate` tagging + `dumpByIndex`, `clearNewVLANQoS` hygiene pattern, and `wholeDevices.remake`. |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `Binding` and `LinkIdentity` are small stack-allocated value structs; no packet or wire-buffer hot paths are touched. |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | `internal/component/iface` discovers host-side Linux control mapping via the optional `LinuxControlBackend` interface on the registered `Backend`, never importing or switching on VPP types. |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | Introduces zero CLI commands, YANG leaves, backend names, or feature names; verified via repo grep that `"kernel"` and `"vpp"` are already the canonical registered backend names across `internal/component/iface`, `internal/plugins/iface/netlink`, and `internal/plugins/iface/vpp`. |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every unguarded call site wants a kernel index | Read from grep output only, not from the producing functions | The accessor's per-site migration is wrong and mis-programs an index | Read each function named in the enumeration table | unvalidated |
-| A-2 | Some unguarded sites are unreachable under a VPP iface backend, which is why they have never been wrong in practice | Not established | Those sites are live bugs today, and this spec is a fix rather than a hardening | Determine per site whether a VPP iface backend can reach it, with evidence | unvalidated |
-| A-3 | An accessor can be introduced without changing `iface.Resolve`'s signature or adding a second resolver | Learned 1185 and 950 forbid a second resolver; the accessor sits on the returned value | The change conflicts with a standing decision and needs the user | Design review against both learned summaries | unvalidated |
-| A-4 | VPP can hold a mark on an interface that Ze can read back by index, and that goes with the interface | Not established | The backend needs another way to tell that an index changed hands | Read the VPP v26.06 interface API | unvalidated |
+| A-1 | No external SDK (`pkg/`) code references `iface.Binding` or `iface.ResolveIndex`. | Direct grep `grep -rn 'iface\.Binding\b' pkg/ --include='*.go'` returned 0 hits (2026-12-25). | Would require maintaining a compatibility wrapper under `pkg/`. | Confirmed by grep + full repo build | confirmed |
+| A-2 | `finishCreate` (`kept.go`) tags every Ze-created VPP interface with `"ze:" + name`, and VPP preserves `Tag` in `SwInterfaceDump`. | Read `internal/plugins/iface/vpp/kept.go` (`finishCreate`), `query.go` (`populateNameMap`), `mtu.go` (`dumpByIndex`), and `ifacevpp.go` (`CreateVLAN`, which currently runs `SetAdminUp` before `finishCreate`). | Untagged Ze-created interfaces or early `SetAdminUp` in `CreateVLAN` would falsely trigger `ErrStaleInterfaceIndex`. | `TestVPPIndexReuseMonitorAndScrubWiring` (including VLAN create/mutate/delete) + VPP deployment run | unvalidated |
+| A-3 | `hostSideState` (`host_side_state.go`) accurately holds `hostName`, `linuxIndex`, and `settled.kind == placeOwn` for every LCP pair in Ze's network namespace. | Read `internal/plugins/iface/vpp/host_side_state.go` (`ownLinuxIndex`, `hostSideState`). | `ResolveLinuxControl` could return stale or missing TAP info for OSPF/IS-IS/LDP/RA. | `TestVPPLinuxControlDevicePlacementStates` + VPP LCP deployment run | unvalidated |
+| A-4 | Querying `mplsEnabledInterfaces()` (`mpls.MplsInterfaceDump`) and `urpfInstalledIPv4()` (`urpf.UrpfInterfaceDump`) in `clearNewInputFeatures(idx)` before calling `setMPLSInput(idx, false)` (`mpls.SwInterfaceSetMplsEnable`) / `urpfUpdate(idx, URPF_API_MODE_OFF)` (`urpf.UrpfUpdate`) clears residual VPP per-index state on reused `sw_if_index` without touching clean indices. | Read `internal/plugins/iface/vpp/mplsinput.go`, `rpf.go`, `delete.go` (`releaseInputFeatures`), and `docs/research/vpp-deployment-reference.md` `## Facts`. | External delete + `sw_if_index` reuse could still leave MPLS/uRPF out of sync if VPP's dump omits or misreports residual counts. | `TestVPPClearNewInputFeatures` + VPP v26.06 deployment run (settles the `unverified` Facts row) | unvalidated |
+| A-5 | Adding `opMu` outside `inputMu`, `qosMu`, `hostSide.mu`, and `nameMap.mu` creates no lock inversion with `monitor.handleEvent` or LCP callbacks. | Read `internal/plugins/iface/vpp/ifacevpp.go`, `monitor.go`, `naming.go`, `host_side.go`. | Deadlock under concurrent apply + VPP monitor events. | `-race` concurrent stress test in `index_reuse_wiring_test.go` | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | The migration touches thirteen call sites across nine plugins and grows past its scope | The change list exceeds the enumeration table | Land the accessor first with the bare field retained, then migrate sites one at a time, each with its own test |
-| R-2 | The accessor returns zero on the error path and a caller ignores the error | A VPP route programs against `local0` | The accessor must return an error and a zero value together, and the existing non-positive rejection must be kept as a second line |
-| R-3 | The enumeration finds a genuine live bug, which is then out of this spec's stated scope | A site provably mis-programs an index under a supported configuration | Fix it. A known wrong index is a defect this spec is the entry point for (`ai/rules/completion.md`), not a deferral |
-| R-4 | Removing the bare field breaks out-of-tree plugin code using the SDK | `pkg/ze` or `pkg/plugin` exposes `Binding` | Check whether `Binding` is part of the public SDK before removing the field |
+| R-1 | `CreateVLAN` calls `SetAdminUp(subName)` and error-path `DeleteInterface(subName)` before `finishCreate(subName, "vlan", subIdx)`, which would trip `resolveVerified` because `"ze:" + subName` and `b.made[subName]` are not yet recorded. | Unit test creating + mutating + deleting a VLAN sub-interface fails with `ErrStaleInterfaceIndex`. | Record `b.made[subName]`, stamp `"ze:" + subName`, and run `clearNewInputFeatures(subIdx)` in `CreateVLAN` right after `CreateVlanSubif` succeeds and BEFORE `inheritParentMTU`, QoS setup, `SetAdminUp(subName)`, or error-path `DeleteInterface(subName)` (emitting the created event once ready). |
+| R-2 | Out-of-band `vppctl` delete+recreate races inside the sub-millisecond window between `SwInterfaceDump` and the mutating RPC. | Only reachable via hostile concurrent external `vppctl` loop; VPP binary API has no atomic tag-CAS RPC. | Hold `opMu` across `resolveVerified` + mutate to close 100% of intra-Ze races and detect all prior external reuse; document the VPP-API-inherent window honestly under Known Limitations. |
+| R-3 | Calling `mpls.SwInterfaceSetMplsEnable{Enable: false}` on a VPP v26.06 `sw_if_index` whose MPLS enable count is already 0 may return a non-zero retval (currently unmeasured in `docs/research/vpp-deployment-reference.md`). | Real VPP deployment test fails on `CreateDummy` / `CreateVLAN`. | `clearNewInputFeatures` queries `mplsEnabledInterfaces()` (`mpls.MplsInterfaceDump`) and `urpfInstalledIPv4()` (`urpf.UrpfInterfaceDump`) first and sends disable RPCs ONLY when `idx` is reported enabled — the same read-back pattern `releaseInputFeatures` already uses — and deployment testing settles the fact on live VPP v26.06. |
+| R-4 | Test fixtures across unrelated packages construct `iface.Binding{Ifindex: N}` directly and fail to compile once `Ifindex` is unexported. | Compile errors in `*_test.go` files during Phase 3. | Provide an explicit `iface.NewTestBinding(logical, osName, backend string, index int)` helper (or backend-backed fixture) and update every `*_test.go` caller cleanly. |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | An interface index is programmed into the wrong dataplane. On VPP, index 0 is `local0`, so a wrong index can look valid and silently attach state to the wrong interface |
-| How is it reverted? | Single-commit revert while the bare field is retained. Harder once call sites are migrated and the field is removed |
-| Who else touches this path? | `spec-finish-vpp-stub` (VPP test coverage), and any spec touching a plugin in the enumeration table |
+| What breaks if this is wrong? | A broken `resolveVerified` tag check could refuse legitimate VPP interface updates/deletes; a broken `ResolveLinuxControl` could prevent OSPF/IS-IS/LDP/RA from opening sockets on kernel or VPP-LCP; a broken `wholeDevices.remake` could leave a rolled-back interface without its LCP TAP. |
+| How is it reverted? | Single commit revert; no config schema, persistent state, or wire format changes are introduced. |
+| Who else touches this path? | `spec-vpp-failure-lifecycle` (whose Finding 12 / D-8 / AC-36 this spec absorbs), `internal/component/iface` rollback/host-side code, and all plugins resolving interface indices (`ospf`, `isis`, `ldp`, `ra`, `vrrp`, `trafficusage`, `flowexport`, `static`, `l2tp/pppoe`, `ike`). |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| (fill at design) a static route with an interface-only next-hop, VPP backend active | → | (fill at design) the VPP accessor | (fill at design) |
-| (fill at design) the same config with the kernel backend active | → | (fill at design) the kernel accessor | (fill at design) |
-| (fill at design) a commit that removes an interface with addresses, whose VPP index another interface now has | → | (fill at design) `decomposeIfaceOperations`, to the mark check | (fill at design) |
-| (fill at design) a VPP deletion report for an index that a live interface now has | → | (fill at design) `handleEvent`, to the mark check | (fill at design) |
-| (fill at design) a commit that removes a dummy and is rolled back | → | (fill at design) the undo of `applyIfaceOperation` | (fill at design) |
+| `iface.ResolveVPPIndex`, `iface.ResolveForBackend("kernel", ...)` + `KernelIndex()`, `iface.ResolveLinuxControl`, `iface.ResolveLinuxIndex`, `iface.CheckResolvable`, `Binding.LinkIdentity` | → | `resolver` atomic generation capture, `Binding.VPPIndex`/`KernelIndex`/`LinkIdentity`, `LinuxControlBackend.LinuxControlDevice` | `TestResolveTypedBackendAndControlWiring` (`internal/component/iface/resolve_typed_wiring_test.go`) |
+| `vppBackendImpl` mutators (`AddAddress`, `SetMTU`, `SetLinkDown`, `ReplaceMPLSInput`, `ReplaceIPv4RPF`), `GetLink`, `DeleteInterface` (including `b.deleters`), `monitor.handleEvent`, `finishCreate` / `CreateVLAN` | → | `resolveVerified`, parameterized `b.deleters`, `takenAway` (`already_gone.go`), `removeReported` `wasReleased` guard, `clearNewInputFeatures` | `TestVPPIndexReuseMonitorAndScrubWiring` (`internal/plugins/iface/vpp/index_reuse_wiring_test.go`) |
+| `removeWhole` commit-failure rollback of a removed VPP dummy interface with LCP TAP | → | `wholeDevices.remake` -> unconditional `remakeHostSide` -> `giveBack` -> `FinishHostSides` | `TestRemoveWholeRollbackRestoresDummyLCPPair` (`internal/component/iface/remade_device_test.go`) |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | A caller asks a resolved binding for a VPP index while the kernel backend is active | It receives an error naming the mismatch, and no index it could use by accident |
-| AC-2 | A caller asks for a kernel index while the VPP backend is active | It receives an error naming the mismatch |
-| AC-3 | The resolved index is zero or negative | The accessor errors regardless of which dataplane was asked for. Index 0 is VPP `local0` |
-| AC-4 | The repository is searched for direct reads of the bare index field outside the iface component | None remain, or each remaining one is listed here with a reason |
-| AC-5 | An interface-only next-hop is configured on each backend in turn | Routes program exactly as they did before this spec. No resolution semantics change |
-| AC-6 | Ze holds an index under a name, and VPP has given that index to another interface | No operation sent for that name reaches the other interface: no address, `remove-address`, MTU, admin state, LCP pair, membership or delete. The error names the interface and its fix. It holds for interfaces with an LCP pair and without one |
-| AC-7 | A deletion report arrives for an index that a live interface of Ze's now has | The live interface keeps its name and is not announced down |
-| AC-8 | A deletion report was missed, and VPP has not used the index again | The next apply creates the interface again, or fails with an error that says how to recover |
-| AC-9 | A commit that removed a dummy with an LCP pair is rolled back | The dummy has its LCP pair again |
-| AC-10 | On a real VPP, a commit changes a tunnel that has MPLS input on, so the tunnel is deleted and created again, and VPP gives it the same index | A labeled frame that arrives on the new tunnel is forwarded. The test proves the index was reused, and is red without the repair |
-| AC-11 | The same, for a tunnel with `rpf-check` on IPv4 | A packet with a source that fails the check is dropped on the new tunnel. The test proves the index was reused, and is red without the repair |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | Full workspace compile and repo-wide grep across non-test Go code outside `internal/component/iface` | `Binding.Ifindex` is unexported (`ifindex` + `backend`) and `iface.ResolveIndex` is deleted; every caller compiles using `VPPIndex()`, `KernelIndex()`, `ResolveVPPIndex`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `CheckResolvable`, or `LinkIdentity`. | `internal/component/iface` (owner package accessing unexported `binding.ifindex` in `iface.go`, `resolve*.go`, `native_access.go`); `LinkEvent.Index` (event payload paired with `LinkEvent.LinkIdentity()`); third-party `netlink.XfrmPolicy.Ifindex` (`ike/dataplane/xfrm_linux.go`) and `netlink.LinkAttrs.Index` (`iface/netlink/`); internal VPP `InterfaceIndex` variables inside `internal/plugins/iface/vpp/`. |
+| AC-2 | `Binding.VPPIndex()` and `Binding.KernelIndex()` called across valid and mismatched `(backend, index)` inputs | `VPPIndex()` returns `(uint32(idx), nil)` for `backend == "vpp"` with `0 < idx < ^uint32(0)` and returns a typed error naming logical interface, expected `"vpp"`, and actual backend/index for `"kernel"`, `""`, `<= 0` (including `0` for `local0`), or `>= ^uint32(0)`. `KernelIndex()` returns `(idx, nil)` for `backend == "kernel"` with `idx > 0` and returns a typed error for `"vpp"`, `""`, or `<= 0`. | None; every invalid `(backend, index)` combination must fail closed. |
+| AC-3 | Concurrent `LoadBackend` / `CloseBackend` switching between `"kernel"` and `"vpp"` while goroutines call `Resolve`, `ResolveForBackend`, `ResolveVPPIndex`, `ResolveLinuxControl`, and `ResolveLinuxIndex` | Every resolution captures `(activeBackend, activeBackendName, activeBackendGeneration)` atomically under `backendsMu`, rejects stale-generation cache entries, and returns either a valid result matching the captured backend and generation or a clean mismatch error — with zero `-race` findings and zero cross-backend index leaks. `ResolveLinuxIndex` also rejects `<= 0` on `"kernel"`. | None; cross-backend or stale-generation cache leakage is never permitted. |
+| AC-4 | OSPFv2, OSPFv3, IS-IS, LDP, and RA resolve an interface on `"kernel"`, on `"vpp"` with an LCP pair in Ze's namespace (`placeOwn`), and on `"vpp"` without an LCP pair (`placeNone` / `placeForeign` / `placeConflict`) (absorbs `spec-vpp-failure-lifecycle` AC-36) | On `"kernel"`, `ResolveLinuxControl` returns `(OsName, kernelIndex)` and each protocol binds it. On `"vpp"` with `placeOwn` LCP in Ze's namespace, `ResolveLinuxControl` returns the LCP TAP's `(hostName, linuxIndex)` and each protocol binds the TAP. On `"vpp"` without a `placeOwn` LCP pair in Ze's namespace, `ResolveLinuxControl` returns a structured `opererr` naming the interface and `vpp lcp enabled true`, and each protocol refuses binding cleanly. | `wanResolver.holdsDefault` in `iface/ra/sender_linux.go` calls `ResolveLinuxIndex` because it compares only against kernel route `LinkIndex` and does not open a socket by name. |
+| AC-5 | Kernel-only dataplane callers (VRRP, `trafficusage`, `flowexport/sampling`, kernel PPPoE client `l2tp/pppoe/resolve.go`, and IKE XFRM `ike/engine/unmatched_xfrm_interface.go`) resolve an interface on `"kernel"` vs `"vpp"`, and `traffic usage` is configured while interfaces run on `"vpp"` | Each caller resolves via `ResolveForBackend("kernel", name)` + `KernelIndex()`: on `"kernel"` with valid index `> 0` it proceeds as before; on `"vpp"` it returns a backend-mismatch error and performs zero kernel netlink/TC/XFRM programming. In addition, `trafficusage/register.go` declares `DataPlaneFeatures` (`Planes: ["kernel"]`) so `traffic usage enabled true` on `"vpp"` is refused at commit/reload/`ze config validate` and left off + reported by `ze doctor` at start (matching `flowexport`, `l2tp`, `ike`, and `vrrp`'s `ze:backend "kernel"`). | None; VPP support for these features belongs to their own native-VPP specs. |
+| AC-6 | `static/link.go` observes link recreation events and `static/locrib.go` checks next-hop interface existence | `static/link.go` compares `Binding.LinkIdentity()` against `LinkEvent.LinkIdentity()` (detecting recreation on identity change and staying quiet when identical), and `static/locrib.go` checks resolvability via `iface.CheckResolvable(nh.Interface)`. | `static/backend_vpp_linux.go` and `static/backend_linux.go` continue using `ResolveVPPIndex` and `ResolveLinuxIndex` respectively. |
+| AC-7 | Ze caches `(nameA -> idx)` on VPP; VPP externally deletes `nameA` and assigns `idx` to `nameB` (different `"ze:"` tag) or an untagged/different native port; Ze then invokes any mutator (`AddAddress`, `DeleteAddress`, `SetLinkUp/Down`, `SetMTU`, `SetMAC`, `ReplaceVLANQoSMap`, `ReplaceMPLSInput`, `ReplaceIPv4RPF`, mirror/bond/tunnel/VXLAN/WireGuard/LCP) or `DeleteInterface` (including kind-specific `b.deleters`) for `nameA` | `resolveVerified` detects the tag or native-name mismatch via `SwInterfaceDump(idx)`, evicts only the stale `toIndex[nameA]` entry (preserving live `toName[idx]`), sends zero mutating or delete RPCs for `idx`, and returns a structured `opererr` wrapping `iface.ErrStaleInterfaceIndex` naming `nameA`, `idx`, and the current occupant. | Sub-millisecond out-of-band `vppctl` delete+recreate racing between `SwInterfaceDump` and the mutating RPC (VPP binary API lacks atomic tag-CAS; documented in Known Limitations). |
+| AC-8 | `takenAway` (`internal/component/iface/already_gone.go`) handles an error during `remove-address` or `remove-interface` | When `errors.Is(err, ErrStaleInterfaceIndex)` is true, `takenAway` returns `err` directly to the caller with its Problem/Why/Fix intact; when `errors.Is(err, ErrInterfaceNotFound)` (genuine absence with no stale-index collision), `takenAway` preserves existing already-gone tolerance. | Genuine absence (`ErrInterfaceNotFound` / `GetLink` not found without stale-index clash) remains tolerated by design so idempotent deletes succeed. |
+| AC-9 | An interface cached in `nameMap` is externally deleted from VPP and `idx` is not reused; Ze runs `GetLink` / `detailsByName` / config apply | `resolveVerified` sees `dumpByIndexOptional(ctx, idx)` miss, evicts `(name, idx)` (plus stale `deleters[name]` / `madeByZe[name]`), and returns an error wrapping `iface.ErrInterfaceNotFound`, allowing the next config apply to recreate the interface cleanly. | None; stale cache entries for deleted VPP interfaces must always be evicted on miss. |
+| AC-10 | (a) Ze deletes `nameA` at `idx`, creates `nameB` at `idx` with an address, and a delayed `ev.Deleted` for `nameA` reaches `monitor.handleEvent`; (b) an external delete+recreate occurs at `idx` before `ev.Deleted` reaches `monitor.handleEvent` | In (a), `removeReported(idx)` reports `wasReleased == true`, and `handleEvent` preserves `m.addresses[idx]` for `nameB` and emits no `EventDown` for `nameB` (`DeleteInterface` already cleared `nameA`'s addresses synchronously). In (b), `handleEvent` probes `dumpByIndexOptional(ctx, idx)`, sees live `nameB`, evicts only stale `nameA`, and preserves `nameB`'s addresses and up state. | Genuine external delete where `dumpByIndexOptional(ctx, idx)` confirms `idx` is absent still clears `m.addresses[idx]` and emits `EventDown` for `nameA`. |
+| AC-11 | A commit removes a VPP dummy (or other managed) interface with an LCP TAP pair and configured addresses, then fails a later operation so rollback runs `applyIfaceOperation` undo (`CreateDummy`) followed by `removeWhole` -> `wholeDevices.remake` | `wholeDevices.remake` invokes `remakeHostSide` after `makeAgain` and before `giveBack` restores addresses, then runs `FinishHostSides`, restoring both the VPP interface and its LCP TAP pair with all configured addresses synced onto the TAP. | On backends without host-side LCP pairs (`kernel`), `remakeHostSide` and `FinishHostSides` remain no-ops as before. |
+| AC-12 | A newly created VPP interface (dummy, bond, VLAN, tunnel, VXLAN, or WireGuard) receives a `sw_if_index` that VPP's `mpls_interface_dump` or `urpf_interface_dump` still reports enabled (e.g. after an external delete or crash), or `DeleteInterface` deletes any Ze-created interface including kind-specific `b.deleters` kinds | `clearNewInputFeatures(idx)` runs under `b.inputMu` right after VPP allocates `idx` (in `finishCreate` and in `CreateVLAN` before `SetAdminUp`), queries `mplsEnabledInterfaces()` / `urpfInstalledIPv4()`, and sends `mpls.SwInterfaceSetMplsEnable{Enable: false}` / `urpf.UrpfUpdate{Mode: URPF_API_MODE_OFF}` only when VPP reports `idx` enabled so subsequent `ReplaceMPLSInput` and `ReplaceIPv4RPF` always emit VPP programming RPCs; `DeleteInterface` routes every delete through `resolveVerified` (eliminating the unverified deleter-only path) so `releaseInputFeatures(idx)` always runs on Ze-initiated deletes. | None; newly allocated indices must never inherit MPLS input or IPv4 uRPF state from a prior occupant. |
+| AC-13 | Documentation review after implementation | `docs/architecture/iface/logical-name-resolution.md`, `docs/features/interfaces.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` accurately describe the typed accessors, `ResolveLinuxControl`, `CheckResolvable`, `LinkIdentity`, `resolveVerified`, rollback LCP restore, and create-time input-feature scrubbing with current source anchors. | `../wiki` sync happens separately via `/ze-doc-update` (sandboxed out of direct write access). |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | Configures a static route whose next-hop names an interface, on a VPP dataplane | config → static → `iface.Resolve` → VPP accessor → VPP binary API | (fill at design) |
-| 2 | Does the same on a kernel dataplane | config → static → `iface.Resolve` → kernel accessor → netlink socket | (fill at design) |
-| 3 | Removes an interface that has addresses, after VPP gave its index to another interface | commit → `remove-address` and `remove-interface` operations → mark check → refusal with its fix | (fill at design) |
+| 1 | Runs OSPFv2, OSPFv3, IS-IS, LDP, or RA on a VPP router with `vpp lcp enabled true` | Protocol transport -> `iface.ResolveLinuxControl(name)` -> `vppBackendImpl.LinuxControlDevice` -> `hostSideState.ownLinuxDevice` -> Linux socket bound to LCP TAP `(hostName, linuxIndex)` | `TestControlPlaneProtocolsUseResolveLinuxControl` + VPP deployment LCP run |
+| 2 | Configures OSPF, IS-IS, LDP, or RA on a VPP interface with LCP disabled or in a foreign netns | Protocol transport -> `iface.ResolveLinuxControl(name)` -> `vppBackendImpl.LinuxControlDevice` -> `opererr` naming interface and `vpp lcp enabled true` -> zero Linux sockets opened | `TestVPPLinuxControlDevicePlacementStates` + `TestControlPlaneProtocolsUseResolveLinuxControl` |
+| 3 | Runs kernel-only dataplane code (VRRP, `trafficusage`, `flowexport/sampling`, PPPoE client, IKE XFRM) while VPP backend is active | Caller -> `iface.ResolveForBackend("kernel", name)` + `Binding.KernelIndex()` -> backend-mismatch refusal -> zero kernel netlink/TC/XFRM calls | `TestKernelOnlyCallersFailClosedOnVPP` |
+| 4 | Deletes a VPP interface externally via `vppctl` and creates a different interface that reuses the same `sw_if_index`, then commits a change or delete to the old interface in Ze | Config apply -> `vppBackendImpl` -> `opMu` -> `resolveVerified` -> `SwInterfaceDump(idx)` mismatch -> evict stale `toIndex[old]` -> zero mutating RPCs -> `ErrStaleInterfaceIndex` preserved through `takenAway` | `TestVPPIndexReuseMonitorAndScrubWiring` + `TestTakenAwayPreservesStaleIndexError` |
+| 5 | Deletes a VPP dummy interface in a commit whose later operation fails, triggering rollback | Commit rollback -> `applyIfaceOperation` undo (`CreateDummy`) -> `removeWhole` -> `wholeDevices.remake` -> `remakeHostSide` -> `giveBack` -> `FinishHostSides` -> LCP TAP and addresses restored | `TestRemoveWholeRollbackRestoresDummyLCPPair` |
+| 6 | Deletes a VPP interface with MPLS input or uRPF enabled and creates a new interface that reuses its `sw_if_index`, then enables MPLS/uRPF | `finishCreate` / `CreateVLAN` -> `clearNewInputFeatures(idx)` -> clean off state -> `ReplaceMPLSInput` / `ReplaceIPv4RPF` emits VPP enable RPCs | `TestVPPClearNewInputFeatures` |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| (fill at design) | `internal/component/iface/*_test.go` | The accessor errors on backend mismatch | |
-| (fill at design) | `internal/component/iface/*_test.go` | The accessor errors on a zero or negative index for both dataplanes | |
-| (fill at design) | `internal/plugins/iface/vpp/*_test.go`, `internal/component/iface/*_test.go` | AC-6 to AC-9, one case for each use of an index | |
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestBindingTypedAccessors` (`internal/component/iface/binding_typed_test.go`) | AC-2: `VPPIndex()` and `KernelIndex()` accept valid backend+index and reject wrong backend, empty backend, `<= 0` (including `0` for `local0`), and `>= ^uint32(0)` | |
+| `TestResolveTypedBackendAndControlWiring` (`internal/component/iface/resolve_typed_wiring_test.go`) | AC-1, AC-2, AC-3, AC-4, AC-6: atomic generation capture under concurrent `LoadBackend` / `CloseBackend` (`-race`), `ResolveVPPIndex` via `ResolveForBackend("vpp")`, `ResolveLinuxControl` on kernel/VPP-LCP/missing-LCP, `ResolveLinuxIndex` rejecting `<= 0` on kernel, `CheckResolvable`, `LinkIdentity`/`SameLink` | |
+| `TestTakenAwayPreservesStaleIndexError` (`internal/component/iface/already_gone_test.go`) | AC-8: `takenAway` propagates `ErrStaleInterfaceIndex` verbatim while still tolerating genuine `ErrInterfaceNotFound` absence | |
+| `TestRemoveWholeRollbackRestoresDummyLCPPair` (`internal/component/iface/remade_device_test.go`) | AC-11: `wholeDevices.remake` invokes `remakeHostSide` and `FinishHostSides` even when `CreateDummy` undo already made `GetLink` succeed | |
+| `TestVPPLinuxControlDevicePlacementStates` (`internal/plugins/iface/vpp/host_side_control_test.go`) | AC-4: `vppBackendImpl.LinuxControlDevice` returns `(hostName, linuxIndex)` for `placeOwn` matching netns and actionable `vpp lcp enabled true` `opererr` for `placeNone`, `placeForeign`, `placeConflict`, and absent entries | |
+| `TestVPPIndexReuseMonitorAndScrubWiring` (`internal/plugins/iface/vpp/index_reuse_wiring_test.go`) | AC-7, AC-9, AC-10, AC-12: `resolveVerified` across all mutators, `GetLink`, and `DeleteInterface` (including kind-specific `b.deleters` and VLAN create/mutate/delete) on tag mismatch, native-port mismatch, and missed external delete; monitor `wasReleased` and live-occupant probe on delayed `ev.Deleted`; concurrent `-race` safety under `opMu` | |
+| `TestVPPClearNewInputFeatures` (`internal/plugins/iface/vpp/input_features_scrub_test.go`) | AC-12: `clearNewInputFeatures` queries `mpls_interface_dump` / `urpf_interface_dump` and disables stale VPP MPLS/uRPF entries on `finishCreate` and `CreateVLAN` (sending zero disable RPCs when clean), and `DeleteInterface` runs `releaseInputFeatures` on every verified delete including kind-specific deleters | |
+| `TestControlPlaneProtocolsUseResolveLinuxControl` (`ospf`, `ospfv3`, `isis`, `ldp`, `iface/ra` package tests) | AC-4: each control-plane protocol binds LCP TAP `(hostName, linuxIndex)` on VPP and propagates the `vpp lcp enabled true` refusal when LCP is absent | |
+| `TestKernelOnlyCallersFailClosedOnVPP` (`vrrp`, `trafficusage`, `flowexport/sampling`, `l2tp/pppoe`, `ike/engine` package tests) | AC-5: each kernel-only dataplane caller refuses cleanly when active backend is `"vpp"` and succeeds on `"kernel"`; `trafficusage` `DataPlaneFeatures` refuses `traffic usage enabled true` on `"vpp"` at config validation | |
+| `TestStaticLinkIdentityAndCheckResolvable` (`internal/plugins/static`) | AC-6: `static/link.go` detects recreation via `LinkIdentity` and `static/locrib.go` checks existence via `CheckResolvable` | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| resolved index | (fill at design; note index 0 is VPP `local0`) | | | |
+| `Binding.VPPIndex()` (`sw_if_index`) | `1 .. ^uint32(0)-1` | `1` (min), `^uint32(0)-1` (max) | `0` (`local0`), `-1` | `^uint32(0)` (VPP unset sentinel), `int64(^uint32(0))+1` |
+| `Binding.KernelIndex()` (Linux ifindex) | `1 .. math.MaxInt` | `1` | `0`, `-1` | N/A (`int` platform bound) |
+| `LinuxControlDevice.Index` (LCP TAP ifindex) | `1 .. math.MaxInt` | `1` | `0`, `-1` | N/A (`int` platform bound) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `static-table-interface` (existing, must not regress) | `test/static/static-table-interface.ci` | An interface-named next-hop still programs | |
-| `static-interface-nexthop-no-backend` (existing, must not regress) | `test/static/static-interface-nexthop-no-backend.ci` | The no-backend case still fails with an actionable error | |
-| `vpp-iface-create`, `vpp-fib-route` (existing, must not regress) | `test/vpp/vpp-iface-create.ci`, `test/vpp/vpp-fib-route.ci` | Interface and route programming still work on VPP | |
-| new: backend mismatch is refused | `test/static/*.ci` | Asking for a VPP index under a kernel backend fails with a message naming both, and programs nothing | |
+| `vpp-iface-create`, `fib-dummy-vpp-backend`, `vpp-mpls-ldp-pop` | `test/vpp/vpp-iface-create.ci`, `test/vpp/fib-dummy-vpp-backend.ci`, `test/vpp/vpp-mpls-ldp-pop.ci` | Real daemon VPP interface creation, VPP FIB index resolution, and MPLS/LDP over VPP | |
+| `static-kernel-interface-nexthop`, `static-interface-nexthop-no-backend` | `test/static/static-kernel-interface-nexthop.ci`, `test/static/static-interface-nexthop-no-backend.ci` | Daemon static route next-hop resolution (`CheckResolvable`, `LinkIdentity`, `ResolveLinuxIndex`) | |
+| `ospf-config`, `ospfv3-nbma`, `isis-logical-name`, `ldp-session` | `test/ospf/ospf-config.ci`, `test/ospfv3/ospfv3-nbma.ci`, `test/isis/isis-logical-name.ci`, `test/ldp/ldp-session.ci` | Daemon control-plane protocol resolution via `ResolveLinuxControl` on kernel without regressions | |
+| `vrrp-macvlan-parent-selector`, `sampling-config`, `pppoe-basic`, `ipsec-childless-ike-sa-recovers` | `test/vrrp/vrrp-macvlan-parent-selector.ci`, `test/flow-export/sampling-config.ci`, `test/pppoe/pppoe-basic.ci`, `test/ipsec/ipsec-childless-ike-sa-recovers.ci` | Daemon kernel-only dataplane callers resolving through `ResolveForBackend("kernel", name)` + `KernelIndex()` | |
+| `vpp-iface` deployment scenarios (LCP control-plane, dummy rollback, MPLS/uRPF recreate) | `internal/le/test/deployment/` (`./le test deployment`) | Real VPP v26.06 verification of OSPF/IS-IS/LDP/RA over LCP TAP, dummy delete+rollback LCP restore, and MPLS/uRPF programming on reused `sw_if_index` | |
 
-These VPP cases now use native fixture drivers:
-`test/vpp/vpp-fib-route.ci` invokes `le test fixture vpp/vpp-fib-route`,
-and `startVPPStub` in `internal/test/fixture/misc_fixture_vpp.go` starts
-`le test vpp stub`. Design the missing backend-mismatch evidence on the
-current fixture and backend seams. If a required operation is absent, name
-that operation in `plan/post-release/features/spec-finish-vpp-stub.md` before treating it as a
-dependency. Do not restore the retired Python helper. AC-1 through AC-11
-still require proof, including no programming on a backend mismatch.
-
-## Files to Modify
-- `internal/component/iface/iface.go` - `Binding` and the accessor
-- `internal/component/iface/resolve.go` - `bindingFromInfo`, to record which backend produced the index
-- every call site in the enumeration table, one at a time
-- `internal/plugins/iface/vpp/` - the mark, and its check at every use of a held index
-- `internal/component/iface/operation.go` - the undo of a removed dummy
-- `docs/features/interfaces.md` - the resolution contract
-
-## Files to Create
-- `test/static/*.ci` - the backend-mismatch functional test (name at design)
+## Subsystems changed
+- `internal/component/iface` - unexport `Binding.ifindex` + `backend`, add `VPPIndex()`, `KernelIndex()`, `LinkIdentity`, `SameLink`, `CheckResolvable`, `LinuxControlDevice`, `LinuxControlBackend`, `ResolveLinuxControl`, `ErrStaleInterfaceIndex`, atomic generation capture in `resolver`, delete `ResolveIndex` and `LinuxIndexBackend`, exempt `ErrStaleInterfaceIndex` in `already_gone.go`, and restore LCP unconditionally in `remade_device.go` (`wholeDevices.remake`).
+- `internal/plugins/iface/vpp` - implement `LinuxControlDevice` via `hostSideState.ownLinuxDevice`, add `resolveVerified` + `opMu` across all mutators, `GetLink`, and `DeleteInterface`, parameterize `b.deleters` by verified `idx` (eliminating the unverified deleter-only path), order `CreateVLAN` tagging + `clearNewInputFeatures` before `SetAdminUp` / error-path `DeleteInterface`, guard `monitor.handleEvent` with `wasReleased` and live-occupant checks, clear `m.addresses[idx]` on delete, and add create-time `clearNewInputFeatures` querying `mpls_interface_dump` / `urpf_interface_dump`.
+- `internal/plugins/iface/netlink` - switch `captureNativeVLANDirect` to `KernelIndex()`.
+- `internal/plugins/iface/ra` - switch `openSocket` and `Sender.run` to `ResolveLinuxControl` and `wanResolver.holdsDefault` to `ResolveLinuxIndex`.
+- `internal/plugins/ospf/transport` - switch Linux socket binding to `ResolveLinuxControl`.
+- `internal/plugins/ospf/v3/transport` - switch Linux IPv6 socket binding to `ResolveLinuxControl`.
+- `internal/plugins/isis/transport` - switch `AF_PACKET` binding to `ResolveLinuxControl`.
+- `internal/plugins/ldp` - switch `net.InterfaceByName` lookup from VPP `b.OsName` to `ResolveLinuxControl` (`dev.Name` / `dev.Index`).
+- `internal/plugins/vrrp` - guard `parentIfindex` with `ResolveForBackend("kernel", name)` + `KernelIndex()`.
+- `internal/plugins/vrrp/transport` - guard `OpenInstance` with `ResolveForBackend("kernel", name)` + `KernelIndex()`.
+- `internal/plugins/trafficusage` - guard `resolveBinding` (`monitor.go`) with `ResolveForBackend("kernel", name)` + `KernelIndex()`, and declare `DataPlaneFeatures` (`Planes: ["kernel"]`) in `register.go`.
+- `internal/plugins/flowexport/sampling` - guard `ResolveLink` and `resolveIfaceIndex` with `ResolveForBackend("kernel", name)` + `KernelIndex()`.
+- `internal/plugins/static` - switch `link.go` to `LinkIdentity` comparison and `locrib.go` to `CheckResolvable`.
+- `internal/component/l2tp/pppoe` - guard `resolveInterface` (`resolve.go`) with `ResolveForBackend("kernel", name)` + `KernelIndex()`.
+- `internal/component/l2tp/pppoe/dataplane/kernel` - switch `prepare.go` to `KernelIndex()`.
+- `internal/component/l2tp/pppoe/dataplane/vpp` - switch `prepare.go` to `VPPIndex()`.
+- `internal/component/ike/engine` - switch `readXFRMInterface` (`unmatched_xfrm_interface.go`) from `ResolveIndex` to `ResolveForBackend("kernel", name)` + `KernelIndex()`.
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | N-A | No config surface changes |
-| YANG validation constraints | N-A | No new leaf |
-| YANG custom validators | N-A | No new leaf. The check is runtime by design (learned 1185) |
-| CLI commands/flags | N-A | No command changes |
-| CLI grammar (keyword before value) | N-A | No command changes |
-| Editor autocomplete | N-A | No new leaf |
-| Functional test for new RPC/API | Yes | `test/static/*.ci`, named above |
-| Pipe completeness | N-A | No new CLI output |
-| Env var registration | N-A | No env var |
-| Doctor check for runtime dependencies | N-A | No new runtime dependency. `doctor-static-interface-nexthop-no-backend` already exists from learned 1185 and must keep passing |
-| Prometheus counters/metrics | N-A | No new observable state |
-| BGP family surface (new SAFI / capability / attribute) | N-A | No family, capability or attribute changes |
+| YANG schema (new RPCs/config) | No | Pure internal Go API and runtime backend/protocol enforcement; zero YANG changes. |
+| YANG validation constraints | N-A | No YANG leaves added or changed. |
+| YANG custom validators | N-A | No YANG validators added or changed. |
+| CLI commands/flags | No | No CLI commands or flags added or changed. |
+| CLI grammar (keyword before value) | N-A | No CLI grammar changed. |
+| Editor autocomplete | N-A | No config or CLI tokens added. |
+| Functional test for new RPC/API | N-A | No new RPC or external API added. |
+| Pipe completeness | N-A | No operational command output added or changed. |
+| Env var registration | N-A | No environment variables added or changed. |
+| Doctor check for runtime dependencies | No | No new runtime dependency, binary, socket, or file path; existing `vpp lcp` doctor checks already report host-side LCP state and are referenced in the `ResolveLinuxControl` refusal fix (`ze show doctor`). |
+| Doctor code per problem class | No | Refusals use structured `opererr` with Problem/Why/Fix (`vpp lcp enabled true` / `ze show doctor` for missing LCP; stale-index refusal for external VPP index reuse); no new background log/report-bus problem class is introduced. |
+| Prometheus counters/metrics | No | Internal safety enforcement only; no new metric series needed. |
+| BGP family surface (new SAFI / capability / attribute) | N-A | No BGP address family, capability, or attribute touched. |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature? | N-A | Operator-visible behavior is unchanged |
-| 2 | Config syntax changed? | N-A | No syntax change |
-| 3 | CLI command added/changed? | N-A | No command change |
-| 4 | API/RPC added/changed? | N-A | No API change |
-| 5 | Plugin added/changed? | Yes | `docs/guide/plugins.md` if it documents interface resolution for plugin authors |
-| 6 | Has a user guide page? | N-A | Not user-facing |
-| 7 | Wire format changed? | N-A | No wire format change |
-| 8 | Plugin SDK/protocol changed? | Yes | Check whether `Binding` is exposed via `pkg/ze` or `pkg/plugin` before changing it (see R-4) |
-| 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC obligation touched |
-| 10 | Test infrastructure changed? | N-A | Uses existing `.ci` infrastructure |
-| 11 | Affects daemon comparison? | N-A | No externally comparable behavior changes |
-| 12 | Internal architecture changed? | Yes | `docs/features/interfaces.md` |
-| 13 | Route metadata keys added/changed? | N-A | No route payload change |
-| 14 | Prometheus counters added/changed? | N-A | No counters |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | No registration change |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Grep `docs/` for anchors on `internal/component/iface/iface.go`, `internal/component/iface/resolve.go`, and each migrated call site |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | Check interface-resolution examples in `docs/features/interfaces.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Internal dataplane seam and bugfix; no `features/*.md` level change. |
+| 2 | Config syntax changed? | No | Zero config syntax changes. |
+| 3 | CLI command added/changed? | No | Zero CLI command changes. |
+| 4 | API/RPC added/changed? | No | Zero API/RPC changes. |
+| 5 | Plugin added/changed? | No | No plugin registration or inventory changes. |
+| 6 | Has a user guide page? | Yes | Review `docs/guide/vpp.md`, `docs/guide/mpls.md`, `docs/guide/configuration.md` for stale mentions of `ResolveIndex` / LCP / MPLS input behavior. |
+| 7 | Wire format changed? | No | Zero wire format changes. |
+| 8 | Plugin SDK/protocol changed? | No | Verified zero `iface.Binding` references in `pkg/`. |
+| 9 | RFC behavior implemented, changed, or newly proven? | No | Fixes Linux control-plane socket binding on VPP LCP without changing RFC wire logic. |
+| 10 | Test infrastructure changed? | No | Uses existing Go test and deployment harness. |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | No comparison-table change. |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/iface/logical-name-resolution.md`, `docs/features/interfaces.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`. |
+| 13 | Route metadata keys added/changed? | No | No route metadata changes. |
+| 14 | Prometheus counters added/changed? | No | No metric changes. |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registry inventory changes. |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/iface/logical-name-resolution.md`, `docs/features/interfaces.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (updated in Phase 5); remaining `// Design:` pages derived from `## Subsystems changed` (`docs/architecture/ospf/*`, `docs/architecture/isis/*`, `docs/architecture/ldp/*`, `docs/architecture/vrrp/*`, `docs/architecture/traffic/*`, `docs/architecture/flowexport/*`, `docs/architecture/l2tp/*`, `docs/architecture/iface/management.md`, `docs/architecture/iface/vlan-qos-map.md`, `docs/research/vpp-deployment-reference.md`) are unaffected because they do not document `Binding.Ifindex` or `ResolveIndex` (verified by grep across `docs/`). |
+| 17 | Existing docs show config/CLI/API examples for this area? | No | No config/CLI/API syntax changes. |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `none: grep -rln 'ResolveIndex\|ResolveVPPIndex\|ResolveLinuxIndex\|Binding\.Ifindex' features/` (0 hits) | N/A | - |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/interfaces.md`, `docs/guide/vpp.md`, `docs/guide/mpls.md`, `docs/guide/configuration.md` (found via `grep -rln 'ResolveIndex\|ResolveVPPIndex\|ResolveLinuxIndex\|Binding\.Ifindex\|ReplaceMPLSInput\|ReplaceIPv4RPF' docs/`) | Any mention of `Binding.Ifindex`, `ResolveIndex`, or missing-LCP control-plane behavior must reflect `ResolveLinuxControl` and VPP index-reuse/rollback safety | Phase 5 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rln 'ResolveIndex\|ResolveVPPIndex\|ResolveLinuxIndex\|Binding\.Ifindex\|ReplaceMPLSInput\|ReplaceIPv4RPF' website/` (0 hits) | N/A | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: internal index-typing and VPP runtime safety fix does not alter feature comparison matrices` | N/A | - |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/` is outside the agent sandbox (`stat ../wiki/.git: operation not permitted`); mirror any user-visible updates to `docs/features/interfaces.md` and `docs/guide/vpp.md` during wiki sync | Follow-up wiki sync for any updated `docs/guide/` or `docs/features/` pages | wiki sync |
+
+## Design presentation
+
+### What changes
+
+An interface binding resolved by `iface` no longer exposes a raw integer index that a caller can accidentally hand to the wrong data plane. Every caller must extract either a VPP `sw_if_index` (`VPPIndex()`), a Linux kernel ifindex (`KernelIndex()`), a Linux control-plane device (`ResolveLinuxControl`), or an opaque link identity (`LinkIdentity`). On VPP routers, Linux control-plane protocols (OSPFv2, OSPFv3, IS-IS, LDP, and Router Advertisement) bind to the LCP TAP interface's real Linux name and Linux ifindex in Ze's network namespace — and refuse cleanly with a fix naming `vpp lcp enabled true` when no LCP pair exists — while kernel-only features (VRRP, `trafficusage`, `flowexport/sampling`, kernel PPPoE client, IKE XFRM) fail closed on VPP. Inside the VPP interface backend, every mutation and delete verifies the VPP interface tag or native name before touching `sw_if_index`, stale-index refusals are never swallowed by `already_gone.go`, delayed delete notifications never wipe a newly created occupant of a reused index, rolling back a removed dummy restores its LCP TAP pair and addresses, and newly allocated VPP indices start with MPLS input and IPv4 uRPF cleanly scrubbed.
+
+### Before and after
+
+1. **OSPFv2 / OSPFv3 / IS-IS / LDP / RA on VPP without LCP:**
+   - **Before:** OSPF, IS-IS, and RA pass VPP's `sw_if_index` (e.g. `2`) directly into Linux socket calls (`IP_ADD_MEMBERSHIP`, `SockaddrLinklayer`), binding whichever unrelated Linux interface happens to have ifindex `2`; LDP passes VPP's `OsName` (e.g. `GigabitEthernet0/8/0`) into `net.InterfaceByName` and fails with a generic OS `no such network interface` error.
+   - **After:** `ResolveLinuxControl` refuses cleanly with a structured `opererr`: names the logical interface, explains that VPP has no Linux LCP pair in Ze's network namespace, and prints the fix (`vpp lcp enabled true` and `ze show doctor`). When LCP is enabled in Ze's namespace, all five protocols bind the LCP TAP's Linux name and ifindex.
+2. **External VPP delete + `sw_if_index` reuse before Ze modifies or removes an interface:**
+   - **Before:** Ze sends `AddAddress`, `SetMTU`, `DeleteAddress`, or a closure-captured deleter to the cached `sw_if_index`, mutating or deleting the wrong live VPP interface; or `takenAway` silently hides a failure during removal.
+   - **After:** `resolveVerified` checks `SwInterfaceDump(idx)` under `opMu`, detects the tag/native-name mismatch, evicts only the stale name mapping, sends zero mutating RPCs against the new occupant, and surfaces `ErrStaleInterfaceIndex` (never masked by `takenAway`).
+3. **Commit rollback after removing a VPP dummy interface with an LCP pair:**
+   - **Before:** `CreateDummy` undo recreates the VPP dummy first, causing `wholeDevices.remake` to skip `remakeHostSide` and leaving the rolled-back dummy with no LCP TAP pair.
+   - **After:** `wholeDevices.remake` unconditionally restores the LCP TAP pair and runs `FinishHostSides` so both the VPP dummy and its LCP TAP (with configured addresses) come back cleanly.
+4. **Creating a new VPP interface on a reused `sw_if_index` that previously had MPLS input or IPv4 uRPF:**
+   - **Before:** External deletion or a prior crash leaves VPP's per-index MPLS enable count or uRPF mode populated, so `mpls_interface_dump` / `urpf_interface_dump` report the reused index as enabled and `ReplaceMPLSInput` / `ReplaceIPv4RPF` skip programming it.
+   - **After:** `clearNewInputFeatures` queries live VPP (`mplsEnabledInterfaces` / `urpfInstalledIPv4`) at create time and clears any residual MPLS input or IPv4 uRPF on the newly allocated `sw_if_index`, so subsequent `ReplaceMPLSInput` / `ReplaceIPv4RPF` always program the configured state.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Two separate resolvers (one for kernel, one for VPP) | Explicitly rejected by scope-gate decision D-2 (2026-08-07); duplicates name-to-MAC resolution and cache invalidation. |
+| Leaving `Binding.Ifindex` exported and adding a linter rule | Still lets new callers or tests read `b.Ifindex` unchecked; unexporting `ifindex` uses Go's compiler to enforce typed extraction everywhere outside `internal/component/iface`. |
+| Keeping `LinuxIndexBackend` (`int`-only) and letting LDP/RA look up Linux names separately | Forces LDP and RA to map ifindex back to name via a second OS lookup (`net.InterfaceByIndex`) that can race with index reuse, whereas `hostSideState` already holds both `hostName` and `linuxIndex` atomically. |
+| Silently re-resolving or letting `already_gone.go` swallow `ErrStaleInterfaceIndex` on `sw_if_index` tag mismatch | Violates `ai/rules/principles.md` (never hide a wrong-owner defect); failing closed with `ErrStaleInterfaceIndex` (while evicting missed pure deletes as `ErrInterfaceNotFound`) makes both cases safe and unambiguous. |
+| Scrubbing MPLS/uRPF only in `DeleteInterface` | Already exists for Ze-initiated deletes, but misses external deletions and prior crashes where `DeleteInterface` never ran; create-time `clearNewInputFeatures` closes all paths using the same read-back pattern as `releaseInputFeatures`. |
+| Guarding `trafficusage` only at runtime without `DataPlaneFeatures` | `docs/architecture/core-design.md` (2026-11-23 & 2026-11-26) requires commit/reload/`ze config validate` to refuse kernel-only traffic features on VPP; declaring `DataPlaneFeatures` (`Planes: ["kernel"]`) in `trafficusage/register.go` enforces that directly with zero YANG changes. |
+
+### Documents departed from
+
+- **`docs/architecture/iface/logical-name-resolution.md`**, section **`Where the resolver lives, and what it returns`**:
+  - **Departed statement:** `"`Binding` is a pure value type: `Ifindex`, `OsName`, `OperMAC`, `PermMAC`, `MTU`, `State`."` (and the surrounding prose describing untyped `ResolveIndex`, `LinuxIndexBackend`, and an ordinary cache carrying no backend generation).
+  - **What the page says after this work (updated in Phase 5):** Preserves the single `iface` resolver and `ResolveForBackend` per scope-gate decision D-2 (2026-08-07), and documents that `Binding` keeps `ifindex` and `backend` unexported behind `VPPIndex()`, `KernelIndex()`, `LinkIdentity()`, and `SameLink(LinkEvent)`, ordinary cache entries carry `activeBackendGeneration`, untyped `ResolveIndex` is replaced by `CheckResolvable`, and `LinuxIndexBackend` is replaced by `LinuxControlBackend` / `ResolveLinuxControl`.
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Absorb `spec-vpp-failure-lifecycle` Finding 12 / D-8 / AC-36 (`ResolveLinuxControl` + `vpp lcp enabled true` refusal for OSPF, OSPFv3, IS-IS, LDP, RA) into this spec | (a) Recommended: land here so typed index extraction and VPP LCP control-plane binding land in one cohesive change and `spec-vpp-failure-lifecycle` drops AC-36 duplication; (b) keep AC-36 in `spec-vpp-failure-lifecycle` and migrate those five protocols twice | |
+| C-2 | Unverified VPP v26.06 `## Facts` row added to `docs/research/vpp-deployment-reference.md`: "In VPP v26.06, deleting an interface without first turning off MPLS input and receive IPv4 uRPF leaves the per-`sw_if_index` MPLS enable count and uRPF mode populated in VPP's tables while VPP tears down the interface's feature-arc nodes; a later interface allocated that reused `sw_if_index` then appears enabled in `mpls_interface_dump` and `urpf_interface_dump`, so `ReplaceMPLSInput` and `ReplaceIPv4RPF` skip programming it. Whether `sw_interface_set_mpls_enable` with `enable=false` on a `sw_if_index` whose enable count is already zero succeeds or returns a non-zero retval is unmeasured." | (a) Recommended: proceed with `clearNewInputFeatures` querying `mpls_interface_dump` / `urpf_interface_dump` first (sending disable only when VPP reports `idx` enabled) and settle both parts on `ze-vpp-deployment:latest` (`vpp v26.06-release`) during implementation; (b) run the live VPP probe before approving the design | |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- write the failing functional test that asks for the wrong dataplane's index and expects a refusal.
-2. **Phase: enumerate** -- read each call site in the table and record what it wants and whether it is reachable under a VPP iface backend. Replace every `Unverified` with evidence. This phase gates the rest.
-3. **Phase: accessor** -- record the producing backend on the binding and add the per-dataplane accessors, failing closed on mismatch and on a non-positive index. Keep the bare field for now.
-4. **Phase: migrate** -- move call sites to the accessor, one commit per site or per plugin, each with a test.
-5. **Phase: remove the bare field** -- only after every site is migrated, and only if R-4 clears.
-6. **Phase: reused index** -- settle A-4, then mark each interface Ze creates in VPP and check the mark at every use of its index (AC-6 to AC-9), and repair the two replace calls (AC-10, AC-11). The design may make this a spec of its own: it shares no code with the accessor.
+1. **Phase: Wiring (MANDATORY FIRST)** -- add the new types/signatures (`Binding.VPPIndex`, `Binding.KernelIndex`, `LinkIdentity`, `LinuxControlDevice`, `LinuxControlBackend`, `ResolveLinuxControl`, `CheckResolvable`, `ErrStaleInterfaceIndex`) as stubs and write the failing wiring tests before modifying runtime behavior.
+   - Tests: `TestResolveTypedBackendAndControlWiring`, `TestVPPIndexReuseMonitorAndScrubWiring`, `TestRemoveWholeRollbackRestoresDummyLCPPair`
+   - Verify: entry points exist and wiring tests fail against stub/existing behavior.
+2. **Phase: Typed `iface.Binding`, atomic resolver, `already_gone.go`, and rollback LCP restore (`internal/component/iface`)** -- unexport `Binding.ifindex` + `backend`, add generation-stamped caching and atomic capture using `activeBackendGeneration` / `requireActiveBackendLocked` in `resolver`, fix `ResolveVPPIndex` (`resolve.go`) and `ResolveLinuxIndex`, implement `ResolveLinuxControl` and `CheckResolvable`, delete `ResolveIndex` and `LinuxIndexBackend`, exempt `ErrStaleInterfaceIndex` in `takenAway`, update `iface/native_access.go`, and invoke `remakeHostSide` unconditionally in `wholeDevices.remake`.
+   - Tests: `TestBindingTypedAccessors`, `TestResolveTypedBackendAndControlWiring`, `TestTakenAwayPreservesStaleIndexError`, `TestRemoveWholeRollbackRestoresDummyLCPPair`
+   - Verify: tests fail -> implement -> tests pass under `-race`.
+3. **Phase: VPP `LinuxControlDevice`, `resolveVerified`, parameterized `b.deleters`, monitor safety, and create-time input-feature scrubbing (`internal/plugins/iface/vpp`)** -- extend `hostSideState.ownLinuxIndex` -> `ownLinuxDevice` and implement `vppBackendImpl.LinuxControlDevice`; add `opMu` and `resolveVerified` across all mutators, `GetLink`, and `DeleteInterface`; refactor `b.deleters` to accept verified `idx` (eliminating the unverified deleter-only path); order `CreateVLAN` tagging (`"ze:" + subName`), `b.made[subName]`, and `clearNewInputFeatures(subIdx)` before `inheritParentMTU`, QoS setup, `SetAdminUp(subName)`, or error-path `DeleteInterface(subName)`; update `removeReported` / `monitor.handleEvent` and synchronous `m.addresses[idx]` cleanup on delete; add `clearNewInputFeatures` querying `mplsEnabledInterfaces()` / `urpfInstalledIPv4()` in `finishCreate` and `CreateVLAN`.
+   - Tests: `TestVPPLinuxControlDevicePlacementStates`, `TestVPPIndexReuseMonitorAndScrubWiring`, `TestVPPClearNewInputFeatures`
+   - Verify: tests fail -> implement -> tests pass under `-race`.
+4. **Phase: Repo-wide caller migration, `trafficusage` `DataPlaneFeatures`, and test-fixture updates** -- migrate `iface/netlink`, `iface/ra`, `ospf`, `ospfv3`, `isis`, `ldp`, `vrrp`, `trafficusage` (including `DataPlaneFeatures` in `register.go`), `flowexport/sampling`, `static`, `l2tp/pppoe`, `ike/engine`, and any `*_test.go` fixtures constructing `iface.Binding`.
+   - Tests: `TestControlPlaneProtocolsUseResolveLinuxControl`, `TestKernelOnlyCallersFailClosedOnVPP`, `TestStaticLinkIdentityAndCheckResolvable`, plus scoped tests for every changed package.
+   - Verify: full repo compiles cleanly across all build tags; zero non-test `.Ifindex` reads on `iface.Binding` and zero `ResolveIndex` calls outside `internal/component/iface`.
+5. **Phase: Documentation and real-VPP verification** -- update the documentation pages in `### Public Pages` (including `docs/architecture/iface/logical-name-resolution.md` and settling the `unverified` MPLS/uRPF `## Facts` row in `docs/research/vpp-deployment-reference.md`) and run the real VPP v26.06 deployment verification for LCP control-plane binding, dummy rollback LCP restore, and MPLS/uRPF create-time scrubbing.
+   - Tests: `./le test deployment` VPP scenarios and existing kernel functional suites.
 
 ### Critical Review Checklist
+
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every row of the enumeration table is verified, and every site is migrated or listed as a deliberate exception with a reason |
-| Correctness | The accessor errors on mismatch and on a non-positive index, and never returns a usable value alongside an error |
-| Data flow | No second resolution path was introduced (learned 1185, 950) |
-| Naming | The accessor names the dataplane the caller is addressing, so the call site reads as a statement of intent |
-| Rule: `ai/rules/evidence.md` | The guard fails closed. Index 0 is VPP `local0`, so zero is never a valid-looking answer |
-| Rule: `ai/rules/completion.md` | Any live bug the enumeration finds is fixed, not recorded |
+| Completeness | Every AC-1..AC-13 has a verified implementation and passing test; zero non-test `Binding.Ifindex` or `ResolveIndex` survivors outside `internal/component/iface`. |
+| Feature completeness | All six user stories (VPP LCP control-plane, VPP missing-LCP refusal, kernel-only fail-closed, stale-index refusal, dummy rollback LCP restore, create-time MPLS/uRPF scrub) have end-to-end passing tests. |
+| Correctness | `VPPIndex()` rejects `0` (`local0`) and `^uint32(0)`; `KernelIndex()` and `ResolveLinuxIndex` reject `<= 0`; `resolveVerified` evicts ONLY `toIndex[name]` on tag mismatch without deleting live `toName[idx]`; `CreateVLAN` records `b.made[subName]`, stamps `"ze:" + subName`, and runs `clearNewInputFeatures` before `SetAdminUp(subName)` / error-path `DeleteInterface(subName)`. |
+| Naming | Canonical plane names `"kernel"` and `"vpp"` used everywhere; no `"netlink"` or legacy backend names in errors or checks. |
+| Data flow | Resolution stays in `internal/component/iface`; no consumer imports `internal/plugins/iface/vpp` or `internal/plugins/iface/netlink`; `opMu` lock ordering (`opMu` -> `inputMu`/`qosMu`/`hostSide.mu` -> `nameMap.mu`) has zero cycles. |
+| Operator errors and doctor codes | `ResolveLinuxControl` missing-LCP refusal and `resolveVerified` stale-index refusal are `opererr` errors with Problem, Why, and Fix (`vpp lcp enabled true` / `ze show doctor` for missing LCP); `already_gone.go` never swallows `ErrStaleInterfaceIndex`. |
+| Rule: `ai/rules/evidence.md` | Real VPP v26.06 verification settles the `unverified` MPLS/uRPF persistence `## Facts` row in `docs/research/vpp-deployment-reference.md` rather than assuming it from code reading alone. |
 
 ### Deliverables Checklist
+
 | Deliverable | Verification method |
 |-------------|---------------------|
-| No direct read of the bare index outside the iface component | `grep -rn "\.Ifindex" internal/ --include=*.go` |
-| Every enumeration row verified | No `Unverified` remains in the table |
-| The learned-1185 doctor check still passes | Run the check named in that summary |
+| Zero bare `Binding.Ifindex` or `iface.ResolveIndex` outside `internal/component/iface` | `grep -rn 'iface\.ResolveIndex\b' internal/ pkg/` returns 0 hits and `go test ./...` compiles cleanly across all build tags |
+| Atomic generation-safe resolver and typed accessors | `go test -race ./internal/component/iface/...` |
+| VPP `LinuxControlDevice`, `resolveVerified`, parameterized `b.deleters`, monitor guard, and create-time input-feature scrubbing | `go test -race ./internal/plugins/iface/vpp/...` |
+| Migrated control-plane and kernel-only consumers | Scoped `go test -race` across `ospf`, `isis`, `ldp`, `ra`, `vrrp`, `trafficusage`, `flowexport/sampling`, `static`, `l2tp/pppoe`, `ike/engine`, `iface/netlink` |
+| Updated architecture and guide docs | `./le doc check` / review of `docs/architecture/iface/logical-name-resolution.md`, `docs/features/interfaces.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` |
+| Live VPP v26.06 proof of LCP control-plane binding, dummy rollback LCP restore, and MPLS/uRPF recreate | `./le test deployment` VPP scenarios on real VPP v26.06 |
 
 ### Security Review Checklist
+
 | Check | What to look for |
 |-------|-----------------|
-| Fail-closed guard | The accessor must not return a usable index alongside an error. A caller that ignores the error must get something unusable, not `local0` |
-| Authorization that could fail open | None; this guard is about correctness, not access control |
+| Cross-plane privilege / traffic redirection | Passing a VPP `sw_if_index` into Linux sockets, netlink, TC, or XFRM can bind routing protocols or security policies to the wrong Linux interface (e.g., management interface); verify fail-closed checks on `VPPIndex()`, `KernelIndex()`, and `ResolveLinuxControl`. |
+| Cross-interface mutation on index reuse | Reused VPP `sw_if_index` could drop addresses, disable uRPF, or delete an unrelated security-critical interface; verify `resolveVerified` blocks all mutators and deleters on tag/native-name mismatch and `already_gone.go` never masks `ErrStaleInterfaceIndex`. |
+| uRPF anti-spoofing regression on recreated interface | Reused `sw_if_index` where VPP's `urpf_interface_dump` still reports a prior occupant's uRPF mode causes `ReplaceIPv4RPF` to skip programming `urpf.UrpfUpdate`, letting spoofed sources pass silently; verify `clearNewInputFeatures` queries `urpfInstalledIPv4()` and disables residual uRPF on every create path. |
+| Foreign-netns LCP leakage | `hostSideState.ownLinuxDevice` must strictly require `settled.kind == placeOwn && pair.netns == settled.netns` so Ze never opens control-plane sockets against a TAP living in another network namespace. |
 
 ### Failure Routing
 
@@ -388,32 +642,58 @@ still require proof, including no programming on a backend mismatch.
 
 ## Design Insights
 
+- **2026-12-25:** Repo-wide source verification showed `internal/component/ike/dataplane/xfrm_linux.go` reads `netlink.XfrmPolicy.Ifindex` (not `iface.Binding`), while the actual IKE consumer is `internal/component/ike/engine/unmatched_xfrm_interface.go` (`readXFRMInterface` calling `iface.ResolveIndex`).
+- **2026-12-25:** Reading `internal/component/iface/already_gone.go` exposed a critical interaction: `takenAway` -> `unlessUndone` would swallow `ErrStaleInterfaceIndex` whenever `GetLink` reports `name` absent, silently hiding VPP index-reuse collisions during `remove-address` and `remove-interface`. Exempting `ErrStaleInterfaceIndex` in `takenAway` closes that hole.
+- **2026-12-25:** Reading `internal/component/iface/remade_device.go` and `instance_operation.go` confirmed why dummy removal rollback lost its LCP pair: `applyIfaceOperation`'s undo runs `CreateDummy` before `wholeDevices.remake`, making `makeAgain`'s `GetLink` succeed and skip `recreateManagedInterface` -> `remakeHostSide`.
+
 ## Owned journal rows
+
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | iface vpp backend: `nameMap`, `handleEvent` (`monitor.go`) |
-| `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | AC-10: iface vpp backend, `ReplaceMPLSInput` |
-| `plan/journal/identifier-reused-after-its-owner-is-gone.md` | 2026-12-22 | AC-11: iface vpp backend, `ReplaceIPv4RPF` |
 
 ## Key Design Decisions
+
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
-| Move the guard onto the extraction path, keep one resolver | Reopen "one resolver, two dataplanes"; accept the risk and change nothing | The design is sound and the runtime backend swap that motivated it still happens. What is weak is that the guard must be remembered. Recorded at the scope gate as D-2, 2026-08-07 |
+| Unexport `Binding.ifindex` + `backend` and keep one resolver (D-2) with `VPPIndex()`, `KernelIndex()`, `LinkIdentity`, `CheckResolvable` | Second resolver per dataplane; lint-only check on exported `Ifindex` | Preserves D-2's single resolver while using the Go compiler to guarantee no caller outside `internal/component/iface` reads an untyped index. |
+| Capture `(activeBackend, activeBackendName, activeBackendGeneration)` atomically in `resolver` and stamp ordinary cache entries with `generation` | Relying on `ActiveBackendName()` before `Resolve()` and clearing cache on `LoadBackend` / `CloseBackend` | Eliminates the backend-switch TOCTOU window in `ResolveVPPIndex` and `ResolveLinuxIndex` without holding `backendsMu` across slow backend calls. |
+| Replace `LinuxIndexBackend` (`LinuxIndex`) with `LinuxControlBackend` returning `LinuxControlDevice{Name, Index}` from `hostSideState.ownLinuxDevice` | Returning `int` only and looking up name via `net.InterfaceByIndex` | `hostSideState` already holds both `hostName` and `linuxIndex` atomically; fixes both ifindex bugs (OSPF/IS-IS/RA) and `OsName` bugs (LDP/RA) while centralizing the `vpp lcp enabled true` `opererr` refusal. |
+| Verify `SwInterfaceDump(idx)` tag/native-name in `resolveVerified` under `opMu`, parameterize `b.deleters` by verified `idx`, and run `CreateVLAN` tagging + scrubbing before `SetAdminUp` | Trusting cached `nameMap` indices or checking only in `DeleteInterface` | `finishCreate` already stamps `"ze:" + name`; verifying before every mutator and delete stops `remove-address`, `SetMTU`, and stale deleters from corrupting a reused `sw_if_index`, while eliminating the unverified deleter-only path and keeping `CreateVLAN`'s own `SetAdminUp` / error-path delete compliant. |
+| Exempt `ErrStaleInterfaceIndex` from `already_gone.go` (`takenAway`) while keeping `ErrInterfaceNotFound` tolerated | Treating stale-index errors as already-gone on removal | Settled directly under `ai/rules/principles.md`: preserves idempotent deletes when an interface is genuinely absent while ensuring an unexpected VPP index reassignment never gets silently swallowed. |
+| Call `remakeHostSide` unconditionally in `wholeDevices.remake` before `giveBack` and follow with `FinishHostSides` | Skipping `CreateDummy` in `applyIfaceOperation` undo | Keeps `applyIfaceOperation` undo self-contained while guaranteeing dummy (and any managed interface) rollback restores its LCP TAP pair and synced addresses. |
+| Add create-time `clearNewInputFeatures` querying `mplsEnabledInterfaces()` / `urpfInstalledIPv4()` in `finishCreate` and `CreateVLAN` | Relying solely on `DeleteInterface` cleanup or sending blind `SwInterfaceSetMplsEnable(enable=false)` | Closes external-delete and crash leaks of VPP MPLS input and IPv4 uRPF state onto newly allocated `sw_if_index` while avoiding blind disable RPCs on clean count-zero indices. |
+| Declare `DataPlaneFeatures` (`Planes: ["kernel"]`) in `internal/plugins/trafficusage/register.go` alongside runtime `KernelIndex()` | Runtime `KernelIndex()` guard alone | Directly satisfies `docs/architecture/core-design.md` (2026-11-23 & 2026-11-26) so `traffic usage` is refused at commit/reload/`ze config validate` on VPP with zero YANG schema changes. |
 
 ## Known Limitations
-- The check remains a runtime check. Which backend is loaded is a runtime fact, so compile-time safety is not available and must not be claimed for this change.
+
+- **VPP binary API lacks atomic tag-guarded compare-and-swap RPCs.** Holding `opMu` across `resolveVerified` + mutate closes all intra-Ze races and detects every prior external reuse, but a hostile concurrent `vppctl` delete+recreate landing in the sub-millisecond gap between `SwInterfaceDump` and the mutating RPC cannot be prevented atomically from userspace.
+- **Unverified VPP v26.06 MPLS/uRPF persistence and count-zero disable behavior.** Recorded as an `unverified:` `## Facts` row in `docs/research/vpp-deployment-reference.md` and presented in Choice C-2; `clearNewInputFeatures` queries `mpls_interface_dump` / `urpf_interface_dump` first so it never issues blind count-zero disables, and implementation settles the fact on `ze-vpp-deployment:latest`.
 
 ## Checklist
 
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-N all demonstrated
+- [ ] AC-1..AC-13 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] `./le verify worktree` passes. It is the pre-commit gate (`ai/rules/git-safety.md`)
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests, the component groups and functional suites `./le repo changed scope print both` reaches. No agent runs any `./le verify` command: GitHub CI verifies the pushed commit, and the full verification is Thomas's release check. A red CI reports gets a fix commit
 - [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes (all 6 checks in `ai/rules/quality.md`)
+- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied: lint fixed rather than disabled, the focused check for the changed behavior run once with its OUTPUT PASTED, and any red named with the one-line reason it is scaffolding
 - [ ] Every A-N confirmed or broken, none `unvalidated`
 - [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
 
@@ -422,12 +702,12 @@ still require proof, including no programming on a backend mismatch.
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
+- [ ] Functional `.ci` / deployment tests for end-to-end behavior
+- [ ] Interop tests for protocol features (N-A: Scope is `plugin`; no protocol wire format changes)
 
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
-- [ ] Learned summary written to `plan/learned/NNN-<name>.md`
-- [ ] **Commit A:** code + tests + docs + spec + learned summary
-- [ ] **Commit B:** `git rm plan/<spec>` only (commit A preserves the spec in history)
+- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
