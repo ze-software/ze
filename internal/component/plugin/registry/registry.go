@@ -2336,29 +2336,37 @@ func TopologicalTiers(names []string, external map[string]bool) ([][]string, err
 	return TopologicalGraphTiers(deps)
 }
 
-// TopologicalGraphTiers orders a selected graph whose keys and edge targets
-// already use the same identity. The server uses process labels here after
-// resolving each registration edge to every selected implementation instance.
-// An edge to a node outside the map is inert; this function never adds nodes.
-// The graph is not mutated. Cycles return ErrCircularDependency.
+// TopologicalGraphTiers is GraphTiers for a graph of names, with each tier in
+// name order.
 func TopologicalGraphTiers(deps map[string][]string) ([][]string, error) {
-	inDegree := make(map[string]int, len(deps))
-	for name, edges := range deps {
-		inDegree[name] = 0
+	return GraphTiers(deps, strings.Compare)
+}
+
+// GraphTiers orders a selected graph whose nodes and edge targets already use
+// the same identity: a node comes in a later tier than each node it has an
+// edge to. compare gives the order inside a tier, and it MUST tell any two
+// different nodes apart. The server passes the keys of the selected processes,
+// after it resolved each registration edge to the processes the source waits
+// for. An edge to a node outside the map is inert; this function never adds
+// nodes. The graph is not mutated. Cycles return ErrCircularDependency.
+func GraphTiers[K comparable](deps map[K][]K, compare func(a, b K) int) ([][]K, error) {
+	inDegree := make(map[K]int, len(deps))
+	for node, edges := range deps {
+		inDegree[node] = 0
 		for _, dep := range edges {
 			if _, selected := deps[dep]; selected {
-				inDegree[name]++
+				inDegree[node]++
 			}
 		}
 	}
 
 	// Kahn's algorithm: iteratively peel off nodes with in-degree 0.
-	var tiers [][]string
+	var tiers [][]K
 	remaining := len(deps)
 
 	for remaining > 0 {
 		// Collect all nodes with in-degree 0 for this tier.
-		var tier []string
+		var tier []K
 		for name := range deps {
 			if inDegree[name] == 0 {
 				tier = append(tier, name)
@@ -2371,7 +2379,7 @@ func TopologicalGraphTiers(deps map[string][]string) ([][]string, error) {
 		}
 
 		// Sort tier for deterministic ordering.
-		slices.Sort(tier)
+		slices.SortFunc(tier, compare)
 		tiers = append(tiers, tier)
 
 		// Remove tier nodes: set in-degree to -1 (processed), decrement dependents.

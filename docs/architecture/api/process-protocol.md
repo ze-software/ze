@@ -2369,8 +2369,12 @@ resolved implementation, not the operator's process label: a renamed provider
 or consumer retains its ordering. Each edge expands to every selected alias of
 its target implementation; the original process labels and execution configs
 remain unchanged. Cycle preflight, phase promotion, and per-phase handshakes use
-this same process-label graph.
+this same graph. Its nodes are the process labels, each with its network
+instance. Every process is in the default instance today, so the order inside a
+tier is the order of the labels.
 <!-- source: internal/component/plugin/server/startup.go -- selectedPluginGraph, startupSelectedPhases, runPluginStartup, runPluginPhase -->
+<!-- source: internal/component/plugin/server/plugin_graph.go -- pluginGraph, pluginTiers -->
+<!-- source: internal/component/plugin/registry/registry.go -- GraphTiers -->
 
 ```
 Tier computation (Kahn's algorithm / BFS layering):

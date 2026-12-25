@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -179,8 +180,8 @@ func validateRoutingDistanceDecl(pluginName string, input *rpc.DeclareRegistrati
 // plugins). Firewall and routing protocols are never pulled into Stage 1.
 func partitionBootStages(configPhase, explicitPhase []plugin.PluginConfig) (stage1, stage3Config, stage3Explicit []plugin.PluginConfig) {
 	graph := selectedPluginGraph(configPhase, explicitPhase)
-	inStage1 := make(map[string]bool)
-	queue := make([]string, 0, len(graph))
+	inStage1 := make(map[instancekey.Key]bool)
+	queue := make([]instancekey.Key, 0, len(graph))
 
 	seed := func(group []plugin.PluginConfig) {
 		for _, cfg := range group {
@@ -194,11 +195,12 @@ func partitionBootStages(configPhase, explicitPhase []plugin.PluginConfig) (stag
 			if reg.ApplyStage != registry.ApplyStageInterface {
 				continue
 			}
-			if inStage1[cfg.Name] {
+			key := plugin.ConfigKey(&cfg)
+			if inStage1[key] {
 				continue
 			}
-			inStage1[cfg.Name] = true
-			queue = append(queue, cfg.Name)
+			inStage1[key] = true
+			queue = append(queue, key)
 		}
 	}
 	seed(configPhase)
@@ -217,14 +219,14 @@ func partitionBootStages(configPhase, explicitPhase []plugin.PluginConfig) (stag
 	}
 
 	for _, cfg := range configPhase {
-		if inStage1[cfg.Name] {
+		if inStage1[plugin.ConfigKey(&cfg)] {
 			stage1 = append(stage1, cfg)
 		} else {
 			stage3Config = append(stage3Config, cfg)
 		}
 	}
 	for _, cfg := range explicitPhase {
-		if inStage1[cfg.Name] {
+		if inStage1[plugin.ConfigKey(&cfg)] {
 			stage1 = append(stage1, cfg)
 		} else {
 			stage3Explicit = append(stage3Explicit, cfg)
@@ -305,8 +307,8 @@ func isRoutingProcess(proc *process.Process) bool {
 // config.YANGSchema() when schema is nil). Enforces Assumption A-4: if
 // rib/distance is absent from schema and >1 routing protocol is configured,
 // fails closed; if 1 routing protocol is configured, assigns distance 0.
-func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[string]any, schema *config.Schema) (map[string]int, error) {
-	keys := make(map[string]string)
+func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[string]any, schema *config.Schema) (map[instancekey.Key]int, error) {
+	keys := make(map[instancekey.Key]string)
 	for _, proc := range procs {
 		key, isRouting, err := resolveProcessDistanceKey(proc, tree)
 		if err != nil {
@@ -315,10 +317,10 @@ func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[stri
 		if !isRouting {
 			continue
 		}
-		keys[proc.Name()] = key
+		keys[proc.Key()] = key
 	}
 	if len(keys) == 0 {
-		return map[string]int{}, nil
+		return map[instancekey.Key]int{}, nil
 	}
 
 	distances, err := config.ResolveRIBDistances(tree, schema)
@@ -328,7 +330,7 @@ func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[stri
 			"routing apply ordering requires valid rib/distance values",
 			"ze config validate")
 	}
-	out := make(map[string]int, len(keys))
+	out := make(map[instancekey.Key]int, len(keys))
 	if len(distances) == 0 {
 		if len(keys) > 1 {
 			return nil, opererr.New(
@@ -336,20 +338,20 @@ func resolveRoutingDistancesForProcesses(procs []*process.Process, tree map[stri
 				"rib/distance is absent from the linked YANG schema while multiple routing protocols are configured",
 				"include ze-rib-conf (ze_rib) in the build or configure at most one routing protocol")
 		}
-		for name := range keys {
-			out[name] = 0
+		for owner := range keys {
+			out[owner] = 0
 		}
 		return out, nil
 	}
-	for name, key := range keys {
+	for owner, key := range keys {
 		dist, ok := distances[key]
 		if !ok {
 			return nil, opererr.New(
-				"plugin \""+name+"\" references unknown rib/distance key \""+key+"\"",
+				"plugin \""+owner.Name()+"\" references unknown rib/distance key \""+key+"\"",
 				"key \""+key+"\" is not present in rib/distance",
 				"configure a valid rib/distance leaf or fix the plugin's routing-distance-key declaration")
 		}
-		out[name] = int(dist)
+		out[owner] = int(dist)
 	}
 	return out, nil
 }
@@ -370,7 +372,8 @@ type bootRoutingPlugin struct {
 }
 
 // recordBootRouting keeps proc for the boot's routing activation when it
-// declared that it waits for one. Only the boot startup goroutine calls it.
+// declared that it waits for one. A process whose key states no instance is not
+// kept. Only the boot startup goroutine calls it.
 func (s *Server) recordBootRouting(proc *process.Process, optional bool) {
 	reg := proc.Registration()
 	if reg == nil {
@@ -379,22 +382,25 @@ func (s *Server) recordBootRouting(proc *process.Process, optional bool) {
 	if !reg.DeferRoutingActivate {
 		return
 	}
-	if s.bootRouting == nil {
-		s.bootRouting = make(map[string]bootRoutingPlugin)
+	if proc.Key().Validate() != nil {
+		return
 	}
-	s.bootRouting[proc.Name()] = bootRoutingPlugin{proc: proc, optional: optional}
+	if s.bootRouting == nil {
+		s.bootRouting = make(map[instancekey.Key]bootRoutingPlugin)
+	}
+	s.bootRouting[proc.Key()] = bootRoutingPlugin{proc: proc, optional: optional}
 }
 
 // withRetiredBootRouting answers procs with every recorded boot routing plugin
-// whose name procs does not hold: one that ended, and was retired or is being
+// whose key procs does not hold: one that ended, and was retired or is being
 // restarted, before the boot pass read the process manager.
 func (s *Server) withRetiredBootRouting(procs []*process.Process) []*process.Process {
-	held := make(map[string]bool, len(procs))
+	held := make(map[instancekey.Key]bool, len(procs))
 	for _, proc := range procs {
-		held[proc.Name()] = true
+		held[proc.Key()] = true
 	}
-	for name, recorded := range s.bootRouting {
-		if held[name] {
+	for key, recorded := range s.bootRouting {
+		if held[key] {
 			continue
 		}
 		procs = append(procs, recorded.proc)
@@ -445,7 +451,7 @@ func (s *Server) judgeEndedAtBoot(ctx context.Context, proc *process.Process, ca
 			return nil
 		}
 	}
-	if s.bootRouting[name].optional {
+	if s.bootRouting[proc.Key()].optional {
 		return nil
 	}
 	return opererr.Wrap(cause,
@@ -546,7 +552,7 @@ func (s *Server) activateRoutingProcesses(ctx context.Context, procs []*process.
 	for i, proc := range deferred {
 		targets[i] = routingActivateTarget{
 			proc:     proc,
-			distance: priorities[proc.Name()],
+			distance: priorities[proc.Key()],
 		}
 	}
 	slices.SortStableFunc(targets, func(a, b routingActivateTarget) int {

@@ -17,38 +17,45 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // optionalLeftOut is a boot plugin ze left out of its start (dropOptionalStartup):
-// its process label, the plugin whose edge loaded it (or words saying the
-// record of it is gone), and why it did not start.
+// its instance and process label, the registration it runs, the plugin whose
+// edge loaded it (or words saying the record of it is gone), and why it did not
+// start.
 type optionalLeftOut struct {
-	name         string
+	key          instancekey.Key
 	registration string
 	loadedBy     string
 	cause        error
 }
 
-// leftOutRegistrations answers the registration names of the plugins earlier
-// boot phases left out, so a later boot phase never selects one of them again
-// (resolveAutoLoadWithReasons: its loaded mark is gone, and a second start
-// would add an API share the ledger already settled), and never starts an
-// optional-only plugin whose hard dependency one of them was. A required
-// plugin of a later phase never reaches one: requiredRoots counts every
-// phase's roots, so only an optional edge does.
-func (s *Server) leftOutRegistrations() map[string]bool {
-	dropped := make(map[string]bool, len(s.optionalLeftOut))
-	for _, left := range s.optionalLeftOut {
-		dropped[left.registration] = true
+// registrationKey is the registration left runs, in the instance left was in.
+func (left *optionalLeftOut) registrationKey() instancekey.Key {
+	return plugin.KeyIn(left.key.Scope(), left.registration)
+}
+
+// leftOutRegistrations answers the registrations, each in its instance, of the
+// plugins earlier boot phases left out, so a later boot phase never selects one
+// of them again (resolveAutoLoadWithReasons: its loaded mark is gone, and a
+// second start would add an API share the ledger already settled), and never
+// starts an optional-only plugin whose hard dependency one of them was. A
+// required plugin of a later phase never reaches one: requiredRoots counts
+// every phase's roots, so only an optional edge does.
+func (s *Server) leftOutRegistrations() map[instancekey.Key]bool {
+	dropped := make(map[instancekey.Key]bool, len(s.optionalLeftOut))
+	for i := range s.optionalLeftOut {
+		dropped[s.optionalLeftOut[i].registrationKey()] = true
 	}
 	return dropped
 }
 
-// optionalOnlyStartups answers the process labels of the boot phase's plugins
-// that run only because an optional dependency edge pulled them, directly or
-// as a hard dependency of such a plugin. Ze starts without such a plugin when
-// it fails: its owner declared it can run without it
+// optionalOnlyStartups answers the keys of the boot phase's plugins that run
+// only because an optional dependency edge pulled them, directly or as a hard
+// dependency of such a plugin. Ze starts without such a plugin when it fails:
+// its owner declared it can run without it
 // (registry.Registration.OptionalDependencies), and the operator wrote nothing
 // that names it (plan/records/ruling-optional-plugin-boot-failure.md).
 //
@@ -57,12 +64,14 @@ func (s *Server) leftOutRegistrations() map[string]bool {
 // whole startup tier"): every root requiredRoots answers, and what a required
 // plugin reaches through a hard dependency or through a single provider need
 // the config holds. An external program has no registration and is required.
+// Each instance is judged alone, from the plugins that run in it. A plugin
+// whose key states no instance is required.
 //
 // It answers nil outside the boot phases, which selected.initialBoot alone
 // declares (runPluginPhase sets it; a reload's auto-load and a recovery
 // leave it false): a reload whose config cannot be served stays refused as a
 // whole, and a recovery restores what ran.
-func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected configureConfig) map[string]bool {
+func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected configureConfig) map[instancekey.Key]bool {
 	if !selected.initialBoot {
 		return nil
 	}
@@ -70,8 +79,8 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 		return nil
 	}
 
-	required := requiredClosure(s.requiredRoots(plugins), s.config.ConfigNeedHolds)
-	optional := make(map[string]bool)
+	required := make(map[instancekey.Scope]map[string]bool)
+	optional := make(map[instancekey.Key]bool)
 	for _, cfg := range plugins {
 		if !cfg.IsCompiled() {
 			continue
@@ -80,17 +89,26 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 		if !registry.Has(id) {
 			continue
 		}
-		if required[id] {
+		key := plugin.ConfigKey(&cfg)
+		if key.Validate() != nil {
 			continue
 		}
-		optional[cfg.Name] = true
+		inScope, computed := required[key.Scope()]
+		if !computed {
+			inScope = requiredClosure(s.requiredRoots(key.Scope(), plugins), s.config.ConfigNeedHolds)
+			required[key.Scope()] = inScope
+		}
+		if inScope[id] {
+			continue
+		}
+		optional[key] = true
 	}
 	return optional
 }
 
 // requiredRoots answers the registration names the boot config requires by
-// itself, in this phase or another, read from what boot recorded rather than
-// inferred again from the config:
+// itself in the network instance scope, in this phase or another, read from
+// what boot recorded rather than inferred again from the config:
 //
 //   - every endpoint the operator wrote (a `bus` block or `--plugin`), the one
 //     fact plugin.PluginConfig.Implied holds;
@@ -104,12 +122,18 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 //     required, never fewer;
 //   - every plugin of plugins whose reason boot did not record.
 //
+// The recorded reasons and the families hold no instance, so each instance
+// gets them all. That too keeps more plugins required, never fewer.
+//
 // refuse-by-default: guards optionalOnlyStartups -- a plugin ze cannot say an
 // optional edge alone loads is required, so its failure still fails the start.
-func (s *Server) requiredRoots(plugins []plugin.PluginConfig) []string {
+func (s *Server) requiredRoots(scope instancekey.Scope, plugins []plugin.PluginConfig) []string {
 	var roots []string
 	for _, p := range s.config.Plugins {
 		if p.Implied {
+			continue
+		}
+		if plugin.ConfigKey(&p).Scope() != scope {
 			continue
 		}
 		roots = append(roots, p.Name)
@@ -121,6 +145,9 @@ func (s *Server) requiredRoots(plugins []plugin.PluginConfig) []string {
 	families, _ := s.unclaimedFamilyPluginsWithReasons()
 	roots = append(roots, families...)
 	for _, cfg := range plugins {
+		if plugin.ConfigKey(&cfg).Scope() != scope {
+			continue
+		}
 		if _, recorded := s.AutoLoadReasonFor(cfg.Name); recorded {
 			continue
 		}
@@ -168,9 +195,9 @@ func requiredClosure(roots []string, needHolds registry.NeedHolds) map[string]bo
 
 // splitOptionalStartups answers the tier's required processes and its
 // optional-only ones (optionalOnlyStartups), each in tier order.
-func splitOptionalStartups(procs []*process.Process, optionalOnly map[string]bool) (required, optional []*process.Process) {
+func splitOptionalStartups(procs []*process.Process, optionalOnly map[instancekey.Key]bool) (required, optional []*process.Process) {
 	for _, proc := range procs {
-		if optionalOnly[proc.Name()] {
+		if optionalOnly[proc.Key()] {
 			optional = append(optional, proc)
 			continue
 		}
@@ -180,8 +207,15 @@ func splitOptionalStartups(procs []*process.Process, optionalOnly map[string]boo
 }
 
 // droppedHardDependency answers the first hard dependency of proc that the
-// phase left out (dropped holds registration names), or "" when none.
-func droppedHardDependency(proc *process.Process, dropped map[string]bool) string {
+// phase left out in the instance of proc (dropped holds registration keys), or
+// "" when none.
+//
+// A dependency with one shared process is in the default instance. A copy of a
+// plugin in a named instance then has to ask there, which needs the registration
+// to say that its plugin runs once for each instance. Nothing records that
+// before Phase 9 of plan/post-release/features/
+// spec-vrf-4e-1-plugin-by-instance.md, and no copy starts before it.
+func droppedHardDependency(proc *process.Process, dropped map[instancekey.Key]bool) string {
 	cfg := proc.Config()
 	if !cfg.IsCompiled() {
 		return ""
@@ -192,11 +226,16 @@ func droppedHardDependency(proc *process.Process, dropped map[string]bool) strin
 		return ""
 	}
 	for _, dep := range deps.Dependencies {
-		if dropped[dep] {
+		if dropped[plugin.KeyIn(proc.Key().Scope(), dep)] {
 			return dep
 		}
 	}
 	return ""
+}
+
+// startupRegistrationKey is startupRegistrationName in the instance of proc.
+func startupRegistrationKey(proc *process.Process) instancekey.Key {
+	return plugin.KeyIn(proc.Key().Scope(), startupRegistrationName(proc))
 }
 
 // startupRegistrationName is the compiled registration proc runs, the name a
@@ -267,10 +306,10 @@ func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessMan
 	if recorded {
 		s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: proc.Config(), Reason: reason}})
 	}
-	s.takeBackAPIShares([]string{proc.Name()})
+	s.takeBackAPIShares([]instancekey.Key{proc.Key()})
 	s.stopDaemonOnStartupFailure(ctx, proc, cause)
 	s.optionalLeftOut = append(s.optionalLeftOut, optionalLeftOut{
-		name: proc.Name(), registration: startupRegistrationName(proc), loadedBy: loadedBy, cause: cause,
+		key: proc.Key(), registration: startupRegistrationName(proc), loadedBy: loadedBy, cause: cause,
 	})
 	if errors.Is(cause, registry.ErrLoadedChainRefused) {
 		s.refuseStartupOnLoadedChain(cause)
@@ -290,14 +329,14 @@ func (s *Server) dropOrphanedOptionalStartups(
 	ctx context.Context,
 	pm *process.ProcessManager,
 	procs []*process.Process,
-	optionalOnly map[string]bool,
-	dropped map[string]bool,
+	optionalOnly map[instancekey.Key]bool,
+	dropped map[instancekey.Key]bool,
 ) error {
 	var phaseErr error
 	for range procs {
 		progress := false
 		for _, proc := range procs {
-			if !optionalOnly[proc.Name()] {
+			if !optionalOnly[proc.Key()] {
 				continue
 			}
 			if pm.Get(proc.Key()) != proc {
@@ -309,7 +348,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 			}
 			cause := fmt.Errorf("plugin %s stopped: the plugin it depends on, %s, did not start", proc.Name(), dep)
 			phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, cause))
-			dropped[startupRegistrationName(proc)] = true
+			dropped[startupRegistrationKey(proc)] = true
 			progress = true
 		}
 		if !progress {
@@ -357,38 +396,41 @@ func (s *Server) reportOptionalStartupsLeftOut() {
 		return
 	}
 	pm := s.procManager.Load()
-	for _, left := range s.optionalLeftOut {
-		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-		if pm != nil && pm.Get(plugin.DefaultKey(left.name)) != nil {
+	for i := range s.optionalLeftOut {
+		left := &s.optionalLeftOut[i]
+		if pm != nil && pm.Get(left.key) != nil {
 			continue
 		}
+		name := left.key.Name()
 		loader := s.rootLoader(left)
 		var tb textbuf.Buffer
-		tb.Str("ze started without plugin ").Str(left.name).Str(", which did not start: only ").Str(loader).
+		tb.Str("ze started without plugin ").Str(name).Str(", which did not start: only ").Str(loader).
 			Str(" loads it, as an optional dependency, so ").Str(loader).Str(" runs without it. ").
-			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(left.name)
-		logger().Warn(tb.String(), "plugin", left.name, "loaded-by", loader, "error", left.cause,
+			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(name)
+		logger().Warn(tb.String(), "plugin", name, "loaded-by", loader, "error", left.cause,
 			"code", diagnostic.CodeDoctorPluginStopped)
 	}
 }
 
 // rootLoader answers the plugin that runs without left: the plugin whose edge
-// loaded it or, when boot left that plugin out too (a hard dependency of an
-// optional-only plugin, as interface is of connected), the plugin that loaded
-// that one, up to the first loader boot did not leave out. Bounded by the
-// plugins left out: each step moves to another one, and a cycle ends there.
-func (s *Server) rootLoader(left optionalLeftOut) string {
-	byRegistration := make(map[string]optionalLeftOut, len(s.optionalLeftOut))
-	for _, other := range s.optionalLeftOut {
-		byRegistration[other.registration] = other
+// loaded it or, when boot left that plugin out too in the instance of left (a
+// hard dependency of an optional-only plugin, as interface is of connected),
+// the plugin that loaded that one, up to the first loader boot did not leave
+// out. Bounded by the plugins left out: each step moves to another one, and a
+// cycle ends there.
+func (s *Server) rootLoader(left *optionalLeftOut) string {
+	byRegistration := make(map[instancekey.Key]string, len(s.optionalLeftOut))
+	for i := range s.optionalLeftOut {
+		other := &s.optionalLeftOut[i]
+		byRegistration[other.registrationKey()] = other.loadedBy
 	}
 	loader := left.loadedBy
 	for range s.optionalLeftOut {
-		next, leftOut := byRegistration[loader]
+		next, leftOut := byRegistration[plugin.KeyIn(left.key.Scope(), loader)]
 		if !leftOut {
 			return loader
 		}
-		loader = next.loadedBy
+		loader = next
 	}
 	return loader
 }

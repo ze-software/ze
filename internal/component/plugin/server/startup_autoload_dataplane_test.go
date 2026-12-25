@@ -484,11 +484,11 @@ func TestReloadStopsWriterWhenLastProducerRemoved(t *testing.T) {
 	assert.True(t, stops[f.producerA], "removed producer must be stopped")
 	assert.True(t, stops[f.writerA], "engine-added writer must be stopped when no producer remains")
 
-	tiers, err := registry.TopologicalGraphTiers(stopOrderGraph([]plugin.PluginConfig{producerCfg, writerCfg}))
+	tiers, err := pluginTiers(stopOrderGraph([]plugin.PluginConfig{producerCfg, writerCfg}))
 	require.NoError(t, err)
 	var stopOrder []string
 	for _, tier := range slices.Backward(tiers) {
-		stopOrder = append(stopOrder, tier...)
+		stopOrder = append(stopOrder, keyNames(tier)...)
 	}
 	prodIdx := slices.Index(stopOrder, f.producerA)
 	writerIdx := slices.Index(stopOrder, f.writerA)

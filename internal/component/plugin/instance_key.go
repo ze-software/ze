@@ -12,8 +12,18 @@ import "github.com/ze-software/ze/internal/core/instancekey"
 // finds no process, and an operation that changes something refuses it with
 // instancekey.ErrUnstated.
 func DefaultKey(name string) instancekey.Key {
-	key, err := instancekey.New(instancekey.Default(), name)
-	// refuse-by-default: guards SenderOf -- the one refusal left is the empty name, and the zero Key carries it to the caller, which finds nothing and changes nothing
+	return KeyIn(instancekey.Default(), name)
+}
+
+// KeyIn is the key of the plugin name in the network instance scope. It serves
+// a caller that holds the scope of one plugin and the name of another, such as
+// a dependency that has to run in the same instance.
+//
+// An empty name, or a scope nobody stated, answers the zero Key, as DefaultKey
+// does for an empty name.
+func KeyIn(scope instancekey.Scope, name string) instancekey.Key {
+	key, err := instancekey.New(scope, name)
+	// refuse-by-default: guards SenderOf -- the zero Key carries the refusal to the caller, which finds nothing and changes nothing
 	if err != nil {
 		return instancekey.Key{}
 	}

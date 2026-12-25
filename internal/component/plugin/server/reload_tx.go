@@ -1483,7 +1483,7 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		owned := slices.DeleteFunc(slices.Clone(reg.WantsConfigRoots), func(root string) bool {
 			return slices.Contains(reg.ConfigReads, root)
 		})
-		routingPriority, isRouting := routingPriorities[ap.proc.Name()]
+		routingPriority, isRouting := routingPriorities[ap.proc.Key()]
 		participants = append(participants, transaction.Participant{
 			Name:             ap.proc.Name(),
 			Projected:        maps.Clone(ap.projected),
@@ -1503,7 +1503,7 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		if err := transaction.ValidatePluginName(proc.Name()); err != nil {
 			return nil, nil, nil, fmt.Errorf("plugin %q: %w", proc.Name(), err)
 		}
-		routingPriority, isRouting := routingPriorities[proc.Name()]
+		routingPriority, isRouting := routingPriorities[proc.Key()]
 		reg := proc.Registration()
 		applyBudget := 0
 		if reg != nil {

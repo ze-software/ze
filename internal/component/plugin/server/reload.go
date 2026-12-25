@@ -19,8 +19,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -966,7 +966,7 @@ func (s *Server) appendDeferredRoutingNames(names []string, seen map[string]bool
 
 // reloadRestartDownNames returns the configured down plugins that reloadConfig
 // restarts before verifying and applying the candidate, ordered by dependency
-// tiers (selectedPluginGraph + registry.TopologicalGraphTiers).
+// tiers (selectedPluginGraph + pluginTiers).
 //
 // A plugin holding a stop record is excluded when:
 //   - removed includes it (the candidate removes the plugin);
@@ -998,7 +998,7 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 		if pm.Get(key) != nil {
 			continue
 		}
-		if s.isNeverStartedBootOptionalDrop(pm, name) {
+		if s.isNeverStartedBootOptionalDrop(pm, key) {
 			continue
 		}
 		cfg, configured := configByName[name]
@@ -1011,37 +1011,37 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 	if len(selected) == 0 {
 		return nil, nil
 	}
-	tiers, err := registry.TopologicalGraphTiers(selectedPluginGraph(selected))
+	tiers, err := pluginTiers(selectedPluginGraph(selected))
 	if err != nil {
 		return nil, err
 	}
 	ordered := make([]string, 0, len(selected))
 	for _, tier := range tiers {
-		ordered = append(ordered, tier...)
+		ordered = append(ordered, keyNames(tier)...)
 	}
 	return ordered, nil
 }
 
-// isNeverStartedBootOptionalDrop reports whether name is a boot-dropped
+// isNeverStartedBootOptionalDrop reports whether key is a boot-dropped
 // optional-only plugin still carrying its initial boot handshake-failure stop
 // record. Such a plugin stays on the optional-drop path until a reload needs
 // it or an operator restarts it.
-func (s *Server) isNeverStartedBootOptionalDrop(pm *process.ProcessManager, name string) bool {
-	if !s.inOptionalLeftOut(name) {
+func (s *Server) isNeverStartedBootOptionalDrop(pm *process.ProcessManager, key instancekey.Key) bool {
+	if !s.inOptionalLeftOut(key) {
 		return false
 	}
-	stop, down := pm.StopOf(reloadKey(name))
+	stop, down := pm.StopOf(key)
 	if !down {
 		return false
 	}
 	return stop.Cause == process.StopHandshakeFailed
 }
 
-// inOptionalLeftOut reports whether boot left out name as an optional-only
+// inOptionalLeftOut reports whether boot left out key as an optional-only
 // plugin (startup_optional.go).
-func (s *Server) inOptionalLeftOut(name string) bool {
+func (s *Server) inOptionalLeftOut(key instancekey.Key) bool {
 	for _, left := range s.optionalLeftOut {
-		if left.name == name {
+		if left.key == key {
 			return true
 		}
 	}

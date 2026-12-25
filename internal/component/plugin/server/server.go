@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -209,10 +210,10 @@ type Server struct {
 	// boot phases read it, and a phase after boot reads it once startupDone
 	// has closed.
 	optionalLeftOut []optionalLeftOut
-	// bootRouting holds, by plugin name, the boot plugins that wait for their
-	// routing activation (routing_activate.go). Only the boot startup goroutine
-	// uses it, and the boot pass empties it.
-	bootRouting map[string]bootRoutingPlugin
+	// bootRouting holds, by network instance and plugin name, the boot plugins
+	// that wait for their routing activation (routing_activate.go). Only the boot
+	// startup goroutine uses it, and the boot pass empties it.
+	bootRouting map[instancekey.Key]bootRoutingPlugin
 
 	configLoader          ConfigLoader                        // Loads new config tree for ReloadFromDisk
 	fullReload            FullReloadFunc                      // Runs hub-level reload for daemon-reload RPC
@@ -1427,7 +1428,7 @@ func (s *Server) Wait(ctx context.Context) error {
 func (s *Server) cleanup() {
 	// Stop processes
 	if pm := s.procManager.Load(); pm != nil {
-		pm.StopByTier(shutdownTiersByKey(pm))
+		pm.StopByTier(shutdownPluginTiers(pm))
 		if failure := pm.ShutdownOrderFailure(); failure != nil {
 			s.recordStop(LastStopEntry{
 				Reason: LastStopShutdownOrder, Detail: failure.Error(), Fix: failure.Fix(),

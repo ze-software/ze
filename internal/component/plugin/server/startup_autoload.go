@@ -16,6 +16,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -603,7 +604,7 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 		}
 		selected = append(selected, proc.Config())
 	}
-	tiers, err := registry.TopologicalGraphTiers(stopOrderGraph(selected))
+	tiers, err := pluginTiers(stopOrderGraph(selected))
 	if err != nil {
 		return fmt.Errorf("config reload: order plugin removal: %w", err)
 	}
@@ -614,11 +615,12 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 	withdrawn := false
 	stoppedFIB := false
 	for _, tier := range slices.Backward(tiers) {
-		for _, name := range tier {
-			proc := pm.Get(reloadKey(name))
+		for _, key := range tier {
+			proc := pm.Get(key)
 			if proc == nil {
 				continue
 			}
+			name := key.Name()
 			logger().Info("config reload: stopping plugin", "plugin", name)
 			declared := !declaredPeerMetadata(proc).empty()
 			cfg := proc.Config()
@@ -847,7 +849,7 @@ func (s *Server) resolveAutoLoadWithReasons(
 	// settled, holding the peers for the API timeout. Only an optional edge
 	// reaches it (leftOutRegistrations). After boot the record skips nothing:
 	// a reload starts such a plugin as any other that is not loaded.
-	var leftOut map[string]bool
+	var leftOut map[instancekey.Key]bool
 	if !s.startupComplete() {
 		leftOut = s.leftOutRegistrations()
 	}
@@ -856,7 +858,9 @@ func (s *Server) resolveAutoLoadWithReasons(
 	var entries []AutoLoadedEndpoint
 	pm2 := s.procManager.Load()
 	for _, name := range resolved {
-		if leftOut[name] {
+		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
+		key := plugin.DefaultKey(name)
+		if leftOut[key] {
 			logger().Debug("auto-load skips a plugin an earlier boot phase left out", "plugin", name, "trigger", kind)
 			continue
 		}
@@ -866,8 +870,7 @@ func (s *Server) resolveAutoLoadWithReasons(
 		if s.hasConfiguredPlugin(name) {
 			continue
 		}
-		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-		if pm2 != nil && pm2.Get(plugin.DefaultKey(name)) != nil {
+		if pm2 != nil && pm2.Get(key) != nil {
 			continue
 		}
 

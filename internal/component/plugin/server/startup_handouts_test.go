@@ -16,6 +16,8 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestStartupBootPathsCauseZeroFullHandouts verifies that boot-path registry
@@ -93,8 +95,8 @@ func TestStartupBootPathsCauseZeroFullHandouts(t *testing.T) {
 	assert.Equal(t, []string{fibName}, chosen)
 
 	graph := selectedPluginGraph(cfgs)
-	assert.Contains(t, graph[ownerName], depName)
-	assert.Contains(t, graph[ownerName], fibName)
+	assert.Contains(t, graph[keytest.Default(ownerName)], keytest.Default(depName))
+	assert.Contains(t, graph[keytest.Default(ownerName)], keytest.Default(fibName))
 
 	row := registryRow(ownerCfg)
 	require.NotNil(t, row)
@@ -110,7 +112,7 @@ func TestStartupBootPathsCauseZeroFullHandouts(t *testing.T) {
 	assert.Empty(t, optional)
 
 	proc := process.NewProcess(ownerCfg)
-	assert.Equal(t, depName, droppedHardDependency(proc, map[string]bool{depName: true}))
+	assert.Equal(t, depName, droppedHardDependency(proc, map[instancekey.Key]bool{keytest.Default(depName): true}))
 	assert.Equal(t, ownerName, startupRegistrationNameFor(ownerCfg))
 
 	providers := appendHeldNeedProvidersWithReasons(

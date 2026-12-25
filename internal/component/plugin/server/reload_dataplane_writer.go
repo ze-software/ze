@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -790,20 +791,20 @@ func (s *Server) autoLoadForReload(
 // adding an ordering edge from every NeedsDataPlane producer to every
 // ProgramsFIB writer in selected so that reversing the topological tiers
 // always stops producers before the FIB writer (AC-16).
-func stopOrderGraph(selected []plugin.PluginConfig) map[string][]string {
+func stopOrderGraph(selected []plugin.PluginConfig) map[instancekey.Key][]instancekey.Key {
 	graph := selectedPluginGraph(selected)
-	var producers []string
-	var writers []string
+	var producers []instancekey.Key
+	var writers []instancekey.Key
 	for _, cfg := range selected {
 		reg := registryRow(cfg)
 		if reg == nil {
 			continue
 		}
 		if reg.NeedsDataPlane {
-			producers = append(producers, cfg.Name)
+			producers = append(producers, plugin.ConfigKey(&cfg))
 		}
 		if reg.ProgramsFIB {
-			writers = append(writers, cfg.Name)
+			writers = append(writers, plugin.ConfigKey(&cfg))
 		}
 	}
 	if len(producers) == 0 {

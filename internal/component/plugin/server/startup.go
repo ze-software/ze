@@ -3,6 +3,7 @@
 // Overview: server.go — Server struct and lifecycle
 // Detail: startup_autoload.go — auto-loading plugins for config paths, families, data planes, and dependencies
 // Related: peer_ready.go — filterDeclarationRecord, which onRegistration writes
+// Related: plugin_graph.go -- pluginGraph, the edges of the selected plugins by instance
 // Detail: startup_failure.go — the error reported when a plugin never reaches StageRunning
 
 package server
@@ -28,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -194,7 +196,7 @@ func (s *Server) runPluginStartup() {
 		logger().Debug("starting stage 1 interface plugins", "count", len(stage1Phase))
 		if err := s.runPluginPhase(stage1Phase); err != nil {
 			logger().Error("stage 1 interface plugin startup failed", "error", err, "code", CodeDoctorPluginFatalStop)
-			s.takeBackAPIShares(configNames(autoLoadConfigPaths))
+			s.takeBackAPIShares(keysOfConfigs(autoLoadConfigPaths))
 			s.recordStartupFailure(fmt.Errorf("stage 1 interface plugin startup failed: %w", err))
 			s.signalStartupComplete()
 			return
@@ -206,7 +208,7 @@ func (s *Server) runPluginStartup() {
 	// remaining plugins, and routing protocols).
 	if err := s.runManagementReady(s.ctx); err != nil {
 		logger().Error("management plane startup failed", "error", err, "code", CodeDoctorPluginFatalStop)
-		s.takeBackAPIShares(configNames(autoLoadConfigPaths))
+		s.takeBackAPIShares(keysOfConfigs(autoLoadConfigPaths))
 		s.recordStartupFailure(fmt.Errorf("management plane startup failed: %w", err))
 		s.signalStartupComplete()
 		return
@@ -220,7 +222,7 @@ func (s *Server) runPluginStartup() {
 
 		if err := s.runPluginPhase(stage3ConfigPhase); err != nil {
 			logger().Error("auto-load config path plugin startup failed", "error", err)
-			s.takeBackAPIShares(configNames(autoLoadConfigPaths))
+			s.takeBackAPIShares(keysOfConfigs(autoLoadConfigPaths))
 			s.recordStartupFailure(fmt.Errorf("config-path plugin startup failed: %w", err))
 			s.signalStartupComplete()
 			return
@@ -257,7 +259,7 @@ func (s *Server) runPluginStartup() {
 
 		if err := s.runPluginPhase(autoLoadFamilies); err != nil {
 			logger().Error("auto-load family plugin startup failed", "error", err)
-			s.takeBackAPIShares(configNames(autoLoadFamilies))
+			s.takeBackAPIShares(keysOfConfigs(autoLoadFamilies))
 			// A failed family phase records no startup failure: ze runs on.
 			s.signalStartupComplete()
 			s.reportOptionalStartupsLeftOut()
@@ -315,40 +317,31 @@ func (s *Server) refuseStartupOnLoadedChain(err error) {
 		"then start ze again", err))
 }
 
-// selectedPluginGraph resolves registration edges (implementation names) to
-// selected process labels. Every alias of a prerequisite must finish before
-// its consumers. Compiled plugins resolve via cfg.CompiledIdentity(), giving
-// foreign external programs no compiled-in edges even beside a same-named
-// internal implementation. The original execution configs are never rewritten.
-func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[string][]string {
-	graph := make(map[string][]string)
-	rows := make(map[string]registry.StartupDeps)
-	instances := make(map[string][]string)
+// selectedPluginGraph resolves registration edges (implementation names) to the
+// keys of the selected processes (pluginGraph). Every alias of a prerequisite
+// must finish before its consumers. Compiled plugins resolve via
+// cfg.CompiledIdentity(), giving foreign external programs no compiled-in edges
+// even beside a same-named internal implementation. The original execution
+// configs are never rewritten.
+//
+// No node says that its plugin runs once for each network instance: nothing
+// records that before Phase 9 of plan/post-release/features/
+// spec-vrf-4e-1-plugin-by-instance.md, and every process is in the default one.
+func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[instancekey.Key][]instancekey.Key {
+	var nodes []graphNode
 	for _, group := range groups {
 		for _, cfg := range group {
-			graph[cfg.Name] = nil
-			implementation := cfg.Name
+			node := graphNode{key: plugin.ConfigKey(&cfg), implementation: cfg.Name}
 			if cfg.IsCompiled() {
 				if deps, ok := registry.StartupDepsOf(cfg.CompiledIdentity()); ok {
-					rows[cfg.Name] = deps
-					implementation = deps.Name
+					node.implementation = deps.Name
+					node.edges = &deps
 				}
 			}
-			instances[implementation] = append(instances[implementation], cfg.Name)
+			nodes = append(nodes, node)
 		}
 	}
-	for name, deps := range rows {
-		for _, edges := range [3][]string{deps.Dependencies, deps.OptionalDependencies, deps.StartAfter} {
-			for _, dependency := range edges {
-				for _, target := range instances[dependency] {
-					if !slices.Contains(graph[name], target) {
-						graph[name] = append(graph[name], target)
-					}
-				}
-			}
-		}
-	}
-	return graph
+	return pluginGraph(nodes)
 }
 
 // startupSelectedPhases preserves the config-path-before-explicit contract
@@ -357,14 +350,14 @@ func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[string][]string {
 // are checked together, so a cycle cannot hide across the two phase inputs.
 func startupSelectedPhases(configPaths, explicit []plugin.PluginConfig) ([]plugin.PluginConfig, []plugin.PluginConfig, error) {
 	graph := selectedPluginGraph(configPaths, explicit)
-	if _, err := registry.TopologicalGraphTiers(graph); err != nil {
+	if _, err := pluginTiers(graph); err != nil {
 		return nil, nil, err
 	}
-	early := make(map[string]bool, len(configPaths))
-	queue := make([]string, 0, len(graph))
-	for _, cfg := range configPaths {
-		early[cfg.Name] = true
-		queue = append(queue, cfg.Name)
+	early := make(map[instancekey.Key]bool, len(configPaths))
+	queue := make([]instancekey.Key, 0, len(graph))
+	for _, key := range keysOfConfigs(configPaths) {
+		early[key] = true
+		queue = append(queue, key)
 	}
 	for len(queue) > 0 {
 		dependencies := graph[queue[0]]
@@ -380,7 +373,7 @@ func startupSelectedPhases(configPaths, explicit []plugin.PluginConfig) ([]plugi
 	first := slices.Clone(configPaths)
 	remaining := make([]plugin.PluginConfig, 0, len(explicit))
 	for _, cfg := range explicit {
-		if early[cfg.Name] {
+		if early[plugin.ConfigKey(&cfg)] {
 			first = append(first, cfg)
 		} else {
 			remaining = append(remaining, cfg)
@@ -719,34 +712,33 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	}
 
 	// Step (b): Compute dependency tiers from plugin configs.
-	tiers, err := registry.TopologicalGraphTiers(selectedPluginGraph(plugins))
+	tiers, err := pluginTiers(selectedPluginGraph(plugins))
 	if err != nil {
 		logger().Error("tier computation failed", "error", err)
 		pm.Stop()
 		return err
 	}
 
-	logger().Debug("plugin startup tiers computed", "tiers", tiers)
+	logger().Debug("plugin startup tiers computed", "tiers", tierNames(tiers))
 
 	var phaseErr error
 	// At boot, a plugin only an optional dependency loads handshakes alone,
 	// after its tier's required plugins, and ze starts without it when it
-	// fails (startup_optional.go). dropped holds the registration names left
-	// out, by this phase or an earlier one, so a later tier never starts a
+	// fails (startup_optional.go). dropped holds the registrations left out in
+	// each instance, by this phase or an earlier one, so a later tier never starts a
 	// plugin whose hard dependency is gone.
 	optionalOnly := s.optionalOnlyStartups(plugins, selected)
 	dropped := s.leftOutRegistrations()
 
 	// Step (c): For each tier, create a coordinator and run the 5-stage handshake.
-	for tierIdx, tierNames := range tiers {
-		tierProcs := make([]*process.Process, 0, len(tierNames))
-		for _, name := range tierNames {
-			// A tier names the default instance until Phase 4 orders pairs.
-			proc := pm.Get(plugin.DefaultKey(name))
+	for tierIdx, tier := range tiers {
+		tierProcs := make([]*process.Process, 0, len(tier))
+		for _, key := range tier {
+			proc := pm.Get(key)
 			if proc == nil {
-				logger().Error("tier process not found in PM", "plugin", name, "tier", tierIdx,
+				logger().Error("tier process not found in PM", "plugin", key.Name(), "tier", tierIdx,
 					"code", diagnostic.CodeDoctorInternalDefect)
-				raiseServerEvent(diagnostic.CodeDoctorInternalDefect, name, "tier process not found in PM")
+				raiseServerEvent(diagnostic.CodeDoctorInternalDefect, key.Name(), "tier process not found in PM")
 				continue
 			}
 			tierProcs = append(tierProcs, proc)
@@ -756,7 +748,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			continue
 		}
 
-		logger().Debug("starting tier handshake", "tier", tierIdx, "plugins", tierNames)
+		logger().Debug("starting tier handshake", "tier", tierIdx, "plugins", keyNames(tier))
 
 		tierProcs, optionalProcs := splitOptionalStartups(tierProcs, optionalOnly)
 		s.runTierHandshake(ctx, tierProcs)
@@ -797,7 +789,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			if dep := droppedHardDependency(proc, dropped); dep != "" {
 				cause := fmt.Errorf("plugin %s not started: the plugin it depends on, %s, did not start", proc.Name(), dep)
 				phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, cause))
-				dropped[startupRegistrationName(proc)] = true
+				dropped[startupRegistrationKey(proc)] = true
 				continue
 			}
 			s.runTierHandshake(ctx, []*process.Process{proc})
@@ -805,7 +797,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 				continue
 			}
 			phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, startupFailureError(proc)))
-			dropped[startupRegistrationName(proc)] = true
+			dropped[startupRegistrationKey(proc)] = true
 		}
 
 		logger().Debug("tier handshake complete", "tier", tierIdx)
@@ -836,7 +828,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		// Recorded before the supervisor runs, so a plugin that ends at once is
 		// still judged by the boot's routing activation.
 		if selected.initialBoot {
-			s.recordBootRouting(proc, optionalOnly[proc.Name()])
+			s.recordBootRouting(proc, optionalOnly[proc.Key()])
 		}
 		s.wg.Go(func() {
 			s.superviseProcess(proc)
@@ -857,9 +849,9 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			// The ready work is the last step of the plugin's start, and its
 			// failure is recorded as a failed handshake, so an optional-only
 			// plugin is left out here too.
-			if optionalOnly[proc.Name()] {
+			if optionalOnly[proc.Key()] {
 				phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, err))
-				dropped[startupRegistrationName(proc)] = true
+				dropped[startupRegistrationKey(proc)] = true
 				continue
 			}
 			candidateReload := s.unconfigureFailedReloadStart(proc)

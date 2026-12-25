@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -77,34 +76,34 @@ func (s *Server) CaptureSourcePolicyOwnersOf(keys []instancekey.Key) ([]*SourceP
 // orderSourcePolicyOwners puts every captured owner after the captured owners
 // it depends on, by the edges startup orders the same processes with
 // (selectedPluginGraph: Dependencies, OptionalDependencies, StartAfter), and
-// breaks ties by process name. A dependent owner (bgp-rs, which reads what
+// breaks ties by the key of the process (pluginTiers). A dependent owner (bgp-rs, which reads what
 // bgp-rib and bgp-adj-rib-in hold) is then called after them, so its own settle
 // barrier covers the work their callbacks published. Abort and finalize use the
 // same order: each owner restores or drops only its own state, and a
 // dependent's settle still has to follow the work its prerequisites publish.
 func orderSourcePolicyOwners(owners []*SourcePolicyOwner) ([]*SourcePolicyOwner, error) {
 	configs := make([]plugin.PluginConfig, 0, len(owners))
-	byName := make(map[string]*SourcePolicyOwner, len(owners))
+	byKey := make(map[instancekey.Key]*SourcePolicyOwner, len(owners))
 	for _, owner := range owners {
 		configs = append(configs, owner.proc.Config())
-		byName[owner.name] = owner
+		byKey[owner.proc.Key()] = owner
 	}
-	tiers, err := registry.TopologicalGraphTiers(selectedPluginGraph(configs))
+	tiers, err := pluginTiers(selectedPluginGraph(configs))
 	if err != nil {
 		return nil, fmt.Errorf("source-policy owners cannot be ordered by their plugin dependencies: %w", err)
 	}
 	ordered := make([]*SourcePolicyOwner, 0, len(owners))
 	for _, tier := range tiers {
-		for _, name := range tier {
-			if owner, captured := byName[name]; captured {
+		for _, key := range tier {
+			if owner, captured := byKey[key]; captured {
 				ordered = append(ordered, owner)
 			}
 		}
 	}
 	if len(ordered) != len(owners) {
-		// A process whose config names another label would leave the order
-		// without its owner, and its state would never be invalidated.
-		return nil, fmt.Errorf("source-policy owners: ordered %d of %d captured owners; a process config name differs from its process name", len(ordered), len(owners))
+		// Two owners with one key would leave the order without one of them,
+		// and its state would never be invalidated.
+		return nil, fmt.Errorf("source-policy owners: ordered %d of %d captured owners; two processes have the same plugin name in one network instance", len(ordered), len(owners))
 	}
 	return ordered, nil
 }
