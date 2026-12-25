@@ -19,6 +19,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 | Static routes | (auto-loaded) | Config-driven static routes with ECMP, weighted load balancing, BFD failover. A route of the main table or of a network instance competes with other protocols on `rib { distance { static } }` and the FIB plugin programs the winner; a named-table route is programmed directly. [Guide](static-routes.md) |
 | Policy library | `policy` (auto-loaded) | Owns `policy {}`, including address groups. It discovers filter types from the `ze:filter` YANG marker and defines the route fields filter chains can use. A `policy {}` section loads it, as does every protocol with a filter attachment through `Dependencies`. Ze refuses to start if the selected data plane would drop any part of `policy {}` |
 | OSPFv2 edge plugin | (auto-loaded) | `ospf {}` starts the native OSPFv2 edge plugin, validates router-id/area/interface config, opens raw IPv4 sockets for active links, runs the Interface and Neighbor State Machines, and handles LSDB flooding |
+| IS-IS edge plugin | (auto-loaded) | `isis {}` or `network { instance <name> { isis {} } }` loads one VRF-aware `isis` plugin process serving the default instance and every configured named network instance, isolating per-instance engines, LSDBs, routing tables, redistribution, and metrics. [Guide](isis.md) |
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives, ribBusSends -->
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- commitAdvertise -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
@@ -40,6 +41,7 @@ you select. You need no separate list of these plugins in `bus`.
 | Interface management without BGP | Use an [interface](configuration.md#interface-configuration) block. Leave out `bgp` and any explicit BGP endpoints. |
 | BGP | Add a `bgp` block with a [peer](bgp-peering.md#minimal-peer). |
 | OSPF | Add an [OSPF](configuration.md#ospf) block. |
+| IS-IS | Add an [IS-IS](configuration.md#is-is) block at the top level or inside a [network instance](network-instances.md). |
 | Static routing | Configure [static routes](static-routes.md). Ze selects the forwarding table writer for the data plane when a route producer needs one. Use [FIB settings](configuration.md#fib-programming) to configure the writer explicitly. |
 <!-- source: internal/component/iface/register.go -- configRootInterface -->
 <!-- source: internal/component/bgp/plugin/register.go -- configRootBGP -->
@@ -989,11 +991,11 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 |--------|---------------------------|---------------------|------------------------|
 | `bgp` | `bgp drain-on-shutdown <seconds>` | Tags covered eBGP, originated, and eBGP-to-iBGP routes with RFC 8326 `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` toward iBGP) at `Session.writeUpdateBody`, replays `bgp-rib` `ribOut`, waits, then teardown sends Cease 6/2 (reflected and route-server learned routes stay untagged; respects `session { community { send [ none ]; } }`) | Replies immediately without tagging or Cease to preserve RFC 4724 graceful restart |
 | `ospf` | `ospf drain-on-shutdown <seconds>` | Originates RFC 6987 `MaxLinkMetric` (`0xffff`) across OSPFv2/OSPFv3 Router-LSAs, raises OSPFv2 stub links and OSPFv3 Router-referencing prefixes to `0xffff`, raises Ze-injected externals (Type 5/7 and defaults) to `0xfffffe` (type 2) and `0x7fffff` (type 1), and waits | With the restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits for neighbor acknowledgments. Otherwise drains as on `stop` |
-| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
+| `isis` | `isis drain-on-shutdown <seconds>` | Sets the RFC 3787 overload bit in LSP 0, raises advertised IP reachability metrics (`0x7f000000` wide TLV 135/236, `63` narrow TLV 128/130), floods, and waits across all active instances concurrently | Drains as on `stop` (Ze implements no IS-IS graceful restart) |
 
 <!-- source: internal/component/bgp/plugin/drain.go -- handleBGPDrain, verifyBGPDrainOnShutdown -->
 <!-- source: internal/plugins/ospf/drain.go -- drainExternalMetric, graceReasonForCause -->
-<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain, drainEngines -->
 <!-- source: internal/core/redistevents/registry.go -- RegisterProtocol, DrainedBy, NoDrain -->
 
 ### Infrastructure

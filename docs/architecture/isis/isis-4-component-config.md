@@ -264,13 +264,13 @@ for LSPs and SNPs. Each circuit can select a separate Hello chain per level.
 
 One cross-leaf bound sits in Go too: under `metric-style narrow` or `transition`
 a circuit `metric`, or its `level-1` / `level-2` override, above 63 is refused
-at verify (`validateMetricStyle`), because the 6-bit narrow metric of TLV 2 and
+at verify (`validateMetricStyleWithPrefix`), because the 6-bit narrow metric of TLV 2 and
 TLV 128 cannot carry it and Ze advertises a configured metric exactly or not at
 all. The leaf's YANG range stays the wide 1 to 16777215.
 
 `drain-on-shutdown` follows the same split: `ze-isis-conf.yang` declares `uint32`
 with explicit native `range "0..4294967295"`, `units seconds`, and `default 0`,
-while commit verification (`validateDrainOnShutdown`, called on both full and
+while commit verification (`validateDrainOnShutdownWithPrefix`, called on both full and
 no-NET partial configs) refuses values above the Stage 1 `DrainBudget` IS-IS
 declares (`isisDrainBudgetSeconds`, equal to `rpc.DrainCeilingSeconds`, 60 s) so
 the daemon ceiling is not duplicated in YANG. On both `stop` and `restart`
@@ -279,11 +279,11 @@ state, regenerates and immediately floods LSPs across active levels, and waits
 up to `min(drain-on-shutdown, deadline)` while `show isis database` continues
 answering on the SDK event loop.
 
-<!-- source: internal/plugins/isis/config.go -- validateMetricStyle, parseMetricStyle, validateDrainOnShutdown -->
+<!-- source: internal/plugins/isis/config.go -- validateMetricStyleWithPrefix, parseMetricStyle, validateDrainOnShutdownWithPrefix -->
 <!-- source: internal/plugins/isis/drain.go -- isisDrainBudgetSeconds, drain -->
 
 The key chains have bounds in Go as well, because YANG cannot compare two dates or read
-the clock. `validateKeyChains` runs on both full and partial configs. It refuses a
+the clock. `validateKeyChainsWithPrefix` runs on both full and partial configs. It refuses a
 lifetime bound that is not in RFC 3339 format, an `end` that is not after its `start`,
 and a cleartext password longer than 254 octets. In a chain that a formed level or circuit
 uses, it also refuses a chain with no key, a key with no secret, a secret that cannot be
@@ -303,7 +303,7 @@ logs the gap instead and lets IS-IS run. A SIGHUP reload that adds `isis` is suc
 circuit never forms (`withFormedChains`), so such a chain has no effect.
 
 <!-- source: internal/plugins/isis/config_tx.go -- parseRuntimeConfig, parseRuntimeConfigAt, parseClockFreeConfig, configParser, verifyISISConfig -->
-<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChains, validateKeyChain, sendGaps, withFormedChains -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChainsWithPrefix, validateKeyChainWithPrefix, sendGaps, sendGapsWithPrefix, withFormedChains -->
 
 Defaults are mirrored as Go constants **and** asserted equal to the YANG defaults
 by a test that reads the YANG file from disk, so the two cannot drift silently.

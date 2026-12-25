@@ -164,8 +164,9 @@ The matrices summarize each task. Open the evidence tables below for configurati
 
 **Which limitations matter when choosing a router?**
 
-In a VRF, which Ze calls a network instance, Ze has connected and static routes, but
-no routing protocol, and it cannot leak routes between VRFs.
+In a VRF, which Ze calls a network instance, Ze supports connected routes,
+static routes, and IS-IS, while BGP, OSPF, and cross-VRF route leaking are not
+available yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
 VyOS support a timer that reverts an unconfirmed change. The freeRtr
 session-drop safeguard uses a different trigger.
@@ -174,6 +175,7 @@ For a deployment decision, check the release, platform, protocol role and
 forwarding path you need. For example, Ze can exchange EVPN routes and
 configure a VXLAN tunnel separately. It cannot program the tunnel from
 those routes.
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
 <!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan -->
 <!-- source: internal/component/config/confirm/confirm.go -- Window -->
@@ -211,7 +213,7 @@ those routes.
 - The [Ze plugin inventory](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/all/all.go#L86-L133) and [optional plugins](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/component/plugin/registry/gated_plugins_gen.go#L8-L88) include no RIP, RIPng, EIGRP, Babel, OpenFabric or OLSR speaker. A protocol name in route output can identify a route installed by another program.
 - The [Ze family registry](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/family/registry.go#L127-L130) includes BGP multicast NLRI. Ze does not include a PIM, PIM6, IGMP or MSDP routing plugin.
 - Ze EVPN and VXLAN: the EVPN NLRI plugin and point-to-point VXLAN tunnel interfaces are present. Code that programs VXLAN from EVPN routes was not found.
-- Ze routing protocols in a VRF and cross-VRF route leaking: not present yet. A network instance binds interfaces and holds connected and static routes, on Linux with the kernel data plane.
+- Ze routing protocols in a VRF and cross-VRF route leaking: IS-IS runs inside a network instance on Linux with the kernel data plane alongside connected and static routes. BGP, OSPF, and cross-VRF route leaking are not present yet.
 - The [VyOS traffic engineering template](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/zebra.traffic_engineering.frr.j2#L10-L34) sets link attributes in Zebra. Its [routing daemon configuration](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/daemons.frr.tmpl#L17-L42) has no RSVP signalling process.
 - VyOS EIGRP: the CLI schema is present ([interface-definitions/protocols_eigrp.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_eigrp.xml.in)), but the build removes the generated EIGRP templates ([Makefile](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/Makefile), T2472 and T2773).
 - VyOS policy routing: present in local `vyos-1x` source via `policy route`/`policy route6`, nftables policy rendering, and `ip rule` fwmark table steering.

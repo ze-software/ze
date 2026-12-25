@@ -203,7 +203,7 @@ prefixes stay in TLV 236 in every style. A commit that changes only
 
 <!-- source: internal/plugins/isis/lsdb/origination.go -- fragmentTLVs -->
 <!-- source: internal/plugins/isis/lsdb/pseudonode.go -- pseudonodeFragments -->
-<!-- source: internal/plugins/isis/config.go -- validateMetricStyle, narrowMetricFits -->
+<!-- source: internal/plugins/isis/config.go -- validateMetricStyleWithPrefix, narrowMetricFitsWithPrefix -->
 <!-- source: internal/plugins/isis/server.go -- applyMetricStyle -->
 
 ## The dynamic hostname
@@ -471,7 +471,7 @@ requires nothing there.
 
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- key-timestamp, key-window -->
 <!-- source: internal/component/config/leaf_value.go -- validateLeafRestrictions -->
-<!-- source: internal/plugins/isis/auth_keystore.go -- lifetime.contains, validateKeyChain, refuseKeyWindow, refuseLongPassword, refuseSendGap, withFormedChains -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- lifetime.contains, validateKeyChainWithPrefix, refuseKeyWindowWithPrefix, refuseLongPasswordWithPrefix, refuseSendGapWithPrefix, withFormedChains -->
 <!-- source: internal/plugins/isis/config_tx.go -- configParser, verifyISISConfig -->
 
 **When the key changes.** The signing key changes by a commit, or because its time

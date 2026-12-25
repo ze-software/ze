@@ -210,8 +210,8 @@ adjacencies.
 ## Decision: fail closed on a bad lifetime and on a bad key
 
 Ze never accepts an invalid key chain. A commit, a reload, `ze config validate` and a
-start refuse the same mistakes with the same text. `validateKeyChain` refuses all of them
-except the gap, and its answer does not depend on the clock. `refuseSendGap` refuses the
+start refuse the same mistakes with the same text. `validateKeyChainWithPrefix` refuses all of them
+except the gap, and its answer does not depend on the clock. `refuseSendGapWithPrefix` refuses the
 gap, and a start only logs it. An absent bound is open. A chain is in use when a formed
 level or circuit names it. Each refusal names the chain or the leaf and prints one command:
 
@@ -267,10 +267,10 @@ defense, a chain in use with no key left still requires authentication, so Ze ne
 back to unsigned PDUs. Chain size is capped to bound verify cost against a forged-PDU
 flood.
 
-<!-- source: internal/plugins/isis/auth_keystore.go -- parseLifetime, validateKeyChain, refuseUnusableKey, refuseKeyWindow, refuseLongPassword, refuseSendGap, resolveChain -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- parseLifetime, validateKeyChainWithPrefix, refuseUnusableKeyWithPrefix, refuseKeyWindowWithPrefix, refuseLongPasswordWithPrefix, refuseSendGapWithPrefix, resolveChain -->
 <!-- source: internal/plugins/isis/config_tx.go -- parseRuntimeConfigAt, parseClockFreeConfig, configParser, verifyISISConfig -->
 <!-- test: internal/plugins/isis/auth_start_refused_test.go TestEveryRouteRefusesTheSameKeyChainFaults, TestStartIn1970SignsOnceTheClockIsSet, TestStartIn1970LogsAGapThatIsOver -->
-<!-- source: internal/plugins/isis/doctor.go -- checkKeyChains, noUsableKeyDiagnostic -->
+<!-- source: internal/plugins/isis/doctor.go -- checkKeyChains, checkKeyChainsWithPrefix, noUsableKeyDiagnosticWithPrefix -->
 <!-- source: internal/component/config/validate_semantic.go -- ValidateSemantics -->
 <!-- test: internal/plugins/isis/auth_lifetime_test.go TestUnreadableKeyLifetimeIsRefused, TestKeyWithUnreadableLifetimeIsNeverUsed -->
 <!-- test: internal/plugins/isis/auth_window_test.go TestKeyWindowThatEndsBeforeItStartsIsRefused, TestSendWindowGapIsRefused -->

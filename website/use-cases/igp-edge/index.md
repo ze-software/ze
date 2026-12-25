@@ -84,6 +84,10 @@ isis {
 }
 ```
 
+On Linux with the kernel data plane, the same `isis {}` block can also run inside a named network instance (`network { instance <name> { isis { ... } } }`), isolating adjacencies, link-state databases, and routing tables per instance.
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- grouping isis-instance-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime, vrfISIS -->
+
 ## Ze configuration: VRRPv3 with uplink tracking
 
 VRRPv3 runs on the access-facing interface and decrements priority by `150` if uplink `eth1` goes down, triggering deterministic failover to the standby router (based on `test/interop/scenarios/vrrp-mastership-keepalived/ze.conf` and `docs/guide/vrrp.md`):
@@ -201,7 +205,7 @@ show vrrp | statistics
 ## Lab evidence
 
 - **OSPF + BFD against FRR:** `INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop` (also `ospfv3-bfd-frr`, `ospf-multiarea-frr`, `ospf-lfa-frr`, `ospf-gr-frr`)
-- **Dual-stack IS-IS against FRR:** `INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop` (also `isis-p2p-frr`, `isis-lan-dis-frr`, `isis-auth-frr`)
+- **Dual-stack IS-IS against FRR:** `INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop` (also `isis-p2p-frr`, `isis-lan-dis-frr`, `isis-auth-frr`, and `ni-isis-frr` inside a Linux VRF)
 - **BFD against FRR and BIRD:** `INTEROP_SCENARIO=bfd-frr ./le test integration interop` and `bfd-simple-password-bird`
 - **VRRPv3 against keepalived:** `INTEROP_SCENARIO=vrrp-mastership-keepalived ./le test integration interop` and QEMU lab `./le test qemu vrrp-keepalived`
 

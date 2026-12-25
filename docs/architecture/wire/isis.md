@@ -311,7 +311,7 @@ format. The overload bit (RFC 3787 section 4) is set only
 in non-pseudonode fragment 0.
 <!-- source: internal/plugins/isis/lsdb/origination.go -- fragmentTLVs -->
 <!-- source: internal/plugins/isis/lsdb/encode.go -- narrowISReachEntryBytes, fragmentPacker.addLedEntry -->
-<!-- source: internal/plugins/isis/config.go -- validateMetricStyle -->
+<!-- source: internal/plugins/isis/config.go -- validateMetricStyleWithPrefix -->
 
 **IPv6 address scope (RFC 5308 origination, isis-12).** The IPv6 interface-address
 TLV (232) is scoped by PDU: the **Hello (IIH)** carries **only** the

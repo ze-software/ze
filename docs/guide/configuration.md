@@ -3336,7 +3336,7 @@ leave no gap. IS-IS still starts with a gap in its saved configuration: Ze logs 
 doctor` reports it, and nothing that needs the chain is sent while the gap lasts. A SIGHUP
 reload that adds `isis` starts IS-IS, so it logs a gap too and does not refuse it. A chain on a
 level that the instance or the interface never forms has no effect.
-<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChain, refuseSendGap, lifetime.contains, withFormedChains -->
+<!-- source: internal/plugins/isis/auth_keystore.go -- validateKeyChainWithPrefix, refuseSendGapWithPrefix, lifetime.contains, withFormedChains -->
 <!-- source: internal/plugins/isis/config_tx.go -- configParser -->
 
 See [`docs/guide/isis.md`](isis.md) for the full authentication behavior.
@@ -3352,8 +3352,16 @@ updated LSPs, and waits up to the configured seconds (bounded by the 60 s daemon
 drain ceiling). A commit, a reload, `ze config validate` and a start refuse a value
 above the IS-IS drain budget of 60 seconds.
 
-<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, leaf drain-on-shutdown -->
-<!-- source: internal/plugins/isis/drain.go -- engine.drain -->
+On Linux with the kernel backend, you can also configure `isis {}` inside a
+named network instance (`network { instance <name> { isis { ... } } }`) using
+the same settings, per-instance `key-chains`, and per-instance `filter { export { ... } }`.
+When several instances configure `drain-on-shutdown`, Ze drains every active
+instance concurrently within the shared stop deadline. See
+[IS-IS in a named network instance](isis.md#is-is-in-a-named-network-instance)
+and [Network instances](network-instances.md).
+
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, grouping isis-instance-config, leaf drain-on-shutdown -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain, drainEngines -->
 
 ## PKI Certificate Store
 
@@ -4675,13 +4683,16 @@ network {
 ```
 
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
-this configuration, and can be in one instance only. An interface that no instance lists is in
-the instance `default`, where BGP, the other protocols and the services of the router run. SSH
-can also [listen in another instance](#network-instance-of-a-listener).
+this configuration, and can be in one instance only. An instance can hold static routes, IS-IS
+(with per-instance redistribution), policy routing, and BFD sessions, and SSH can also
+[listen in another instance](#network-instance-of-a-listener). An interface that no instance
+lists is in the instance `default`, where BGP, OSPF, firewall rules, and the other services of
+the router run.
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
+<!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
 
 ## Storage SMART Management

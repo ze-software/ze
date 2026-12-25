@@ -9,7 +9,7 @@
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`). This is child 4g of Phase 4: it runs IS-IS (Level 1 and Level 2, IPv4 and IPv6) inside named network instances under the Option B2 single-process architecture (`plan/records/ruling-vrf-single-process-protocols.md`). |
 | RFC gaps | - |
 | Depends | spec-vrf-4a-instance-base-and-static (closed) |
-| Phase | 4/5 |
+| Phase | 5/5 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

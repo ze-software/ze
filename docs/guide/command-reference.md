@@ -2825,13 +2825,22 @@ ze show isis spf-log                    # Recent SPF runs: timestamp, level, tri
 
 The IS-IS-computed routes are the `isis` scope of `show rib`: one row per next
 hop, with the IS-IS fields (`level`, `up-down`, `external`, `external-metric`,
-`internal-metric`, `unsupported`) under `attributes`.
+`internal-metric`, `table-id`, `unsupported`) under `attributes`. Bare
+`show rib isis` lists routes across all configured network instances (`table`
+naming `default` or the instance name, with `attributes.table-id` on named
+instances), while `show network instance <name> rib isis` lists `<name>` alone.
+Prefix any `show isis ...` command with `network instance <name>` to inspect
+one named instance (`show network instance <name> isis neighbor`,
+`database`, `interface`, `hostname`, `spf-log`).
 
 ```
-ze show rib isis '|' limit family ipv4/unicast  # IS-IS-computed IPv4 routes
-ze show rib isis '|' limit family ipv6/unicast  # IS-IS-computed IPv6 routes (RFC 5308)
+ze show rib isis '|' limit family ipv4/unicast        # IS-IS-computed IPv4 routes across all instances
+ze show rib isis '|' limit family ipv6/unicast        # IS-IS-computed IPv6 routes (RFC 5308)
+ze show network instance red isis neighbor            # Adjacencies in network instance red
+ze show network instance red rib isis                 # IS-IS-computed routes in network instance red
 ```
-<!-- source: internal/plugins/isis/show_rib_provider.go -- appendRIBRows -->
+<!-- source: internal/plugins/isis/show_rib_provider.go -- isisRuntime.showRIBProvider, appendRIBRowsForScope -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime.executeCommand -->
 
 The neighbour and database views are also available in the web UI at `/isis`
 and `/isis/database`, with live updates over SSE.
@@ -2846,20 +2855,24 @@ Runtime actions that reset IS-IS operational state without changing the
 configuration.
 
 ```
-ze clear isis adjacency all             # Tear down every adjacency; neighbors re-form from the next Hello
-ze clear isis counters                  # Reset the SPF-run log (observational state)
+ze clear isis adjacency all                           # Tear down default-instance adjacencies; neighbors re-form from the next Hello
+ze clear isis counters                                # Reset default-instance SPF-run log (observational state)
+ze clear network instance red isis adjacency all      # Tear down adjacencies in network instance red alone
+ze clear network instance red isis counters           # Reset the SPF-run log in network instance red alone
 ```
 
-`clear isis adjacency all` drops the adjacency records so each neighbour re-learns
+`clear isis adjacency all` drops the adjacency records so each neighbor re-learns
 from the next Hello, triggering LSP re-origination and an SPF re-run; the
 circuit is not closed. `clear isis counters` clears the SPF-run history surfaced
 by `show isis spf-log`; the monotonic Prometheus series are process counters and
-are not reset (resetting them mid-process breaks `rate()`). The bare
-`clear isis adjacency` is refused and names the `all` form: a prefix typed by
-mistake never tears down every adjacency.
+are not reset (resetting them mid-process breaks `rate()`). Prefix either command
+with `network instance <name>` to act on one named instance without disturbing
+other instances. The bare `clear isis adjacency` is refused and names the `all`
+form: a prefix typed by mistake never tears down every adjacency.
 
 <!-- source: internal/plugins/isis/cmd_show.go -- ze-isis:clear-* RPC proxies -->
 <!-- source: internal/plugins/isis/show.go -- clearAdjacencies/clearCounters -->
+<!-- source: internal/plugins/isis/instance.go -- isisRuntime.executeCommand -->
 
 ### IS-IS (Offline Tools)
 

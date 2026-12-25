@@ -384,7 +384,8 @@ verification refuses values above the 60 s daemon drain ceiling):
   `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements.
 - `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
   raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
-  `stop` and `restart`.
+  `stop` and `restart`, draining the default instance and every configured
+  named network instance concurrently within the shared stop deadline.
 
 `systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and therefore
 run the stop drain before stopping the daemon; use `request restart` or
@@ -405,6 +406,7 @@ and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/isis/drain.go -- engine.drain, drainEngines -->
 
 ### Exit Codes (signal command)
 
