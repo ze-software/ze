@@ -241,6 +241,19 @@ excused in the test with a reason.
 <!-- source: internal/plugins/networkinstance/validate.go -- listenAddressUse -->
 <!-- source: internal/core/networkinstance/interface_use.go -- InterfaceUse, RegisterInterfaceUse, ValidateInterfaceUses -->
 <!-- source: internal/core/networkinstance/server_zone.go -- ServerInterfaceUse -->
+
+An `AddressSource` is the other direction: a feature whose config puts an address on
+an interface registers one, as VRRP does for its virtual addresses. `AddressesOf`
+answers the addresses that a config gives the interfaces of one instance, those of the
+units and those of the sources together. It leaves out a disabled interface or unit,
+and finds the instance of each, so a source states only what is written. Its reader is
+the check of BGP that refuses a commit which removes an address in use
+([Reactions to interface address changes](../bgp/interface-event-reactions.md#a-commit-that-removes-an-address-bgp-uses)).
+The check of the `network` block does not read the sources.
+<!-- source: internal/core/networkinstance/address_source.go -- AddressSource, RegisterAddressSource -->
+<!-- source: internal/core/networkinstance/instance_addresses.go -- AddressesOf, InstanceAddresses -->
+<!-- test: internal/core/networkinstance/instance_addresses_test.go TestInstanceAddresses, TestFeatureAddressesOfInstance -->
+
 <!-- source: internal/plugins/networkinstance/yang/ -- the network block and the show network instance node -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateName, ValidateTableID, ValidateInterfaceCollisions -->
 

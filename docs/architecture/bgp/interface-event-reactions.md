@@ -444,6 +444,47 @@ withdrawal that clears the forked store without resurrection.
 <!-- test: test/plugin/rfc2545-condition-flip-readvertise.ci -->
 <!-- test: test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci -->
 
+## A commit that removes an address BGP uses
+
+Everything above reacts to the kernel. A commit is judged before it reaches the kernel.
+`verifyLocalAddressKept` is a candidate verifier (`config.RegisterCandidateVerifier`), so
+the editor, the web interface, the API and the reload of the daemon all run it. It refuses
+a commit when three things hold together: a BGP value of the new configuration names an
+address, an interface of the default network instance had that address before, and none has
+it after. It lists every such value.
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept, localAddressJudge.refusal -->
+<!-- source: internal/component/bgp/config/register_local_address.go -- init -->
+<!-- test: internal/component/bgp/config/local_address_removed_test.go TestLocalAddressRemovedRefused, TestLocalAddressRemovedByDisableRefused, TestLocalAddressRemovedAccepted -->
+
+The values are `connection local ip` and `session link-local` of a peer, a group and a peer
+of a group, and the `next-hop` of an aggregate. A peer that is administratively disabled
+counts, because enabling it needs the address. A deactivated (`inactive:`) one does not.
+`auto`, no value, `0.0.0.0` and `::` name no address.
+<!-- source: internal/component/bgp/config/register_interface_use.go -- localAddressUses -->
+<!-- test: internal/component/bgp/config/local_address_removed_test.go TestLocalAddressUnspecifiedIsNoHolder -->
+
+`networkinstance.AddressesOf` answers which addresses a configuration gives. A feature
+states its own by registration, so this check does not know VRRP. `Fate` answers what the
+new configuration did with the unit, and the refusal says it.
+<!-- source: internal/core/networkinstance/instance_addresses.go -- AddressesOf, InstanceAddresses.Fate -->
+<!-- test: internal/component/bgp/config/local_address_removed_test.go TestLocalAddressRemovedWithVRRPGroupRefused -->
+
+The check needs an earlier configuration. One file and the start of the daemon have none,
+and a return to an earlier configuration after a confirm window, an abort or a rejected
+commit is given none, so that a return is never refused here. `rollback <N>` is a commit
+that the operator chose, and is judged as one. When the text of the earlier configuration
+cannot be read, `ParsePreviousForValidation` answers the warning that says so. The editor
+shows it, and `VerifyPluginConfigContentTransition` logs it.
+<!-- source: internal/component/config/plugin_verify.go -- CandidateVerifier, VerifyPluginConfigContentTransition -->
+<!-- source: internal/component/config/previous_config.go -- ParsePreviousForValidation -->
+<!-- test: internal/component/bgp/config/local_address_removed_test.go TestLocalAddressNoPreviousConfig -->
+
+Known limitation: VRRP registers no operation decomposer. A commit that moves a
+`virtual-address` from one group to another passes this check and stops no session, where
+the move of an interface address stops and starts it
+([config apply ordering](../config/apply-ordering.md#phases-2-and-5-for-bgp)).
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
+
 ## Constraints
 
 **The address handlers run on the watch worker and take `r.mu` themselves.**
@@ -454,12 +495,16 @@ They are never called with it held. A stopping reactor refuses the listener
 is created once, on the first read that finds the address. A peer on another
 port of the same address has a listener of its own.
 
-A new listener starts before the old one stops, so sessions survive an
-interface migration: the interface component adds the new address, waits for
-BGP's `bgp/listener-ready` for it, then removes the old one. BGP sends that
-event once every listener the address owes is up. An address that only peers
-dialling out are bound to owes none, so the event goes out as soon as it
-appears. An address no peer or group names gets no event.
+A commit that moves an address stops the sessions bound to it before the address
+leaves its interface, and starts them after it is on the other one, so the
+sessions do not survive the move
+([phases 2 and 5](../config/apply-ordering.md#phases-2-and-5-for-bgp)).
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed -->
+
+BGP sends `bgp/listener-ready` for an address once every listener the address
+owes is up. An address that only peers dialling out are bound to owes none, so
+the event goes out as soon as it appears. An address no peer or group names gets
+no event.
 
 ## Facts
 

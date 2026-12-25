@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 )
 
 const candidateVerifierTestMarker = "candidate-verifier-test-marker"
@@ -77,4 +78,43 @@ func TestReloadCandidateVerifier(t *testing.T) {
 	assert.Nil(t, reactor.setTree, "a refused reload must not republish the running tree")
 	assert.Equal(t, running, reactor.tree, "running tree must remain unchanged")
 	assert.Nil(t, s.txLock.configOwner, "a refused reload must not own the running configuration")
+}
+
+// VALIDATES: spec-bgp-local-address-lifecycle AC-7: a revert and the return
+// after a rejected commit give the candidate verifiers no previous tree, and a
+// commit gives them the running one.
+// PREVENTS: a confirm timeout that a check on a removed address refuses.
+//
+// MUTATION: pass running for each cause in reloadConfig, and the two returns see
+// a previous tree. Pass nil for each cause, and the commit sees none.
+func TestCandidateVerifiersOnReturnGetNoPrevious(t *testing.T) {
+	const marker = "candidate-verifier-return-marker"
+	stop := errors.New("seen")
+	var sawPrevious bool
+	require.NoError(t, config.RegisterCandidateVerifier("test-return-verifier", func(previous, candidate map[string]any) error {
+		if _, ok := candidate[marker]; !ok {
+			return nil
+		}
+		sawPrevious = previous != nil
+		return stop
+	}))
+	for _, tc := range []struct {
+		cause transaction.ReloadCause
+		want  bool
+	}{
+		{transaction.ReloadApplies, true},
+		{transaction.ReloadReverts, false},
+		{transaction.ReloadRejected, false},
+	} {
+		sawPrevious = !tc.want
+		reactor := &mockReloadReactor{tree: map[string]any{"bgp": map[string]any{"router-id": "192.0.2.1"}}}
+		s := newTestReloadServer(t, reactor, nil)
+		ctx := transaction.WithReloadOrigin(context.Background(), transaction.ReloadOrigin{Cause: tc.cause})
+		err := s.ReloadConfig(ctx, map[string]any{
+			marker: map[string]any{"enabled": "true"},
+			"bgp":  map[string]any{"router-id": "192.0.2.2"},
+		})
+		require.ErrorIs(t, err, stop)
+		assert.Equal(t, tc.want, sawPrevious, "cause %v", tc.cause)
+	}
 }

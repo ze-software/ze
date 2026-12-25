@@ -554,6 +554,23 @@ rejected at validation rather than started in a degraded state.
 interface, because VRRP reads only its link state.
 <!-- source: internal/plugins/vrrp/register_interface_use.go -- init -->
 
+**A virtual address that a BGP peer uses cannot be deleted alone.** When a BGP peer
+has the `virtual-address` as its `connection local ip`, Ze refuses a commit that
+deletes the address, its group or its interface, and the refusal names the group.
+Change or delete the peer in the same commit
+([the rule](config-reload.md#an-address-that-bgp-still-uses)).
+<!-- source: internal/plugins/vrrp/register_interface_use.go -- virtualAddressValues -->
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+
+**Moving a virtual address between groups does not restart a BGP session.** Ze
+accepts a commit that moves a `virtual-address` from one group to another, because the
+router can still have it. For an address of an interface, Ze stops the BGP sessions on
+it before the move and starts them after. For a virtual address it does not, so
+a session can lose its address during the commit and end by its hold timer. To avoid
+that, run `clear bgp peer <name>` after the commit, or delete the peer in one commit
+and add it again in the next.
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
+
 **Raw socket privileges.** Ze needs `CAP_NET_RAW` and `CAP_NET_ADMIN` to send
 adverts (IP protocol 112) and to manage the macvlan.
 

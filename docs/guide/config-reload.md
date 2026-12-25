@@ -339,40 +339,62 @@ change, and the sessions come back.
 | The change | The effect on a protocol bound to the address |
 |------------|-----------------------------------------------|
 | The interface MTU, or its description | No interruption. The address does not move |
-| The address is removed from the configuration | The sessions bound to it are stopped, in step 2 |
+| The address is removed, and the same commit removes the sessions on it or gives them another address | The sessions are stopped, in step 2. Those with another address start again in step 5 |
+| The address is removed, and BGP still names it | The commit is refused. Read [the section below](#an-address-that-bgp-still-uses) |
+| Any address is removed or moves, and a BGP peer has `connection local ip auto` | The session stops and starts again, because Ze cannot tell whether the kernel uses that address for it |
 | A new address, with new sessions on it | The address is on the host before the first session starts |
-| The address moves to another interface | Read the limitation below |
+| The address moves to another interface, or its prefix length changes | The BGP sessions bound to it stop in step 2 and start again in step 5, in one commit |
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, peerBindingDisturbed, peerAddressConsumes -->
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 
 The DHCP server is an example of a listener an address move does not reach at
 all. It binds every address on one device rather than one address, so an address
 that moves does not invalidate its socket.
 <!-- source: internal/plugins/dhcpserver/socket_linux.go -- listenDHCP -->
 
-### Limitation: an Address That Moves Between Interfaces
-
-An address that moves from one interface to another does NOT stop the BGP
-sessions bound to it. A peer names the local address it binds. A peer does not
-name the interface. A move therefore leaves the peer's own configuration byte
-for byte identical, and Ze emits no stop and no start for it.
-<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
-
-The session therefore keeps running while the address leaves one interface and
-arrives on another. For that time it holds a binding to an address the host does
-not have. The listener for the address is stopped and started again from the
-kernel's own address notifications. That is a separate path from the commit, and
-it is not ordered against the commit.
-<!-- source: internal/component/bgp/reactor/reactor_iface.go -- handleAddressRemoved, handleAddressAdded -->
-
-To move an address with no such window, use two commits. Remove the peers that
-bind it in the first commit. Add them again in the second commit, after the
-move.
-
-Ze owes a stop and a start for this case. The full order, and the part of it Ze
-does not yet do, is in
+The full order, with its reasons, is in
 [Config apply ordering](../architecture/config/apply-ordering.md).
+
+### An Address That BGP Still Uses
+
+Ze refuses a commit that takes an address off its interface while BGP names that
+address. The running configuration and the sessions stay as they are:
+
+```
+bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface eth0, and no other interface has it
+the BGP session of customer-a uses this address and could not come back without it
+fix: keep the address on an interface, or change the peer in the same commit: "set bgp peer customer-a connection local ip <address>" or "delete bgp peer customer-a"
+```
+<!-- source: internal/component/bgp/config/local_address_removed.go -- localAddressJudge.refusal, whyAndFix -->
+
+The check covers `connection local ip` and `session link-local` of a peer, a group
+and a peer of a group, and the `next-hop` of an aggregate. It refuses a commit that
+deletes or disables the interface or the unit too, and one that moves the interface
+to a [network instance](network-instances.md): the first line then says so in
+parentheses. A VRRP `virtual-address` counts as an address of its interface.
+<!-- source: internal/component/bgp/config/register_interface_use.go -- localAddressUses -->
+<!-- source: internal/core/networkinstance/instance_addresses.go -- AddressesOf, Fate -->
+
+Every way to commit is judged alike: the editor, the web interface, the API, a
+SIGHUP reload, `commit confirmed` and `rollback <N>`. These are not judged:
+
+| Not judged | Why |
+|------------|-----|
+| `ze config validate <file>`, and the start of the daemon | There is one configuration, so nothing is removed from another |
+| An address that no interface has in the configuration, such as a DHCP lease | The commit does not remove it |
+| A peer with `auto`, no address, `0.0.0.0` or `::` | It is tied to no address |
+| The return to the earlier configuration when a confirm window ends or you type `commit abort` | A return must always be possible |
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+
+When the earlier configuration cannot be read, for example because a newer Ze no
+longer knows one of its settings, Ze cannot tell what the commit removes. The editor
+says so in a warning, and `commit now force` commits over it. A commit through the API
+is accepted, and the warning is in the log with the code `config-plugin-verify`.
+<!-- source: internal/component/config/previous_config.go -- ParsePreviousForValidation, logUncomparedCommit -->
+<!-- source: internal/component/cli/validator.go -- ValidateTransition -->
 
 ## Best Practices
 
 - Always validate before reload: `ze config validate config.conf`
 - Use `ze config diff old.conf new.conf` to preview changes
-- Monitor `ze cli bgp monitor event state` during reload to watch sessions
+- Run `ze cli -c "monitor bgp | limit event state"` during reload to watch sessions

@@ -534,6 +534,12 @@ so the restart happens in the world the removal leaves. Without it the start
 earned no edge at all, sorted first, and the session came up on an address the
 same commit was about to remove.
 
+A commit that deletes an address which a BGP value still names does not reach this
+plan: `verifyLocalAddressKept` refuses it first. The third edge therefore serves a peer
+with `auto` or no local address, and a return to an earlier configuration, which that
+check does not judge.
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+
 **A peer whose source address the kernel picks is stopped too.** A peer with
 `connection.local.ip` absent or `auto` binds an address Ze did not choose. Ze
 cannot say whether this commit takes that address away. The fail-safe default

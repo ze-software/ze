@@ -19,4 +19,4 @@
 
 ## Description
 
-Live reload via SIGHUP with automatic reconciliation. Reload stages edited config as a candidate version and promotes it to active only after runtime reload succeeds. Plugin-server transactions, config-provider roots, subsystem reload, and changed external plugin replacement roll back on failure; remaining reload safety depends on component-specific journals and privileged dataplane evidence.
+Live reload via SIGHUP with automatic reconciliation. Reload stages edited config as a candidate version and promotes it to active only after runtime reload succeeds. Plugin-server transactions, config-provider roots, subsystem reload, and changed external plugin replacement roll back on failure; remaining reload safety depends on component-specific journals and privileged dataplane evidence. A commit or a reload that takes an address off its interface while BGP still names it is refused, and the refusal gives the commands that let it pass ([an address that BGP still uses](../docs/guide/config-reload.md#an-address-that-bgp-still-uses)). <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->

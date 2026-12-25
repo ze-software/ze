@@ -212,6 +212,33 @@ const duplicateBGPPeers = `bgp {
   }
 }`
 
+// TestEditorWarnsForAnUnreadablePreviousConfig commits over a configuration that
+// this build cannot read.
+//
+// VALIDATES: the editor says that nothing compared the commit with the earlier
+// configuration, as a warning, which an operator who repairs that configuration
+// can force. An earlier configuration that can be read draws no such warning.
+// PREVENTS: a commit that is accepted as if it removed nothing, when the checks
+// that need the earlier configuration did not run.
+//
+// MUTATION: remove the append of the unreadable text from ValidateTransition, and
+// the first assertion is red. Append it to the errors, and the second is.
+func TestEditorWarnsForAnUnreadablePreviousConfig(t *testing.T) {
+	v, err := NewConfigValidator()
+	require.NoError(t, err)
+	isUncompared := func(issue ConfigValidationError) bool {
+		return strings.Contains(issue.Message, "the previous configuration cannot be read, so Ze did not compare this commit with it")
+	}
+	const candidate = "bgp { router-id 1.2.3.4; }"
+
+	result := v.ValidateTransition("bgp { no-such-setting red; }", candidate)
+	assert.True(t, slices.ContainsFunc(result.Warnings, isUncompared), "warnings %v", result.Warnings)
+	assert.False(t, slices.ContainsFunc(result.Errors, isUncompared), "errors %v", result.Errors)
+	for _, previous := range []string{"", "bgp { router-id 1.2.3.3; }"} {
+		assert.False(t, slices.ContainsFunc(v.ValidateTransition(previous, candidate).Warnings, isUncompared), "previous %q", previous)
+	}
+}
+
 // TestEditorValidateTransitionJudgesActivePeers proves the editor's commit
 // check judges the BGP peers the daemon loads: the candidate with its
 // deactivated peers pruned. Method: ValidateTransition over a deactivated peer

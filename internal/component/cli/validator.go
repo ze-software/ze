@@ -211,7 +211,13 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 	// the copy VerifyPluginConfigTransition relays from the bgp extractor is
 	// dropped when it did (editorReportsPluginVerifyError).
 	peerErrors := v.bgpPeerErrors(active)
-	if err := pluginVerifyTransitionError(previous, candidate, len(peerErrors) > 0); err != nil {
+	// A warning and no error: the commit can be the repair of the text that
+	// cannot be read, and the operator then forces it.
+	previousTree, unreadable := config.ParsePreviousForValidation(previous)
+	if unreadable != nil {
+		result.Warnings = append(result.Warnings, ConfigValidationError{Message: unreadable.Error(), Severity: severityWarning})
+	}
+	if err := pluginVerifyTransitionError(previousTree, candidate, len(peerErrors) > 0); err != nil {
 		result.Errors = append(result.Errors, ConfigValidationError{
 			Message:  err.Error(),
 			Severity: severityError,
@@ -224,15 +230,13 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 }
 
 // pluginVerifyTransitionError is config.VerifyPluginConfigContentTransition,
-// with the same parsing, less what editorReportsPluginVerifyError drops.
-func pluginVerifyTransitionError(previous, candidate string, editorRefused bool) error {
+// with the same parsing, less what editorReportsPluginVerifyError drops. A nil
+// previousTree verifies as no previous config.
+func pluginVerifyTransitionError(previousTree *config.Tree, candidate string, editorRefused bool) error {
 	candidateTree, err := config.ParseTreeForValidation(candidate)
 	if err != nil {
 		return err
 	}
-	// A previous config that does not parse verifies as no previous config,
-	// as VerifyPluginConfigContentTransition treats it.
-	previousTree, _ := config.ParseTreeForValidation(previous)
 	var verifyErrors []error
 	for _, verifyErr := range config.VerifyPluginConfigTransition(previousTree, candidateTree) {
 		if editorReportsPluginVerifyError(verifyErr, editorRefused) {

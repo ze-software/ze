@@ -124,7 +124,7 @@ addresses, or report-bus warnings.
 | **Traffic Control** | QoS / shaping | have | Configured under `traffic control`, not under `interface`. See [traffic control](../guide/traffic-control.md) |
 | | Policing | partial | VPP class policers, under `traffic control`. The kernel backend shapes and has no policer |
 | | Queuing disciplines | have | HTB, HFSC, FQ, TBF, netem and others, under `traffic control` |
-| **Migration** | Make-before-break 5-phase | have | |
+| **Migration** | Ordered move in one commit: stop the sessions, remove the address, add it, start the sessions | have | |
 | | BGP readiness signaling | have | |
 | | Per-phase rollback | have | |
 | **BGP Integration** | Reactor subscribes to addr events | have | |
@@ -808,9 +808,14 @@ one `dhcp-expired` for each, and solicits again.
   not move an address that is already installed.
 <!-- source: internal/component/iface/config_apply.go -- desiredState, reconcileOnReadyWithJournal, addDesiredAddresses -->
 <!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
-- **Make-before-break.** Migration adds new address, waits for BGP readiness, then removes old.
-  Prevents session loss during address moves.
-- **Same-subnet renumbers keep working.** Because the new address is added first, a renumber
+- **A moved address restarts the sessions on it.** A commit that moves an address to another
+  interface stops the BGP sessions bound to it, removes the address, adds it, and starts the
+  sessions again. A commit that removes an address BGP still names is refused
+  ([the rule](../guide/config-reload.md#an-address-that-bgp-still-uses)).
+<!-- source: internal/component/iface/operation.go -- decomposeIfaceOperations -->
+<!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+- **Same-subnet renumbers keep working.** A reconcile adds the new address first, so a renumber
   inside one subnet (`10.0.0.1/24` -> `10.0.0.2/24`) briefly leaves the new address as a Linux
   IPv4 *secondary* of the old one, and Linux deletes every secondary of a subnet along with its
   primary. Before such a removal the kernel backend enables

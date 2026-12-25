@@ -41,6 +41,12 @@ learned relationship; selection publishes its retained OPEN pair before peer-up.
 <!-- source: internal/component/bgp/reactor/session_bfd_strict.go -- advanceAfterOpen -->
 <!-- source: internal/component/bgp/reactor/session_open_admission.go -- selectNegotiationEpoch -->
 
+Ze refuses a commit that removes from every interface an address that a peer or a
+group names as its local or link-local address, or an aggregate as its next hop. The
+refusal names the peer, the address, the interface or the VRRP group that had it, and
+the fix.
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+
 `bgp aggregate <prefix>` makes `bgp-rib` synthesize one IPv4 or IPv6
 aggregate route while selected routes more specific than the prefix exist,
 following RFC 4271 Section 9.2.2.2, install it in the Loc-RIB as a discard route, and announce

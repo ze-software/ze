@@ -575,7 +575,13 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		trace.recordRoots(changedRootsFromDiff(diff))
 	}
 
-	if errs := config.RunCandidateVerifiers(running, newTree); len(errs) > 0 {
+	// A return to an earlier configuration is not compared with the one it
+	// replaces: what the operator tried must not hold Ze in the trial.
+	previous := running
+	if transaction.ReloadOriginFrom(ctx).Cause != transaction.ReloadApplies {
+		previous = nil
+	}
+	if errs := config.RunCandidateVerifiers(previous, newTree); len(errs) > 0 {
 		return config.JoinPluginConfigVerifyErrors(errs)
 	}
 

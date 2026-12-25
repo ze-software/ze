@@ -2,6 +2,8 @@
 // Related: validate.go -- configuredInterfaces, the interface names a config declares
 // Related: devices.go -- InterfaceDevices, the kernel device of each interface
 // Related: registry.go -- Registry, which says which instance an interface belongs to
+// Related: address_source.go -- AddressSource, the addresses a feature gives an interface
+// Related: instance_addresses.go -- configuredUnits, the walk over the units of a config
 
 package networkinstance
 
@@ -14,7 +16,6 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
-	"github.com/ze-software/ze/internal/core/iface/ifacekind"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -473,32 +474,14 @@ const interfaceDisable = "disable"
 // instance neither is a holder. A disabled member stays one, or the config would
 // be refused on the day the member is enabled.
 func (m *membership) addressHolders(root map[string]any, kinds []string) map[netip.Addr][]string {
-	section, _ := root[interfaceRoot].(map[string]any) // no interface section holds no address
 	holders := make(map[netip.Addr][]string)
-	add := func(name string, entry map[string]any) {
-		_, entryDisabled := entry[interfaceDisable]
-		for _, unit := range configvalue.ListEntries(entry[interfaceUnit]) {
-			device := name
-			if vlanID, _ := unit.Fields[interfaceVLANID].(string); vlanID != "" { // a unit with no vlan-id is its parent's device
-				device = name + "." + vlanID
-			}
-			_, unitDisabled := unit.Fields[interfaceDisable]
-			if _, member := m.instances[device]; !member && (entryDisabled || unitDisabled) {
-				continue
-			}
-			for _, address := range unitAddresses(unit.Fields) {
-				if !slices.Contains(holders[address], device) {
-					holders[address] = append(holders[address], device)
-				}
-			}
+	for _, unit := range configuredUnits(root, kinds) {
+		if _, member := m.instances[unit.name]; !member && (unit.entryDisabled || unit.disabled) {
+			continue
 		}
-	}
-	loopback, _ := section[interfaceLoopback].(map[string]any) // no loopback block gives it no address
-	add(LoopbackName, loopback)
-	for _, kind := range kinds {
-		for _, entry := range configvalue.ListEntries(section[kind]) {
-			for _, device := range ifacekind.Devices(kind, entry.Key, entry.Fields) {
-				add(device.Name, device.Fields)
+		for _, address := range unitAddresses(unit.fields) {
+			if !slices.Contains(holders[address], unit.name) {
+				holders[address] = append(holders[address], unit.name)
 			}
 		}
 	}

@@ -221,6 +221,9 @@ The manager keys instances by (parent, unit, family, vrid). One multiplexed loop
 was rejected: the injected-clock and per-instance-timer contract wants one
 goroutine per instance. The instance count is bounded by config.
 
+One more goroutine serves all instances: it publishes the dataplane filters that the
+firewall did not take ([why it is not the instance's own](vrrp-macvlan-vmac-dataplane.md#a-filter-the-firewall-did-not-take-waits-and-is-tried-again)).
+
 ### The macvlan lives for the instance, not for mastership
 
 <!-- source: internal/plugins/vrrp/instance.go -- create and delete of the macvlan -->
@@ -229,6 +232,23 @@ The macvlan is created at instance CREATE and deleted at instance DELETE. VIP
 install is the only kernel action on the transition to Master, together with the
 gratuitous ARP and unsolicited NA burst. Failover latency is therefore one
 address-registry call.
+
+### The virtual addresses are stated by registration
+
+<!-- source: internal/plugins/vrrp/register_interface_use.go -- init, writtenGroups, virtualAddressValues -->
+<!-- source: internal/core/networkinstance/address_source.go -- AddressSource, RegisterAddressSource -->
+<!-- test: internal/plugins/vrrp/address_source_test.go TestVRRPStatesItsVirtualAddresses -->
+
+A `virtual-address` is an address of this router that no interface section holds. VRRP
+registers a `networkinstance.AddressSource`, which answers each virtual address of a
+configuration with its interface, its unit and the path of its group. A check that asks
+which addresses the router has therefore finds them, and names no feature. The commit
+check of BGP is the reader today
+([a commit that removes an address BGP uses](../bgp/interface-event-reactions.md#a-commit-that-removes-an-address-bgp-uses)).
+
+VRRP registers no operation decomposer, so the plan of a commit holds no operation for
+a virtual address. A commit that moves one from a group to another is accepted, and it
+stops no session that is bound to the address.
 
 ### VPP-backed trees fail closed
 

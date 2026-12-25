@@ -28,7 +28,8 @@ func TestVRRPInterfaceUseCoversTheAugmentedLists(t *testing.T) {
 	if !slices.Equal(groupInterfaceKinds, augmented) {
 		t.Fatalf("groupInterfaceKinds is %q, and the YANG augments %q", groupInterfaceKinds, augmented)
 	}
-	schema, err := config.YANGSchema()
+	// The bond list is of Linux only, so the parser's schema has none on another host.
+	schema, err := config.YANGSchemaForDocumentation()
 	if err != nil {
 		t.Fatalf("schema: %v", err)
 	}
@@ -66,9 +67,9 @@ func TestVRRPInterfaceUseCoversTheAugmentedLists(t *testing.T) {
 // PREVENTS: a virtual router that commits and whose address nobody in its
 // segment can reach.
 //
-// MUTATION: in unitGroupValues use name as Value, and "VLAN of a member's
+// MUTATION: in unitGroups use name as device, and "VLAN of a member's
 // parent" is accepted and "VLAN of a member" is refused. Remove familyIPv6 from
-// its loop, and the IPv6 row is accepted. In interfaceUseValues return after the
+// its loop, and the IPv6 row is accepted. In writtenGroups return after the
 // first kind, and "second list" is accepted.
 func TestVRRPInterfaceUse(t *testing.T) {
 	schema, err := config.YANGSchema()
@@ -138,7 +139,7 @@ func TestVRRPInterfaceUse(t *testing.T) {
 // PREVENTS: a panic on such a config, a group judged by the name of the parent of
 // its VLAN, and a path that an operator cannot type.
 //
-// MUTATION: in unitGroupValues go on after the error of unitVLANID, and "wrong
+// MUTATION: in unitGroups go on after the error of unitVLANID, and "wrong
 // vlan-id" answers a value. Write group.Key without QuoteCommandWord, and the
 // last path has no quotes.
 func TestVRRPInterfaceUseValues(t *testing.T) {

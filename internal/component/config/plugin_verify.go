@@ -1,5 +1,6 @@
 // Design: docs/architecture/config/yang-config-design.md -- static plugin config verification
 // Related: ../plugin/server/startup.go -- runtime ConfigSection extraction
+// Related: previous_config.go -- ParsePreviousForValidation, the config a candidate is compared with
 
 package config
 
@@ -22,8 +23,10 @@ import (
 )
 
 // CandidateVerifier validates a whole configuration tree transition. previous
-// is nil during static single-tree validation. Implementations MUST be pure,
-// safe for concurrent calls, and MUST NOT mutate either map.
+// is nil during static single-tree validation, for a previous config that cannot
+// be read, and on the return to an earlier config after a confirm timeout, an
+// abort or a rejected commit. Implementations MUST be pure, safe for concurrent
+// calls, and MUST NOT mutate either map.
 type CandidateVerifier func(previous, candidate map[string]any) error
 
 type candidateVerifierRegistry struct {
@@ -116,13 +119,18 @@ func VerifyPluginConfigContent(input string) error {
 
 // VerifyPluginConfigContentTransition verifies a candidate config against the
 // previous config, including roots deleted by the candidate. Deleted roots are
-// delivered as "{}", matching runtime reload's OnConfigVerify payload.
+// delivered as "{}", matching runtime reload's OnConfigVerify payload. A
+// previous config that cannot be read is no refusal: the log says that the
+// candidate was not compared with it.
 func VerifyPluginConfigContentTransition(previous, candidate string) error {
 	newTree, err := ParseTreeForValidation(candidate)
 	if err != nil {
 		return err
 	}
-	oldTree, _ := ParseTreeForValidation(previous)
+	oldTree, unreadable := ParsePreviousForValidation(previous)
+	if unreadable != nil {
+		logUncomparedCommit(unreadable)
+	}
 	return JoinPluginConfigVerifyErrors(VerifyPluginConfigTransition(oldTree, newTree))
 }
 

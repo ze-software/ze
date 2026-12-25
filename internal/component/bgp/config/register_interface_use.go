@@ -1,5 +1,6 @@
 // Design: docs/architecture/cli/command-namespacing.md -- features of the default instance that name an interface of another one
 // Related: resolve.go -- ResolveBGPTree, which gives a peer the settings of its group
+// Related: local_address_removed.go -- verifyLocalAddressKept, which reads localAddressUses
 
 package bgpconfig
 
@@ -22,8 +23,10 @@ const (
 // the default network instance only, so a config that names an interface of
 // another one, or an address only such interfaces hold, is refused.
 func init() {
-	var names, addresses []string
-	for _, level := range []string{"bgp/peer/", "bgp/group/", "bgp/group/peer/"} {
+	levels := []string{"bgp/peer/", "bgp/group/", "bgp/group/peer/"}
+	names := make([]string, 0, 2*len(levels))
+	addresses := make([]string, 0, 2*len(levels)+1)
+	for _, level := range levels {
 		names = append(names, level+blockConnectionRemote+"/ip", level+blockConnectionBFD+"/interface")
 		addresses = append(addresses, level+blockConnectionLocal+"/ip", level+configBlockSession+"/link-local")
 	}
@@ -41,7 +44,11 @@ func init() {
 // peerLevel is one place of the config that holds the settings of a peer: a
 // peer, a group, or a peer of a group.
 type peerLevel struct {
-	path   string
+	path string
+	// name is the key of the peer or the group.
+	name string
+	// group says that the level is a group and not a peer.
+	group  bool
 	fields map[string]any
 }
 
@@ -53,16 +60,17 @@ func peerLevels(root map[string]any) []peerLevel {
 	levels := peerListLevels(section[configListPeer], "bgp peer ")
 	for _, group := range configvalue.ListEntries(section[configListGroup]) {
 		path := "bgp group " + configtext.QuoteCommandWord(group.Key)
-		levels = append(levels, peerLevel{path: path, fields: group.Fields})
+		levels = append(levels, peerLevel{path: path, name: group.Key, group: true, fields: group.Fields})
 		levels = append(levels, peerListLevels(group.Fields[configListPeer], path+" peer ")...)
 	}
 	return levels
 }
 
 func peerListLevels(list any, prefix string) []peerLevel {
-	var levels []peerLevel
-	for _, peer := range configvalue.ListEntries(list) {
-		levels = append(levels, peerLevel{path: prefix + configtext.QuoteCommandWord(peer.Key), fields: peer.Fields})
+	peers := configvalue.ListEntries(list)
+	levels := make([]peerLevel, 0, len(peers))
+	for _, peer := range peers {
+		levels = append(levels, peerLevel{path: prefix + configtext.QuoteCommandWord(peer.Key), name: peer.Key, fields: peer.Fields})
 	}
 	return levels
 }
@@ -85,22 +93,76 @@ func peerInterfaceValues(root map[string]any) []ni.InterfaceUseValue {
 	return values
 }
 
-// localAddressValues answers the addresses BGP expects this router to hold. The
+// localAddressKind says what BGP does with a local address. Zero is invalid.
+type localAddressKind uint8
+
+const (
+	localAddressUnspecified localAddressKind = iota
+	// localAddressPeer is the source and the listen address of one session.
+	localAddressPeer
+	// localAddressGroup is that of each session of a group that names no other.
+	localAddressGroup
+	// localAddressLinkLocal is the link-local next hop of announced routes.
+	localAddressLinkLocal
+	// localAddressAggregate is the next hop of an aggregate.
+	localAddressAggregate
+)
+
+// localAddressUse is one value of the config that names an address BGP expects
+// this router to hold.
+type localAddressUse struct {
+	kind    localAddressKind
+	address netip.Addr
+	// text is the address as configured.
+	text string
+	// path is the config path of the value, and owner that of the peer, the group
+	// or the aggregate it belongs to, as an operator types them.
+	path  string
+	owner string
+	// name is the key of the owner.
+	name string
+}
+
+// localAddressUses answers the addresses BGP expects this router to hold. The
 // value `auto` names none.
-func localAddressValues(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	add := func(block map[string]any, leaf, path string) {
-		if _, isAddress := addressLeaf(block, leaf); isAddress {
-			text, _ := block[leaf].(string) // addressLeaf found an address in it, so it is a string
-			values = append(values, ni.InterfaceUseValue{Value: text, Path: path})
+func localAddressUses(root map[string]any) []localAddressUse {
+	var uses []localAddressUse
+	add := func(block map[string]any, leaf string, use localAddressUse) {
+		address, isAddress := addressLeaf(block, leaf)
+		if !isAddress {
+			return
 		}
+		use.address = address
+		use.text, _ = block[leaf].(string) // addressLeaf found an address in it, so it is a string
+		uses = append(uses, use)
 	}
 	for _, level := range peerLevels(root) {
-		add(configvalue.Section(blockConnectionLocal, level.fields), "ip", level.path+" connection local ip")
-		add(configvalue.Section(configBlockSession, level.fields), "link-local", level.path+" session link-local")
+		kind := localAddressPeer
+		if level.group {
+			kind = localAddressGroup
+		}
+		add(configvalue.Section(blockConnectionLocal, level.fields), "ip", localAddressUse{
+			kind: kind, path: level.path + " connection local ip", owner: level.path, name: level.name,
+		})
+		add(configvalue.Section(configBlockSession, level.fields), "link-local", localAddressUse{
+			kind: localAddressLinkLocal, path: level.path + " session link-local", owner: level.path, name: level.name,
+		})
 	}
 	for _, aggregate := range configvalue.ListEntries(configvalue.Section(configRootBGP, root)["aggregate"]) {
-		add(aggregate.Fields, "next-hop", "bgp aggregate "+configtext.QuoteCommandWord(aggregate.Key)+" next-hop")
+		owner := "bgp aggregate " + configtext.QuoteCommandWord(aggregate.Key)
+		add(aggregate.Fields, "next-hop", localAddressUse{
+			kind: localAddressAggregate, path: owner + " next-hop", owner: owner, name: aggregate.Key,
+		})
+	}
+	return uses
+}
+
+// localAddressValues answers localAddressUses in the form of an InterfaceUse.
+func localAddressValues(root map[string]any) []ni.InterfaceUseValue {
+	uses := localAddressUses(root)
+	values := make([]ni.InterfaceUseValue, 0, len(uses))
+	for _, use := range uses {
+		values = append(values, ni.InterfaceUseValue{Value: use.text, Path: use.path})
 	}
 	return values
 }
