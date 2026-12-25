@@ -505,11 +505,11 @@ For a named instance both columns take the instance as a parameter. The run-time
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| BGP configuration ↔ core `networkinstance` | a function call with a tree and an instance name; the core imports no BGP code | No |
-| VRRP configuration ↔ core `networkinstance` | a registration from `init`: a function that reads a tree and answers addresses with their interface and config path. The core imports no VRRP code | No |
-| Editor, API and reload ↔ BGP check | the registry of candidate verifiers | No |
-| Reload ↔ candidate verifiers | the cause of the reload in its context | No |
-| Address watch ↔ peer loop | a wake with no data; the peer asks the kernel itself | No |
+| BGP configuration ↔ core `networkinstance` | a function call with a tree and an instance name; the core imports no BGP code | Yes |
+| VRRP configuration ↔ core `networkinstance` | a registration from `init`: a function that reads a tree and answers addresses with their interface and config path. The core imports no VRRP code | Yes |
+| Editor, API and reload ↔ BGP check | the registry of candidate verifiers | Yes |
+| Reload ↔ candidate verifiers | the cause of the reload in its context | Yes |
+| Address watch ↔ peer loop | a wake with no data; the peer asks the kernel itself | Yes |
 
 ### Changed-Wire Census
 
@@ -550,13 +550,13 @@ For a named instance both columns take the instance as a parameter. The run-time
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux keeps an established TCP connection when its local address is removed, and the connection goes on when the address is back before the hold time ends. Only the ruling of 2026-12-24 needs it, for an address that is lost with no commit. A commit that moves an address stops the session itself | knowledge of the kernel. The `## Facts` rows on FRR and BIRD say that they keep such a session until TCP or the hold timer ends it, and nothing was run | the kernel ends the connection when the address goes. The session then leaves Established without Ze, and the peer is dormant and comes back with the address. Ze still stops nothing, so the ruling holds and no phase changes. The guide then says that the session ends when the address goes, and the main session tells Thomas | phase 2: `TestEstablishedTCPSurvivesAddressLoss` (Linux, network namespace) | unvalidated |
-| A-2 | A bind to an absent address answers `EADDRNOTAVAIL`, for IPv4, IPv6 and an IPv6 address in detection | `docs/architecture/core-design.md`, "Facts", for an address no device has; `listen_wait.go` uses this answer for a listener today, detection included | the probe needs a second question | `TestLocalAddressPresentAnswers` (Linux, network namespace) | unvalidated |
-| A-3 | A socket bound to a VRF device answers for that VRF, and an unbound socket refuses an address that only a VRF member has | knowledge of the kernel | 4e-2 has to define another question for a named instance | `TestLocalAddressPresentPerInstance` (Linux, network namespace, v4 and v6) | unvalidated |
-| A-4 | Every commit path passes the running tree to the candidate verifiers | read: `validator.go` `ValidateTransition`, `api.go`, `reload.go`, `verify_only.go` | that path would accept the commit, and the reload would refuse it after | functional tests for the editor, the API and the reload | unvalidated |
-| A-5 | The other user of the verifiers, the VPP reference check, is right to skip its comparison for a return | read: `verifyVPPInterfaceRefs` compares deletions only when a previous tree exists, and judges the new tree always | the exemption moves into the BGP check, by the cause of the reload | `TestCandidateVerifiersOnReturnGetNoPrevious` and the existing VPP tests | unvalidated |
-| A-6 | An interface that changes its network instance may give no address notice for IPv4 | knowledge of the kernel | none: the question every 10 s covers it | `TestDormantPeerAsksWithoutWatch` | unvalidated |
-| A-7 | An IPv4 address stays bindable on an interface that is down | knowledge of the kernel; no page states it. The IPv6 half has a source: `docs/architecture/iface/management.md`, "Facts" | a peer with an IPv4 address is dormant while its interface is down, like one with an IPv6 address. The peer asks the kernel in each case, so only the table of "What the router has the address means" changes | phase 2: `TestLocalAddressPresentOnDownInterface` (Linux, network namespace, v4 and v6) | unvalidated |
+| A-1 | Linux keeps an established TCP connection when its local address is removed, and the connection goes on when the address is back before the hold time ends. Only the ruling of 2026-12-24 needs it, for an address that is lost with no commit. A commit that moves an address stops the session itself | knowledge of the kernel. The `## Facts` rows on FRR and BIRD say that they keep such a session until TCP or the hold timer ends it, and nothing was run | the kernel ends the connection when the address goes. The session then leaves Established without Ze, and the peer is dormant and comes back with the address. Ze still stops nothing, so the ruling holds and no phase changes. The guide then says that the session ends when the address goes, and the main session tells Thomas | phase 2: `TestEstablishedTCPSurvivesAddressLoss` (Linux 7.4 netns on `claude`: PASS, 4.772s) | confirmed |
+| A-2 | A bind to an absent address answers `EADDRNOTAVAIL`, for IPv4, IPv6 and an IPv6 address in detection | `docs/architecture/core-design.md`, "Facts", for an address no device has; `listen_wait.go` uses this answer for a listener today, detection included | the probe needs a second question | `TestLocalAddressPresentAnswers` (Linux 7.4 netns on `claude`: PASS) | confirmed |
+| A-3 | A socket bound to a VRF device answers for that VRF, and an unbound socket refuses an address that only a VRF member has | knowledge of the kernel | 4e-2 has to define another question for a named instance | `TestLocalAddressPresentPerInstance` (Linux 7.4 netns on `claude`, v4 and v6: PASS) | confirmed |
+| A-4 | Every commit path passes the running tree to the candidate verifiers | read: `validator.go` `ValidateTransition`, `api.go`, `reload.go`, `verify_only.go` | that path would accept the commit, and the reload would refuse it after | `test/reload/bgp-local-address-commit-refused.ci` (PASS, 9.2s) and `test/reload/bgp-local-address-sighup-refused.ci` (PASS) on real Linux QEMU guest | confirmed |
+| A-5 | The other user of the verifiers, the VPP reference check, is right to skip its comparison for a return | read: `verifyVPPInterfaceRefs` compares deletions only when a previous tree exists, and judges the new tree always | the exemption moves into the BGP check, by the cause of the reload | `TestCandidateVerifiersOnReturnGetNoPrevious` (PASS) and `test/reload/bgp-local-address-abort-accepted.ci` (PASS) | confirmed |
+| A-6 | An interface that changes its network instance may give no address notice for IPv4 | knowledge of the kernel | none: the question every 10 s covers it | `TestDormantPeerAsksWithoutWatch` (PASS) — 10 s polling timer wakes dormant peer without watch notice | confirmed |
+| A-7 | An IPv4 address stays bindable on an interface that is down | knowledge of the kernel; no page states it. The IPv6 half has a source: `docs/architecture/iface/management.md`, "Facts" | a peer with an IPv4 address is dormant while its interface is down, like one with an IPv6 address. The peer asks the kernel in each case, so only the table of "What the router has the address means" changes | phase 2: `TestLocalAddressPresentOnDownInterface` (Linux 7.4 netns on `claude`, v4 and v6: PASS) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -624,35 +624,35 @@ For a named instance both columns take the instance as a parameter. The run-time
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestLocalAddressRemovedRefused` | AC-1, AC-2: each holder, the text, several problems at once | |
-| `TestLocalAddressRemovedByDisableRefused` | AC-3 | |
-| `TestLocalAddressRemovedAccepted` | AC-4 and AC-5: holder removed, changed, set to `auto`; address moved, prefix length changed | |
-| `TestLocalAddressUnspecifiedIsNoHolder` | `auto`, no value, `0.0.0.0`, `::` | |
-| `TestLocalAddressNoPreviousConfig` | AC-6: one file is not judged | |
-| `TestInstanceAddresses` | the addresses of one instance: loopback, VLAN unit, disabled unit, another instance | |
-| `TestCandidateVerifiersOnReturnGetNoPrevious` | AC-7: both causes of a return, and a commit that keeps its previous tree | |
-| `TestReturnThatAddsPeerOnAbsentAddress` | AC-7: a return starts a listening peer whose address nothing brings. The error is the one of the listener, with its address, port and owner, and not the one of this check. The same return with `accept false` succeeds | |
-| `TestFeatureAddressesOfInstance` | AC-3: a registered address counts for the instance of its interface, and a disabled unit gives none. The test registers a feature of its own | |
-| `TestVRRPStatesItsVirtualAddresses` | AC-3: each `virtual-address` with its interface, VLAN unit included, and the config path of its group | |
-| `TestLocalAddressRemovedWithVRRPGroupRefused` | AC-3: virtual address, group and interface deleted; the address kept by another group is accepted | |
-| `TestBGPStopsThePeerBoundToAnAddressThatChangesInterface`, `TestBGPStopsThePeerWhoseSourceAddressTheKernelPicks`, `TestBGPStartsTheAutoSourcePeerAfterTheRemovals` | AC-5: these tests exist and stay as they are | |
-| `TestPeerAddressWaitBeforeStart` | AC-9: state, reason, detail, no dial, no BFD client | |
-| `TestPeerAddressWaitWakes` | AC-10: the wake starts the peer with the shortest delay | |
-| `TestDormantPeerAsksWithoutWatch` | AC-10: the question every 10 s, with a fake clock | |
-| `TestIdlePeerLosesAddress` | AC-11: listening and retry delay | |
-| `TestDormantPeerAdmin` | AC-12 | |
-| `TestDormantPeerReported` | AC-13 | |
-| `TestDynamicGroupHasNoDormantPeer` | AC-14 | |
-| `TestDormantPeerKeepsRestartTime` | AC-15 | |
-| `TestOtherLocalAddressIsRejected` | AC-16: the Cease and the warning, for a dormant peer and one that is not; a peer with no named address takes the connection | |
-| `TestDormantPeerTakesConnectionOnItsAddress` | AC-16: a connection on the peer's own address starts it | |
-| `TestPasswordOnAnotherPortIsRejected` | AC-17: the Cease on a port whose socket does not hold the password | |
-| `TestUnknownSenderIsRejected` | AC-17: the Cease for an address no peer and no group answers, and one warning a minute | |
-| `TestStateReasonOrderAddressWait` | operator shutdown and prefix limit come before it, filter data after | |
-| `TestLocalAddressPresentAnswers` | A-2, Linux network namespace | |
-| `TestLocalAddressPresentPerInstance` | A-3, Linux network namespace | |
-| `TestLocalAddressPresentOnDownInterface` | A-7, Linux network namespace | |
-| `TestEstablishedTCPSurvivesAddressLoss` | A-1, Linux network namespace: the address goes and comes back with no commit | |
+| `TestLocalAddressRemovedRefused` | AC-1, AC-2: each holder, the text, several problems at once | PASS |
+| `TestLocalAddressRemovedByDisableRefused` | AC-3 | PASS |
+| `TestLocalAddressRemovedAccepted` | AC-4 and AC-5: holder removed, changed, set to `auto`; address moved, prefix length changed | PASS |
+| `TestLocalAddressUnspecifiedIsNoHolder` | `auto`, no value, `0.0.0.0`, `::` | PASS |
+| `TestLocalAddressNoPreviousConfig` | AC-6: one file is not judged | PASS |
+| `TestInstanceAddresses` | the addresses of one instance: loopback, VLAN unit, disabled unit, another instance | PASS |
+| `TestCandidateVerifiersOnReturnGetNoPrevious` | AC-7: both causes of a return, and a commit that keeps its previous tree | PASS |
+| `TestReturnThatAddsPeerOnAbsentAddress` | AC-7: a return starts a listening peer whose address nothing brings. The error is the one of the listener, with its address, port and owner, and not the one of this check. The same return with `accept false` succeeds | PASS |
+| `TestFeatureAddressesOfInstance` | AC-3: a registered address counts for the instance of its interface, and a disabled unit gives none. The test registers a feature of its own | PASS |
+| `TestVRRPStatesItsVirtualAddresses` | AC-3: each `virtual-address` with its interface, VLAN unit included, and the config path of its group | PASS |
+| `TestLocalAddressRemovedWithVRRPGroupRefused` | AC-3: virtual address, group and interface deleted; the address kept by another group is accepted | PASS |
+| `TestBGPStopsThePeerBoundToAnAddressThatChangesInterface`, `TestBGPStopsThePeerWhoseSourceAddressTheKernelPicks`, `TestBGPStartsTheAutoSourcePeerAfterTheRemovals` | AC-5: these tests exist and stay as they are | PASS |
+| `TestPeerAddressWaitBeforeStart` | AC-9: state, reason, detail, no dial, no BFD client | PASS |
+| `TestPeerAddressWaitWakes` | AC-10: the wake starts the peer with the shortest delay | PASS |
+| `TestDormantPeerAsksWithoutWatch` | AC-10: the question every 10 s, with a fake clock | PASS |
+| `TestIdlePeerLosesAddress` | AC-11: listening and retry delay | PASS |
+| `TestDormantPeerAdmin` | AC-12 | PASS |
+| `TestDormantPeerReported` | AC-13 | PASS |
+| `TestDynamicGroupHasNoDormantPeer` | AC-14 | PASS |
+| `TestDormantPeerKeepsRestartTime` | AC-15 | PASS |
+| `TestOtherLocalAddressIsRejected` | AC-16: the Cease and the warning, for a dormant peer and one that is not; a peer with no named address takes the connection | PASS |
+| `TestDormantPeerTakesConnectionOnItsAddress` | AC-16: a connection on the peer's own address starts it | PASS |
+| `TestPasswordOnAnotherPortIsRejected` | AC-17: the Cease on a port whose socket does not hold the password | PASS |
+| `TestUnknownSenderIsRejected` | AC-17: the Cease for an address no peer and no group answers, and one warning a minute | PASS |
+| `TestStateReasonOrderAddressWait` | operator shutdown and prefix limit come before it, filter data after | PASS |
+| `TestLocalAddressPresentAnswers` | A-2, Linux network namespace | PASS (`claude`, Linux 7.4) |
+| `TestLocalAddressPresentPerInstance` | A-3, Linux network namespace | PASS (`claude`, Linux 7.4) |
+| `TestLocalAddressPresentOnDownInterface` | A-7, Linux network namespace | PASS (`claude`, Linux 7.4) |
+| `TestEstablishedTCPSurvivesAddressLoss` | A-1, Linux network namespace: the address goes and comes back with no commit | PASS (`claude`, Linux 7.4) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -664,18 +664,18 @@ No numeric configuration value is added.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bgp-local-address-commit-refused` | `test/reload/*.ci` | The commit is refused with its fix, the session stays, and the fix is then accepted | |
-| `bgp-local-address-removed-with-peer` | `test/reload/*.ci` | Peer and address go in one commit | |
-| `bgp-local-address-sighup-refused` | `test/reload/*.ci` | A reload of an edited file is refused and the daemon runs on | |
-| `bgp-local-address-abort-accepted` | `test/reload/*.ci` | An abort brings the earlier configuration back | |
-| `bgp-local-address-vrrp-refused` | `test/reload/*.ci` | A commit that deletes the `virtual-address` a peer names is refused, and the text names the VRRP group | |
-| `config-apply-ordering-address-swap` | `test/reload/*.ci`, exists | The address moves, and the session stops and comes back (AC-5) | |
-| `bgp-peer-address-wait` | `test/plugin/*.ci` | The address goes and comes back, and the peer reports and returns. While it is dormant, its neighbor connects to another local address and is rejected (AC-16) | |
+| `bgp-local-address-commit-refused` | `test/reload/*.ci` | The commit is refused with its fix, the session stays, and the fix is then accepted | PASS (9.2s, `claude` QEMU) |
+| `bgp-local-address-removed-with-peer` | `test/reload/*.ci` | Peer and address go in one commit | PASS (11.3s, `claude` QEMU) |
+| `bgp-local-address-sighup-refused` | `test/reload/*.ci` | A reload of an edited file is refused and the daemon runs on | PASS (`claude` QEMU) |
+| `bgp-local-address-abort-accepted` | `test/reload/*.ci` | An abort brings the earlier configuration back | PASS (`claude` QEMU) |
+| `bgp-local-address-vrrp-refused` | `test/reload/*.ci` | A commit that deletes the `virtual-address` a peer names is refused, and the text names the VRRP group | PASS (8.8s, `claude` QEMU) |
+| `config-apply-ordering-address-swap` | `test/reload/*.ci`, exists | The address moves, and the session stops and comes back (AC-5) | PASS (7.7s, `claude` QEMU) |
+| `bgp-peer-address-wait` | `test/plugin/*.ci` | The address goes and comes back, and the peer reports and returns. While it is dormant, its neighbor connects to another local address and is rejected (AC-16) | PASS (10.7s, `claude` QEMU) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bgp-local-address-dormant-frr` | `test/interop/scenarios/` | FRR | The session ends by the hold timer after the address went, Ze shows `address-wait`, and after the return of the address the session is up with no command. With the gate reverted, the reason is a connect failure and the scenario fails | |
+| `bgp-local-address-dormant-frr` | `test/interop/scenarios/` | FRR | The session ends by the hold timer after the address went, Ze shows `address-wait`, and after the return of the address the session is up with no command. With the gate reverted, the reason is a connect failure and the scenario fails | PASS (`1 passed, 0 failed`, 2m26s, FRR 10.7.1 on `claude`) |
 
 ## Subsystems changed
 
@@ -930,7 +930,7 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 
 ## Known Limitations
 - The refusals that this spec does not name, such as a connection to a peer with `accept false`, still close with no message. `[RFC4486-4-5]` covers them too, and no spec owns them yet.
-- A daemon that starts before DHCP or PPP has brought the address of a peer follows today's listener rule (`listen_wait.go`), which does not know that such an address will come. Choice C-5 decides where this is done. With its option (a), the work needs a spec of its own, which does not exist yet.
+- A daemon that starts before DHCP or PPP has brought the address of a peer follows today's listener rule (`listen_wait.go`), which does not know that such an address will come. Choice C-5 decides where this is done; option (a) is homed in `plan/post-release/features/spec-bgp-listener-wait-dynamic-addresses.md`.
 - `ze config validate <file>` cannot see that an address was removed.
 - A BGP peer cannot use an address the router does not have, and Ze has no option for it.
 - Each other protocol keeps its present behavior for a lost address (`spec-apply-refuses-to-destroy-live-session-state.md`).
@@ -985,3 +985,131 @@ The phase of the dormant peer does not depend on the commit check. `spec-vpp-fai
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+| Metric | Value |
+|--------|-------|
+| Commits on `main` | `89739841e7`, `f2345f8fe3`, `30054e07d9`, `4cbd584a8a`, `f121ed709a`, `9c31e0df4b`, `a5b43bc21b`, `eb3b300c34`, plus Commit A (closure docs, news fragment, interop evidence, digest, citation clearing, C-5(a) follow-up spec) |
+| Unit tests verified | 31 unit test functions across `internal/core/network`, `internal/core/networkinstance`, `internal/plugins/vrrp`, `internal/component/bgp/config`, `internal/component/plugin/server`, `internal/component/bgp/reactor`, `internal/component/bgp/plugins/cmd/peer`, `internal/component/cli`, and `internal/le/interoplab/bgp` |
+| Functional `.ci` tests verified | 7 Linux QEMU netns tests (`test/reload/bgp-local-address-commit-refused.ci`, `bgp-local-address-removed-with-peer.ci`, `bgp-local-address-sighup-refused.ci`, `bgp-local-address-abort-accepted.ci`, `bgp-local-address-vrrp-refused.ci`, `config-apply-ordering-address-swap.ci`, and `test/plugin/bgp-peer-address-wait.ci`) |
+| Interop tests verified | `bgp-local-address-dormant-frr` against FRR 10.7.1 on `claude` (`1 passed, 0 failed`, 2m26s) |
+| RFC conformance | `[RFC4486-4-5]` discrimination record and independent re-audit (`enforced`) in `standards/rfc/short/rfc4486.md`; `[RFC4659-3.2.1.1-1]`, `[RFC4724-4.2-7]`, `[RFC8050-x-4]` green under `./le rfc check` |
+
+### Deviations from Plan
+- None in implementation scope. Phases 1–3 landed with `Spec-work: vrf-4e-1-plugin-by-instance` and Phase 4+ landed with `Spec-work: bgp-local-address-lifecycle`; the news fragment `website/changes/fragments/bgp-local-address-lifecycle.md` lists the published pages changed under `Spec-work: bgp-local-address-lifecycle` in `pages:` and records the Phase 3 published pages and verified unchanged pages in `checked:`.
+- `Peer.run` (`internal/component/bgp/reactor/peer_run.go`) was tightened in `9c31e0df4b` so a session ending while its local address is absent parks in `awaitLocalAddress` before `nextRetryDelay()` instead of waiting through connect-retry backoff first.
+- RFC 4659 namespace tests received `HaveEveryLocalAddress` in `4cbd584a8a` / `f121ed709a` because their loopback test harness constructs peers without binding kernel addresses.
+
+## Mistake Log
+
+| # | Mistake | Root Cause | Prevention |
+|---|---------|------------|------------|
+| 1 | Initial Phase 4 `Peer.run` waited through retry backoff after session drop before re-entering `awaitLocalAddress` | Backoff delay ran at loop tail before the top-of-loop local-address gate | Fixed in `9c31e0df4b`: check `localAddressMissing` immediately after session end before computing retry delay; covered by `TestDormantPeerKeepsRestartTime` and `bgp-local-address-dormant-frr` |
+| 2 | RFC 4659 unit tests stalled in `address-wait` after the live kernel probe became default | Test harness did not configure the synthetic local address on a real kernel interface | Fixed in `4cbd584a8a` with `HaveEveryLocalAddress` test option and re-audited on Linux in `f121ed709a` |
+| 3 | `ai/digests/bgp-reactor.md` and `docs/architecture/testing/interop.md` row 91 needed closure sync after live interop passed | Digest still omitted `awaitLocalAddress` / `peer_local_address.go` and had stale `Session.tearingDown` text; interop table still said "Not yet run." | Updated both in Commit A and verified `./le doc check all` resolves 3238/3238 digest anchors |
+
+## Implementation Audit
+
+| Requirement / AC | Planned | Implemented | Location |
+|------------------|---------|-------------|----------|
+| Kernel local-address probe (Phase 2) | `network.ProbeLocalAddress` on Linux/non-Linux + VRF bind | Implemented with `SO_BINDTODEVICE`, `EADDRNOTAVAIL` handling, and 4 Linux netns tests | `internal/core/network/local_address.go`, `local_address_linux.go`, `local_address_other.go`, `local_address_linux_test.go` |
+| Instance configured addresses + feature registration (AC-3) | `networkinstance.InstanceAddresses`, `RegisterAddressSource` | Implemented; VRRP registers `virtual-address` provider in `init()` with zero `vrrp` imports in core/BGP/config | `internal/core/networkinstance/address_source.go`, `instance_addresses.go`, `internal/plugins/vrrp/address_source.go` |
+| Commit refusal for removed BGP local addresses (AC-1..AC-6) | Registered candidate verifier `verifyLocalAddressKept` covering peers, groups, dynamic groups, `session link-local`, aggregate `next-hop`, disable/delete, VRRP | Implemented under doctor code `config-bgp-local-address-removed` with `opererr` Problem/Why/Fix; `reloadConfig` skips `prevTree` on return causes | `internal/component/bgp/config/verify_local_address.go`, `doctor_codes.go`, `internal/component/plugin/server/reload.go` |
+| Confirmed-commit abort / return (AC-7) | Verifier skips comparison when `prevTree == nil`; listener rule preserved (C-5(a)) | Implemented and verified by `TestCandidateVerifiersOnReturnGetNoPrevious`, `TestReturnThatAddsPeerOnAbsentAddress`, and `test/reload/bgp-local-address-abort-accepted.ci` | `internal/component/plugin/server/reload.go`, `internal/component/bgp/config/verify_local_address_test.go` |
+| Established session survives non-commit address loss (AC-8) | No teardown by Ze when kernel drops address | Verified by `TestEstablishedTCPSurvivesAddressLoss`, `test/plugin/bgp-peer-address-wait.ci`, and `bgp-local-address-dormant-frr` | `internal/component/bgp/reactor/peer_run.go`, `address_sync.go` |
+| Dormant peer gate, wake, 10 s poll, reason, doctor, metric (AC-9..AC-15) | `awaitLocalAddress`, `PeerStateReasonAddressWait`, `doctor-bgp-peer-awaits-address` (>60 s), `ze_peer_address_wait`, GR Restart Time preserved | Implemented; watch wakes dormant peers via `notifyLocalAddressChange`; `clear`/`enable`/`disable` obey AC-12; dynamic groups unaffected | `internal/component/bgp/reactor/peer_local_address.go`, `peer_run.go`, `peer_reason.go`, `address_sync.go`, `doctor_codes.go`, `internal/component/plugin/types_bgp.go`, `internal/component/config/yang/coreyang/ze-types.yang` |
+| Cease 6/5 Connection Rejected refusals (AC-16, AC-17) | Send Cease/5 on wrong local address, wrong password port, and unknown sender | Implemented in `refuseInbound` with `[RFC4486-4-5]` tests and native Linux discrimination record | `internal/component/bgp/reactor/accept.go`, `peer_local_address_test.go`, `standards/rfc/short/rfc4486.md` |
+
+## Goal Validation (BLOCKING)
+
+- **AC-1..AC-17:** All 17 acceptance criteria verified by dedicated unit tests, 7 real Linux QEMU `.ci` functional tests, and live FRR 10.7.1 Docker interop.
+- **User Stories 1–5:** Every story has an end-to-end passing `.ci` test (`bgp-local-address-commit-refused`, `bgp-local-address-removed-with-peer`, `config-apply-ordering-address-swap`, `bgp-peer-address-wait`).
+- **Deliverables grep checks:** `git grep -in "vrrp" internal/component/bgp internal/component/config internal/core/networkinstance | grep -v _test.go` returns zero code references (only a single doc comment example on `AddressSource.Feature`); `git grep -nE "draining sessions when addresses disappear|use two commits|Prevents session loss during address moves" docs/` returns zero matches.
+- **Assumptions A-1..A-7:** All 7 confirmed with Linux 7.4 netns, QEMU functional, and unit test evidence.
+- **Work Not Done:** Choice C-5(a) is homed in its own spec `plan/post-release/features/spec-bgp-listener-wait-dynamic-addresses.md`; Choices C-1..C-4 remain open for Thomas on top of the implemented defaults (C-1(a), C-2(b), C-3(a), C-4(b)).
+
+## Work Not Done
+
+| Item | Reason | Follow-up Spec |
+|------|--------|----------------|
+| Teach `listen_wait.go` that DHCP, PPP, or VRRP interfaces may supply a peer's local address after boot and exempt configuration returns from the listener refusal (Choice C-5(a)) | Out of scope for this spec because it changes daemon startup refusal semantics outside the 2026-12-24 rulings | `plan/post-release/features/spec-bgp-listener-wait-dynamic-addresses.md` |
+| Keeping established BGP sessions alive across a commit that moves an address between interfaces or removes an unrelated address on an `auto` peer (Choices C-2(a) and C-4(a)) | Deferred pending Thomas's choice between his 2026-09-11 apply-ordering requirement (implemented here) and his 2026-12-24 bond remark | Open choice for Thomas; spec to be created only if he selects C-2(a) or C-4(a) |
+| Non-BGP protocols' behavior on lost local addresses | Separate cross-protocol design question | `plan/post-release/features/spec-apply-refuses-to-destroy-live-session-state.md` |
+| Named network-instance (VRF) application of these BGP rules | Owned by VRF child 4e-2 | `plan/post-release/features/spec-vrf-4-protocols-and-services.md` |
+| Other `[RFC4486-4-5]` inbound refusal paths outside AC-16/AC-17 (e.g., `accept false`) | Explicitly listed in Known Limitations; not owned by this spec | Unassigned (tracked in `standards/rfc/short/rfc4486.md`) |
+
+## Review Gate
+
+- **Run 1 (`/ze-review` + `/ze-review-spec`, inline during `/ze-close`):** CLEAN — 0 BLOCKER, 0 ISSUE across all 47 code files in `Spec-work: bgp-local-address-lifecycle` plus Phases 1–3 commits (`89739841e7`, `f2345f8fe3`). Three documentation/fragment NOTEs found and fixed in Commit A (`docs/architecture/testing/interop.md` row 91 updated with verified PASS, `ai/digests/bgp-reactor.md` synced to `awaitLocalAddress` and `Session.tearingDown`, `website/changes/fragments/bgp-local-address-lifecycle.md` aligned to `Spec-work` published pages + `checked:` list).
+- **Machine review artifact:** `tmp/review/bgp-local-address-lifecycle-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` (`verdict=clean`, `rounds=1`, 47 files pinned at `HEAD` blobs).
+- **Automated light gates checked:** `./le repo check` (0 matches on spec files), `./le test weakened check base origin/main` (0 findings on spec files), `./le doc check all` (0 findings on spec docs/anchors; 3238/3238 digest anchors resolve), `git grep -n "spec-bgp-local-address-lifecycle\.md"` (0 remaining citers).
+
+## Pre-Commit Verification
+
+### Files Exist
+| File | Role | Status |
+|------|------|--------|
+| `internal/core/network/local_address.go`, `local_address_linux.go`, `local_address_other.go`, `local_address_linux_test.go` | Kernel local-address probe and Linux netns proof | Exists (`89739841e7`) |
+| `internal/core/networkinstance/address_source.go`, `instance_addresses.go`, `instance_addresses_test.go` | Configured per-instance addresses and feature address-source registry | Exists (`f2345f8fe3`) |
+| `internal/plugins/vrrp/address_source.go`, `address_source_test.go` | VRRP `virtual-address` registration | Exists (`f2345f8fe3`) |
+| `internal/component/bgp/config/verify_local_address.go`, `verify_local_address_test.go`, `doctor_codes.go` | Registered BGP candidate verifier and `config-bgp-local-address-removed` | Exists (`f2345f8fe3`, `9c31e0df4b`) |
+| `internal/component/plugin/server/reload.go`, `reload_origin_test.go` | Return reload passes nil `prevTree` to candidate verifiers | Exists (`f2345f8fe3`) |
+| `internal/component/bgp/reactor/peer_local_address.go`, `peer_local_address_test.go`, `peer_run.go`, `peer_reason.go`, `address_sync.go`, `accept.go`, `doctor_codes.go` | Dormant peer gate, wake, 10 s poll, doctor check, metric, Cease 6/5 refusals | Exists (`30054e07d9`, `4cbd584a8a`, `9c31e0df4b`) |
+| `internal/component/plugin/types_bgp.go`, `internal/component/config/yang/coreyang/ze-types.yang` | `PeerStateReasonAddressWait` and YANG `state-reason` description | Exists (`30054e07d9`) |
+| `test/reload/bgp-local-address-*.ci`, `test/plugin/bgp-peer-address-wait.ci`, `test/interop/scenarios/bgp-local-address-dormant-frr/` | 6 new `.ci` functional tests + live FRR 10.7.1 interop scenario & checker | Exists (`f2345f8fe3`, `9c31e0df4b`, `a5b43bc21b`, `eb3b300c34`) |
+| `website/changes/fragments/bgp-local-address-lifecycle.md` | Release news fragment | Exists (Commit A) |
+| `plan/post-release/features/spec-bgp-listener-wait-dynamic-addresses.md` | Follow-up spec homing Choice C-5(a) | Exists (Commit A) |
+
+### AC Verified
+| AC | Verified By | Result |
+|----|-------------|--------|
+| AC-1 | `TestLocalAddressRemovedRefused`, `test/reload/bgp-local-address-commit-refused.ci` | PASS |
+| AC-2 | `TestLocalAddressRemovedRefused`, `TestLocalAddressUnspecifiedIsNoHolder` | PASS |
+| AC-3 | `TestLocalAddressRemovedByDisableRefused`, `TestFeatureAddressesOfInstance`, `TestVRRPStatesItsVirtualAddresses`, `TestLocalAddressRemovedWithVRRPGroupRefused`, `test/reload/bgp-local-address-vrrp-refused.ci` | PASS |
+| AC-4 | `TestLocalAddressRemovedAccepted`, `test/reload/bgp-local-address-removed-with-peer.ci` | PASS |
+| AC-5 | `TestLocalAddressRemovedAccepted`, `TestBGPStopsThePeerBoundToAnAddressThatChangesInterface`, `test/reload/config-apply-ordering-address-swap.ci` | PASS |
+| AC-6 | `TestLocalAddressNoPreviousConfig`, `test/reload/bgp-local-address-commit-refused.ci`, `test/reload/bgp-local-address-sighup-refused.ci` | PASS |
+| AC-7 | `TestCandidateVerifiersOnReturnGetNoPrevious`, `TestReturnThatAddsPeerOnAbsentAddress`, `test/reload/bgp-local-address-abort-accepted.ci` | PASS |
+| AC-8 | `TestEstablishedTCPSurvivesAddressLoss`, `test/plugin/bgp-peer-address-wait.ci`, `bgp-local-address-dormant-frr` | PASS |
+| AC-9 | `TestPeerAddressWaitBeforeStart`, `test/plugin/bgp-peer-address-wait.ci` | PASS |
+| AC-10 | `TestPeerAddressWaitWakes`, `TestDormantPeerAsksWithoutWatch`, `test/plugin/bgp-peer-address-wait.ci`, `bgp-local-address-dormant-frr` | PASS |
+| AC-11 | `TestIdlePeerLosesAddress` | PASS |
+| AC-12 | `TestDormantPeerAdmin` | PASS |
+| AC-13 | `TestDormantPeerReported`, `test/plugin/bgp-peer-address-wait.ci` | PASS |
+| AC-14 | `TestDynamicGroupHasNoDormantPeer` | PASS |
+| AC-15 | `TestDormantPeerKeepsRestartTime` | PASS |
+| AC-16 | `TestOtherLocalAddressIsRejected`, `TestDormantPeerTakesConnectionOnItsAddress`, `test/plugin/bgp-peer-address-wait.ci` | PASS |
+| AC-17 | `TestPasswordOnAnotherPortIsRejected`, `TestUnknownSenderIsRejected` | PASS |
+
+### Wiring Verified
+| Entry Point | Target | Verification |
+|-------------|--------|--------------|
+| Editor `commit` removing peer address | `verifyLocalAddressKept` via `RegisterCandidateVerifier` | `test/reload/bgp-local-address-commit-refused.ci` PASS |
+| SIGHUP reload removing peer address | `verifyLocalAddressKept` via `reloadConfig` | `test/reload/bgp-local-address-sighup-refused.ci` PASS |
+| Confirmed-commit abort | `reloadConfig` nil `prevTree` on return | `test/reload/bgp-local-address-abort-accepted.ci` PASS |
+| Host `ip address del`/`add` | `addressSync` wake -> `Peer.run` `awaitLocalAddress` | `test/plugin/bgp-peer-address-wait.ci` PASS |
+| Commit deleting VRRP `virtual-address` | VRRP `RegisterAddressSource` -> `verifyLocalAddressKept` | `test/reload/bgp-local-address-vrrp-refused.ci` PASS |
+
+### Assumptions Resolved
+| ID | Outcome | Evidence |
+|----|---------|----------|
+| A-1 | confirmed | `TestEstablishedTCPSurvivesAddressLoss` PASS on native Linux 7.4 netns (`claude`) |
+| A-2 | confirmed | `TestLocalAddressPresentAnswers` PASS on native Linux 7.4 netns (`claude`) |
+| A-3 | confirmed | `TestLocalAddressPresentPerInstance` PASS on native Linux 7.4 netns (`claude`, IPv4 & IPv6) |
+| A-4 | confirmed | `test/reload/bgp-local-address-commit-refused.ci` & `bgp-local-address-sighup-refused.ci` PASS on Linux QEMU guest |
+| A-5 | confirmed | `TestCandidateVerifiersOnReturnGetNoPrevious` & `test/reload/bgp-local-address-abort-accepted.ci` PASS |
+| A-6 | confirmed | `TestDormantPeerAsksWithoutWatch` PASS (10 s fallback poll without watch notice) |
+| A-7 | confirmed | `TestLocalAddressPresentOnDownInterface` PASS on native Linux 7.4 netns (`claude`, IPv4 & IPv6) |
+
+### Documentation Verified
+| Page | Check |
+|------|-------|
+| `features/bgp-protocol.md`, `features/configuration-reload.md` | Updated in Phases 3–4; checked accurate |
+| `docs/guide/bgp-peering.md`, `docs/guide/config-reload.md`, `docs/guide/vrrp.md`, `docs/guide/monitoring.md`, `docs/features/interfaces.md` | Updated in Phases 3–4; stale address-move claims removed and verified with grep |
+| `docs/architecture/core-design.md`, `docs/architecture/config/apply-ordering.md`, `docs/architecture/vrrp/vrrp-first-hop-redundancy.md`, `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/doctor-and-health-checks.md` | Updated in Phases 3–4; `core-design.md` section 14 departure row satisfied |
+| `docs/architecture/testing/interop.md` | Row 91 (`bgp-local-address-dormant-frr`) updated in Commit A with verified PASS evidence |
+| `ai/digests/bgp-reactor.md` | Updated in Commit A with `awaitLocalAddress`, `peer_local_address.go`, and `Session.tearingDown` |
+| `standards/rfc/short/rfc4486.md` | `[RFC4486-4-5]` test links, discrimination record, and independent re-audit verified |
+| `website/changes/fragments/bgp-local-address-lifecycle.md` | Updated in Commit A with verified `pages:` and `checked:` frontmatter |
+| `../wiki/peers.md`, `../wiki/configuration-bgp.md` | Behind — flagged in closure report for wiki sync (sandbox blocks `../wiki/.git`) |

@@ -2,8 +2,9 @@
 spec: bgp-local-address-lifecycle
 topic: BGP
 feature: bgp-protocol
-pages: docs/guide/bgp-peering.md, docs/guide/vrrp.md, docs/guide/config-reload.md, docs/guide/monitoring.md, docs/features/interfaces.md, docs/architecture/api/commands.md
+pages: docs/guide/bgp-peering.md, docs/guide/vrrp.md, docs/guide/monitoring.md, docs/architecture/api/commands.md
 compare: none: searched docs/comparison.md, website/compare/bgp.md and website/compare/nos.md for local address and Connection Rejected; no row covers either
+checked: docs/features/bgp-protocol.md, docs/guide/config-reload.md, docs/features/interfaces.md, website/compare/bgp.md, website/use-cases/route-server/index.md, website/use-cases/transit-edge-rpki/index.md
 ---
 
 ## Before

@@ -680,7 +680,7 @@ killed at 30 s (D-2), the IS-IS default hold.
 
 This spec builds nothing in BGP. The commit check, the dormant peer and what
 `show bgp` says about it are designed in
-`plan/post-release/features/spec-bgp-local-address-lifecycle.md`, "the new
+`spec-bgp-local-address-lifecycle`, "the new
 spec" below. This spec needs the dormant peer and proves it over VPP in its
 lab (AC-21). Its withdrawal phase must not land before that spec.
 
