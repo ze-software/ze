@@ -1,0 +1,84 @@
+# Test: a commit that takes away the local address of a BGP peer is refused
+#
+# QUESTION: an operator deletes 192.0.2.1 from eth0 in the SSH editor, and peer
+# customer-a names it as its local ip. Is the commit refused with a text that names
+# the peer, the address and the interface, and does eth0 keep the address? Is it
+# accepted when the same commit deletes the peer too?
+# WHY NOT A UNIT TEST: BGP names the address and the interface section holds it. Only
+# the editor of a running daemon hands both trees to the check.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-1, and AC-4 for a deleted peer.
+# PREVENTS:  an operator who cuts a session that cannot come back.
+#
+# CONTROL: the last commit removes the address and is accepted, so the refusal comes
+# from the peer and not from the interface.
+#
+# MUTATION: internal/component/bgp/config/register_local_address.go: remove the
+# registration. The first commit is accepted.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=90s
+
+tmpfs=commit-refused.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+interface {
+    backend kernel;
+    ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 198.51.100.1/24 ]; } } }
+}
+
+bgp {
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    peer customer-a {
+        connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+        session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+        filter { import { final deny; } export { final deny; } }
+    }
+}
+EOF_CONF
+
+tmpfs=commit-refused.script:terminator=EOF_SCRIPT
+cli show interface eth0 | json compact
+has 192.0.2.1
+send delete interface ethernet eth0 unit 0 ipv4 address 192.0.2.1/24
+send commit now
+wait this commit removes 192.0.2.1
+cli show interface eth0 | json compact
+has 192.0.2.1
+cli show bgp peer | json compact
+has customer-a
+send delete bgp peer customer-a
+send commit now
+wait Session committed:
+cli show interface eth0 | json compact
+lacks 192.0.2.1
+has 198.51.100.1
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start commit-refused.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 commit-refused.conf commit-refused.script:timeout=60s
+expect=exit:code=0
+expect=file:path=commit-refused.conf:contains=198.51.100.1/24
+expect=file:path=commit-refused.conf:not-contains=192.0.2.1/24

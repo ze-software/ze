@@ -1,0 +1,146 @@
+# Test: a reload that takes away the local address of a BGP peer is refused
+#
+# QUESTION: the file on disk loses 192.0.2.1 on eth0 while peer customer-a still names
+# it. Does the daemon refuse the SIGHUP reload with the whole text, and does eth0 keep
+# the address? Is the reload applied when the file has lost the peer too?
+# WHY NOT A UNIT TEST: the reload has its own way to the candidate verifiers
+# (reloadConfig), beside that of the editor.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-6 for a SIGHUP reload.
+# PREVENTS:  a reload that cuts a session which cannot come back.
+#
+# MUTATION: internal/component/bgp/config/register_local_address.go: remove the
+# registration. The reload of refused.conf is applied.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 198.51.100.1;
+	session { asn { local 65000; } }
+	peer customer-a {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+# eth0 loses 192.0.2.1, and the peer keeps it: refused.
+tmpfs=refused.conf:terminator=EOF_REFUSED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 198.51.100.1;
+	session { asn { local 65000; } }
+	peer customer-a {
+		connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+EOF_REFUSED
+
+# The control: the same loss with no peer that names the address.
+tmpfs=accepted.conf:terminator=EOF_ACCEPTED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+bgp {
+	router-id 198.51.100.1;
+	session { asn { local 65000; } }
+}
+EOF_ACCEPTED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+expect=stderr:contains=bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface eth0, and no other interface has it
+
+# The file has no running configuration to compare with, so validate accepts it.
+cmd=foreground:seq=3:exec=ze config validate refused.conf:exit=0
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused.conf failed
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout refused.addresses run ip -o addr show dev eth0:exit=0
+expect=file:path=refused.addresses:contains=192.0.2.1/24
+
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-sighup-reload accepted.conf ze-bgp.conf accepted.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload accepted.conf applied
+cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout accepted.addresses run ip -o addr show dev eth0:exit=0
+expect=file:path=accepted.addresses:contains=198.51.100.1/24
+expect=file:path=accepted.addresses:not-contains=192.0.2.1/24
+
+cmd=stop:seq=8:name=daemon:signal=term

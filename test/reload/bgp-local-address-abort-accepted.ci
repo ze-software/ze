@@ -1,0 +1,79 @@
+# Test: `commit abort` takes away an address that a BGP peer names, and is accepted
+#
+# QUESTION: peer customer-a named 192.0.2.1 before any interface had it, and a confirmed
+# commit gave it to eth0. Does `commit abort` bring the earlier configuration back in
+# full, although it removes an address that a peer names?
+# WHY NOT A UNIT TEST: the abort runs through the confirm window of a live daemon, and
+# whether the check sees a previous tree is decided there.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-7.
+# PREVENTS:  an operator who cannot leave a trial configuration.
+#
+# MUTATION: hand the running tree to the candidate verifiers on a
+# return. The abort is refused.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:peer=host0
+option=timeout:value=90s
+
+tmpfs=abort-accepted.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+interface {
+    backend kernel;
+    ethernet eth0 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+}
+
+bgp {
+    router-id 198.51.100.1;
+    session { asn { local 65000; } }
+    peer customer-a {
+        connection { local { ip 192.0.2.1; accept false; } remote { ip 192.0.2.2; port $PORT; } }
+        session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+        filter { import { final deny; } export { final deny; } }
+    }
+}
+EOF_CONF
+
+# The abort is matched on its tail: the countdown on the status line starts with the
+# same letter, and the editor redraws only the cells that changed.
+tmpfs=abort-accepted.script:terminator=EOF_SCRIPT
+cli show interface eth0 | json compact
+lacks 192.0.2.1
+send set interface ethernet eth0 unit 0 ipv4 address 192.0.2.1/24
+send commit confirmed 60
+wait commit accept
+has 192.0.2.1
+send commit abort
+wait rolled back to previous configuration
+lacks 192.0.2.1
+has 198.51.100.1
+cli show bgp peer | json compact
+has customer-a
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start abort-accepted.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 abort-accepted.conf abort-accepted.script:timeout=60s
+expect=exit:code=0
+expect=file:path=abort-accepted.conf:contains=198.51.100.1/24
+expect=file:path=abort-accepted.conf:not-contains=192.0.2.1/24
