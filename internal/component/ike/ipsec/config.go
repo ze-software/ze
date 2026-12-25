@@ -738,32 +738,6 @@ func parseSiteToSitePeerWithGroups(name string, t *config.Tree, groups policygro
 	return peer, nil
 }
 
-// ValidateLocalAddressValue checks that text is an IP address literal or "auto".
-// Unspecified addresses (0.0.0.0, ::, ::0, ::ffff:0:0), "listener", interface names,
-// hostnames, empty text, and keywords such as "any" are refused.
-func ValidateLocalAddressValue(text string) error {
-	src, err := network.ParseSourceAddress(text)
-	if err != nil {
-		if errors.Is(err, network.ErrUnstatedSource) {
-			return fmt.Errorf("%w: local-address is not set; expected an IP address or auto", network.ErrUnstatedSource)
-		}
-		if errors.Is(err, network.ErrUnspecifiedSource) {
-			var tb textbuf.Buffer
-			tb.Str("local-address ").Str(text).Str(" means any address; use auto or an explicit address of this router")
-			return fmt.Errorf("%w: %s", network.ErrUnspecifiedSource, tb.String())
-		}
-		var tb textbuf.Buffer
-		tb.Str("local-address ").Str(strconv.Quote(text)).Str(" is not an IP address or auto")
-		return errors.New(tb.String())
-	}
-	if src.IsListener() {
-		var tb textbuf.Buffer
-		tb.Str("local-address ").Str(strconv.Quote(text)).Str(" is not an IP address or auto")
-		return errors.New(tb.String())
-	}
-	return nil
-}
-
 func localAddressFormError(name, value string) error {
 	var tb textbuf.Buffer
 	tb.Str("ipsec peer ").Str(strconv.Quote(name)).Str(" local-address ").Str(strconv.Quote(value)).

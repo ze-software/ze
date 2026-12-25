@@ -230,8 +230,16 @@ func (ps *PeerSession) runInitiator(
 	sa.LastSentMsg = initMsg
 
 	if tr != nil {
-		if err := tr.Send(initMsg, remote); err != nil {
-			return fmt.Errorf("ike: send sa-init: %w", err)
+		local := sa.localSendAddr(tr)
+		if err := tr.SendFrom(initMsg, local, remote); err != nil {
+			log.Warn("ike: failed to send IKE_SA_INIT from configured local-address",
+				"code", codeDoctorIPsecSendFailed,
+				"peer", ps.peerName,
+				"local-address", pair.local,
+				"remote-address", remote,
+				"error", err,
+				"fix", fixShowIPsecSA)
+			return fmt.Errorf("ike: send sa-init from %s to %s: %w", pair.local, remote, err)
 		}
 	}
 	log.Debug("ike: sent IKE_SA_INIT", "peer", ps.peerName)

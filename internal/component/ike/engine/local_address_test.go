@@ -3,17 +3,22 @@
 // Related: cycle_addr.go -- resolveCyclePair
 // Related: doctor_interface_address.go -- checkIPsecInterfaceAddress
 // Related: register.go -- closed block registration, peersWithoutLocalAddress, unbindablePeers
+// Related: fsm.go -- PeerSession.runInitiator
 
 package engine
 
 import (
+	"bytes"
+	"log/slog"
 	"net"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/network"
 )
@@ -363,5 +368,70 @@ func TestInterfaceWaitTextNamesAuto(t *testing.T) {
 	}
 	if got[0].Fix != "set vpn ipsec site-to-site peer office local-address <ipv4>" {
 		t.Errorf("fix = %q, want set vpn ipsec site-to-site peer office local-address <ipv4>", got[0].Fix)
+	}
+}
+
+// VALIDATES: AC-8 -- on a wildcard IKE socket (no vpn ipsec interface), runInitiator
+// sends IKE_SA_INIT via SendFrom with the peer's configured local-address rather than
+// falling back to the routing table's source. When the host does not hold that literal
+// address, the send fails without emitting a packet, logs the peer name, local-address,
+// and doctor-ipsec-send-failed, and returns an error naming the address.
+// PREVENTS: an unheld literal local-address silently sending IKE_SA_INIT from the
+// route's source on a wildcard production socket.
+func TestRunInitiatorUsesConfiguredLocalAddressOnWildcardSocket(t *testing.T) {
+	recv, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatalf("listen receiver: %v", err)
+	}
+	t.Cleanup(func() { _ = recv.Close() })
+	recvAddr, ok := recv.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		t.Fatalf("unexpected receiver addr type %T", recv.LocalAddr())
+	}
+
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	tr, err := transport.NewUDPTransport("0.0.0.0:0", log)
+	if err != nil {
+		t.Fatalf("open wildcard transport: %v", err)
+	}
+	t.Cleanup(func() { _ = tr.Close() })
+
+	origResolve := resolveRemoteFn
+	t.Cleanup(func() { resolveRemoteFn = origResolve })
+	resolveRemoteFn = func(string) (*net.UDPAddr, error) {
+		return recvAddr, nil
+	}
+
+	const unheldAddr = "198.51.100.254"
+	peer := testPeer()
+	peer.Name = "unheld-peer"
+	peer.LocalAddress = unheldAddr
+	peer.LocalAddressKind = network.SourceAddr
+	peer.RemoteAddress = "127.0.0.1"
+
+	ps := &PeerSession{peerName: peer.Name, stopCh: make(chan struct{})}
+	err = ps.runInitiator(peer, testIKEGroup(), NewSATable(), tr, nil, log)
+	if err == nil {
+		t.Fatalf("runInitiator succeeded with unheld local-address %s on wildcard socket", unheldAddr)
+	}
+	if !strings.Contains(err.Error(), unheldAddr) {
+		t.Errorf("runInitiator error %q does not name %s", err, unheldAddr)
+	}
+
+	logged := logBuf.String()
+	for _, want := range []string{codeDoctorIPsecSendFailed, "peer=unheld-peer", "local-address=" + unheldAddr} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log %q missing %q", logged, want)
+		}
+	}
+
+	if err := recv.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
+	}
+	buf := make([]byte, 64)
+	if n, _, readErr := recv.ReadFromUDP(buf); readErr == nil {
+		t.Fatalf("receiver got %d unexpected bytes from unheld local-address", n)
 	}
 }

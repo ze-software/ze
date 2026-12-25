@@ -457,8 +457,8 @@ var hostHoldsAddrFn = func(ip net.IP) (bool, error) {
 	return false, nil
 }
 
-// restartVanishedRouteSources restarts each route-chosen session (no `interface`, no
-// local-address) whose IKE SA runs from an address the host no longer holds, so the next
+// restartVanishedRouteSources restarts each route-chosen session (no `interface`,
+// local-address auto) whose IKE SA runs from an address the host no longer holds, so the next
 // cycle asks the routing table again and comes up from the new source. The caller holds
 // applyMu.
 //

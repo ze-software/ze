@@ -52,8 +52,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorIPsecIface,
 		Title: "IPsec interface missing",
 		Description: "vpn ipsec interface names an interface that does not exist on the system, " +
-			"or whose name is malformed. IPsec resolves the local address of every peer that has " +
-			"no explicit local-address from this interface, so those peers will not establish.",
+			"or whose name is malformed. IPsec resolves the local address of every peer that uses " +
+			"local-address auto (or a respond peer with no local-address) from this interface, so those peers will not establish.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-iface"},
 	},
 	{

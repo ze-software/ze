@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-3-data-model.md -- three-state local-address
-// Related: config.go -- parseSiteToSitePeerWithGroups, ValidateLocalAddressValue
+// Related: config.go -- parseSiteToSitePeerWithGroups, localAddressFormError
+// Related: register_interface_use.go -- init, config.RegisterSourceAddress
 // Related: types.go -- SiteToSitePeer.LocalSource, SiteToSitePeer.SetLocalSource
 
 package ipsec
@@ -14,33 +15,46 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// VALIDATES: AC-10 -- ValidateLocalAddressValue accepts IP literals and auto, and refuses
-// unspecified addresses (0.0.0.0, ::, ::0, ::ffff:0:0), listener, interface names,
-// hostnames, empty text, and keywords such as any. ParseSiteToSitePeer keeps unspecified
-// addresses as SourceUnstated so ze start can hold just that peer in Phase 2, and refuses
-// listener and non-address keywords without advising deletion of the leaf.
+// VALIDATES: AC-10 -- the registered source-address entry check and ParseIPsecConfig
+// accept IP literals and auto, refuse unspecified addresses (0.0.0.0, ::, ::0, ::ffff:0:0)
+// via the entry check while keeping them as SourceUnstated in ParseIPsecConfig so ze start
+// holds only that peer, refuse absent local-address on initiating peers, and refuse
+// listener, interface names, hostnames, and keywords such as any without advising deletion.
 // PREVENTS: unspecified addresses or listener slipping into IPsec local-address, and
 // regressions back to the old advice to delete the leaf.
 func TestLocalAddressForms(t *testing.T) {
-	accepted := []string{"192.0.2.1", "2001:db8::1", "auto"}
-	for _, value := range accepted {
-		if err := ValidateLocalAddressValue(value); err != nil {
-			t.Errorf("ValidateLocalAddressValue(%q) refused: %v", value, err)
+	accepted := []struct {
+		local  string
+		remote string
+	}{
+		{local: "192.0.2.1", remote: "198.51.100.1"},
+		{local: "2001:db8::1", remote: "2001:db8::9"},
+		{local: "auto", remote: "198.51.100.1"},
+	}
+	for _, tc := range accepted {
+		tree := makePeerTree("p", peerOpts{
+			ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
+			authMode: "pre-shared-secret", psk: "k", localAddr: tc.local, remoteAddr: tc.remote,
+		})
+		if _, err := config.ValidateCustomSections(tree); err != nil {
+			t.Errorf("ValidateCustomSections(%q) refused: %v", tc.local, err)
+		}
+		if _, err := ParseIPsecConfig(tree); err != nil {
+			t.Errorf("ParseIPsecConfig(%q) refused: %v", tc.local, err)
 		}
 	}
 
 	refusedUnspecified := []string{"0.0.0.0", "::", "::0", "::ffff:0:0"}
 	for _, value := range refusedUnspecified {
-		err := ValidateLocalAddressValue(value)
-		if !errors.Is(err, network.ErrUnspecifiedSource) {
-			t.Errorf("ValidateLocalAddressValue(%q) = %v, want ErrUnspecifiedSource", value, err)
-		}
-
-		// Parser keeps unspecified addresses as SourceUnstated rather than aborting the block.
 		tree := makePeerTree("p", peerOpts{
 			ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
 			authMode: "pre-shared-secret", psk: "k", localAddr: value, remoteAddr: "198.51.100.1",
 		})
+		if _, err := config.ValidateCustomSections(tree); err == nil {
+			t.Errorf("ValidateCustomSections(%q) accepted unspecified address", value)
+		}
+
+		// Parser keeps unspecified addresses as SourceUnstated rather than aborting the block.
 		cfg, err := ParseIPsecConfig(tree)
 		if err != nil {
 			t.Fatalf("ParseIPsecConfig with unspecified local-address %q aborted block: %v", value, err)
@@ -55,20 +69,24 @@ func TestLocalAddressForms(t *testing.T) {
 		}
 	}
 
-	if err := ValidateLocalAddressValue(""); !errors.Is(err, network.ErrUnstatedSource) {
-		t.Errorf("ValidateLocalAddressValue(\"\") = %v, want ErrUnstatedSource", err)
+	emptyTree := makePeerTree("p", peerOpts{
+		ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
+		authMode: "pre-shared-secret", psk: "k", remoteAddr: "198.51.100.1",
+	})
+	if _, err := config.ValidateCustomSections(emptyTree); err == nil {
+		t.Errorf("ValidateCustomSections(\"\") accepted absent local-address on initiate peer")
 	}
 
 	refusedForms := []string{"any", "eth0", "vpn.example.net", "listener"}
 	for _, value := range refusedForms {
-		if err := ValidateLocalAddressValue(value); err == nil {
-			t.Errorf("ValidateLocalAddressValue(%q) was accepted", value)
-		}
-
 		tree := makePeerTree("p", peerOpts{
 			ikeGroupName: "IKE", espGroupName: "ESP", ikeGroup: "IKE", espGroup: "ESP",
 			authMode: "pre-shared-secret", psk: "k", localAddr: value, remoteAddr: "198.51.100.1",
 		})
+		if _, err := config.ValidateCustomSections(tree); err == nil {
+			t.Errorf("ValidateCustomSections(%q) was accepted", value)
+		}
+
 		_, err := ParseIPsecConfig(tree)
 		if err == nil {
 			t.Fatalf("ParseIPsecConfig accepted local-address %q", value)

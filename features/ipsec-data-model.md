@@ -14,7 +14,7 @@
 | Real-path tests | test/parse/ipsec-eap-auth.ci, test/parse/ipsec-psk-hex.ci, test/parse/ipsec-dh-group-range.ci, test/parse/ipsec-traffic-selector-port-needs-protocol.ci, test/parse/ipsec-local-address-required.ci, test/ipsec/ipsec-traffic-selector-config.ci, test/ipsec/ipsec-start-holds-peer-without-local-address.ci, test/reload/tx-ipsec-x509-requires-ca.ci |
 | RFCs | rfc4301 |
 | Docs | docs/guide/ipsec.md |
-| Doc review | 2026-11-28: The ESP group YANG declares separate byte, packet and time lifetimes. `ipsec/config.go` reads IKE group settings and `validate.go` checks references. The guide gives the counter requirement for volume limits. |
+| Doc review | 2026-12-25: Verified `docs/guide/ipsec.md` against `ipsec/config.go`, `ipsec/register_interface_use.go`, and `engine/dynamic_wan.go` after requiring explicit `local-address` (IP literal or `auto`) on initiating peers and keeping `respond` optional. |
 | Defect review | 2026-10-07: open: plan/post-release/features/spec-ipsec-close-action-and-dpd-action-select-nothing.md, spec-ipsec-key-exchange-ikev1-runs-ikev2.md; journal unwired-feature.md and documentation-shows-config-the-parser-refuses.md rows name this config; journal rows naming a Component, not each re-verified here: guard-enumerates-instead-of-subtracting.md:22, silent-fall-through.md:24 |
 | Extra criteria | supported: every enum value of an action leaf has a test proving distinct behavior = test/ipsec/ipsec-close-action-values.ci; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

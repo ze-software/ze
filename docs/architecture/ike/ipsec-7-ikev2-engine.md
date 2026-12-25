@@ -309,7 +309,8 @@ every tunnel on every commit.
 
 **A reload that cannot be applied is REFUSED, not half-applied. Startup applies
 the same configuration and says what cannot bind.** `interface` supplies the
-local address of every peer that names none, so a failed interface read leaves
+local address of every peer with `local-address auto` (and `respond` peers
+without `local-address`), so a failed interface read leaves
 those peers unbindable. `unbindablePeers` names that condition, and it is the
 ONLY thing the two deliveries answer differently: `applyPhase` is what carries
 the difference into `ikeEngineState.applyConfig`.
@@ -657,8 +658,8 @@ IKE replacement awaited Delete is reissued under the new keys and Message ID.
 The original initiator finds its new source on each tick (`mobikeSource`). A session
 whose local address `vpn ipsec interface` filled in takes that interface's address,
 which a rebind moves with the interface ("Following a dynamic WAN address" below).
-Any other session keeps its current local address while an interface still holds
-it, and otherwise asks the routing table for the source toward the peer
+Any other session keeps its current local address while an interface of the default
+network instance still holds it, and otherwise asks the routing table for the source toward the peer
 (`routeSourceTo`). On Linux that is
 an `RTM_GETROUTE` request, as strongSwan's kernel-netlink `get_source_addr` does,
 and never a connected socket: a UDP connect is an output route lookup the kernel

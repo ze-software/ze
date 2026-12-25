@@ -114,11 +114,10 @@ threshold (`types_size_test.go`). Callers read and update the pair through
 adding `local-address auto` later yields an equal struct and restarts no
 tunnel. Unspecified addresses (`0.0.0.0`, `::`, `::0`, `::ffff:0:0`) parse to
 `SourceUnstated` with an empty `LocalAddress` so startup can hold only that
-peer while validation refuses it. `ValidateLocalAddressValue` checks the
-accepted forms (IP literal or `auto`).
+peer while validation refuses it.
 
 <!-- source: internal/component/ike/ipsec/types.go -- SiteToSitePeer.LocalAddressKind, SiteToSitePeer.LocalSource, SiteToSitePeer.SetLocalSource -->
-<!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups, ValidateLocalAddressValue -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseSiteToSitePeerWithGroups, localAddressFormError -->
 
 **A remote-access pool is a named value, and a peer binds to it by name.**
 `RemoteAccessConfig.Pools` maps each `remote-access pool` name to a
