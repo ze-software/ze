@@ -98,7 +98,7 @@ func TestEngineESPBuilderNeverOffersAZeroTransform(t *testing.T) {
 			{Type: wire.TransformTypeESN, ID: espESNNotExtended},
 		},
 	}}}
-	_, ok, err := matchOfferedESP(zeroOffer, group.Proposals[0], espDHMatch{Unbound: true})
+	_, ok, err := matchOfferedESP(zeroOffer, group.Proposals[0], espDHMatch{})
 	requireUnsupported(t, "matchOfferedESP", err)
 	if ok {
 		t.Fatal("matchOfferedESP matched an ENCR 0 offer to an unresolvable proposal")

@@ -165,7 +165,8 @@ answers the exchange it refuses before sending (a childless IKE_AUTH response, o
 error notify). Where Ze initiated it, the peer has already installed its half, so Ze
 sends a Delete listing its own inbound SPI of the pair, the SPI "as they would be
 expected in the headers of inbound packets" (RFC 7296 Section 1.4.1), and keeps the
-IKE SA; a refused rekey leaves the old Child SA in use. Both responders adopt the
+IKE SA; a refused rekey leaves the old Child SA in use and waits `rekeyRefusedWait`
+before the next attempt. Both responders adopt the
 authenticated endpoint before they build the first Child SA, so no production path
 is expected to reach the refusal.
 
@@ -759,7 +760,7 @@ gather". On any other kernel no port-scoped bypass reaches the forward lookup, s
 such an entry bypasses nothing Ze forwards, and the refusal binds a dataplane whose
 `RequiresForwardPolicy` answers true (XFRM). It spares three cases where the entry
 does what it says: no dataplane is loaded; the dataplane applies its inbound SPD
-before routing (VPP); the local prefix is one address the host holds, because
+before routing (VPP); the local prefix is one address the default network instance holds, because
 traffic to and from Ze is reassembled before the inbound check and is classified
 before it is fragmented on output. An unreadable gathering answer refuses, naming
 the read failure. The refusal's fix names both routes: the any-port form, and the
@@ -2627,7 +2628,7 @@ meets the same limit.
   way as an iptables-legacy rule. Ze installs no `ipproto` rule
   and keeps the `local` rule ahead of its own: the IPsec source guard at
   `iprule.IPsecSourceGuardPriority` (30000), the policy routing plugin's fwmark
-  rules from 100, and the MPLS context rules at 1 and 2, whose installer leaves
+  rules from 10000, and the MPLS context rules at 1010 and 1011, whose installer leaves
   the kernel's priority-0 `local` rule in place (`ensureMPLSSelector`).
 
 The guide's "Both ESP wire forms" gives the operator's fix for each.
@@ -3118,7 +3119,7 @@ success that arrives after the peer created the session's Child SA meanwhile. Th
 schedule lives on the session, so an IKE SA rekey keeps it.
 
 <!-- source: internal/component/ike/engine/established.go -- runEstablished, the errChildInstall and errChildBinding arm, the errChildNoIKEKeys arm and the build-failure arm -->
-<!-- source: internal/component/ike/engine/create_child.go -- childCreateSchedule, childCreateFirst, childCreateMax, childInstallRefusedFix, errChildProposal, errChildKeying, errChildNoIKEKeys -->
+<!-- source: internal/component/ike/engine/create_child.go -- childCreateSchedule, childCreateFirst, childCreateMax, childInstallRefusedFix, childRekeyRefusedFix, ikeRekeyRefusedFix, errChildProposal, errChildKeying, errChildNoIKEKeys, errIKEProposal, errIKEKeying -->
 <!-- source: internal/component/ike/engine/child.go -- createFirstChildSA -->
 
 A Child SA rekey answer behaves the same way. An answer carrying an error
@@ -3126,7 +3127,17 @@ notification is the peer's refusal and is routed by the notification. An answer
 carrying none means the peer installed the new pair, so when this node refuses it
 (no Nr, a selector answer it will not adopt, an offer it never made), the rekey
 response handler sends a Delete listing its own inbound SPI of the new pair (RFC
-7296 Section 1.4.1), logs `childRekeyFixAnswer`, and keeps the Child SA in use.
+7296 Section 1.4.1), keeps the Child SA in use, and holds the next attempt for
+`rekeyRefusedWait` ("A rekey the peer refuses" below). The fix it logs says which
+end failed (`childRekeyRefusedFix`): `childRekeyFixAnswer` blames the peer's answer,
+and an install this node's dataplane refused, an overlap with another peer's tunnel,
+an esp-group of this node that does not resolve or a failed key derivation
+(`errChildInstall`, `errChildProposal`, `errChildKeying`) names this node and its own
+fix. Several traffic-selector pairs in the answer to a transport-mode rekey
+(`errTSTransportPairs`) can be a legal answer Ze cannot hold, so that fix names both
+ends. An IKE SA rekey makes the same choice (`ikeRekeyRefusedFix`): an ike-group that
+does not resolve (`errIKEProposal`) or a failed key derivation (`errIKEKeying`) names
+this node, and every other cause names the peer's answer.
 
 A rekey installs the mode its own exchange negotiates, and a Child SA rekey is a
 Child SA creation for that purpose. `initiateChildRekey` puts
@@ -3312,7 +3323,8 @@ the hard lifetime.
 | CHILD_SA_NOT_FOUND, on a Child SA rekey | re-establishes, which deletes the Child SA and builds a new one | RFC 7296 Section 2.25 |
 | INVALID_KE_PAYLOAD naming a group the operator configured for this peer (a DH group in its ike-group proposals) that the peer has not refused for this SA, on a request that carried KEi | keeps the SA, retries on the next tick with KEi in that group | RFC 7296 Section 1.3 |
 | any other error notify, recognized or not (NO_PROPOSAL_CHOSEN, TS_UNACCEPTABLE, an unusable INVALID_KE_PAYLOAD, ...) | keeps the SA; every configured proposal is now refused, so the rekey waits `rekeyRefusedWait` (15 s less up to 10% jitter), then the record is cleared and the cycle restarts | RFC 7296 Sections 1.3.1 and 3.10.1 |
-| a response with no notify that lacks a payload | retries on the next tick | |
+| an IKE SA rekey answer with no error notify that Ze refuses (a missing payload, several proposals, no usable SPI, a suite Ze did not offer, ...), or that this node cannot use (its ike-group does not resolve, the new keys cannot be derived) | keeps the SA, waits `rekeyRefusedWait`, then rekeys again: the next attempt likely ends the same, and each one can leave the peer an IKE SA Ze does not hold. The logged fix names the end that failed | RFC 7296 Section 3.3.6 |
+| the same on a Child SA rekey, a tunnel-mode answer to a transport-mode rekey, a rekey this node has no UDP encapsulation port for and a dataplane that refused the install included | deletes the new pair, keeps the SA, waits `rekeyRefusedWait`, then rekeys again | RFC 7296 Sections 1.3.1 and 1.4.1 |
 
 Re-establishing is the owner loop's `reestablish` exit (`maintainSA`,
 `established.go`). Besides the two refusals above (and NO_ADDITIONAL_SAS on a
@@ -3367,8 +3379,9 @@ adopts it.
 <!-- source: internal/component/ike/engine/inbound.go -- handleOwnedInbound, handleInformationalOwned -->
 
 `rekeyRefusalRecord` (`rekey.go`), one per rekey kind on the SA, records what the
-peer refused, and no refused group is offered again on that SA, so no answer can
-loop. Ze sends every configured proposal in one SA payload, so a refusal that names
+peer refused, and no refused group is offered again until every one is refused. The
+record is then cleared and the rekey waits `rekeyRefusedWait`, so a refused group is
+offered again only after that wait and no answer can loop. Ze sends every configured proposal in one SA payload, so a refusal that names
 no group refuses all of them at once; the group of the KEi is the only part of an
 offer ze can change and send again. Ze never picks a group the operator did not
 configure, and a request that carried no KEi (PFS disabled) is not given one. A
@@ -3377,11 +3390,21 @@ successful rekey clears the record.
 The waits are separate per kind (`childRekeyRefusedUntil`, `ikeRekeyRefusedUntil`
 in `reconcile.go`), so a refused IKE SA rekey does not stop a Child SA rekey. A
 refusal does not hold the path probe, because a peer that refused a proposal is not
-mid-rekey.
+mid-rekey. Each refusal wait ends with the SA it is for: a new Child SA clears the
+first (`setChildSA`) and a new IKE SA the second (`setSA`), whichever end or exchange
+made it. The TEMPORARY_FAILURE holds outlast the SA, because RFC 7296 Section 2.25
+makes Ze wait for an operation the peer is running, and a new SA does not show that
+the operation is over.
+
+The waits do not look at the hard lifetime. A refusal close to it may leave one retry
+or none before the hard lifetime ends the SA.
 
 <!-- source: internal/component/ike/engine/rekey.go -- rekeyRefusal, rekeyRefusedError, rekeyRefusalRecord, initiateChildRekey, initiateIKERekey -->
 <!-- source: internal/component/ike/engine/inbound.go -- handleCreateChildSAOwned, refuseRekey -->
 <!-- source: internal/component/ike/engine/established.go -- rekeyRefusedWait, startChildRekey, startIKERekey -->
+<!-- source: internal/component/ike/engine/reconcile.go -- setChildSA, setSA -->
+<!-- test: internal/component/ike/engine/rekey_hold_end_test.go -- TestRefusalHoldEndsWithItsSA -->
+<!-- test: internal/component/ike/engine/child_rekey_fix_test.go -- TestChildRekeyRefusedAnswerNamesTheEndThatFailed, TestChildRekeySeveralTransportPairsNamesFix, TestIKERekeyRefusedAnswerNamesTheEndThatFailed -->
 
 ## The padded path probe
 

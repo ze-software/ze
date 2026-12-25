@@ -130,7 +130,7 @@ func TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer(t *testing.T) {
 	}
 	for name, orders := range espCases {
 		for i, order := range orders {
-			if _, ok := matchOfferedESPProposal(utESPOffer(order...), our, espDHMatch{Unbound: true}); !ok {
+			if _, ok := matchOfferedESPProposal(utESPOffer(order...), our, espDHMatch{}); !ok {
 				t.Errorf("ESP %s, order %d: refused, want the understood sibling matched", name, i)
 			}
 		}
@@ -165,7 +165,7 @@ func TestRFC7296UnacceptableTransformAloneRefusesTheProposal(t *testing.T) {
 
 	our, espEncr, espInteg := utESPPolicy(t)
 	esn := wire.Transform{Type: wire.TransformTypeESN, ID: 0}
-	if _, ok := matchOfferedESPProposal(utESPOffer(espEncr, espInteg, esn), our, espDHMatch{Unbound: true}); !ok {
+	if _, ok := matchOfferedESPProposal(utESPOffer(espEncr, espInteg, esn), our, espDHMatch{}); !ok {
 		t.Fatal("ESP control without the attribute was refused")
 	}
 	espCases := map[string][]wire.Transform{
@@ -175,7 +175,7 @@ func TestRFC7296UnacceptableTransformAloneRefusesTheProposal(t *testing.T) {
 		"ESN with attribute":   {espEncr, espInteg, utWithUnknownAttr(esn)},
 	}
 	for name, transforms := range espCases {
-		if _, ok := matchOfferedESPProposal(utESPOffer(transforms...), our, espDHMatch{Unbound: true}); ok {
+		if _, ok := matchOfferedESPProposal(utESPOffer(transforms...), our, espDHMatch{}); ok {
 			t.Errorf("ESP %s: matched, want the proposal refused", name)
 		}
 	}

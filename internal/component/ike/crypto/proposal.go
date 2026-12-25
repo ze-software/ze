@@ -247,6 +247,13 @@ type IKEProposal struct {
 	// Zero means no offered type was emptied this way, because Section 3.3.2 reserves
 	// the type zero.
 	UnacceptableTransformType TransformType
+	// IntegrityOffered is true when the peer's wire proposal carried an INTEG transform.
+	// An omitted type and an explicit NONE both leave Integrity at AUTH_NONE, so this field
+	// is what tells them apart, and the responder's answer carries the type only when the
+	// proposal did (RFC 7296 Section 2.7). The reader of a wire proposal sets it, and
+	// negotiation copies it to the chosen proposal. A proposal built from local
+	// configuration leaves it false.
+	IntegrityOffered bool
 }
 
 // ESPProposal represents a single ESP/Child SA crypto proposal.
@@ -407,6 +414,7 @@ func matchIKE(remote, local *IKEProposal, rule keyLengthRule) (IKEProposal, erro
 	chosen := *local
 	chosen.Encryption = enc
 	chosen.Number = remote.Number
+	chosen.IntegrityOffered = remote.IntegrityOffered
 	// A key length other than the configured one reaches here only under
 	// keyLengthAtLeast. The caller reports the difference, so the running key never
 	// differs from the configured key without a record.

@@ -248,9 +248,17 @@ func localIKEProposals(ikeGroup ipsec.IKEGroup) ([]crypto.IKEProposal, error) {
 // gives IKE the types ENCR, PRF, INTEG and D-H. Every other type, Extended Sequence
 // Numbers included, is recorded in UnknownTransformType, and negotiation refuses that
 // proposal. The proposals beside it are still processed.
+//
+// A proposal for another protocol is left out, whatever its transforms. RFC 7296 Section
+// 2.7: "Each proposal contains one protocol. If a proposal is accepted, the SA response
+// MUST contain the same protocol." An IKE SA answers with protocol IKE, so only a proposal
+// for IKE can be accepted for one.
 func wireProposalsToIKE(wireProps []wire.Proposal) []crypto.IKEProposal {
 	out := make([]crypto.IKEProposal, 0, len(wireProps))
 	for _, wp := range wireProps {
+		if wp.ProtocolID != wire.ProtocolIKE {
+			continue
+		}
 		out = appendIKECombinations(out, wp)
 	}
 	return out
@@ -347,6 +355,10 @@ func appendIKECombinations(out []crypto.IKEProposal, wp wire.Proposal) []crypto.
 		return append(out, base)
 	}
 
+	// Read before the filler below, which gives an omitted INTEG the same zero value as an
+	// explicit NONE. The answer tells the two apart (RFC 7296 Section 2.7).
+	base.IntegrityOffered = len(integs) > 0
+
 	// A type the peer omitted altogether keeps its zero value. ikeProposalComplete
 	// refuses that as a missing mandatory transform. One zero-value element keeps the
 	// refusal reachable. An empty list would collapse the cross product to nothing, and
@@ -414,8 +426,8 @@ func wireProposalsToESP(wireProps []wire.Proposal) []crypto.ESPProposal {
 				// RFC 7296 Section 3.3.2: neither is part of the suite this check
 				// compares. The Extended Sequence Numbers selection is read from the wire
 				// proposal instead, by acceptedESPESNConsistent, because crypto.ESPProposal
-				// has no field to carry it. Ze offers no Diffie-Hellman group for a Child
-				// SA.
+				// has no field to carry it. The Diffie-Hellman group is read there too, by
+				// checkAnsweredDHGroup: a Child SA rekey or creation with pfs offers one.
 			}
 		}
 		out = append(out, p)
@@ -482,7 +494,33 @@ var (
 	// selection is not the one this side offered: a value we did not offer, more than one
 	// value, or no value at all.
 	errAcceptedOfferESN = errors.New("ike: the accepted ESP offer does not select exactly the one Extended Sequence Numbers value we offered")
+	// errAcceptedOfferRepeated reports an accepted offer that names two transforms of one
+	// type, which selects neither.
+	errAcceptedOfferRepeated = errors.New("ike: the accepted offer names more than one transform of a type")
 )
+
+// refuseRepeatedTransform refuses an answer that carries two transforms of one of the given
+// Transform Types. Without it wireProposalsToESP keeps the last one and wireProposalsToIKE
+// tries every combination, so ze would key a suite the peer never singled out.
+//
+// RFC 7296 Section 2.7: "The accepted cryptographic suite MUST contain exactly one
+// transform of each type included in the proposal."
+func refuseRepeatedTransform(answer []wire.Proposal, types ...uint8) error {
+	for _, p := range answer {
+		for _, transformType := range types {
+			count := 0
+			for _, t := range p.Transforms {
+				if t.Type == transformType {
+					count++
+				}
+			}
+			if count > 1 {
+				return fmt.Errorf("%w: %d of type %d", errAcceptedOfferRepeated, count, transformType)
+			}
+		}
+	}
+	return nil
+}
 
 // acceptedESPESNConsistent reports whether the Transform Type 5 selection in one accepted
 // ESP proposal is the selection this side offered.
@@ -557,9 +595,15 @@ func verifyAcceptedOffer(accepted *wire.PayloadSA, ikeGroup ipsec.IKEGroup, espG
 	}
 	switch accepted.Proposals[0].ProtocolID {
 	case wire.ProtocolIKE:
+		// RFC 7296 Section 2.7
+		if err := refuseRepeatedTransform(accepted.Proposals, wire.TransformTypeENCR,
+			wire.TransformTypePRF, wire.TransformTypeINTG, wire.TransformTypeDH); err != nil {
+			return acceptedOffer{}, err
+		}
 		local, err := localIKEProposals(ikeGroup)
 		if err != nil {
-			return acceptedOffer{}, err
+			// The group is this node's own, so the operator is not sent to the peer.
+			return acceptedOffer{}, fmt.Errorf("%w: %w", errIKEProposal, err)
 		}
 		chosen, err := crypto.VerifyAcceptedIKE(wireProposalsToIKE(accepted.Proposals), local)
 		if err != nil {
@@ -572,9 +616,16 @@ func verifyAcceptedOffer(accepted *wire.PayloadSA, ikeGroup ipsec.IKEGroup, espG
 				return acceptedOffer{}, errAcceptedOfferESN
 			}
 		}
+		// RFC 7296 Section 2.7. The check above counts Transform Type 5, and
+		// checkAnsweredDHGroup counts Type 4 against the group the request carried.
+		if err := refuseRepeatedTransform(accepted.Proposals,
+			wire.TransformTypeENCR, wire.TransformTypeINTG); err != nil {
+			return acceptedOffer{}, err
+		}
 		offered, err := localESPProposals(espGroup)
 		if err != nil {
-			return acceptedOffer{}, err
+			// As in the IKE case: the group is this node's own.
+			return acceptedOffer{}, fmt.Errorf("%w: %w", errChildProposal, err)
 		}
 		chosen, err := crypto.NegotiateESP(wireProposalsToESP(accepted.Proposals), offered)
 		if err != nil {
@@ -792,9 +843,11 @@ func buildChildSAResponsePayloads(sa *SA) (uint32, *wire.PayloadSA, *wire.Payloa
 	if err != nil {
 		return 0, nil, nil, nil, err
 	}
-	// The IKE_AUTH response answers an offer this node accepted with no Diffie-Hellman
-	// group, so the answer carries no Transform Type 4 either (RFC 7296 Section 2.17).
-	accepted, err := espProposalWire(sa.ESPGroup.Proposals[0], espSPI, sa.ChildProposalNum, dhGroupNone)
+	// IKE_AUTH runs no Diffie-Hellman exchange for the Child SA (RFC 7296 Section 2.17),
+	// so the answer names no group. RFC 7296 Section 2.7: "The accepted cryptographic
+	// suite MUST contain exactly one transform of each type included in the proposal." A
+	// type the peer offered as NONE is therefore answered as NONE (espAnswerWire).
+	accepted, err := espAnswerWire(sa.ESPGroup.Proposals[0], espSPI, sa.ChildProposalNum, dhGroupNone, sa.childNoneOffered)
 	if err != nil {
 		return 0, nil, nil, nil, err
 	}

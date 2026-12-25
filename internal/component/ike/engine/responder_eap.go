@@ -216,11 +216,6 @@ func eapToWire(p *eap.Packet) *wire.PayloadEAP {
 // authenticates itself (long-term credential), then sends the first EAP-Request.
 // SAi2/TS are stashed on the SA for the final IKE_AUTH that carries SAr2/TSi/TSr.
 func (ps *PeerSession) startResponderEAP(sa *SA, msgID uint32, remoteSAi2 *wire.PayloadSA, tsi, tsr *wire.PayloadTS, tr *transport.UDPTransport, remote *net.UDPAddr, log *slog.Logger) {
-	if remoteSAi2 != nil {
-		if outSPI, err := espSPIFromSA(remoteSAi2); err == nil {
-			sa.ChildOutboundSPI = outSPI
-		}
-	}
 	// RFC 7296 Section 2.9: the EAP path is the SECOND responder producer of traffic
 	// selectors, and it stashes them here for the final IKE_AUTH that carries SAr2. It
 	// narrows through the same entry point as buildAuthResponse, so an EAP peer gets the
@@ -243,8 +238,8 @@ func (ps *PeerSession) startResponderEAP(sa *SA, msgID uint32, remoteSAi2 *wire.
 		}
 	}
 
-	// Negotiate the ESP proposal now (narrows sa.ESPGroup); the final IKE_AUTH after
-	// EAP success reuses the narrowed group to build SAr2 and install the Child SA.
+	// Negotiate the ESP proposal now (narrows sa.ESPGroup, records its SPI); the final
+	// IKE_AUTH after EAP success reuses both to build SAr2 and install the Child SA.
 	if sa.eapChildRefusal == nil {
 		if err := selectResponderESP(sa, remoteSAi2); err != nil {
 			log.Warn("ike: no acceptable ESP proposal from initiator", "peer", sa.PeerName, "error", err)

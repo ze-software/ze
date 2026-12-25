@@ -916,6 +916,25 @@ const childResponseFixInnerSelector = "another peer already holds a tunnel or a 
 	"peers' configured remote prefixes overlap on purpose, give one of them a different priority with " +
 	"set vpn ipsec site-to-site peer <name> policy-priority <n>, then commit"
 
+// childRekeyFixStranded is childResponseFixStranded for a Child SA rekey, which leaves the
+// Child SA in use in place.
+const childRekeyFixStranded = "a tunnel another peer held, which one packet could also be " +
+	"sent into, left a policy Ze could not remove (RFC 3948 Section 5.1), so this node refused the " +
+	"rekeyed Child SA the peer accepted, deleted the new pair and keeps the Child SA in use, and asks " +
+	"again after retry-after until the Child SA's hard lifetime ends it; Ze retries the removal at each " +
+	"attempt and each time a configuration is committed; to release it now, run the removal commands " +
+	"the error names, each in the dataplane's own tool (ip xfrm on the Linux kernel, vppctl on VPP)"
+
+// childRekeyFixInnerSelector is childResponseFixInnerSelector for a Child SA rekey, which
+// leaves the Child SA in use in place.
+const childRekeyFixInnerSelector = "another peer already holds a tunnel or a transport-mode connection one packet could also be " +
+	"sent into (RFC 3948 Section 5.1), so this node refused the rekeyed Child SA the peer accepted, " +
+	"deleted the new pair and keeps the Child SA in use, and asks again after retry-after until the " +
+	"Child SA's hard lifetime ends it; configure disjoint remote prefixes for the two peers with " +
+	"set vpn ipsec site-to-site peer <name> traffic-selector <n> remote prefix <prefix>, or, where both " +
+	"peers' configured remote prefixes overlap on purpose, give one of them a different priority with " +
+	"set vpn ipsec site-to-site peer <name> policy-priority <n>, then commit"
+
 // release forgets child in its registry. Safe on a Child SA never recorded.
 func (g innerSelectorGuard) release(child *ChildSA) {
 	if g.registry == nil {

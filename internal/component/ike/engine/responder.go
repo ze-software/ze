@@ -400,18 +400,31 @@ func buildSAInitResponse(sa *SA, chosen crypto.IKEProposal) ([]byte, error) {
 }
 
 // chosenIKEProposalToWire encodes a single negotiated IKE proposal for the SAr
-// payload of the IKE_SA_INIT response (RFC 7296 Section 3.3: one proposal).
+// payload of the IKE_SA_INIT response and of the response to an IKE SA rekey
+// (RFC 7296 Section 3.3: one proposal).
+//
+// RFC 7296 Section 2.7: "The responder MUST choose a single suite, which may be any subset
+// of the SA proposal following the rules below." And: "The accepted cryptographic suite MUST
+// contain exactly one transform of each type included in the proposal." A peer that offers a
+// combined-mode cipher may omit INTEG or name it once as NONE (Section 3.3). The answer to
+// the first carries no INTEG transform, because a type the peer never offered is outside its
+// proposal. The answer to the second carries NONE.
 func chosenIKEProposalToWire(chosen crypto.IKEProposal) []wire.Proposal {
-	integID := uint16(chosen.Integrity.ID)
-	if chosen.Encryption.IsAEAD {
-		integID = uint16(crypto.AUTH_NONE)
-	}
 	transforms := []wire.Transform{
 		{Type: wire.TransformTypeENCR, ID: uint16(chosen.Encryption.ID), Attrs: encAttrs(chosen.Encryption)},
 		{Type: wire.TransformTypePRF, ID: uint16(chosen.PRF.ID)},
-		{Type: wire.TransformTypeINTG, ID: integID},
-		{Type: wire.TransformTypeDH, ID: uint16(chosen.DHGroup.ID)},
 	}
+	switch {
+	case !chosen.Encryption.IsAEAD:
+		transforms = append(transforms, wire.Transform{
+			Type: wire.TransformTypeINTG, ID: uint16(chosen.Integrity.ID),
+		})
+	case chosen.IntegrityOffered:
+		transforms = append(transforms, wire.Transform{
+			Type: wire.TransformTypeINTG, ID: uint16(crypto.AUTH_NONE),
+		})
+	}
+	transforms = append(transforms, wire.Transform{Type: wire.TransformTypeDH, ID: uint16(chosen.DHGroup.ID)})
 	return []wire.Proposal{{
 		Number:     uint8(chosen.Number),
 		ProtocolID: wire.ProtocolIKE,
@@ -748,7 +761,13 @@ func (ps *PeerSession) handleAuthRequest(sa *SA, msg *wire.Message, rawMsg []byt
 // uses the negotiated algorithm (createFirstChildSA keys from Proposals[0]).
 //
 // It also records the Proposal Num the peer put on that proposal. RFC 7296
-// Section 3.3.1 makes the response carry the peer's number, not our config key.
+// Section 3.3.1 makes the response carry the peer's number, not our config key. The
+// types that proposal offered as NONE are recorded beside it, because the response
+// has to carry them too (RFC 7296 Section 2.7, espAnswerWire).
+//
+// The SPI ze sends ESP on is recorded from the same proposal. RFC 7296 Section 3.3.1 puts
+// "The sending entity's SPI." in each proposal, so the SPI of a proposal ze did not accept
+// belongs to a suite the peer is not running.
 //
 // A nil remoteSAi2 (the EAP final IKE_AUTH) is a no-op. Selection already ran on the
 // first IKE_AUTH (startResponderEAP).
@@ -756,28 +775,30 @@ func selectResponderESP(sa *SA, remoteSAi2 *wire.PayloadSA) error {
 	if remoteSAi2 == nil {
 		return nil
 	}
+	// A proposal whose SPI ESP cannot be sent on is passed over, and an offer that holds a
+	// proposal numbered zero is refused whole.
+	remoteSAi2 = withUsableESPSPI(remoteSAi2)
 	for i := range sa.ESPGroup.Proposals {
 		our := sa.ESPGroup.Proposals[i]
-		// RFC 7296 Section 2.17 keys the first Child SA from the IKE_SA_INIT nonces, and
-		// IKE_AUTH carries no KE payload for a Child SA. A Diffie-Hellman group named in
-		// SAi2 therefore binds no exchange, so it takes no part in this comparison. The
-		// esp-group's pfs leaf governs the CREATE_CHILD_SA rekey, where a KE payload
-		// exists (respondChildRekey, rekey.go).
-		rp, ok, err := matchOfferedESP(remoteSAi2, our, espDHMatch{Unbound: true})
+		// RFC 7296 Section 1.2: "Thus, the SA payloads in the IKE_AUTH exchange cannot
+		// contain Transform Type 4 (Diffie-Hellman group) with any value other than NONE."
+		// The answer names one transform of each type the proposal included (Section 2.7),
+		// so a proposal that names only real groups has no answer here. It is passed over,
+		// and a later proposal that omits the type or offers NONE is still selected. The
+		// esp-group's pfs leaf governs CREATE_CHILD_SA, where a KE payload exists
+		// (respondChildRekey, rekey.go).
+		rp, ok, err := matchOfferedESP(remoteSAi2, our, espDHMatch{Want: dhGroupNone})
 		if err != nil {
 			return err
 		}
 		if !ok {
 			continue
 		}
-		// RFC 7296 Section 3.3 numbers the first proposal of an offer one, so a
-		// proposal numbered zero is malformed. Refuse it rather than answer with a
-		// number the peer cannot match (ai/rules/evidence.md).
-		if rp.Number == 0 {
-			return crypto.ErrNoProposalChosen
-		}
 		sa.ESPGroup.Proposals = []ipsec.ESPProposal{our}
 		sa.ChildProposalNum = rp.Number
+		sa.childNoneOffered = noneOffered(rp)
+		// withUsableESPSPI left only proposals whose SPI is usable.
+		sa.ChildOutboundSPI, _ = espProposalSPI(rp)
 		return nil
 	}
 	return crypto.ErrNoProposalChosen
@@ -792,9 +813,6 @@ type espDHMatch struct {
 	// Want is the group the offer must carry. dhGroupNone requires an offer that carries
 	// no group.
 	Want crypto.DHGroupID
-	// Unbound drops Transform Type 4 from the comparison. Only the IKE_AUTH Child SA
-	// negotiation sets it, for the reason selectResponderESP gives.
-	Unbound bool
 }
 
 // matchOfferedESP returns the ESP proposal in the peer's offer that agrees
@@ -987,8 +1005,17 @@ func espProposalMatches(p wire.Proposal, encID, keyLen, integID uint16, aead boo
 		return false
 	}
 	if aead {
-		// RFC 7296 Section 3.3.2: an AEAD proposal carries no integrity transform, and
-		// an explicit NONE says the same thing. Either is accepted, exactly as before.
+		// RFC 7296 Section 3.3: "Combined-mode ciphers include both integrity and
+		// encryption in a single encryption algorithm, and MUST either offer no
+		// integrity algorithm or a single integrity algorithm of "NONE", with no
+		// integrity algorithm being the RECOMMENDED method." Either is accepted, and
+		// espAnswerWire answers NONE to the offer that named it.
+		//
+		// A peer that offers a real integrity algorithm beside NONE breaks that rule
+		// (RFC 7634 Section 4 and RFC 5282 Section 8 repeat it). Each of the three binds
+		// the sender and none tells the receiver to refuse, so NONE is selected from the
+		// alternatives and the SA runs no separate integrity algorithm, which is what
+		// RFC 5282 Section 8 asks of the selection. A real algorithm alone is refused.
 		return len(integs) == 0 || slices.Contains(integs, 0)
 	}
 	return slices.Contains(integs, integID)
@@ -1004,17 +1031,16 @@ func espProposalMatches(p wire.Proposal, encID, keyLen, integID uint16, aead boo
 // the Diffie-Hellman exchange would give the operator who asked for Perfect Forward
 // Secrecy a rekey that reuses SK_d alone. An offer that names a group cannot be answered
 // by a suite that omits Type 4, and keying it without the exchange the peer ran would
-// install a Child SA neither end can read.
+// install a Child SA neither end can read. IKE_AUTH runs no such exchange for its Child SA,
+// so it always asks for dhGroupNone (selectResponderESP).
 func espDHAcceptable(offered []uint16, dh espDHMatch) bool {
-	if dh.Unbound {
-		return true
-	}
 	if dh.Want != dhGroupNone {
 		return slices.Contains(offered, uint16(dh.Want))
 	}
 	// A proposal with no Type 4 transform names no group, and an explicit NONE says the
 	// same thing, exactly as an absent integrity transform and an explicit NONE do for an
-	// AEAD proposal above.
+	// AEAD proposal above. The answers differ: an offer that named NONE is answered with
+	// NONE (espAnswerWire).
 	if len(offered) == 0 {
 		return true
 	}
@@ -1100,6 +1126,10 @@ func roundIdentityPayloads(sa *SA, isInitiator bool, authPayload *wire.PayloadAU
 	return append(inner, wire.PayloadEntry{Payload: authPayload}), nil
 }
 
+// errNoInitiatorESPSPI reports an IKE_AUTH request that names no ESP SPI ze can send on:
+// it carried no SAi2, or every ESP proposal named SPI 0 or an SPI of the wrong size.
+var errNoInitiatorESPSPI = errors.New("ike auth: no usable initiator ESP SPI in SAi2")
+
 // selectAuthChildSA negotiates the Child SA piggybacked on IKE_AUTH and returns the
 // Child SA half of the response (SAr2, [USE_TRANSPORT_MODE], TSi, TSr) and the XFRM
 // interface id the Child SA installs on. An error means no Child SA can be built and
@@ -1114,15 +1144,14 @@ func selectAuthChildSA(sa *SA, vip *virtualIPState, remoteSAi2 *wire.PayloadSA, 
 	// SAi2/TS come in the first IKE_AUTH. For a direct (PSK/X.509) exchange they are
 	// passed here; for EAP they were parsed and stored on the SA during the first
 	// IKE_AUTH (startResponderEAP), so the final call passes nil and reuses them.
+	// An exchange that names no ESP SPI ze can send on has no Child SA to build, and it is
+	// refused before a pool-bound peer is granted an address.
+	spiOffered := sa.ChildOutboundSPI != 0
 	if remoteSAi2 != nil {
-		outSPI, err := espSPIFromSA(remoteSAi2)
-		if err != nil {
-			return nil, 0, err
-		}
-		sa.ChildOutboundSPI = outSPI
+		spiOffered = offersESPSPI(remoteSAi2)
 	}
-	if sa.ChildOutboundSPI == 0 {
-		return nil, 0, errors.New("ike auth: no initiator ESP SPI (missing SAi2)")
+	if !spiOffered {
+		return nil, 0, errNoInitiatorESPSPI
 	}
 
 	// The peer has authenticated, so a pool-bound peer is granted its inner address
@@ -1148,6 +1177,7 @@ func selectAuthChildSA(sa *SA, vip *virtualIPState, remoteSAi2 *wire.PayloadSA, 
 
 	// Select exactly one ESP proposal (narrows sa.ESPGroup); no-op on the EAP final
 	// (already narrowed on the first IKE_AUTH). RFC 7296 Section 2.7.
+	// It accepts only a proposal with a usable SPI, so ChildOutboundSPI is set below here.
 	if err := selectResponderESP(sa, remoteSAi2); err != nil {
 		return nil, 0, err
 	}

@@ -723,7 +723,8 @@ const rekeyRetransmitTimeout = 3 * time.Second
 const temporaryFailureBackoff = 60 * time.Second
 
 // rekeyRefusedWait is how long a rekey waits once the peer has refused every proposal
-// the operator configured for it (refuseRekey, inbound.go). The wait is taken less
+// the operator configured for it (refuseRekey, inbound.go), or has sent an answer this
+// node refused (handleCreateChildSAOwned, inbound.go). The wait is taken less
 // lifetimeJitter's up-to-10% (13.5 to 15 seconds), so two ends refused at the same
 // moment do not retry in step.
 //
@@ -740,9 +741,9 @@ const temporaryFailureBackoff = 60 * time.Second
 const rekeyRefusedWait = 15 * time.Second
 
 // rekeyHeld reports whether an answer from the peer is still holding a rekey back:
-// TEMPORARY_FAILURE (RFC 7296 §2.25) or a refusal of every configured proposal
-// (rekeyRefusedWait). A zero
-// instant means no answer has ever held it.
+// TEMPORARY_FAILURE (RFC 7296 §2.25), a refusal of every configured proposal, or an
+// answer this node refused (both rekeyRefusedWait). A zero instant means no answer has
+// ever held it.
 func rekeyHeld(until, now time.Time) bool {
 	return !until.IsZero() && now.Before(until)
 }
@@ -843,10 +844,11 @@ func (ps *PeerSession) startChildRekey(sa *SA, tr *transport.UDPTransport, log *
 			"peer", ps.peerName, "until", ps.childRekeyHoldUntil)
 		return
 	}
-	// The peer refused every configured proposal (rekeyRefusedWait). The old Child SA stays
-	// in use, and a tick after the hold raises the rekey again.
+	// The peer refused every configured proposal, or this node refused the peer's answer
+	// (rekeyRefusedWait). The old Child SA stays in use, and a tick after the hold raises
+	// the rekey again.
 	if rekeyHeld(ps.childRekeyRefusedUntil, time.Now()) {
-		log.Debug("child-sa: rekey held, the peer refused the last attempt",
+		log.Debug("child-sa: rekey held, the last attempt was refused",
 			"peer", ps.peerName, "until", ps.childRekeyRefusedUntil)
 		return
 	}
@@ -875,9 +877,9 @@ func (ps *PeerSession) startIKERekey(sa *SA, ikeGroup ipsec.IKEGroup, tr *transp
 			"peer", ps.peerName, "until", ps.ikeRekeyHoldUntil)
 		return
 	}
-	// The peer refused an earlier attempt, as in startChildRekey.
+	// An earlier attempt was refused, by either end, as in startChildRekey.
 	if rekeyHeld(ps.ikeRekeyRefusedUntil, time.Now()) {
-		log.Debug("ike-sa: rekey held, the peer refused the last attempt",
+		log.Debug("ike-sa: rekey held, the last attempt was refused",
 			"peer", ps.peerName, "until", ps.ikeRekeyRefusedUntil)
 		return
 	}

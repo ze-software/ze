@@ -183,10 +183,10 @@ func TestInitiatorUsesPeerSPI(t *testing.T) {
 // payload. The IKE SA itself is not judged here: RFC 4303 and RFC 3948 constrain the
 // ESP SPI, and RFC 7296 Section 2.21.2 lets the IKE SA stay up without a Child SA.
 //
-// MUTATION: record `outSPI ^ 1` in place of the SAi2 SPI in selectAuthChildSA
-// (responder.go), so a peer 0 becomes 1 and passes both refusals, and this test goes
-// red. Deleting one refusal alone leaves it green: selectAuthChildSA and
-// createFirstChildSA each refuse the 0.
+// MUTATION: make espProposalSPI (esp_answer.go) return 1 and true for an SPI of 0, so a
+// peer 0 passes every refusal, and this test goes red. Deleting any one refusal alone
+// leaves it green: selectAuthChildSA (offersESPSPI), selectResponderESP (withUsableESPSPI)
+// and createFirstChildSA each refuse the 0.
 //
 // RFC requirement: RFC4303-2.1-1 negative -- an IKE_AUTH request whose SAi2 ESP SPI is 0 leaves the responder's session with no first Child SA, and the IKE_AUTH response carries NO_PROPOSAL_CHOSEN and no SA payload.
 // RFC requirement: RFC3948-2.1-1 negative -- the responder refuses an SAi2 ESP SPI of 0, the SPI its outbound ESP header would carry: no first Child SA exists, and the IKE_AUTH response carries NO_PROPOSAL_CHOSEN and no SA payload.
@@ -285,8 +285,11 @@ func peerSPIRekey(t *testing.T) peerSPIRekeyExchange {
 // initiator's real rekey request is decrypted and its SPI set to 0. respondChildRekey
 // MUST refuse it as a malformed request, return no Child SA, and install no ESP state.
 //
-// MUTATION: drop `|| peerSPI == 0` from the missing-payload refusal in
-// respondChildRekey (rekey.go) and this test goes red.
+// MUTATION: make espProposalSPI (esp_answer.go) report an SPI of 0 as usable and this
+// test goes red. Deleting the offersESPSPI check in respondChildRekey (rekey.go) alone
+// also turns it red: withUsableESPSPI then leaves no proposal, and the refusal is
+// ErrNoProposalChosen instead of errMalformedRequest. Deleting only the withUsableESPSPI
+// filter leaves it green, because offersESPSPI refuses the request first.
 //
 // RFC requirement: RFC4303-2.1-1 negative -- a CREATE_CHILD_SA rekey request whose ESP SPI is 0 makes respondChildRekey return an error wrapping errMalformedRequest and no Child SA, and the dataplane holds no ESP state.
 // RFC requirement: RFC3948-2.1-1 negative -- respondChildRekey refuses a rekey request ESP SPI of 0, the SPI the new outbound ESP header would carry: no Child SA and no ESP state.

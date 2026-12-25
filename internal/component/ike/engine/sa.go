@@ -416,9 +416,16 @@ type SA struct {
 	// IKE_AUTH, which carries no SAi2 of its own. Zero means no selection ran.
 	ChildProposalNum uint8
 
+	// childNoneOffered says which Transform Types the same ESP proposal offered as
+	// NONE, so the response can carry them (RFC 7296 Section 2.7, espAnswerWire). Set
+	// and read with ChildProposalNum, the final EAP IKE_AUTH included.
+	childNoneOffered espNoneOffer
+
 	// Negotiated Child SA parameters from IKE_AUTH piggybacked exchange.
-	ChildInboundSPI  uint32 // our ESP SPI included in SAi2
-	ChildOutboundSPI uint32 // responder's ESP SPI from AUTH response SA
+	ChildInboundSPI uint32 // our ESP SPI, sent in SAi2 as initiator and in SAr2 as responder
+	// ChildOutboundSPI is the peer's ESP SPI, which ze sends ESP on: the SPI of SAr2 as
+	// initiator, and of the SAi2 proposal ze accepted as responder (selectResponderESP).
+	ChildOutboundSPI uint32
 	// IKEAuthChildless is true when an authenticated IKE_AUTH response carried no SAr2,
 	// so the IKE SA established with no Child SA (RFC 7296 Section 2.21.2).
 	// handleAuthResponse (fsm.go) sets it and runEstablished (established.go) reads it

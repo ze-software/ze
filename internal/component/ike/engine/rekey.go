@@ -30,8 +30,8 @@ var errTemporaryFailure = errors.New("ike: peer answered with TEMPORARY_FAILURE"
 
 // hasTemporaryFailure reports whether a payload chain carries a TEMPORARY_FAILURE
 // notify. RFC 7296 Section 2.25 keys its wait on this notification alone. Another
-// error notify is a refusal (rekeyRefusal), held by its own timer, and a response
-// that fails without any notify is retried on the next tick.
+// error notify is a refusal (rekeyRefusal), held by its own timer. A response this node
+// refuses without any error notify is held by that same timer.
 func hasTemporaryFailure(inner []wire.PayloadEntry) bool {
 	for i := range inner {
 		if n, ok := inner[i].Payload.(*wire.PayloadNotify); ok &&
@@ -513,7 +513,8 @@ func applyChildRekeyResponse(sa *SA, pending *pendingRekey, inner []wire.Payload
 			acceptedKE = p
 		case *wire.PayloadSA:
 			accepted = p
-			s, err := espSPIFromSA(p)
+			// RFC 7296 Section 3.3.6
+			s, err := answeredESPSPI(p)
 			if err != nil {
 				return nil, err
 			}
@@ -612,10 +613,17 @@ func applyChildRekeyResponse(sa *SA, pending *pendingRekey, inner []wire.Payload
 	prop := offer.ESPConfig
 	rekeyEnc, rekeyInteg, err := resolveESPTransforms(prop)
 	if err != nil {
-		return nil, fmt.Errorf("child rekey response: %w", err)
+		// The suite is one this node offered, so its own esp-group is what fails here.
+		return nil, fmt.Errorf("child rekey response: %w: %w", errChildProposal, err)
 	}
 	keys, err := childRekeyKeys(sa, pending.dh, accepted, acceptedKE, pending.localNonce, nr, rekeyEnc, rekeyInteg)
 	if err != nil {
+		return nil, fmt.Errorf("child rekey response: %w", err)
+	}
+	// RFC 7296 Section 3.3.6. It runs after the KE payload checks, whose refusals name the
+	// missing or uninvited payload.
+	if err := checkAnsweredDHGroup(accepted, offeredDHGroup(pending.dh)); err != nil {
+		keys.Clear()
 		return nil, fmt.Errorf("child rekey response: %w", err)
 	}
 	// We initiated this rekey (sent Ni), so our KEYMAT role is initiator, and this node's
@@ -635,7 +643,8 @@ func applyChildRekeyResponse(sa *SA, pending *pendingRekey, inner []wire.Payload
 	child.ESPGroup.Proposals = []ipsec.ESPProposal{prop}
 	if err := installChildTolerant(child, prop, dp, log); err != nil {
 		keys.Clear()
-		return nil, err
+		// The peer's answer was good, and childRekeyRefusedFix tells this cause from a bad one.
+		return nil, fmt.Errorf("%w: %w", errChildInstall, err)
 	}
 	return child, nil
 }
@@ -661,7 +670,12 @@ func childRekeyKeys(sa *SA, dh *crypto.DHExchange, accepted *wire.PayloadSA, acc
 			return nil, fmt.Errorf("a rekey that proposed no Diffie-Hellman group was answered with a KE payload for group %d",
 				acceptedKE.DHGroup)
 		}
-		return crypto.DeriveChildSAKeys(sa.Proposal.PRF.ID, sa.SKKeys.SK_d, ni, nr, enc, integ)
+		keys, err := crypto.DeriveChildSAKeys(sa.Proposal.PRF.ID, sa.SKKeys.SK_d, ni, nr, enc, integ)
+		if err != nil {
+			// This node failed, not the peer's answer, and the fix the operator reads says so.
+			return nil, fmt.Errorf("%w: %w", errChildKeying, err)
+		}
+		return keys, nil
 	}
 	if acceptedKE == nil || len(acceptedKE.KeyExchangeData) == 0 {
 		return nil, fmt.Errorf("a rekey that proposed Diffie-Hellman group %d was answered with no KE payload",
@@ -685,7 +699,10 @@ func childRekeyKeys(sa *SA, dh *crypto.DHExchange, accepted *wire.PayloadSA, acc
 	}
 	keys, err := crypto.DeriveChildSAKeysPFS(sa.Proposal.PRF.ID, sa.SKKeys.SK_d, sharedSecret, ni, nr, enc, integ)
 	clear(sharedSecret)
-	return keys, err
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errChildKeying, err)
+	}
+	return keys, nil
 }
 
 // respondChildRekey processes a peer-initiated CREATE_CHILD_SA rekey request,
@@ -707,7 +724,6 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 		return nil, nil, err
 	}
 	var ni []byte
-	var peerSPI uint32
 	var offer *wire.PayloadSA
 	var reqKE *wire.PayloadKE
 	var reqTSi, reqTSr *wire.PayloadTS
@@ -720,9 +736,6 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 			reqKE = p
 		case *wire.PayloadSA:
 			offer = p
-			if s, err := espSPIFromSA(p); err == nil {
-				peerSPI = s
-			}
 		case *wire.PayloadNotify:
 			// RFC 7296 Section 1.3.3: "when rekeying a transport mode SA, the
 			// USE_TRANSPORT_MODE notification will be used."
@@ -738,11 +751,13 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 			}
 		}
 	}
-	if len(ni) == 0 || peerSPI == 0 {
-		// A request missing a mandatory payload is malformed, not unsatisfiable, so it
-		// draws INVALID_SYNTAX rather than NO_PROPOSAL_CHOSEN (notify_error.go).
-		return nil, nil, fmt.Errorf("%w: child rekey request missing Ni(%d) or ESP SPI(%d)",
-			errMalformedRequest, len(ni), peerSPI)
+	// A request missing a mandatory payload is malformed, not unsatisfiable, so it draws
+	// INVALID_SYNTAX rather than NO_PROPOSAL_CHOSEN (notify_error.go).
+	if len(ni) == 0 {
+		return nil, nil, fmt.Errorf("%w: child rekey request missing Ni", errMalformedRequest)
+	}
+	if !offersESPSPI(offer) {
+		return nil, nil, fmt.Errorf("%w: child rekey request carries no usable ESP SPI", errMalformedRequest)
 	}
 	if reqTSi == nil || reqTSr == nil {
 		// TSi and TSr are part of the Child SA rekey request (RFC 7296 Section 1.3.3), and
@@ -774,13 +789,17 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 	// the exchange the operator asked for. With no group required, an offer that names
 	// one is refused for the mirror reason: RFC 7296 Section 2.7 would make the answer
 	// carry a Type 4 transform this node is not running.
-	accepted, ok, err := matchOfferedESP(offer, old.ESPGroup.Proposals[0], espDHMatch{Want: group})
+	// A proposal whose SPI ESP cannot be sent on is passed over (withUsableESPSPI).
+	accepted, ok, err := matchOfferedESP(withUsableESPSPI(offer), old.ESPGroup.Proposals[0], espDHMatch{Want: group})
 	if err != nil {
 		return nil, nil, fmt.Errorf("child rekey request: %w", err)
 	}
-	if !ok || accepted.Number == 0 {
+	if !ok {
 		return nil, nil, fmt.Errorf("child rekey request: %w", crypto.ErrNoProposalChosen)
 	}
+	// Each proposal carries its own SPI (RFC 7296 Section 3.3.1), and the replacement is
+	// sent on the SPI of the one accepted here. withUsableESPSPI left only usable ones.
+	peerSPI, _ := espProposalSPI(accepted)
 
 	// The initiator guesses the group before it learns which proposal this node
 	// selects, so a KEi in another group is answered with the group it must use and the
@@ -841,8 +860,9 @@ func respondChildRekey(sa *SA, inner []wire.PayloadEntry, old *ChildSA, msgID ui
 		return nil, nil, fmt.Errorf("child rekey request: %w", err)
 	}
 	// The answer is encoded before anything is keyed or installed, so a proposal that
-	// cannot be encoded leaves no Child SA behind.
-	answer, err := espProposalWire(prop, inSPI, accepted.Number, group)
+	// cannot be encoded leaves no Child SA behind. It carries every type the peer's
+	// proposal included, NONE for a type offered as NONE (RFC 7296 Section 2.7).
+	answer, err := espAnswerWire(prop, inSPI, accepted.Number, group, noneOffered(accepted))
 	if err != nil {
 		return nil, nil, fmt.Errorf("child rekey request: %w", err)
 	}
@@ -1242,16 +1262,26 @@ func (ls *lifetimeState) hardExpired(now time.Time) bool {
 	return ls.hardExpiryReason(now) != ""
 }
 
-// ikeSPIFromSA extracts the 8-byte IKE SPI from the first IKE proposal.
+// ikeSPIFromSA returns the SPI of the first IKE proposal that names one a new IKE SA can
+// run on. An SPI of zero is not one, in either role: a packet with initiator SPI 0 is
+// dropped on receipt, and responder SPI 0 reads as "not known yet" in the SA table.
+//
+// RFC 7296 Section 3.1, of the Initiator's SPI: "This value MUST NOT be zero." The
+// Responder's SPI is zero only "in the first message of an IKE initial exchange", which a
+// rekey is not.
 func ikeSPIFromSA(p *wire.PayloadSA) ([8]byte, error) {
-	var spi [8]byte
 	for _, prop := range p.Proposals {
-		if prop.ProtocolID == wire.ProtocolIKE && len(prop.SPI) == 8 {
-			copy(spi[:], prop.SPI)
+		if prop.ProtocolID != wire.ProtocolIKE {
+			continue
+		}
+		if len(prop.SPI) != 8 {
+			continue
+		}
+		if spi := [8]byte(prop.SPI); spi != ([8]byte{}) {
 			return spi, nil
 		}
 	}
-	return spi, fmt.Errorf("ike rekey: no IKE SPI in SA payload")
+	return [8]byte{}, errors.New("ike rekey: no usable IKE SPI in SA payload")
 }
 
 // initiateIKERekey builds the SK-encrypted CREATE_CHILD_SA request that rekeys the
@@ -1345,7 +1375,8 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 			acceptedKE = p
 		case *wire.PayloadSA:
 			accepted = p
-			s, err := ikeSPIFromSA(p)
+			// RFC 7296 Section 3.3.6
+			s, err := answeredIKESPI(p)
 			if err != nil {
 				return nil, err
 			}
@@ -1384,7 +1415,7 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 		oldSA.Proposal.PRF.ID, oldSA.SKKeys.SK_d, sharedSecret, pending.localNonce, nr)
 	if err != nil {
 		clear(sharedSecret)
-		return nil, err
+		return nil, fmt.Errorf("ike rekey response: %w: %w", errIKEKeying, err)
 	}
 	// RFC 7296 Section 2.18: SKEYSEED comes from the PRF of the OLD SA. The new key
 	// hierarchy comes from the suite the two sides agreed on for the new SA.
@@ -1395,7 +1426,7 @@ func applyIKERekeyResponse(oldSA *SA, pending *pendingRekey, inner []wire.Payloa
 	clear(sharedSecret)
 	clear(skeyseed)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ike rekey response: %w: %w", errIKEKeying, err)
 	}
 
 	newSA := &SA{
@@ -1456,6 +1487,50 @@ func localNonceIsLower(localNonce, remoteNonce []byte) bool {
 	return bytes.Compare(localNonce, remoteNonce) < 0
 }
 
+// acceptIKERekeyOffer selects the first proposal of a peer's IKE SA rekey that local
+// policy accepts, and returns it with the SPI that same proposal carries. The proposals are
+// tried one at a time because crypto.NegotiateIKE reads no SPI, and the SPI of a proposal
+// that was not accepted keys a different IKE SA than the one the peer builds.
+//
+// RFC 7296 Section 1.3.2: "A new initiator SPI is supplied in the SPI field of the SA
+// payload." RFC 7296 Section 3.3.1 puts that field in each proposal: "The sending entity's
+// SPI."
+//
+// RFC 7296 Section 3.3.6: "If there are multiple proposals, the responder MUST choose a
+// single proposal." With none acceptable the reason is the first proposal's, as
+// crypto.NegotiateIKE reports it. A proposal for another protocol and one without a usable
+// SPI are passed over, as the ESP selections pass over a proposal without one
+// (withUsableESPSPI). An offer that holds a proposal numbered zero is refused whole.
+func acceptIKERekeyOffer(offer *wire.PayloadSA, local []crypto.IKEProposal) (crypto.IKEProposal, [8]byte, error) {
+	// RFC 7296 Section 3.3.1
+	if offerHoldsNumberZero(offer) {
+		return crypto.IKEProposal{}, [8]byte{}, crypto.ErrNoProposalChosen
+	}
+	var refusal error
+	for i := range offer.Proposals {
+		if offer.Proposals[i].ProtocolID != wire.ProtocolIKE {
+			continue
+		}
+		one := offer.Proposals[i : i+1]
+		spi, err := ikeSPIFromSA(&wire.PayloadSA{Proposals: one})
+		if err != nil {
+			continue
+		}
+		chosen, err := crypto.NegotiateIKE(wireProposalsToIKE(one), local)
+		if err != nil {
+			if refusal == nil {
+				refusal = err
+			}
+			continue
+		}
+		return chosen, spi, nil
+	}
+	if refusal == nil {
+		refusal = crypto.ErrNoProposalChosen
+	}
+	return crypto.IKEProposal{}, [8]byte{}, refusal
+}
+
 // respondIKERekey processes a peer-initiated CREATE_CHILD_SA that rekeys the IKE SA
 // (SA + Ni + KEi, no TS / no REKEY_SA). It completes a fresh DH exchange, derives the
 // new IKE SA key hierarchy (RFC 7296 Section 2.18: SKEYSEED = prf(SK_d_old, g^ir_new
@@ -1474,7 +1549,6 @@ func respondIKERekey(oldSA *SA, inner []wire.PayloadEntry, msgID uint32, log *sl
 	}
 	var ni, kei []byte
 	var keiGroup uint16
-	var peerNewSPI [8]byte
 	haveSPI := false
 	var remoteSA *wire.PayloadSA
 	for _, pe := range inner {
@@ -1486,11 +1560,12 @@ func respondIKERekey(oldSA *SA, inner []wire.PayloadEntry, msgID uint32, log *sl
 			keiGroup = p.DHGroup
 		case *wire.PayloadSA:
 			remoteSA = p
-			s, err := ikeSPIFromSA(p)
-			if err != nil {
-				return nil, nil, err
+			// An offer in which no proposal names a usable SPI is malformed, as on the
+			// Child SA paths. The SPI the new IKE SA uses is the accepted proposal's
+			// (acceptIKERekeyOffer).
+			if _, err := ikeSPIFromSA(p); err != nil {
+				return nil, nil, fmt.Errorf("%w: %w", errMalformedRequest, err)
 			}
-			peerNewSPI = s
 			haveSPI = true
 		}
 	}
@@ -1500,12 +1575,12 @@ func respondIKERekey(oldSA *SA, inner []wire.PayloadEntry, msgID uint32, log *sl
 			errMalformedRequest, len(ni), len(kei), haveSPI)
 	}
 
-	// Select a proposal we accept for the new IKE SA.
+	// Select a proposal we accept for the new IKE SA. RFC 7296 Section 3.3.6
 	local, err := localIKEProposals(oldSA.IKEGroup)
 	if err != nil {
 		return nil, nil, fmt.Errorf("ike rekey: %w", err)
 	}
-	chosen, err := crypto.NegotiateIKE(wireProposalsToIKE(remoteSA.Proposals), local)
+	chosen, peerNewSPI, err := acceptIKERekeyOffer(remoteSA, local)
 	if err != nil {
 		return nil, nil, fmt.Errorf("ike rekey: %w", err)
 	}

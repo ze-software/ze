@@ -803,6 +803,22 @@ func handleSAInitResponse(
 		return
 	}
 
+	// RFC 7296 Section 3.3.6: "If there are multiple proposals, the responder MUST choose a
+	// single proposal." An answer with several names no choice. Taking the first that
+	// matches would key this SA from a suite the responder may not have picked, and the
+	// exchange would then fail at IKE_AUTH with no cause to read.
+	//
+	// For the operator this and the offer check below are one event, an answer that selects
+	// nothing ze offered, so they share one warning and the error says which.
+	rejectOffer := func(err error) {
+		log.Warn("ike: IKE_SA_INIT accepted offer rejected", "peer", sa.PeerName, "error", err)
+		sa.State = StateDead
+	}
+	if n := len(remoteSA.Proposals); n != 1 {
+		rejectOffer(fmt.Errorf("%w: it carries %d", errAnswerProposalCount, n))
+		return
+	}
+
 	// RFC 7296 Section 3.4: the Diffie-Hellman Group Num of the KE payload "MUST match
 	// a Diffie-Hellman group specified in a proposal in the SA payload that is sent in
 	// the same message", and where no proposal specifies a group "the KE payload MUST
@@ -821,8 +837,7 @@ func handleSAInitResponse(
 	// proposals. It stops the exchange when the two disagree.
 	offer, err := verifyAcceptedOffer(remoteSA, sa.IKEGroup, sa.ESPGroup)
 	if err != nil {
-		log.Warn("ike: IKE_SA_INIT accepted offer rejected", "peer", sa.PeerName, "error", err)
-		sa.State = StateDead
+		rejectOffer(err)
 		return
 	}
 	chosen := offer.IKE
@@ -841,6 +856,7 @@ func handleSAInitResponse(
 
 	// Derive keys.
 	skeyseed, err := crypto.DeriveSKEYSEED(chosen.PRF.ID, sa.LocalNonce, sa.RemoteNonce, sharedSecret)
+	clear(sharedSecret)
 	if err != nil {
 		log.Warn("ike: SKEYSEED derivation failed", "peer", sa.PeerName, "error", err)
 		sa.State = StateDead
@@ -853,6 +869,7 @@ func handleSAInitResponse(
 		sa.InitiatorSPI[:], sa.ResponderSPI[:],
 		chosen.Encryption, chosen.Integrity,
 	)
+	clear(skeyseed)
 	if err != nil {
 		log.Warn("ike: SK key derivation failed", "peer", sa.PeerName, "error", err)
 		sa.State = StateDead
@@ -860,8 +877,6 @@ func handleSAInitResponse(
 	}
 	sa.SKKeys = skKeys
 	sa.LocalDH.Clear()
-	clear(sharedSecret)
-	clear(skeyseed)
 
 	// Build and send IKE_AUTH request.
 	// RFC 7296 Section 2.2: first IKE_AUTH uses message ID 1.
@@ -1125,6 +1140,11 @@ func handleAuthResponse(sa *SA, msg *wire.Message, rawMsg []byte, _ *SATable, tr
 	// round carries no SAr2, so the check runs on the response that holds one.
 	if childOffer != nil {
 		offer, err := verifyAcceptedOffer(childOffer, sa.IKEGroup, sa.ESPGroup)
+		// ze offers no Diffie-Hellman group in IKE_AUTH, so an answer that names one is
+		// not consistent with any of its proposals. RFC 7296 Section 3.3.6
+		if err == nil {
+			err = checkAnsweredDHGroup(childOffer, dhGroupNone)
+		}
 		if err != nil {
 			log.Warn("ike: IKE_AUTH accepted offer rejected", "peer", sa.PeerName, "error", err)
 			// Same Section 2.21.2 obligation as the negotiation teardown above. The
@@ -1153,7 +1173,10 @@ func handleAuthResponse(sa *SA, msg *wire.Message, rawMsg []byte, _ *SATable, tr
 		// SAr2's SPI is the one every ESP packet ze sends on this Child SA carries,
 		// so a 0 there is refused. Replacing it with a number of ze's own would key
 		// an outbound SA the peer never allocated.
-		outSPI, err := espSPIFromSA(childOffer)
+		//
+		// The answer names one proposal (RFC 7296 Section 3.3.6), so its SPI is the SPI
+		// of the proposal checked above.
+		outSPI, err := answeredESPSPI(childOffer)
 		if err != nil {
 			log.Warn("ike: IKE_AUTH SAr2 refused", "peer", sa.PeerName, "error", err)
 			sendIKESATeardown(sa, tr, wire.NotifyInvalidSyntax, log)

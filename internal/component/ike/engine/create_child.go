@@ -270,7 +270,6 @@ func negotiatedChildTS(pairs []tsPair, localIsTSi bool) (*net.IPNet, *net.IPNet)
 // payloads RFC 7296 Section 1.3.1 makes mandatory present.
 type newChildRequest struct {
 	ni        []byte
-	peerSPI   uint32
 	offer     *wire.PayloadSA
 	ke        *wire.PayloadKE
 	tsi, tsr  *wire.PayloadTS
@@ -278,8 +277,10 @@ type newChildRequest struct {
 }
 
 // parseNewChildRequest reads "HDR, SK {SA, Ni, [KEi,] TSi, TSr}" (RFC 7296 Section
-// 1.3.1). A request missing a mandatory payload, or naming ESP SPI 0 (RFC 4303 Section
-// 2.1 reserves it), is malformed, not unsatisfiable, so it draws INVALID_SYNTAX.
+// 1.3.1). A request missing a mandatory payload, or in which no ESP proposal names an SPI
+// ESP can be sent on (RFC 4303 Section 2.1 reserves 0), is malformed, not unsatisfiable, so
+// it draws INVALID_SYNTAX. With one usable SPI in the offer, selectNewChildESP passes over
+// the proposals without.
 func parseNewChildRequest(inner []wire.PayloadEntry) (newChildRequest, error) {
 	var req newChildRequest
 	for _, pe := range inner {
@@ -290,9 +291,6 @@ func parseNewChildRequest(inner []wire.PayloadEntry) (newChildRequest, error) {
 			req.ke = p
 		case *wire.PayloadSA:
 			req.offer = p
-			if s, err := espSPIFromSA(p); err == nil {
-				req.peerSPI = s
-			}
 		case *wire.PayloadNotify:
 			// RFC 7296 Section 1.3.1: "The USE_TRANSPORT_MODE notification MAY be
 			// included in a request message that also includes an SA payload requesting
@@ -312,7 +310,7 @@ func parseNewChildRequest(inner []wire.PayloadEntry) (newChildRequest, error) {
 	if len(req.ni) == 0 {
 		return req, fmt.Errorf("%w: new Child SA request missing Ni", errMalformedRequest)
 	}
-	if req.peerSPI == 0 {
+	if !offersESPSPI(req.offer) {
 		return req, fmt.Errorf("%w: new Child SA request carries no usable ESP SPI", errMalformedRequest)
 	}
 	if req.tsi == nil {
@@ -327,25 +325,33 @@ func parseNewChildRequest(inner []wire.PayloadEntry) (newChildRequest, error) {
 // selectNewChildESP picks the first configured ESP proposal the peer's offer agrees
 // with, under the pfs decision group carries (espDHMatch), and returns it with the
 // peer's Proposal Num for that offer, which the answer echoes (RFC 7296 Section 3.3.1).
-func selectNewChildESP(offer *wire.PayloadSA, espGroup ipsec.ESPGroup, group crypto.DHGroupID) (ipsec.ESPProposal, uint8, error) {
+// A proposal whose SPI ESP cannot be sent on is passed over (withUsableESPSPI).
+func selectNewChildESP(offer *wire.PayloadSA, espGroup ipsec.ESPGroup, group crypto.DHGroupID) (newChildESP, uint8, error) {
+	offer = withUsableESPSPI(offer)
 	for i := range espGroup.Proposals {
 		our := espGroup.Proposals[i]
 		accepted, ok, err := matchOfferedESP(offer, our, espDHMatch{Want: group})
 		if err != nil {
-			return ipsec.ESPProposal{}, 0, err
+			return newChildESP{}, 0, err
 		}
 		if !ok {
 			continue
 		}
-		// RFC 7296 Section 3.3.1: "When a proposal is made, the first proposal in an
-		// SA payload MUST be 1, and subsequent proposals MUST be one more than the
-		// previous proposal". A proposal numbered zero is malformed and is not answered.
-		if accepted.Number == 0 {
-			break
-		}
-		return our, accepted.Number, nil
+		// Each proposal carries its own SPI (RFC 7296 Section 3.3.1), and ESP is sent on
+		// the SPI of the one accepted here. withUsableESPSPI left only usable ones.
+		outSPI, _ := espProposalSPI(accepted)
+		return newChildESP{proposal: our, none: noneOffered(accepted), outSPI: outSPI}, accepted.Number, nil
 	}
-	return ipsec.ESPProposal{}, 0, crypto.ErrNoProposalChosen
+	return newChildESP{}, 0, crypto.ErrNoProposalChosen
+}
+
+// newChildESP is the suite selectNewChildESP accepted: the configured proposal, the types
+// the peer's own proposal offered as NONE, which the answer carries (espAnswerWire), and
+// the SPI that proposal names, which ze sends ESP on.
+type newChildESP struct {
+	proposal ipsec.ESPProposal
+	none     espNoneOffer
+	outSPI   uint32
 }
 
 // respondNewChild answers a peer CREATE_CHILD_SA request for a new Child SA on a
@@ -372,10 +378,11 @@ func respondNewChild(sa *SA, inner []wire.PayloadEntry, espGroup ipsec.ESPGroup,
 	if err != nil {
 		return nil, nil, err
 	}
-	prop, proposalNum, err := selectNewChildESP(req.offer, espGroup, group)
+	selected, proposalNum, err := selectNewChildESP(req.offer, espGroup, group)
 	if err != nil {
 		return nil, nil, fmt.Errorf("new Child SA request: %w", err)
 	}
+	prop := selected.proposal
 	if resp, mismatched, err := invalidKEAnswer(sa, group, req.ke, msgID, log); mismatched {
 		return resp, nil, err
 	}
@@ -415,8 +422,9 @@ func respondNewChild(sa *SA, inner []wire.PayloadEntry, espGroup ipsec.ESPGroup,
 		return nil, nil, fmt.Errorf("new Child SA request: %w", err)
 	}
 	// The answer is encoded before anything is keyed or installed, so a proposal that
-	// cannot be encoded leaves no Child SA behind.
-	answer, err := espProposalWire(prop, inSPI, proposalNum, group)
+	// cannot be encoded leaves no Child SA behind. It carries every type the peer's
+	// proposal included, NONE for a type offered as NONE (RFC 7296 Section 2.7).
+	answer, err := espAnswerWire(prop, inSPI, proposalNum, group, selected.none)
 	if err != nil {
 		return nil, nil, fmt.Errorf("new Child SA request: %w", err)
 	}
@@ -430,7 +438,7 @@ func respondNewChild(sa *SA, inner []wire.PayloadEntry, espGroup ipsec.ESPGroup,
 	tsLocal, tsRemote := negotiatedChildTS(sa.NegotiatedPairs, false)
 	child, err := newChildSA(sa, ipText(cycleLocalAddress(sa)), ipText(cycleRemoteAddress(sa)), &childSpec{
 		inSPI:    inSPI,
-		outSPI:   req.peerSPI,
+		outSPI:   selected.outSPI,
 		keys:     keys,
 		espGroup: acceptedESPGroup(espGroup, prop),
 		ifID:     ifID,
@@ -638,12 +646,13 @@ var (
 	errChildBinding           = errors.New("child-sa: resolving the peer's vti binding")
 	errChildAddress           = errors.New("child-sa: reading the tunnel addresses")
 	errChildInstall           = errors.New("child-sa: installing the Child SA")
-	// errChildProposal marks a first Child SA this node could not build from the ESP
-	// proposal the exchange accepted: an esp-group with no proposal, or an algorithm ze
-	// cannot resolve. The fix is in the configuration.
+	// errChildProposal marks a Child SA this node could not build from its own esp-group:
+	// a group with no proposal, or an algorithm ze cannot resolve. The first Child SA, the
+	// answer to a creation and the answer to a rekey mark it. The fix is in the
+	// configuration.
 	errChildProposal = errors.New("child-sa: building the Child SA from the accepted ESP proposal")
-	// errChildKeying marks a first Child SA this node could not key or number: the
-	// KEYMAT derivation, or the random source that draws its inbound SPI, failed. No
+	// errChildKeying marks a Child SA this node could not key or number: the KEYMAT
+	// derivation, or the random source that draws its inbound SPI, failed. No
 	// configuration causes it.
 	errChildKeying = errors.New("child-sa: keying the Child SA")
 	// errChildNoIKEKeys marks a first Child SA asked of an IKE SA that holds no SK_*
@@ -651,6 +660,17 @@ var (
 	// can protect no message, so it can neither delete the peer's half nor ask again,
 	// and runEstablished ends it. Only a Ze defect reaches it on an established SA.
 	errChildNoIKEKeys = errors.New("child-sa: no IKE keys available")
+)
+
+// The causes for which this node, and not the peer's answer, ends a rekey of the IKE SA
+// (ikeRekeyRefusedFix).
+var (
+	// errIKEProposal marks an ike-group of this node that names an algorithm ze cannot
+	// resolve, so no answer can be compared with it. The fix is in the configuration.
+	errIKEProposal = errors.New("ike: resolving the configured ike-group proposals")
+	// errIKEKeying marks a new IKE SA this node could not derive the keys of. No
+	// configuration causes it.
+	errIKEKeying = errors.New("ike-sa: keying the new IKE SA")
 )
 
 // The next step a refused creation response names, one per cause childResponseRefusedFix
@@ -697,10 +717,50 @@ const (
 		"pair, so set mode transport and host selectors for this connection on the peer, reload its " +
 		"configuration, and check the Child SA here with: show vpn ipsec"
 	childRekeyFixAnswer = "the peer's rekey answer is malformed or outside what ze offered, so ze " +
-		"deleted the new pair and keeps the Child SA in use, which rekeys again before it " +
-		"expires; make the esp-group proposals and traffic selectors match the peer's, then " +
+		"deleted the new pair and keeps the Child SA in use, and asks again after retry-after " +
+		"until the Child SA's hard lifetime ends it; make the esp-group proposals and traffic " +
+		"selectors match the peer's, then " +
 		"reload the configuration: ze signal reload; if they already match, the peer's IKE " +
 		"implementation sent a defective answer and its own logs name why"
+	// childRekeyInstallRefused opens the fix of a rekey this node's own install refused. The
+	// fix of the operator error that refused it follows, or childRekeyFixInstall's own.
+	childRekeyInstallRefused = "the peer accepted the rekey and this node could not install the new " +
+		"Child SA, so ze deleted the new pair and keeps the Child SA in use, and asks again after " +
+		"retry-after until the Child SA's hard lifetime ends it; "
+	childRekeyFixInstall = childRekeyInstallRefused + "the error names what this node refused: if it is " +
+		"an algorithm, give the esp-group one this kernel supports, then reload the configuration: " +
+		"ze signal reload; for any other cause, check this node with: ze doctor"
+	childRekeyFixKeying = "the peer accepted the rekey and this node could not derive the keys of the " +
+		"new Child SA, so ze deleted the new pair and keeps the Child SA in use, and asks again after " +
+		"retry-after until the Child SA's hard lifetime ends it; no configuration causes this: if the " +
+		"next attempts fail too, report it as a ze defect with the log lines of this peer"
+	childRekeyFixProposal = "the peer accepted the rekey and this node could not build the new Child SA " +
+		"from its own esp-group, so ze deleted the new pair and keeps the Child SA in use, and asks " +
+		"again after retry-after until the Child SA's hard lifetime ends it; give this peer's esp-group " +
+		"a proposal whose encryption and integrity algorithms ze supports, then reload the " +
+		"configuration: ze signal reload"
+	childRekeyFixTransportPairs = "the peer answered the rekey of a transport-mode Child SA with several " +
+		"traffic-selector pairs, and a transport-mode SA holds exactly one pair, so ze deleted the new " +
+		"pair and keeps the Child SA in use, and asks again after retry-after until the Child SA's " +
+		"hard lifetime ends it; configure one traffic selector for this transport-mode connection, " +
+		"here and on the peer, then reload the configuration: ze signal reload"
+	childRekeyFixEncapPort = "the peer accepted the rekey and this node has no port to take the UDP " +
+		"encapsulation of the new Child SA from, so ze deleted the new pair and keeps the Child SA in " +
+		"use, and asks again after retry-after until the Child SA's hard lifetime ends it; this is a " +
+		"ze defect, report it with the log lines of this peer"
+	ikeRekeyFixAnswer = "the peer's answer to the IKE SA rekey is malformed or outside what ze " +
+		"offered, so ze keeps the IKE SA in use and asks again after retry-after until the IKE SA's " +
+		"hard lifetime ends it; make the ike-group proposals match the peer's, then reload the " +
+		"configuration: ze signal reload; if they already match, the peer's IKE implementation " +
+		"sent a defective answer and its own logs name why"
+	ikeRekeyFixProposal = "this node could not compare the peer's answer to the IKE SA rekey with its " +
+		"own ike-group, so ze keeps the IKE SA in use and asks again after retry-after until the IKE " +
+		"SA's hard lifetime ends it; give this peer's ike-group only proposals whose encryption and " +
+		"hash algorithms ze supports, then reload the configuration: ze signal reload"
+	ikeRekeyFixKeying = "the peer accepted the IKE SA rekey and this node could not derive the keys of " +
+		"the new IKE SA, so ze keeps the IKE SA in use and asks again after retry-after until the IKE " +
+		"SA's hard lifetime ends it; no configuration causes this: if the next attempts fail too, " +
+		"report it as a ze defect with the log lines of this peer"
 	childResponseFixAnswer = "the peer's answer is malformed or outside what ze offered, so ze deleted " +
 		"the pair; no traffic is protected until a Child SA exists, and ze asks again after " +
 		"retry-after; make the esp-group proposals and traffic selectors match the peer's, then " +
@@ -758,6 +818,48 @@ func childResponseRefusedFix(err error) string {
 		return childResponseFixTransportPairs
 	default:
 		return childResponseFixAnswer
+	}
+}
+
+// childRekeyRefusedFix is the next step for a Child SA rekey answer that carries no error
+// notify and that this node refused. It says which end failed: this node, where its install,
+// its esp-group or its key derivation did, both ends where a transport-mode answer names
+// several pairs, and the peer's answer for every other cause.
+func childRekeyRefusedFix(err error) string {
+	switch {
+	// First: an install-time conflict also wraps errChildInstall, and a stranded record's
+	// refusal also wraps the conflict, as in childResponseRefusedFix.
+	case errors.Is(err, errInnerSelectorStranded):
+		return childRekeyFixStranded
+	case errors.Is(err, errInnerSelectorConflict):
+		return childRekeyFixInnerSelector
+	case errors.Is(err, errChildInstall):
+		// An operator error's own fix names the cause, as in childInstallRefusedFix.
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+			return childRekeyInstallRefused + refusal.Fix()
+		}
+		return childRekeyFixInstall
+	case errors.Is(err, errChildProposal):
+		return childRekeyFixProposal
+	case errors.Is(err, errChildKeying):
+		return childRekeyFixKeying
+	case errors.Is(err, errTSTransportPairs):
+		return childRekeyFixTransportPairs
+	default:
+		return childRekeyFixAnswer
+	}
+}
+
+// ikeRekeyRefusedFix is childRekeyRefusedFix for a rekey of the IKE SA: this node failed
+// where its ike-group or its key derivation did, and the peer's answer for every other cause.
+func ikeRekeyRefusedFix(err error) string {
+	switch {
+	case errors.Is(err, errIKEProposal):
+		return ikeRekeyFixProposal
+	case errors.Is(err, errIKEKeying):
+		return ikeRekeyFixKeying
+	default:
+		return ikeRekeyFixAnswer
 	}
 }
 
@@ -1048,7 +1150,8 @@ func applyChildCreateResponse(sa *SA, pending *pendingRekey, inner []wire.Payloa
 			acceptedKE = p
 		case *wire.PayloadSA:
 			accepted = p
-			s, err := espSPIFromSA(p)
+			// RFC 7296 Section 3.3.6
+			s, err := answeredESPSPI(p)
 			if err != nil {
 				return nil, err
 			}
@@ -1100,12 +1203,19 @@ func applyChildCreateResponse(sa *SA, pending *pendingRekey, inner []wire.Payloa
 	prop := offer.ESPConfig
 	enc, integ, err := resolveESPTransforms(prop)
 	if err != nil {
-		return nil, fmt.Errorf("child creation response: %w", err)
+		// The suite is one this node offered, so its own esp-group is what fails here.
+		return nil, fmt.Errorf("child creation response: %w: %w", errChildProposal, err)
 	}
 	// RFC 7296 Section 2.17. childRekeyKeys refuses a KEr this request did not invite and
 	// a missing KEr it did.
 	keys, err := childRekeyKeys(sa, pending.dh, accepted, acceptedKE, pending.localNonce, nr, enc, integ)
 	if err != nil {
+		return nil, fmt.Errorf("child creation response: %w", err)
+	}
+	// RFC 7296 Section 3.3.6. It runs after the KE payload checks, whose refusals name the
+	// missing or uninvited payload.
+	if err := checkAnsweredDHGroup(accepted, offeredDHGroup(pending.dh)); err != nil {
+		keys.Clear()
 		return nil, fmt.Errorf("child creation response: %w", err)
 	}
 	ifID, err := resolveIfID(&sa.PeerCfg)

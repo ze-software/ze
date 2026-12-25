@@ -186,16 +186,21 @@ type PeerSession struct {
 	//
 	// A soft lifetime is a level trigger. Without a hold the one-second ticker raises
 	// the same rekey again on the very next tick. The two holds are separate, so a
-	// busy Child SA rekey does not stop an IKE SA rekey. Owned by the maintainSA
-	// loop, like pendingRekey above.
+	// busy Child SA rekey does not stop an IKE SA rekey. They outlive the SA the refused
+	// rekey was for, because the condition is the peer's (setChildSA). Owned by the
+	// maintainSA loop, like pendingRekey above.
 	childRekeyHoldUntil time.Time
 	ikeRekeyHoldUntil   time.Time
 
 	// childRekeyRefusedUntil and ikeRekeyRefusedUntil are the instants before which a
 	// rekey is not resent once the peer has refused every configured proposal for it
-	// (rekeyRefusedWait, established.go; refuseRekey, inbound.go). They are kept apart from the TEMPORARY_FAILURE holds above
+	// (refuseRekey, inbound.go), or this node has refused the peer's answer
+	// (handleCreateChildSAOwned, inbound.go). The wait is rekeyRefusedWait
+	// (established.go). They are kept apart from the TEMPORARY_FAILURE holds above
 	// because the path probe reads those as "the peer is mid-rekey" (probe.go), and a
-	// peer that refused a proposal is not busy. Owned by the maintainSA loop.
+	// refused rekey does not mean that the peer is busy. Each ends with the SA it is for:
+	// setChildSA clears the first and setSA the second when a new SA is set. Owned by the
+	// maintainSA loop, and by the goroutine that sets the SA while no loop runs.
 	childRekeyRefusedUntil time.Time
 	ikeRekeyRefusedUntil   time.Time
 
@@ -380,6 +385,11 @@ func (ps *PeerSession) adoptESPGroup(reload espReload, log *slog.Logger) {
 func (ps *PeerSession) setSA(sa *SA) {
 	ps.mu.Lock()
 	ps.sa = sa
+	// A refused rekey holds back the IKE SA it was for, as in setChildSA. The
+	// TEMPORARY_FAILURE hold stays for the reason setChildSA gives.
+	if sa != nil {
+		ps.ikeRekeyRefusedUntil = time.Time{}
+	}
 	ps.mu.Unlock()
 }
 
@@ -468,6 +478,16 @@ func (ps *PeerSession) setChildSA(c *ChildSA) {
 	ps.mu.Lock()
 	ps.childSA = c
 	dataplaneChanged()
+	// The wait after a refused rekey ends with the Child SA it was for: a new one has had
+	// nothing refused, so its first rekey is not held back.
+	//
+	// childRekeyHoldUntil stays. RFC 7296 Section 2.25 ties TEMPORARY_FAILURE to what the
+	// peer is doing and not to one Child SA: "it MUST wait so that the sender may complete
+	// whatever operation caused the temporary condition." A new Child SA here says nothing
+	// about whether that operation is over.
+	if c != nil {
+		ps.childRekeyRefusedUntil = time.Time{}
+	}
 	ps.mu.Unlock()
 	// An installed Child SA ends the refusal the doctor reports: whichever exchange
 	// installed it (a retried creation, the peer's own request, a reconnect's IKE_AUTH),

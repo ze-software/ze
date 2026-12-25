@@ -439,6 +439,7 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 					// create a new one, which is what re-establishment does.
 					log.Info("child-sa: rekey refused with NO_ADDITIONAL_SAS, re-establishing",
 						"peer", ps.peerName)
+					p.clear()
 					ps.pendingRekey = nil
 					return ownedOutcome{reestablish: true}
 				case errors.As(err, &refused) && refused.notify == wire.NotifyChildSANotFound:
@@ -479,9 +480,14 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 					// pair, which this node will not install without a port to
 					// encapsulate to. Its half is deleted; the old Child SA stays in use.
 					// RFC 3948 Section 2.1
+					//
+					// A rebind can give this node a port and an ordinary tick cannot, so the
+					// refusal hold spaces the attempts, as for every other answer refused here.
 					ps.sendDeleteESP(sa, tr, p.newInboundSPI, log)
+					wait := rekeyRefusedWait - lifetimeJitter(rekeyRefusedWait)
+					ps.childRekeyRefusedUntil = time.Now().Add(wait)
 					log.Warn("child-sa: rekey response refused, no UDP encapsulation port, deleting the new pair",
-						"peer", ps.peerName, "error", err, "fix", childResponseFixEncapPort)
+						"peer", ps.peerName, "error", err, "retry-after", wait, "fix", childRekeyFixEncapPort)
 				default:
 					// rekeyRefusal (rekey.go) found no error notification, so the peer
 					// answered with a new Child SA and installed its half of the pair.
@@ -495,9 +501,17 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 					// incoming SAs and allow the other endpoint to close the other SA in
 					// each pair." Without the Delete the peer kept a new SA this node never
 					// installed, and could move its traffic onto it (Section 2.8).
+					//
+					// The peer's software or configuration decides almost every such answer,
+					// so the next attempt draws the same one. The soft lifetime is a level
+					// trigger on a one-second tick, so without the refusal hold ze would send
+					// a rekey and a Delete every second. A dataplane that refused the install
+					// also ends here and waits the same time.
 					ps.sendDeleteESP(sa, tr, p.newInboundSPI, log)
+					wait := rekeyRefusedWait - lifetimeJitter(rekeyRefusedWait)
+					ps.childRekeyRefusedUntil = time.Now().Add(wait)
 					log.Warn("child-sa: rekey response refused, deleting the new pair",
-						"peer", ps.peerName, "error", err, "fix", childRekeyFixAnswer)
+						"peer", ps.peerName, "error", err, "retry-after", wait, "fix", childRekeyRefusedFix(err))
 				}
 				p.clear()
 				ps.pendingRekey = nil
@@ -518,6 +532,7 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 			// newChild is already the live pair and shares these policies, so only the
 			// retired states go.
 			removeChildSAExcept(old, newChild, dp, log)
+			p.clear()
 			ps.pendingRekey = nil
 			log.Info("child-sa: rekeyed via CREATE_CHILD_SA", "peer", ps.peerName,
 				"old-in", old.InboundSPI, "new-in", newChild.InboundSPI)
@@ -544,7 +559,20 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 					log.Warn("ike-sa: rekey refused", "peer", ps.peerName, "error", err)
 					ps.refuseRekey(sa, p, refused.named, log)
 				default:
-					log.Warn("ike: IKE rekey response failed", "peer", ps.peerName, "error", err)
+					// The answer carries no error notify and this node refused it: a
+					// missing payload, more than one proposal, no usable SPI, a suite or
+					// group outside the offer, or a public value no key can be made from.
+					// The peer's software or configuration decides each of these. This node
+					// can also be the end that failed: its own ike-group does not resolve, or
+					// the new keys cannot be derived, and the fix says so. Either way the
+					// next attempt likely ends the same. The soft lifetime is a level
+					// trigger on a one-second tick, so without the refusal hold ze would
+					// send a rekey every second, and the peer could keep one new IKE SA
+					// from each. The current IKE SA stays in use.
+					wait := rekeyRefusedWait - lifetimeJitter(rekeyRefusedWait)
+					ps.ikeRekeyRefusedUntil = time.Now().Add(wait)
+					log.Warn("ike: IKE rekey response failed", "peer", ps.peerName, "error", err,
+						"retry-after", wait, "fix", ikeRekeyRefusedFix(err))
 				}
 				p.clear()
 				ps.pendingRekey = nil
@@ -578,9 +606,10 @@ func (ps *PeerSession) handleCreateChildSAOwned(sa *SA, msg *wire.Message, inner
 				}
 				log.Info("ike: simultaneous child rekey, our nonce is lower, abandoning our exchange", "peer", ps.peerName)
 				// Our own request will never be answered now, so free the request
-				// window it holds (RFC 7296 §2.3). Without this the SA sends nothing
-				// more.
+				// window it holds (RFC 7296 §2.3) and release the DH half a PFS rekey
+				// kept for it. Without this the SA sends nothing more.
 				sa.releaseRequestWindow()
+				p.clear()
 				ps.pendingRekey = nil
 			}
 		}

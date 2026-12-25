@@ -606,7 +606,22 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
   `buildChildlessAuthResponse` answers that half with the error notify and the
   IKE SA establishes with no Child SA. The EAP responder keeps a refusal found on
   its first IKE_AUTH (`SA.eapChildRefusal`) for the final IKE_AUTH to answer.
+- RFC 7296 Section 3.3.6 makes the initiator check that the accepted offer is
+  consistent with one of its proposals. As initiator, Ze refuses an SA payload
+  that carries more than one proposal, because nothing says which was accepted: in
+  IKE_SA_INIT (`handleSAInitResponse`), and in the later exchanges, where each
+  proposal also has its own SPI (`answeredESPSPI`, `answeredIKESPI`). It refuses an
+  answer that names two transforms of one type (RFC 7296 Section 2.7,
+  `refuseRepeatedTransform`), and a Child SA answer that names a Diffie-Hellman
+  group the request did not offer, or leaves out the one it did
+  (`checkAnsweredDHGroup`). NONE and an absent transform read the same when the
+  request offered no group.
 
+<!-- source: internal/component/ike/engine/esp_answer.go -- answeredESPSPI, answeredIKESPI, checkAnsweredDHGroup -->
+<!-- source: internal/component/ike/engine/initiator.go -- verifyAcceptedOffer, refuseRepeatedTransform -->
+<!-- source: internal/component/ike/engine/fsm.go -- handleSAInitResponse -->
+<!-- test: internal/component/ike/engine/accepted_proposal_refusal_test.go -- TestInitiatorRefusesTwoProposalsInTheSAInitAnswer, TestInitiatorRefusesARepeatedTransformInAnAnswer -->
+<!-- test: internal/component/ike/engine/accepted_proposal_test.go -- TestInitiatorRefusesAnInconsistentESPAnswer, TestInitiatorRefusesASecondGroupInAPFSAnswer, TestInitiatorRefusesTwoProposalsInAnIKERekeyAnswer -->
 <!-- source: internal/component/ike/engine/sa.go -- NATDetected, BehindNAT, PeerBehindNAT, OriginalTSiAddr, OriginalTSrAddr, IKEAuthChildless, eapChildRefusal -->
 <!-- source: internal/component/ike/engine/fsm.go -- handleAuthResponse, runInitiator -->
 <!-- source: internal/component/ike/engine/responder.go -- buildAuthResponse, selectAuthChildSA, buildChildlessAuthResponse -->

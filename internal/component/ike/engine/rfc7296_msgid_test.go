@@ -278,9 +278,9 @@ func TestMidInboundCounterFreezesAtTheCeiling(t *testing.T) {
 // rekey IS raised again.
 //
 // RFC requirement: RFC7296-2.25-1 negative -- the hold is keyed to the notify and not to any
-// failed response. A response that fails for another reason arms nothing. An ordinary
-// rekey failure therefore still retries on the next tick, and the tunnel is not left on
-// expiring keys.
+// failed response. A response that carries a nonce and nothing else fails without the
+// notify, and it does not arm the TEMPORARY_FAILURE hold. It arms the shorter refusal hold
+// instead, 15 seconds less up to 10%, and the rekey goes out once that hold is over.
 func TestMidTemporaryFailureDefersTheRetry(t *testing.T) {
 	log := slogutil.DiscardLogger()
 	_, sa, ps := establishPSK(t)
@@ -353,9 +353,11 @@ func TestMidTemporaryFailureDefersTheRetry(t *testing.T) {
 	}
 	secondID := ps.pendingRekey.messageID
 
-	// Negative two. A response that fails for another reason arms no hold.
+	// Negative two. A response that fails without the notify arms the refusal hold, and
+	// not the TEMPORARY_FAILURE one.
 	badMsg := &wire.Message{Header: wire.Header{MessageID: secondID}}
 	empty := []wire.PayloadEntry{{Payload: &wire.PayloadNonce{NonceData: testNonce(9)}}}
+	before := time.Now()
 	ps.handleCreateChildSAOwned(sa, badMsg, empty, true, myTr, dp, log)
 	if ps.pendingRekey != nil {
 		t.Fatal("the failed exchange is still outstanding")
@@ -364,14 +366,20 @@ func TestMidTemporaryFailureDefersTheRetry(t *testing.T) {
 		t.Fatal("an ordinary rekey failure armed the TEMPORARY_FAILURE hold; the hold must " +
 			"be keyed to the notify")
 	}
+	expectRefusalHold(t, ps.childRekeyRefusedUntil, before, time.Now(),
+		"a rekey answer that failed without a TEMPORARY_FAILURE notify")
 	sa.releaseRequestWindow()
+
+	// The refusal hold ends, and the rekey goes out.
+	ps.childRekeyRefusedUntil = time.Now().Add(-time.Second)
 	ps.startChildRekey(sa, myTr, log)
 	if rtxRecv(t, peerTr) == nil {
-		t.Fatal("a rekey that failed without a TEMPORARY_FAILURE notify was not retried")
+		t.Fatal("the rekey never went out after the refusal hold elapsed")
 	}
-	if ps.pendingRekey != nil {
-		ps.pendingRekey.clear()
+	if ps.pendingRekey == nil {
+		t.Fatal("the rekey after the refusal hold left no outstanding exchange")
 	}
+	ps.pendingRekey.clear()
 }
 
 // VALIDATES: the IKE SA rekey path holds after a TEMPORARY_FAILURE answer as well, and

@@ -141,6 +141,64 @@ assignment.
 
 <!-- source: internal/component/ike/engine/responder.go -- selectResponderESP, matchOfferedESP, buildAuthResponse -->
 
+- RFC 7296 Section 2.7 also requires the accepted suite to contain "exactly one
+  transform of each type included in the proposal". A peer may offer an AEAD
+  cipher with INTEG NONE, or name the Diffie-Hellman group NONE, and Ze's own
+  encoding leaves both types out. `noneOffered` records which types the accepted
+  ESP proposal offered as NONE, and `espAnswerWire` puts one NONE transform in the
+  answer for each, on IKE_AUTH, on a new Child SA and on a Child SA rekey. The
+  IKE_AUTH record is on the SA (`childNoneOffered`), because the final EAP
+  IKE_AUTH carries no offer. A type the peer left out stays out, and an exchange
+  that runs a group answers the group alone. Ze's own offers never send NONE: an
+  offer leaves out INTEG for an AEAD cipher and leaves out Diffie-Hellman for an
+  exchange that runs no group (RFC 7296 Sections 1.2 and 3.3).
+- The same rule governs the IKE SA. `chosenIKEProposalToWire` answers an AEAD
+  proposal with no INTEG transform when the peer sent none, and with one INTEG
+  NONE when the peer named it, in the IKE_SA_INIT response and in the response to
+  an IKE SA rekey. Both offers negotiate the same suite, so
+  `IKEProposal.IntegrityOffered` carries the difference from the wire proposal to
+  the answer.
+- RFC 7296 Section 1.2 says the SA payloads of IKE_AUTH "cannot contain Transform
+  Type 4 (Diffie-Hellman group) with any value other than NONE."
+  `selectResponderESP` passes over an SAi2 proposal that names only real groups
+  and tries the next one. With none left the peer gets NO_PROPOSAL_CHOSEN and the
+  IKE SA stays. A proposal that omits the type, offers NONE, or offers NONE beside
+  a group is still selected.
+- Each proposal carries its own SPI (RFC 7296 Section 3.3.1). When Ze answers
+  IKE_AUTH, EAP included, a new Child SA or a Child SA rekey, it sends ESP on the
+  SPI of the proposal it accepted (`espProposalSPI`), whatever position that
+  proposal has. An IKE SA rekey follows the same rule: the new IKE SA takes the
+  peer SPI of the accepted proposal (`acceptIKERekeyOffer`).
+- A proposal without a usable SPI (none, the wrong size, or 0) is unacceptable, and
+  Ze goes on to the next one, in every exchange (`withUsableESPSPI`,
+  `acceptIKERekeyOffer`). With none left the peer gets NO_PROPOSAL_CHOSEN and the
+  IKE SA stays. An offer in which no proposal has a usable SPI is malformed:
+  CREATE_CHILD_SA answers INVALID_SYNTAX, which ends the IKE SA, and IKE_AUTH
+  answers NO_PROPOSAL_CHOSEN, which keeps it.
+- An IKE SA is built only from a proposal for protocol IKE, in IKE_SA_INIT and in
+  a rekey. A proposal for another protocol is passed over (`wireProposalsToIKE`).
+- An offer that holds a proposal numbered 0 is refused whole, in every exchange,
+  although another of its proposals is good. RFC 7296 Section 3.3.1 numbers the first
+  proposal 1 and each later one a step higher, so no valid offer has a 0. IKE_AUTH and
+  CREATE_CHILD_SA answer NO_PROPOSAL_CHOSEN and the IKE SA stays
+  (`offerHoldsNumberZero`). IKE_SA_INIT checks the whole sequence and ends the
+  handshake with no answer (`ValidateOfferNumbering`).
+- A peer that offers a real integrity algorithm beside INTEG NONE for an AEAD
+  cipher breaks RFC 7296 Section 3.3, RFC 7634 Section 4 and RFC 5282 Section 8.
+  Those rules bind the sender and none asks the receiver to refuse, so Ze selects
+  NONE and answers it. An AEAD offer whose only integrity algorithm is a real one
+  is refused.
+
+<!-- source: internal/component/ike/engine/esp_answer.go -- noneOffered, espAnswerWire, espProposalSPI, offersESPSPI, offerHoldsNumberZero, withUsableESPSPI -->
+<!-- source: internal/component/ike/engine/initiator.go -- wireProposalsToIKE -->
+<!-- source: internal/component/ike/engine/responder.go -- chosenIKEProposalToWire, selectResponderESP, selectAuthChildSA -->
+<!-- source: internal/component/ike/engine/create_child.go -- selectNewChildESP -->
+<!-- source: internal/component/ike/engine/rekey.go -- respondChildRekey, acceptIKERekeyOffer, ikeSPIFromSA -->
+<!-- test: internal/component/ike/engine/accepted_proposal_refusal_test.go -- TestResponderPassesOverAProposalWithoutAUsableSPI, TestIKERekeyPassesOverAProposalWithSPIZero, TestIKEOfferPassesOverAnotherProtocol -->
+<!-- source: internal/component/ike/crypto/proposal.go -- IKEProposal.IntegrityOffered -->
+<!-- test: internal/component/ike/engine/accepted_proposal_test.go -- TestIKEAnswerNamesIntegrityOnlyWhenOffered, TestIKEAuthPassesOverAProposalWithOnlyARealGroup, TestResponderSendsOnTheAcceptedProposalSPI, TestIKERekeyUsesTheAcceptedProposalSPI, TestIKERekeyRefusesAnOfferWithNoUsableProposal -->
+<!-- test: internal/component/ike/engine/rfc7296_none_answer_test.go -- TestRFC7296AnswerCarriesEachTypeOfferedAsNone, TestAEADOfferWithIntegrityBesideNoneSelectsNone -->
+
 - RFC 9190 Section 2.1.2 requires the EAP-TLS server to send one or more
   post-handshake NewSessionTicket messages in the initial authentication. The
   purpose clause ("To enable resumption") is not an antecedent a server escapes
