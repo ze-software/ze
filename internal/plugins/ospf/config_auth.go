@@ -46,25 +46,48 @@ const (
 	authModeNone = "none"
 )
 
-// chainPath is the config path of the key chain name, as a command takes it.
-func chainPath(name string) string {
-	return "ospf key-chains " + configtext.QuoteCommandWord(name)
+// authRootPath returns rootPath or the default OSPF root when empty.
+func authRootPath(rootPath string) string {
+	if rootPath == "" {
+		return Namespace
+	}
+	return rootPath
+}
+
+// chainPathFor is the config path of the key chain name under rootPath.
+func chainPathFor(rootPath, name string) string {
+	return authRootPath(rootPath) + " key-chains " + configtext.QuoteCommandWord(name)
+}
+
+// keyPathFor is the config path of the key id of kc under rootPath.
+func keyPathFor(rootPath string, kc *keyChainConfig, id uint32) string {
+	var tb textbuf.Buffer
+	return tb.Str(chainPathFor(rootPath, kc.Name)).Str(" key ").Uint32(id).String()
 }
 
 // keyPath is the config path of the key id of kc, as a command takes it.
 func keyPath(kc *keyChainConfig, id uint32) string {
-	var tb textbuf.Buffer
-	return tb.Str(chainPath(kc.Name)).Str(" key ").Uint32(id).String()
+	return keyPathFor(Namespace, kc, id)
+}
+
+// interfaceAuthPathFor is the config path of the authentication of ic under rootPath.
+func interfaceAuthPathFor(rootPath string, ic *interfaceConfig) string {
+	return authRootPath(rootPath) + " interfaces interface " + configtext.QuoteCommandWord(ic.Name) + " authentication"
 }
 
 // interfaceAuthPath is the config path of the authentication of ic, as a command takes it.
 func interfaceAuthPath(ic *interfaceConfig) string {
-	return "ospf interfaces interface " + configtext.QuoteCommandWord(ic.Name) + " authentication"
+	return interfaceAuthPathFor(Namespace, ic)
+}
+
+// keyFixFor is the command that sets rest under the key k of kc at rootPath.
+func keyFixFor(rootPath string, kc *keyChainConfig, k *keyConfig, rest string) string {
+	return "set " + keyPathFor(rootPath, kc, k.KeyID) + " " + rest
 }
 
 // keyFix is the command that sets rest under the key k of kc.
 func keyFix(kc *keyChainConfig, k *keyConfig, rest string) string {
-	return "set " + keyPath(kc, k.KeyID) + " " + rest
+	return keyFixFor(Namespace, kc, k, rest)
 }
 
 // keyProblem opens a problem text with the chain and the key it is about.
@@ -72,22 +95,22 @@ func keyProblem(kc *keyChainConfig, k *keyConfig) *textbuf.Buffer {
 	return textbuf.New().Str("OSPF key chain ").Quoted(kc.Name).Str(" key ").Uint32(k.KeyID)
 }
 
-// resolveKey builds the runtime form of one configured key, and refuses a key that could
-// never sign or verify a packet as it is written. It is the only constructor of a
+// resolveKeyWithPath builds the runtime form of one configured key, and refuses a key that
+// could never sign or verify a packet as it is written. It is the only constructor of a
 // resolvedKey from config, so the commit and the key store agree on which keys exist.
-func resolveKey(kc *keyChainConfig, k *keyConfig) (resolvedKey, *opererr.Error) {
-	if refusal := checkKeyAlgorithm(kc, k); refusal != nil {
+func resolveKeyWithPath(rootPath string, kc *keyChainConfig, k *keyConfig) (resolvedKey, *opererr.Error) {
+	if refusal := checkKeyAlgorithm(rootPath, kc, k); refusal != nil {
 		return resolvedKey{}, refusal
 	}
-	keySecret, refusal := resolveSecret(kc, k)
+	keySecret, refusal := resolveSecret(rootPath, kc, k)
 	if refusal != nil {
 		return resolvedKey{}, refusal
 	}
-	sendStart, sendStop, refusal := keyWindow(kc, k, leafSendLifetime, k.SendLifetime)
+	sendStart, sendStop, refusal := keyWindow(rootPath, kc, k, leafSendLifetime, k.SendLifetime)
 	if refusal != nil {
 		return resolvedKey{}, refusal
 	}
-	acceptStart, acceptStop, refusal := keyWindow(kc, k, leafAcceptLifetime, k.AcceptLifetime)
+	acceptStart, acceptStop, refusal := keyWindow(rootPath, kc, k, leafAcceptLifetime, k.AcceptLifetime)
 	if refusal != nil {
 		return resolvedKey{}, refusal
 	}
@@ -105,14 +128,14 @@ func resolveKey(kc *keyChainConfig, k *keyConfig) (resolvedKey, *opererr.Error) 
 
 // checkKeyAlgorithm refuses an algorithm the AuType of the chain cannot carry, and a Key ID
 // that does not fit the AuType's field.
-func checkKeyAlgorithm(kc *keyChainConfig, k *keyConfig) *opererr.Error {
+func checkKeyAlgorithm(rootPath string, kc *keyChainConfig, k *keyConfig) *opererr.Error {
 	if kc.ExtendedSequence {
 		// RFC 7474 AuType 3 only defines the HMAC-SHA algorithms.
 		if !isHMACSHA(k.Algorithm) {
 			return opererr.Wrap(ErrESNRequiresHMAC,
 				keyProblem(kc, k).Str(" uses the algorithm ").Str(k.Algorithm).Str(", and the chain has extended-sequence").String(),
 				"An extended sequence number works only with an hmac-sha algorithm (RFC 7474)",
-				keyFix(kc, k, "algorithm "+packet.AuthHMACSHA256))
+				keyFixFor(rootPath, kc, k, "algorithm "+packet.AuthHMACSHA256))
 		}
 		return nil
 	}
@@ -124,7 +147,7 @@ func checkKeyAlgorithm(kc *keyChainConfig, k *keyConfig) *opererr.Error {
 		return opererr.Wrap(ErrKeyAlgorithm,
 			keyProblem(kc, k).Str(" uses the algorithm ").Quoted(k.Algorithm).Str(", which Ze does not know").String(),
 			"Ze can sign and verify nothing with this key",
-			keyFix(kc, k, "algorithm "+packet.AuthHMACSHA256))
+			keyFixFor(rootPath, kc, k, "algorithm "+packet.AuthHMACSHA256))
 	}
 	// RFC 2328 App D / RFC 5709 AuType 2: the on-wire Key ID is a single octet, so a
 	// crypto key-id above 255 cannot be represented and would truncate silently.
@@ -133,7 +156,7 @@ func checkKeyAlgorithm(kc *keyChainConfig, k *keyConfig) *opererr.Error {
 		return opererr.Wrap(ErrKeyIDTooWide,
 			keyProblem(kc, k).Str(" has a key ID over 255").String(),
 			"An OSPF packet has one octet for the key ID, so the neighbor would read another key ID. Use the same key ID on the neighbor",
-			fix.Str("rename ").Str(keyPath(kc, k.KeyID)).Str(" to ").Uint32(freeKeyID(kc)).String())
+			fix.Str("rename ").Str(keyPathFor(rootPath, kc, k.KeyID)).Str(" to ").Uint32(freeKeyID(kc)).String())
 	}
 	return nil
 }
@@ -153,13 +176,13 @@ func freeKeyID(kc *keyChainConfig) uint32 {
 // is no refusal: Sign and Verify use its first 16 octets, and routers run with such a key
 // (md5SecretWarning). An HMAC-SHA secret has no limit of its own: RFC 5709 Section 3.3
 // hashes one that is longer than the digest.
-func resolveSecret(kc *keyChainConfig, k *keyConfig) ([]byte, *opererr.Error) {
+func resolveSecret(rootPath string, kc *keyChainConfig, k *keyConfig) ([]byte, *opererr.Error) {
 	plain := decodeSecret(k.Secret)
 	if len(plain) == 0 {
 		return nil, opererr.Wrap(ErrKeySecretMissing,
 			keyProblem(kc, k).Str(" has no secret").String(),
 			"Packets signed with an empty secret prove nothing, because every router can make them",
-			keyFix(kc, k, "secret <secret>"))
+			keyFixFor(rootPath, kc, k, "secret <secret>"))
 	}
 	if k.Algorithm == packet.AuthSimple && len(plain) > simpleSecretOctetsMax {
 		// A key whose ID no digest can carry keeps its algorithm, or the fix would be refused.
@@ -173,7 +196,7 @@ func resolveSecret(kc *keyChainConfig, k *keyConfig) ([]byte, *opererr.Error) {
 		return nil, opererr.Wrap(ErrSimplePasswordLen,
 			keyProblem(kc, k).Str(" has a simple password of ").Int(int64(len(plain))).Str(" octets").String(),
 			"An OSPF packet has room for 8 octets of password. An hmac-sha key takes a longer secret and does not send it",
-			keyFix(kc, k, fix))
+			keyFixFor(rootPath, kc, k, fix))
 	}
 	return plain, nil
 }
@@ -203,10 +226,10 @@ func md5SecretWarning(kc *keyChainConfig, k *keyConfig) *opererr.Error {
 // SendLifetimeStart and SendLifetimeEnd must include the current time." The same section
 // says it of AcceptLifetimeStart and AcceptLifetimeEnd for reception. The window is
 // half-open, so one that ends at its start includes no time either.
-func keyWindow(kc *keyChainConfig, k *keyConfig, leaf string, l lifetimeConfig) (start, end time.Time, refusal *opererr.Error) {
+func keyWindow(rootPath string, kc *keyChainConfig, k *keyConfig, leaf string, l lifetimeConfig) (start, end time.Time, refusal *opererr.Error) {
 	start, end, ok := lifetimeBounds(l)
 	if !ok {
-		return time.Time{}, time.Time{}, refuseLifetimeFormat(kc, k, leaf, l)
+		return time.Time{}, time.Time{}, refuseLifetimeFormat(rootPath, kc, k, leaf, l)
 	}
 	// A window with an open bound is open at some time.
 	if start.IsZero() {
@@ -225,12 +248,12 @@ func keyWindow(kc *keyChainConfig, k *keyConfig, leaf string, l lifetimeConfig) 
 	return time.Time{}, time.Time{}, opererr.Wrap(ErrKeyLifetimeInverted,
 		keyProblem(kc, k).Str(" has a ").Str(leaf).Str(" that starts at ").Str(l.Start).Str(" and ends at ").Str(l.End).String(),
 		why,
-		keyFix(kc, k, leaf+" end "+start.AddDate(1, 0, 0).Format(time.RFC3339)))
+		keyFixFor(rootPath, kc, k, leaf+" end "+start.AddDate(1, 0, 0).Format(time.RFC3339)))
 }
 
 // refuseLifetimeFormat is the refusal of a lifetime that lifetimeBounds could not read. It
 // names the first bound that is no timestamp.
-func refuseLifetimeFormat(kc *keyChainConfig, k *keyConfig, leaf string, l lifetimeConfig) *opererr.Error {
+func refuseLifetimeFormat(rootPath string, kc *keyChainConfig, k *keyConfig, leaf string, l lifetimeConfig) *opererr.Error {
 	bound, value := "start", l.Start
 	if _, _, startReads := lifetimeBounds(lifetimeConfig{Start: l.Start}); startReads {
 		bound, value = "end", l.End
@@ -238,7 +261,7 @@ func refuseLifetimeFormat(kc *keyChainConfig, k *keyConfig, leaf string, l lifet
 	return opererr.Wrap(ErrKeyLifetimeFormat,
 		keyProblem(kc, k).Str(" has the ").Str(leaf).Byte(' ').Str(bound).Byte(' ').Quoted(value).Str(", which is not a time").String(),
 		"A time is an RFC3339 timestamp, for example 2026-06-01T00:00:00Z. A lifetime without this bound is open on that side",
-		"delete "+keyPath(kc, k.KeyID)+" "+leaf+" "+bound)
+		"delete "+keyPathFor(rootPath, kc, k.KeyID)+" "+leaf+" "+bound)
 }
 
 // refusedInEveryChain reports whether a commit refuses the fault also in a key chain that no
@@ -256,10 +279,14 @@ func refusedInEveryChain(fault *opererr.Error) bool {
 // chainFault answers the first reason the configuration is refused for because of kc, or nil.
 // used says whether an interface that exchanges packets signs with the chain.
 func chainFault(kc *keyChainConfig, used bool) *opererr.Error {
+	return chainFaultWithPath(Namespace, kc, used)
+}
+
+func chainFaultWithPath(rootPath string, kc *keyChainConfig, used bool) *opererr.Error {
 	keys := make([]resolvedKey, 0, len(kc.Keys))
 	unfinished := false
 	for i := range kc.Keys {
-		k, refusal := resolveKey(kc, &kc.Keys[i])
+		k, refusal := resolveKeyWithPath(rootPath, kc, &kc.Keys[i])
 		if refusal == nil {
 			keys = append(keys, k)
 			continue
@@ -277,7 +304,7 @@ func chainFault(kc *keyChainConfig, used bool) *opererr.Error {
 		// whether the chain has a gap is known only once that key is complete.
 		return nil
 	}
-	return refuseRolloverGap(kc, keys)
+	return refuseRolloverGap(rootPath, kc, keys)
 }
 
 // refuseRolloverGap refuses a chain with a time, between the start of its first key and
@@ -289,7 +316,7 @@ func chainFault(kc *keyChainConfig, used bool) *opererr.Error {
 // The key a new one replaces is an earlier key that has not stopped yet. So each start is
 // held against the latest stop before it, and a short key inside a long one opens no gap.
 // The clock plays no part: a gap that is over is refused as well.
-func refuseRolloverGap(kc *keyChainConfig, keys []resolvedKey) *opererr.Error {
+func refuseRolloverGap(rootPath string, kc *keyChainConfig, keys []resolvedKey) *opererr.Error {
 	ordered := slices.Clone(keys)
 	// A key with no start sorts first. Equal starts keep the config order.
 	slices.SortStableFunc(ordered, func(a, b resolvedKey) int { return a.sendStart.Compare(b.sendStart) })
@@ -308,7 +335,7 @@ func refuseRolloverGap(kc *keyChainConfig, keys []resolvedKey) *opererr.Error {
 					Str(" ends at ").Str(last.sendStop.Format(time.RFC3339)).Str(", and the one of key ").Uint32(cur.keyID).
 					Str(" starts at ").Str(starts).String(),
 				"No key could sign in between, so OSPF would stop on every interface that uses the chain",
-				"set "+keyPath(kc, last.keyID)+" "+leafSendLifetime+" end "+starts)
+				"set "+keyPathFor(rootPath, kc, last.keyID)+" "+leafSendLifetime+" end "+starts)
 		}
 		if endsLater(cur.sendStop, last.sendStop) {
 			covering = i
@@ -320,9 +347,13 @@ func refuseRolloverGap(kc *keyChainConfig, keys []resolvedKey) *opererr.Error {
 // resolveChainKeys returns every key of kc, or no key and the refusal of the first one that
 // cannot sign and verify. A chain never runs with a part of its keys.
 func resolveChainKeys(kc *keyChainConfig) ([]resolvedKey, *opererr.Error) {
+	return resolveChainKeysWithPath(Namespace, kc)
+}
+
+func resolveChainKeysWithPath(rootPath string, kc *keyChainConfig) ([]resolvedKey, *opererr.Error) {
 	keys := make([]resolvedKey, 0, len(kc.Keys))
 	for i := range kc.Keys {
-		k, refusal := resolveKey(kc, &kc.Keys[i])
+		k, refusal := resolveKeyWithPath(rootPath, kc, &kc.Keys[i])
 		if refusal != nil {
 			return nil, refusal
 		}
@@ -333,14 +364,20 @@ func resolveChainKeys(kc *keyChainConfig) ([]resolvedKey, *opererr.Error) {
 
 // authSources is what the interfaces of one config resolve their authentication from.
 type authSources struct {
-	chains map[string]*keyChainConfig
-	areas  map[types.AreaID]string // area -> the key chain its interfaces inherit
+	rootPath string
+	chains   map[string]*keyChainConfig
+	areas    map[types.AreaID]string // area -> the key chain its interfaces inherit
 }
 
 func newAuthSources(cfg *ospfConfig) authSources {
+	return newAuthSourcesWithPath(cfg, Namespace)
+}
+
+func newAuthSourcesWithPath(cfg *ospfConfig, rootPath string) authSources {
 	src := authSources{
-		chains: make(map[string]*keyChainConfig, len(cfg.KeyChains)),
-		areas:  make(map[types.AreaID]string, len(cfg.Areas)),
+		rootPath: authRootPath(rootPath),
+		chains:   make(map[string]*keyChainConfig, len(cfg.KeyChains)),
+		areas:    make(map[types.AreaID]string, len(cfg.Areas)),
 	}
 	for i := range cfg.KeyChains {
 		src.chains[cfg.KeyChains[i].Name] = &cfg.KeyChains[i]
@@ -402,7 +439,7 @@ func (s authSources) resolve(ic *interfaceConfig) ([]resolvedKey, *opererr.Error
 		// RFC 2328 Appendix D: "The authentication type is configurable on a per-interface (or
 		// equivalently, on a per-network/subnet) basis." So the interface can opt out of the
 		// chain of its area.
-		return nil, refuseNoneWithChain(ic)
+		return nil, refuseNoneWithChain(s.rootPath, ic)
 	}
 	name := s.chainName(ic)
 	if name == "" {
@@ -412,19 +449,19 @@ func (s authSources) resolve(ic *interfaceConfig) ([]resolvedKey, *opererr.Error
 	kc, ok := s.chains[name]
 	if !ok {
 		return nil, noUsableKey(ic, detail.Str("its key chain ").Quoted(name).Str(" does not exist").String(),
-			"set "+chainPath(name)+" key 1 secret <secret>")
+			"set "+chainPathFor(s.rootPath, name)+" key 1 secret <secret>")
 	}
 	if len(kc.Keys) == 0 {
 		detail.Str("its key chain ").Quoted(name).Str(" has no key")
 		if !kc.ExtendedSequence {
-			return nil, noUsableKey(ic, detail.String(), "set "+chainPath(name)+" key 1 secret <secret>")
+			return nil, noUsableKey(ic, detail.String(), "set "+chainPathFor(s.rootPath, name)+" key 1 secret <secret>")
 		}
 		// The default algorithm of a key is md5, which such a chain refuses.
 		detail.Str(". The chain has extended-sequence, so the key needs an hmac-sha algorithm. First type: set ").
-			Str(chainPath(name)).Str(" key 1 secret <secret>")
-		return nil, noUsableKey(ic, detail.String(), "set "+chainPath(name)+" key 1 algorithm "+packet.AuthHMACSHA256)
+			Str(chainPathFor(s.rootPath, name)).Str(" key 1 secret <secret>")
+		return nil, noUsableKey(ic, detail.String(), "set "+chainPathFor(s.rootPath, name)+" key 1 algorithm "+packet.AuthHMACSHA256)
 	}
-	keys, fault := resolveChainKeys(kc)
+	keys, fault := resolveChainKeysWithPath(s.rootPath, kc)
 	if fault != nil {
 		return nil, noUsableKey(ic,
 			detail.Str("Ze cannot use its key chain ").Quoted(name).Str(" (").Str(fault.Problem()).Byte(')').String(), fault.Fix())
@@ -433,7 +470,7 @@ func (s authSources) resolve(ic *interfaceConfig) ([]resolvedKey, *opererr.Error
 		return keys, nil
 	}
 	if password := signingPassword(keys); password != nil {
-		return nil, refusePasswordInDigestMode(ic, kc, password)
+		return nil, refusePasswordInDigestMode(s.rootPath, ic, kc, password)
 	}
 	return keys, nil
 }
@@ -471,12 +508,12 @@ func signingPassword(keys []resolvedKey) *resolvedKey {
 
 // refusePasswordInDigestMode is the refusal of an interface in a digest mode whose key chain
 // kc signs with the simple key password at some time.
-func refusePasswordInDigestMode(ic *interfaceConfig, kc *keyChainConfig, password *resolvedKey) *opererr.Error {
+func refusePasswordInDigestMode(rootPath string, ic *interfaceConfig, kc *keyChainConfig, password *resolvedKey) *opererr.Error {
 	mode := ic.Authentication.Mode
-	fix := "set " + interfaceAuthPath(ic) + " mode " + packet.AuthSimple
+	fix := "set " + interfaceAuthPathFor(rootPath, ic) + " mode " + packet.AuthSimple
 	// A digest has one octet for the key ID, so another ID keeps the password.
 	if password.keyID <= cryptoKeyIDMax {
-		fix = "set " + keyPath(kc, password.keyID) + " algorithm " + mode
+		fix = "set " + keyPathFor(rootPath, kc, password.keyID) + " algorithm " + mode
 	}
 	var detail textbuf.Buffer
 	return noUsableKey(ic, detail.Str("its mode is ").Str(mode).Str(", and key ").Uint32(password.keyID).
@@ -489,7 +526,7 @@ func refusePasswordInDigestMode(ic *interfaceConfig, kc *keyChainConfig, passwor
 // names a key chain of its own too: one of the two lines is then a mistake, and Ze cannot
 // tell which. A key chain of the area is no contradiction, because mode none is how one
 // interface opts out of it.
-func refuseNoneWithChain(ic *interfaceConfig) *opererr.Error {
+func refuseNoneWithChain(rootPath string, ic *interfaceConfig) *opererr.Error {
 	own := ic.Authentication.KeyChain
 	if own == "" {
 		return nil
@@ -499,7 +536,7 @@ func refuseNoneWithChain(ic *interfaceConfig) *opererr.Error {
 		problem.Str("OSPF interface ").Quoted(ic.Name).Str(" has authentication mode none and the key chain ").Quoted(own).String(),
 		why.Str("Mode none turns authentication off, so the key chain would protect nothing. ").
 			Str("To authenticate instead, set the mode to the algorithm of its keys").String(),
-		"delete "+interfaceAuthPath(ic)+" key-chain")
+		"delete "+interfaceAuthPathFor(rootPath, ic)+" key-chain")
 }
 
 // refuseNoChain judges an interface that no key chain reaches: neither its own, in a mode
@@ -511,7 +548,7 @@ func (s authSources) refuseNoChain(ic *interfaceConfig) *opererr.Error {
 		var detail textbuf.Buffer
 		return noUsableKey(ic, detail.Str("its mode is inherit, which reads the key chain of area ").
 			Str(ic.AreaID.String()).Str(" and not its own key chain ").Quoted(own).
-			Str(", and the area names none").String(), "set "+interfaceAuthPath(ic)+" mode "+s.modeForChain(own))
+			Str(", and the area names none").String(), "set "+interfaceAuthPathFor(s.rootPath, ic)+" mode "+s.modeForChain(own))
 	}
 	switch ic.Authentication.Mode {
 	case "", authModeInherit:
@@ -520,7 +557,7 @@ func (s authSources) refuseNoChain(ic *interfaceConfig) *opererr.Error {
 	var detail textbuf.Buffer
 	return noUsableKey(ic, detail.Str("its mode is ").Str(ic.Authentication.Mode).
 		Str(", and neither the interface nor area ").Str(ic.AreaID.String()).Str(" names a key chain").String(),
-		"set "+interfaceAuthPath(ic)+" key-chain <name>")
+		"set "+interfaceAuthPathFor(s.rootPath, ic)+" key-chain <name>")
 }
 
 // modeForChain answers the interface mode that reads the key chain name and that resolve
@@ -566,18 +603,20 @@ func noUsableKey(ic *interfaceConfig, detail, fix string) *opererr.Error {
 	return opererr.Wrap(ErrAuthNoUsableKey, problem.String(), why.String(), fix)
 }
 
-// validateAuth refuses a config that holds a key chain Ze cannot use as written, or that
-// leaves an interface unauthenticated although the operator configured authentication for it.
-// It judges the interfaces that exchange packets, and the chains they use
-// (refusedInEveryChain names what an unused chain is still refused for). A virtual link has no
-// authentication of its own: it uses the interfaces of its transit area, which are judged here.
-func validateAuth(cfg *ospfConfig) error {
-	src := newAuthSources(cfg)
+// validateAuthWithPath refuses a config that holds a key chain Ze cannot use as written, or
+// that leaves an interface unauthenticated although the operator configured authentication
+// for it. It judges the interfaces that exchange packets, and the chains they use
+// (refusedInEveryChain names what an unused chain is still refused for). A virtual link has
+// no authentication of its own: it uses the interfaces of its transit area, which are judged
+// here.
+func validateAuthWithPath(cfg *ospfConfig, rootPath string) error {
+	rootPath = authRootPath(rootPath)
+	src := newAuthSourcesWithPath(cfg, rootPath)
 	used := src.usedChains(cfg)
 	for i := range cfg.KeyChains {
 		kc := &cfg.KeyChains[i]
 		// RFC 2328 Appendix D, RFC 5709 Section 3.2, RFC 7474 Section 4
-		if fault := chainFault(kc, used[kc.Name]); fault != nil {
+		if fault := chainFaultWithPath(rootPath, kc, used[kc.Name]); fault != nil {
 			return fault
 		}
 	}

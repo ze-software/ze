@@ -15,34 +15,65 @@ var addressFamilyBlocks = []string{
 	afNameIPv6, afNameIPv6Unicast, afNameIPv6Multicast, afNameIPv4Unicast, afNameIPv4Multicast,
 }
 
-// init declares the interfaces OSPF names. It runs in the default network
-// instance only, so a config that names an interface of another one is refused.
+// init declares the interfaces OSPF names in the default instance and in each
+// named network instance. A default-instance OSPF block naming an interface of
+// a named instance (or a VRF device) is refused, and a named instance's OSPF
+// block naming an interface outside that instance (or any VRF device) is
+// refused.
 func init() {
-	paths := make([]string, 0, 1+len(addressFamilyBlocks))
-	paths = append(paths, "ospf/interfaces/interface/name")
+	paths := make([]string, 0, 2*(1+len(addressFamilyBlocks)))
+	paths = append(paths,
+		"ospf/interfaces/interface/name",
+		instanceBlock+"/interfaces/interface/name",
+	)
 	for _, family := range addressFamilyBlocks {
-		paths = append(paths, "ospf/address-family/"+family+"/interfaces/interface/name")
+		paths = append(paths,
+			"ospf/address-family/"+family+"/interfaces/interface/name",
+			instanceBlock+"/address-family/"+family+"/interfaces/interface/name",
+		)
 	}
 	if err := ni.RegisterInterfaceUse(ni.InterfaceUse{
-		Feature:     "OSPF",
-		SchemaPaths: paths,
-		Kind:        ni.InterfaceUseName,
-		Values:      interfaceUseValues,
+		Feature:      "OSPF",
+		SchemaPaths:  paths,
+		Kind:         ni.InterfaceUseName,
+		Values:       interfaceUseValues,
+		InInstance:   instanceInterfaceUseValues,
+		SendsPackets: true,
 	}); err != nil {
 		panic("BUG: ospf: interface use: " + err.Error())
 	}
 }
 
-// interfaceUseValues answers the interfaces of OSPFv2 and of each OSPFv3
-// address family. One with `enabled false` counts too: it would be refused on
-// the day it is enabled.
+// interfaceUseValues answers the interfaces of default-instance OSPFv2 and of
+// each OSPFv3 address family. One with `enabled false` counts too: it would be
+// refused on the day it is enabled.
 func interfaceUseValues(root map[string]any) []ni.InterfaceUseValue {
-	section := configvalue.Section(Namespace, root)
-	values := interfaceListValues(section, Namespace)
+	return interfaceBlockValues(configvalue.Section(Namespace, root), Namespace)
+}
+
+// instanceInterfaceUseValues answers the interfaces of OSPFv2 and of each
+// OSPFv3 address family inside each named network instance's `ospf` block.
+func instanceInterfaceUseValues(root map[string]any) []ni.InstanceInterfaceValue {
+	var values []ni.InstanceInterfaceValue
+	for _, block := range instanceOSPFBlocks(root) {
+		for _, value := range interfaceBlockValues(block.fields, block.path) {
+			values = append(values, ni.InstanceInterfaceValue{
+				Instance:          block.instance,
+				InterfaceUseValue: value,
+			})
+		}
+	}
+	return values
+}
+
+// interfaceBlockValues answers the interfaces of OSPFv2 and of each OSPFv3
+// address family inside section, whose operator config path is basePath.
+func interfaceBlockValues(section map[string]any, basePath string) []ni.InterfaceUseValue {
+	values := interfaceListValues(section, basePath)
 	families := configvalue.Section(keywordAddressFamily, section)
 	for _, family := range addressFamilyBlocks {
 		values = append(values, interfaceListValues(configvalue.Section(family, families),
-			Namespace+" "+keywordAddressFamily+" "+family)...)
+			basePath+" "+keywordAddressFamily+" "+family)...)
 	}
 	return values
 }

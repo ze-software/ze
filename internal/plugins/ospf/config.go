@@ -687,6 +687,27 @@ func parseOSPFConfig(sections []configSection, source routerIDSource) (ospfConfi
 			return cfg, err
 		}
 	}
+	finalizeOSPFConfig(&cfg, source)
+	return cfg, nil
+}
+
+// parseOSPFBlock parses one unwrapped `ospf` container map (either top-level or
+// inside a named network instance) and applies Router ID derivation and
+// cross-address-family inheritance.
+func parseOSPFBlock(tree map[string]any, source routerIDSource) (ospfConfig, error) {
+	cfg := defaultOSPFConfig()
+	if tree == nil {
+		return cfg, nil
+	}
+	cfg.present = true
+	if err := applyTree(&cfg, tree); err != nil {
+		return cfg, err
+	}
+	finalizeOSPFConfig(&cfg, source)
+	return cfg, nil
+}
+
+func finalizeOSPFConfig(cfg *ospfConfig, source routerIDSource) {
 	if cfg.present && !cfg.routerIDFromConfig && source != nil {
 		if rid, ok := deriveRouterID(source); ok {
 			cfg.RouterID = rid
@@ -749,7 +770,6 @@ func parseOSPFConfig(sections []configSection, source routerIDSource) (ospfConfi
 		cfg.V6Extra[i].cfg.ReferenceBandwidth = cfg.ReferenceBandwidth
 		cfg.V6Extra[i].cfg.DrainOnShutdownSec = cfg.DrainOnShutdownSec
 	}
-	return cfg, nil
 }
 
 func applyTree(cfg *ospfConfig, tree map[string]any) error {
@@ -916,20 +936,30 @@ func validNSSATranslateRole(s string) bool {
 // its commit accepted. Only OSPFv2 has key chains: the schema gives an OSPFv3 address family
 // neither a key chain nor an authentication block, so validateAuth judges the top level alone.
 func validateConfig(cfg ospfConfig) error {
-	if err := validateConfigAF(cfg, false); err != nil {
+	return validateConfigWithPath(cfg, Namespace)
+}
+
+// validateConfigWithPath validates one OSPF configuration whose operator config
+// path is rootPath (either "ospf" or "network instance <name> ospf").
+func validateConfigWithPath(cfg ospfConfig, rootPath string) error {
+	if rootPath == "" {
+		rootPath = Namespace
+	}
+	if err := validateConfigAFWithPath(cfg, false, rootPath); err != nil {
 		return err
 	}
 	if !cfg.present {
 		return nil
 	}
 	// RFC 5709 Section 3.2, RFC 7474 Section 4
-	return validateAuth(&cfg)
+	return validateAuthWithPath(&cfg, rootPath)
 }
 
-// validateConfigAF validates one address family. isV6 is true for the OSPFv3 families,
-// which alone may carry a RFC 4552 IPsec block. refuseFamilyIPsec refuses one that is
-// written under another of them than IPv6 unicast.
-func validateConfigAF(cfg ospfConfig, isV6 bool) error {
+// validateConfigAFWithPath validates one address family. isV6 is true for the
+// OSPFv3 families, which alone may carry a RFC 4552 IPsec block.
+// refuseFamilyIPsec refuses one that is written under another of them than
+// IPv6 unicast.
+func validateConfigAFWithPath(cfg ospfConfig, isV6 bool, rootPath string) error {
 	if !cfg.present {
 		return nil
 	}
@@ -938,11 +968,11 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 	}
 	if cfg.DrainOnShutdownSec > ospfDrainBudgetSeconds {
 		var what, why, fix textbuf.Buffer
-		what.Str("ospf drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
+		what.Str(rootPath).Str(" drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
 			Str(" s exceeds the OSPF drain budget of ").Int(ospfDrainBudgetSeconds).Str(" s")
 		why.Str("the OSPF stop drain cannot wait longer than the plugin's declared drain budget of ").
 			Int(ospfDrainBudgetSeconds).Str(" s")
-		fix.Str("set ospf drain-on-shutdown ").Int(ospfDrainBudgetSeconds)
+		fix.Str("set ").Str(rootPath).Str(" drain-on-shutdown ").Int(ospfDrainBudgetSeconds)
 		return opererr.New(what.String(), why.String(), fix.String())
 	}
 	// RFC 3623 sec 2.1 / Appendix B.1: the grace period (RestartInterval) must be 1..1800 s
@@ -1005,7 +1035,7 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 		if !afInstanceIDInRange(afIPv6Unicast, cfg.V6.InstanceID) {
 			return fmt.Errorf("%w: ipv6-unicast instance-id %d", ErrInstanceIDRange, cfg.V6.InstanceID)
 		}
-		if err := validateConfigAF(*cfg.V6, true); err != nil {
+		if err := validateConfigAFWithPath(*cfg.V6, true, rootPath); err != nil {
 			return fmt.Errorf("address-family ipv6-unicast: %w", err)
 		}
 	}
@@ -1018,7 +1048,7 @@ func validateConfigAF(cfg ospfConfig, isV6 bool) error {
 		if err := refuseFamilyIPsec(ex, cfg.V6); err != nil { // RFC 5838 Section 4
 			return err
 		}
-		if err := validateConfigAF(ex.cfg, true); err != nil {
+		if err := validateConfigAFWithPath(ex.cfg, true, rootPath); err != nil {
 			return fmt.Errorf("address-family %s: %w", ex.af, err)
 		}
 	}
@@ -1478,9 +1508,12 @@ func parseInterfaceBFD(v any, ifName string) (bfdInterfaceConfig, error) {
 		MinRxUs:    DefaultBFDMinRxUs,
 		Multiplier: DefaultBFDMultiplier,
 	}
+	if v == nil {
+		return cfg, nil
+	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return cfg, nil
+		return cfg, fmt.Errorf("ospf: interface %q bfd must be an object, got %T", ifName, v)
 	}
 	cfg.Enabled = configBool(m["enabled"], false)
 	if raw, ok := configNumber(m["min-tx"]); ok {

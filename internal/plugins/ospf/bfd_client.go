@@ -545,6 +545,15 @@ func bfdRequestForNeighbor(peer, local netip.Addr, ifname string, cfg bfdInterfa
 // operator removes the opt-ins first. sections are the commit's sections; the
 // bfd one is delivered because the registration reads that root.
 func checkBFDOptIns(cfg ospfConfig, sections []configSection) error {
+	return checkBFDOptInsWithPath(cfg, Namespace, sections)
+}
+
+// checkBFDOptInsWithPath checks BFD opt-ins for one OSPF configuration whose
+// operator config path is rootPath (either "ospf" or "network instance <name> ospf").
+func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSection) error {
+	if rootPath == "" {
+		rootPath = Namespace
+	}
 	var bfdData string
 	for _, s := range sections {
 		if s.Root == api.ConfigRoot {
@@ -554,7 +563,7 @@ func checkBFDOptIns(cfg ospfConfig, sections []configSection) error {
 	var optIns []string
 	for _, ic := range cfg.Interfaces {
 		if ic.BFD.Enabled {
-			optIns = append(optIns, "ospf interface "+ic.Name)
+			optIns = append(optIns, rootPath+" interface "+ic.Name)
 		}
 	}
 	families := cfg.v6Families()
@@ -562,7 +571,7 @@ func checkBFDOptIns(cfg ospfConfig, sections []configSection) error {
 		family := &families[i]
 		for _, ic := range family.cfg.Interfaces {
 			if ic.BFD.Enabled {
-				optIns = append(optIns, "ospf address-family "+family.af.String()+" interface "+ic.Name)
+				optIns = append(optIns, rootPath+" address-family "+family.af.String()+" interface "+ic.Name)
 			}
 		}
 	}

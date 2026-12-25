@@ -2,12 +2,14 @@ module ze-ospf-conf {
     namespace "urn:ze:ospf:conf";
     prefix ospfconf;
     import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
     import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
 
     description
         "Native OSPFv2 link-state IGP configuration (RFC 2328, RFC 9129 shape).
          Presence of the ospf container enables the component.";
+    revision 2026-12-25 { description "Factor grouping ospf-config and augment /network/instance with a per-instance ospf container (spec-vrf-4f)."; }
     revision 2026-12-18 { description "strict-lsa-checking: only a changed topology LSA ends helper mode (RFC 3623 section 3.2)."; }
     revision 2026-07-02 { description "Add per-interface instance-id leaf-list for OSPFv2 Multi-Instance (RFC 6549, spec-ospf-ext-12)."; }
     revision 2026-06-24 { description "RFC 5838 multiple address families (spec-ospf-ext-15)."; }
@@ -541,12 +543,8 @@ section 3.4). An unset leaf advertises no TLV.";
         }
     }
 
-    container ospf {
-        uses policy:igp-filter;
-        description "The presence of this container starts the OSPFv2 engine, which RFC 2328
-defines. The address-family container adds the OSPFv3 families of RFC 5340, and each one
-runs as a separate engine instance.";
-        ze:help "OSPFv2 routing instance configuration.";
+    grouping ospf-config {
+        description "OSPFv2 and OSPFv3 configuration shared between the default-instance ospf container and each network instance's ospf container.";
 
         // RFC 2328 Appendix C.1: Router ID is a 32-bit AS-unique identifier.
         // When unset, Ze derives it from the highest loopback IPv4 address, then
@@ -1325,6 +1323,27 @@ reachability in the unicast shape. Ze does not implement the MOSPF tree computat
                 }
                 uses ospf-af-topology;
             }
+        }
+    }
+
+    container ospf {
+        uses policy:igp-filter;
+        description "The presence of this container starts the OSPFv2 engine, which RFC 2328
+defines. The address-family container adds the OSPFv3 families of RFC 5340, and each one
+runs as a separate engine instance.";
+        ze:help "OSPFv2 routing instance configuration.";
+        uses ospf-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance" {
+        container ospf {
+            presence "Enable OSPF in this network instance.";
+            description "The presence of this container starts OSPFv2 and configured OSPFv3 address
+families for this network instance. Interfaces named here MUST belong to this network instance,
+and computed routes are installed into this instance's routing table.";
+            ze:help "OSPFv2 and OSPFv3 routing configuration for this network instance.";
+            uses ospf-config;
+            uses policy:igp-export-filter;
         }
     }
 }

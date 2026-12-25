@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ospf |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`). This is child 4f of Phase 4: it runs OSPFv2 and OSPFv3 inside named network instances under the Option B2 single-process architecture (`plan/records/ruling-vrf-single-process-protocols.md`). |
 | RFC gaps | - |
 | Depends | spec-vrf-4a-instance-base-and-static (closed), spec-vrf-4d-bfd.md |
-| Phase | 4f |
+| Phase | 1/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |

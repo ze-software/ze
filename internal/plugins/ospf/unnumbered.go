@@ -21,6 +21,13 @@ import (
 // other IP addresses belonging to the router." It reads the candidate
 // interface section, so the refusal judges the commit and not the kernel.
 func checkUnnumberedNetworkTypes(cfg ospfConfig, sections []configSection) error {
+	return checkUnnumberedNetworkTypesWithPath(cfg, Namespace, sections)
+}
+
+func checkUnnumberedNetworkTypesWithPath(cfg ospfConfig, rootPath string, sections []configSection) error {
+	if rootPath == "" {
+		rootPath = Namespace
+	}
 	ifaceSections := make([]sdk.ConfigSection, 0, 1)
 	for _, s := range sections {
 		if s.Root == ifcomp.ConfigRoot {
@@ -41,25 +48,30 @@ func checkUnnumberedNetworkTypes(cfg ospfConfig, sections []configSection) error
 		if ic.NetworkType == types.NetworkPointToPoint {
 			continue
 		}
-		return &unnumberedNetworkTypeError{name: ic.Name, network: string(ic.NetworkType)}
+		return &unnumberedNetworkTypeError{rootPath: rootPath, name: ic.Name, network: string(ic.NetworkType)}
 	}
 	return nil
 }
 
 // unnumberedNetworkTypeError names the interface, why it is refused, and the fix.
 type unnumberedNetworkTypeError struct {
-	name    string
-	network string
+	rootPath string
+	name     string
+	network  string
 }
 
 func (e *unnumberedNetworkTypeError) Error() string {
+	rootPath := e.rootPath
+	if rootPath == "" {
+		rootPath = Namespace
+	}
 	network := e.network
 	if network == "" {
 		network = "broadcast (the default)"
 	}
-	return "ospf interface " + e.name + ": network type " + network +
+	return rootPath + " interface " + e.name + ": network type " + network +
 		" on an unnumbered interface; an unnumbered link borrows a /32 and has no subnet to share, " +
-		"so OSPF runs on it only as point-to-point; set `ospf ... interface " + e.name +
+		"so OSPF runs on it only as point-to-point; set `" + rootPath + " ... interface " + e.name +
 		" network-type point-to-point` or give the unit its own ipv4 address"
 }
 

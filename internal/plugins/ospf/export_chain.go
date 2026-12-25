@@ -31,13 +31,54 @@ func (c exportChainConfig) install() {
 	ospfredistribute.SetExportChain(c.chain)
 }
 
+// extractPolicyConfig decodes the delivered policy root map, or returns nil
+// when no policy section is present.
+func extractPolicyConfig(sections []configSection) (map[string]any, error) {
+	var policyCfg map[string]any
+	for _, s := range sections {
+		if s.Root != policy.RootName {
+			continue
+		}
+		if s.Data == "" {
+			continue
+		}
+		var wrapper map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &wrapper); err != nil {
+			return nil, fmt.Errorf("ospf: the delivered %s section is not a JSON object: %w", s.Root, err)
+		}
+		tree, _ := wrapper[s.Root].(map[string]any)
+		policyCfg = tree
+	}
+	return policyCfg, nil
+}
+
+// parseExportChainForBlock compiles the export chain of one unwrapped OSPF
+// block (whose operator config path is rootPath) against policyCfg.
+func parseExportChainForBlock(rootPath string, ospfCfg, policyCfg map[string]any) (exportChainConfig, error) {
+	if rootPath == "" {
+		rootPath = Namespace
+	}
+	chain, present, err := policy.CompileExportChain(rootPath, exportAttachment, ospfCfg, policyCfg)
+	if err != nil {
+		return exportChainConfig{}, err
+	}
+	if !present {
+		return exportChainConfig{}, nil
+	}
+	return exportChainConfig{chain: chain}, nil
+}
+
 // parseExportChain compiles the export chain from the ospf section against the
 // filter instances of the policy section. A config with no ospf section, or no
 // export container, compiles to no chain.
 func parseExportChain(sections []configSection) (exportChainConfig, error) {
-	var ospfCfg, policyCfg map[string]any
+	policyCfg, err := extractPolicyConfig(sections)
+	if err != nil {
+		return exportChainConfig{}, err
+	}
+	var ospfCfg map[string]any
 	for _, s := range sections {
-		if s.Root != Namespace && s.Root != policy.RootName {
+		if s.Root != Namespace {
 			continue
 		}
 		if s.Data == "" {
@@ -49,18 +90,7 @@ func parseExportChain(sections []configSection) (exportChainConfig, error) {
 		}
 		// An absent or empty root holds no export chain and no filter instance.
 		tree, _ := wrapper[s.Root].(map[string]any)
-		if s.Root == Namespace {
-			ospfCfg = tree
-			continue
-		}
-		policyCfg = tree
+		ospfCfg = tree
 	}
-	chain, present, err := policy.CompileExportChain(Namespace, exportAttachment, ospfCfg, policyCfg)
-	if err != nil {
-		return exportChainConfig{}, err
-	}
-	if !present {
-		return exportChainConfig{}, nil
-	}
-	return exportChainConfig{chain: chain}, nil
+	return parseExportChainForBlock(Namespace, ospfCfg, policyCfg)
 }

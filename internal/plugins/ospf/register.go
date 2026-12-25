@@ -26,6 +26,8 @@ import (
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -38,6 +40,17 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 	"github.com/ze-software/ze/pkg/zefs"
+)
+
+const (
+	// instanceBlock is the schema path of the `ospf` block of a network instance.
+	instanceBlock = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + Namespace
+	// instanceRoot is the `ospf` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + Namespace
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads OSPF when only an instance has an `ospf` block.
+	instancePlugin = "network-instance"
 )
 
 type routeInstallTarget struct {
@@ -159,9 +172,14 @@ func registerOSPF() {
 	policy.MustRegisterRouteAttachment(Namespace, exportAttachment,
 		[]policy.Field{policy.FieldPrefix, policy.FieldFamily, policy.FieldProtocol, policy.FieldNextHop, policy.FieldMetric, policy.FieldTag},
 		[]policy.Field{policy.FieldTag, policy.FieldMetric, policy.FieldMetricType})
-	// `ospf filter export filters` declares ze:reference "policy-filter"; this
-	// tells that source the chain compiles at "ospf export".
+	// `ospf filter export filters` and `network instance * ospf filter export
+	// filters` declare ze:reference "policy-filter"; this tells that source the
+	// chain compiles at "ospf export".
 	policy.MustRegisterRouteChainPath(policy.ExportChainPath(Namespace), exportAttachment)
+	policy.MustRegisterRouteChainPath(
+		[]string{ni.ConfigRoot, ni.InstanceListKey, "*", Namespace, "filter", "export", "filters"},
+		exportAttachment,
+	)
 
 	statestore.RegisterPluginKeys(Namespace, zefs.KeyOSPFAuthBootCount, zefs.KeyOSPFGRFact)
 	_ = events.RegisterNamespace(Namespace, EventNeighborUp, EventNeighborDown, EventSPFRun, EventLSDBChange, EventInterfaceState, EventDRChange, EventNeighborChange)
@@ -207,7 +225,9 @@ func registerOSPF() {
 		Description: "Open Shortest Path First v2 (RFC 2328): native link-state IPv4 IGP",
 		Features:    "yang",
 		YANG:        ospfyang.ZeOSPFConf,
-		ConfigRoots: []string{Namespace},
+		// The second root is the block of each network instance. A path through a
+		// list loads nothing, so the need added below loads OSPF for it.
+		ConfigRoots: []string{Namespace, instanceRoot},
 		// An interface's `bfd { enabled true }` opts into BFD, so commit hands
 		// OSPF the candidate bfd section to refuse the opt-in while BFD is
 		// absent or disabled (checkBFDOptIns). A read never auto-loads OSPF.
@@ -261,6 +281,13 @@ func registerOSPF() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: ospf: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, Namespace},
+		Value:     registry.AnyValue,
+		Providers: []string{Namespace},
+	}); err != nil {
+		panic("BUG: ospf: config need of the network instances: " + err.Error())
 	}
 }
 
@@ -537,27 +564,9 @@ func sdkConfigSections(sections []sdk.ConfigSection) []configSection {
 	return out
 }
 
-func rpcConfigSections(sections []rpc.ConfigSection) []configSection {
-	out := make([]configSection, len(sections))
-	for i, s := range sections {
-		out[i] = configSection{Root: s.Root, Data: s.Data}
-	}
-	return out
-}
-
 func verifyOSPFConfigSections(sections []rpc.ConfigSection) error {
-	ospfSections := rpcConfigSections(sections)
-	cfg, err := parseOSPFConfig(ospfSections, systemRouterIDSource{})
-	if err != nil {
-		return err
-	}
-	if err := checkBFDOptIns(cfg, ospfSections); err != nil {
-		return err
-	}
-	if err := checkUnnumberedNetworkTypes(cfg, ospfSections); err != nil {
-		return err
-	}
-	return validateConfig(cfg)
+	_, _, err := parseOSPFTransactionSections(sections)
+	return err
 }
 
 func runOSPFEngine(conn net.Conn) int {
@@ -945,7 +954,14 @@ func runOSPFEngine(conn net.Conn) int {
 		return nil
 	})
 
-	p.OnExecuteCommand(func(_, command string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, cmdArgs []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		if isNamedInstance(instance) {
+			return rpc.StatusError, "", opererr.New(
+				"OSPF in network instance "+instance.Name+" is not yet implemented",
+				"Named-instance OSPF command dispatch is wired for Phase 1 while per-instance engines are built.",
+				defaultInstanceCommandFix(command),
+			)
+		}
 		e, inst, v6 := currentRuntime()
 		return executeOSPFCommand(e, inst, v6, command, cmdArgs, pipes)
 	})
@@ -962,7 +978,7 @@ func runOSPFEngine(conn net.Conn) int {
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:        []string{Namespace, policy.RootName},
+		WantsConfig:        []string{Namespace, instanceRoot, policy.RootName},
 		RoutingDistanceKey: Namespace,
 		VerifyBudget:       1,
 		ApplyBudget:        1,
@@ -980,6 +996,26 @@ func runOSPFEngine(conn net.Conn) int {
 		return 1
 	}
 	return 0
+}
+
+// isNamedInstance reports whether instance selects a non-default network
+// instance. Bare commands carry an empty Name, and explicit default-instance
+// commands carry ni.DefaultName; both act on the default engine.
+func isNamedInstance(instance sdk.CommandInstance) bool {
+	if instance.Name == "" {
+		return false
+	}
+	return instance.Name != ni.DefaultName
+}
+
+// defaultInstanceCommandFix answers the executable default-instance command
+// line for cmd, translating the hidden RIB provider command back to the
+// operator-facing `ze show rib ospf` form.
+func defaultInstanceCommandFix(cmd string) string {
+	if cmd == cmdShowRIBProvider {
+		return "ze show rib ospf"
+	}
+	return "ze " + cmd
 }
 
 // Shared column-name constants used across OSPF command declarations.
@@ -1026,27 +1062,32 @@ func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		// OSPFv2 show commands (13).
 		{
-			Name:    cmdShowProcess,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{"area-id", colType, "interface-count"},
+			Name:     cmdShowProcess,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{"area-id", colType, "interface-count"},
 		},
 		{
-			Name:    cmdShowInstance,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{fieldInstanceID, colRouterID, "area-count", "interface-count", "neighbor-count", "lsa-count"},
+			Name:     cmdShowInstance,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{fieldInstanceID, colRouterID, "area-count", "interface-count", "neighbor-count", "lsa-count"},
 		},
 		{
-			Name:    cmdShowGracefulRestart,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{labelInterface, dbTypeRouter, "remaining-seconds", "was-dr"},
+			Name:     cmdShowGracefulRestart,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{labelInterface, dbTypeRouter, "remaining-seconds", "was-dr"},
 		},
 		{
-			Name:  cmdShowSegmentRouting,
-			Shape: rpc.AnswerTypeDocument,
+			Name:     cmdShowSegmentRouting,
+			Shape:    rpc.AnswerTypeDocument,
+			Instance: true,
 		},
 		{
 			Name:            cmdShowNeighbor,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR, "opaque-capable"},
 			AddressFields:   []string{colAddress},
 			DefaultSelector: colRouterID,
@@ -1055,93 +1096,109 @@ func commandDecls() []sdk.CommandDecl {
 			Name:            cmdShowInterface,
 			DefaultSelector: ospfLimitKeyName,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
 		},
 		{
 			Name:            cmdShowDatabase,
 			Shape:           rpc.AnswerTypeDocument,
+			Instance:        true,
 			AddressFields:   append([]string{teKindRouterAddress, colPrefix}, teLinkAddresses...),
 			DefaultSelector: ospfLimitKeyType,
 		},
 		{
 			Name:            cmdShowDatabaseRI,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         riV2ViewColumns(),
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
 			Name:          cmdShowTEDatabase,
 			Shape:         rpc.AnswerTypeDocument,
+			Instance:      true,
 			AddressFields: append([]string{colAddress}, teLinkAddresses...),
 		},
 		{
 			Name:          cmdShowVirtualLinks,
 			Shape:         rpc.AnswerTypeTable,
+			Instance:      true,
 			Columns:       []string{"remote-router-id", "transit-area", colState, "cost"},
 			AddressFields: []string{colNextHop, "neighbor-address"},
 		},
 		{
 			Name:          cmdShowBorderRouters,
 			Shape:         rpc.AnswerTypeTable,
+			Instance:      true,
 			Columns:       []string{colRouterID, labelKind, colArea, colMetric, colNextHops},
 			AddressFields: []string{colNextHop},
 		},
 		{
-			Name:    cmdShowSPF,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
+			Name:     cmdShowSPF,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
 		},
 		{
-			Name:    cmdShowLDPSync,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{labelInterface, colState, "effective-metric", "holddown-seconds", "remaining-holddown-seconds", "stuck"},
+			Name:     cmdShowLDPSync,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{labelInterface, colState, "effective-metric", "holddown-seconds", "remaining-holddown-seconds", "stuck"},
 		},
 
 		// OSPFv3 show commands (9).
 		{
-			Name:    cmdShowIPv6,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, colRouterID, "interfaces", "neighbors"},
+			Name:     cmdShowIPv6,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, "interfaces", "neighbors"},
 		},
 		{
-			Name:    cmdShowIPv6Instance,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, colRouterID, "areas", "neighbors"},
+			Name:     cmdShowIPv6Instance,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, "areas", "neighbors"},
 		},
 		{
 			Name:            cmdShowIPv6Interface,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{keywordAddressFamily, fieldInstanceID, labelInterface, "ipsec", "installed"},
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
 			Name:            cmdShowIPv6GracefulRestart,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{keywordAddressFamily, fieldInstanceID, "restarter-enabled", "helper-enabled", "restarting", "restart-interval", "helpers"},
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
 			Name:            cmdShowIPv6SegmentRouting,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{keywordAddressFamily, fieldInstanceID, labelFamily, "enabled", "srgb", "srlb", "prefix-sids", "adj-sids"},
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
-			Name:    cmdShowIPv6Database,
-			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{keywordAddressFamily, fieldInstanceID, "lsas"},
+			Name:     cmdShowIPv6Database,
+			Shape:    rpc.AnswerTypeTable,
+			Instance: true,
+			Columns:  []string{keywordAddressFamily, fieldInstanceID, "lsas"},
 			// One word after the command is an OSPFv3 LSA type (`| limit type`).
 			DefaultSelector: ospfLimitKeyType,
 		},
 		{
 			Name:            cmdShowIPv6DatabaseRI,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         riViewColumns(),
 			DefaultSelector: keywordAddressFamily,
 		},
 		{
 			Name:            cmdShowIPv6Neighbor,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{keywordAddressFamily, fieldInstanceID, colRouterID, labelInterface, colState, colArea, colPriority, colDeadTime, colDR, colBDR},
 			AddressFields:   []string{colAddress},
 			DefaultSelector: keywordAddressFamily,
@@ -1149,6 +1206,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:            cmdShowIPv6SPF,
 			Shape:           rpc.AnswerTypeTable,
+			Instance:        true,
 			Columns:         []string{keywordAddressFamily, fieldInstanceID, colArea, colNodeCount, colDurationSec, colPending, colDelayMS},
 			DefaultSelector: keywordAddressFamily,
 		},
@@ -1157,19 +1215,20 @@ func commandDecls() []sdk.CommandDecl {
 			// is show rib's routes envelope, so it declares show rib's columns.
 			Name:          cmdShowRIBProvider,
 			Shape:         rpc.AnswerTypeTable,
+			Instance:      true,
 			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop, "backup"},
 		},
 
 		// Operational clear / request / debug commands.
-		{Name: cmdClearProcess},
-		{Name: cmdClearNeighbor},
-		{Name: cmdClearCounters},
-		{Name: cmdGRPrepare},
-		{Name: cmdDebugInjectEnable},
-		{Name: cmdDebugInjectDisable},
-		{Name: cmdDebugInjectOpaque},
-		{Name: cmdDebugInjectLSA},
+		{Name: cmdClearProcess, Instance: true},
+		{Name: cmdClearNeighbor, Instance: true},
+		{Name: cmdClearCounters, Instance: true},
+		{Name: cmdGRPrepare, Instance: true},
+		{Name: cmdDebugInjectEnable, Instance: true},
+		{Name: cmdDebugInjectDisable, Instance: true},
+		{Name: cmdDebugInjectOpaque, Instance: true},
+		{Name: cmdDebugInjectLSA, Instance: true},
 	}
 }
 

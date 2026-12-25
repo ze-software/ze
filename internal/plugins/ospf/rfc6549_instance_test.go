@@ -79,8 +79,10 @@ func TestOSPFComponentStart(t *testing.T) {
 	if r.RunEngine == nil {
 		t.Error("ospf registration has no RunEngine")
 	}
-	if !slices.Equal(r.ConfigRoots, []string{"ospf"}) {
-		t.Errorf("ConfigRoots = %v, want [ospf]", r.ConfigRoots)
+	// The second root is the block in each network instance. Without it the engine
+	// delivers no instance config to OSPF.
+	if want := []string{Namespace, instanceRoot}; !slices.Equal(r.ConfigRoots, want) {
+		t.Errorf("ConfigRoots = %v, want %v", r.ConfigRoots, want)
 	}
 	if !slices.Contains(r.Dependencies, "interface") {
 		t.Errorf("Dependencies = %v, want interface for router-id derivation", r.Dependencies)

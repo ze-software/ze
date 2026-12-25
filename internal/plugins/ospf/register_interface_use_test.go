@@ -11,8 +11,10 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
+	_ "github.com/ze-software/ze/internal/plugins/networkinstance/yang"
 	_ "github.com/ze-software/ze/internal/plugins/ospf/yang"
 )
 
@@ -90,6 +92,12 @@ func TestOSPFInterfaceUse(t *testing.T) {
 		"ospf/address-family/ipv6-multicast/interfaces/interface/name",
 		"ospf/address-family/ipv4-unicast/interfaces/interface/name",
 		"ospf/address-family/ipv4-multicast/interfaces/interface/name",
+		"network/instance/ospf/interfaces/interface/name",
+		"network/instance/ospf/address-family/ipv6/interfaces/interface/name",
+		"network/instance/ospf/address-family/ipv6-unicast/interfaces/interface/name",
+		"network/instance/ospf/address-family/ipv6-multicast/interfaces/interface/name",
+		"network/instance/ospf/address-family/ipv4-unicast/interfaces/interface/name",
+		"network/instance/ospf/address-family/ipv4-multicast/interfaces/interface/name",
 	)
 
 	for _, tc := range []struct{ name, block, before, after, member string }{
@@ -150,4 +158,183 @@ func TestOSPFInterfaceUseValues(t *testing.T) {
 	if got := interfaceUseValues(root); len(got) != 1 || got[0].Value != "eth0" {
 		t.Errorf("a generated key answers %+v, want eth0", got)
 	}
+}
+
+// judgeInstanceSetLines judges lines on a router whose instance red holds
+// eth0 and eth1.100, blue holds eth3, and default holds eth2.
+func judgeInstanceSetLines(t *testing.T, lines string) error {
+	t.Helper()
+	// Without the interface section Ze cannot tell the device of eth0/eth1.100,
+	// as for a `mac match`, and red would accept an unconfigured name.
+	const configuredInterfaces = "set interface ethernet eth0\n" +
+		"set interface ethernet eth1 unit 100 vlan-id 100\n" +
+		"set interface ethernet eth2\n" +
+		"set interface ethernet eth3\n"
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	tree, err := config.NewSetParser(schema).Parse(configuredInterfaces + lines)
+	if err != nil {
+		t.Fatalf("parse %s: %v", lines, err)
+	}
+	reg, err := ni.NewRegistry([]ni.Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"eth0", "eth1.100"}},
+		{Name: "blue", TableID: 1002, Interfaces: []string{"eth3"}},
+	})
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	return ni.ValidateInterfaceUses(reg, tree.ToPluginMap(), []string{"ethernet"})
+}
+
+// VALIDATES: spec-vrf-4f AC-5: InterfaceUse.InInstance refuses OSPFv2 and
+// OSPFv3 interfaces outside their named network instance with the full operator
+// path and fix, refuses naming any VRF master device inside an instance or on
+// top-level ospf (SendsPackets: true), accepts member interfaces of the
+// instance, refuses `filter import` under `/network/instance/*/ospf` at YANG
+// schema validation, and accepts/checks `filter export` via
+// policy.MustRegisterRouteChainPath.
+// PREVENTS: an OSPF instance binding sockets on interfaces belonging to the
+// default instance or another VRF, sending packets into a VRF master device,
+// or exposing unsupported per-instance Loc-RIB import filtering.
+func TestOSPFInstanceInterfaceOutsideRefused(t *testing.T) {
+	blocks := []struct {
+		name  string
+		block string
+	}{
+		{name: "OSPFv2", block: "network instance red ospf"},
+		{name: "ipv6", block: "network instance red ospf address-family ipv6"},
+		{name: "ipv6-unicast", block: "network instance red ospf address-family ipv6-unicast"},
+		{name: "ipv6-multicast", block: "network instance red ospf address-family ipv6-multicast"},
+		{name: "ipv4-unicast", block: "network instance red ospf address-family ipv4-unicast"},
+		{name: "ipv4-multicast", block: "network instance red ospf address-family ipv4-multicast"},
+	}
+
+	for _, tc := range blocks {
+		t.Run("member accepted/"+tc.name, func(t *testing.T) {
+			if err := judgeInstanceSetLines(t, "set "+tc.block+" interfaces interface eth0 area 0.0.0.0"); err != nil {
+				t.Errorf("member eth0 of red was refused: %v", err)
+			}
+			if err := judgeInstanceSetLines(t, "set "+tc.block+" interfaces interface eth1.100 area 0.0.0.0"); err != nil {
+				t.Errorf("member eth1.100 of red was refused: %v", err)
+			}
+		})
+
+		t.Run("default-instance interface refused/"+tc.name, func(t *testing.T) {
+			usePath := tc.block + " interfaces interface eth2"
+			err := judgeInstanceSetLines(t, "set "+usePath+" area 0.0.0.0")
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("want an operator refusal, got %v", err)
+			}
+			if want := usePath + `: interface "eth2" is not in network instance red`; refusal.Problem() != want {
+				t.Errorf("problem %q, want %q", refusal.Problem(), want)
+			}
+			if want := "set network instance red interface eth2"; refusal.Fix() != want {
+				t.Errorf("fix %q, want %q", refusal.Fix(), want)
+			}
+		})
+
+		t.Run("other-instance interface refused/"+tc.name, func(t *testing.T) {
+			usePath := tc.block + " interfaces interface eth3"
+			err := judgeInstanceSetLines(t, "set "+usePath+" area 0.0.0.0")
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("want an operator refusal, got %v", err)
+			}
+			if want := usePath + `: interface "eth3" belongs to network instance blue, not to network instance red`; refusal.Problem() != want {
+				t.Errorf("problem %q, want %q", refusal.Problem(), want)
+			}
+			if want := "delete network instance blue interface eth3, then set network instance red interface eth3"; refusal.Fix() != want {
+				t.Errorf("fix %q, want %q", refusal.Fix(), want)
+			}
+		})
+
+		t.Run("VRF master device refused in instance/"+tc.name, func(t *testing.T) {
+			for _, dev := range []string{"red", "blue"} {
+				usePath := tc.block + " interfaces interface " + dev
+				err := judgeInstanceSetLines(t, "set "+usePath+" area 0.0.0.0")
+				refusal, ok := errors.AsType[*opererr.Error](err)
+				if !ok {
+					t.Fatalf("VRF device %q: want an operator refusal, got %v", dev, err)
+				}
+				if want := usePath + `: "` + dev + `" is a network instance, not an interface`; refusal.Problem() != want {
+					t.Errorf("problem %q, want %q", refusal.Problem(), want)
+				}
+				if want := "delete " + usePath; refusal.Fix() != want {
+					t.Errorf("fix %q, want %q", refusal.Fix(), want)
+				}
+			}
+		})
+	}
+
+	t.Run("VRF master device refused on top-level ospf via SendsPackets", func(t *testing.T) {
+		for _, block := range []string{"ospf", "ospf address-family ipv6"} {
+			usePath := block + " interfaces interface red"
+			err := judgeInstanceSetLines(t, "set "+usePath+" area 0.0.0.0")
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("%s: want an operator refusal, got %v", usePath, err)
+			}
+			if want := usePath + `: "red" is a network instance, not an interface`; refusal.Problem() != want {
+				t.Errorf("problem %q, want %q", refusal.Problem(), want)
+			}
+			if want := "delete " + usePath; refusal.Fix() != want {
+				t.Errorf("fix %q, want %q", refusal.Fix(), want)
+			}
+		}
+	})
+
+	t.Run("YANG schema refuses filter import and accepts filter export in named instance", func(t *testing.T) {
+		schema, err := config.YANGSchema()
+		if err != nil {
+			t.Fatalf("schema: %v", err)
+		}
+		if _, err := config.NewSetParser(schema).Parse("set network instance red ospf filter import final accept"); err == nil {
+			t.Fatal("YANG schema accepted `network instance red ospf filter import`, want refusal")
+		}
+		tree, err := config.NewSetParser(schema).Parse(
+			"set policy statement SET-METRIC rule r1 set metric 50\n" +
+				"set policy statement SET-METRIC rule r1 action accept\n" +
+				"set policy statement SET-DIST rule r1 set distance 50\n" +
+				"set policy statement SET-DIST rule r1 action accept\n" +
+				"set network instance red table 1001\n" +
+				"set network instance red ospf filter export filters SET-METRIC\n" +
+				"set network instance red ospf filter export final accept\n",
+		)
+		if err != nil {
+			t.Fatalf("YANG schema refused `network instance red ospf filter export`: %v", err)
+		}
+		resolved, err := configyang.DefaultLoader()
+		if err != nil {
+			t.Fatalf("yang.DefaultLoader: %v", err)
+		}
+		v := configyang.NewValidator(resolved)
+		root := tree.ToPluginMap()
+		offered := v.ReferenceInstances(root, []string{"network", "instance", "red", "ospf", "filter", "export", "filters"})
+		if !slices.Contains(offered, "SET-METRIC") {
+			t.Fatalf("completion for network instance red ospf filter export filters = %v, want SET-METRIC", offered)
+		}
+		if errs := v.ValidateReferences(root); len(errs) != 0 {
+			t.Fatalf("valid export filter reference refused: %v", errs)
+		}
+
+		// Reference to an import-only statement (set distance) must be refused at
+		// `ospf export` via MustRegisterRouteChainPath.
+		badTree, err := config.NewSetParser(schema).Parse(
+			"set policy statement SET-DIST rule r1 set distance 50\n" +
+				"set policy statement SET-DIST rule r1 action accept\n" +
+				"set network instance red table 1001\n" +
+				"set network instance red ospf filter export filters SET-DIST\n" +
+				"set network instance red ospf filter export final accept\n",
+		)
+		if err != nil {
+			t.Fatalf("parse badTree: %v", err)
+		}
+		badErrs := v.ValidateReferences(badTree.ToPluginMap())
+		if len(badErrs) == 0 {
+			t.Fatal("ValidateReferences accepted import-only statement SET-DIST on network instance red ospf filter export")
+		}
+	})
 }
