@@ -42,25 +42,28 @@ func init() {
 	}
 }
 
-// gtsmDataPlaneInUse reports whether any BGP peer or peer group in tree sets a
-// nonzero `ttl max`, `ttl set`, or `ttl min` leaf, which is the condition under
-// which gtsm.SetPeers writes kernel host routes or the ze_gtsm nftables table.
+// gtsmDataPlaneInUse reports whether any BGP peer or peer group in tree enables
+// GTSM (`ttl max` > 0, `ttl min` > 0, or `ttl set` == 255), which is the exact
+// condition under which gtsmPeerOf and gtsm.SetPeers write Linux kernel host
+// routes or the ze_gtsm nftables table. Ordinary eBGP TTL values such as
+// `ttl { set 1; }` or `ttl { set 2; }` only set IP_TTL/IPV6_UNICAST_HOPS on
+// the BGP socket and program no kernel GTSM state.
 func gtsmDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
 	bgpSection := configvalue.Section("bgp", tree)
 	if bgpSection == nil {
 		return registry.DataPlaneFeatureUse{}
 	}
 	for _, peer := range configvalue.ListEntries(bgpSection["peer"]) {
-		if leaf, ok := nonzeroTTLLeaf(peer.Fields); ok {
+		if leaf, ok := gtsmTTLLeaf(peer.Fields); ok {
 			return gtsmFeatureUse("bgp peer ", peer.Key, "", leaf)
 		}
 	}
 	for _, group := range configvalue.ListEntries(bgpSection["group"]) {
-		if leaf, ok := nonzeroTTLLeaf(group.Fields); ok {
+		if leaf, ok := gtsmTTLLeaf(group.Fields); ok {
 			return gtsmFeatureUse("bgp group ", group.Key, "", leaf)
 		}
 		for _, peer := range configvalue.ListEntries(group.Fields["peer"]) {
-			if leaf, ok := nonzeroTTLLeaf(peer.Fields); ok {
+			if leaf, ok := gtsmTTLLeaf(peer.Fields); ok {
 				return gtsmFeatureUse("bgp group ", group.Key, peer.Key, leaf)
 			}
 		}
@@ -68,9 +71,10 @@ func gtsmDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
 	return registry.DataPlaneFeatureUse{}
 }
 
-// nonzeroTTLLeaf reports the first leaf among max, set, min under scope's
-// connection/ttl container whose configured value is greater than zero.
-func nonzeroTTLLeaf(scope map[string]any) (string, bool) {
+// gtsmTTLLeaf reports the first leaf among max, set, min under scope's
+// connection/ttl container that activates GTSM kernel state: nonzero max or
+// min, or set == 255 (RFC 5082 Section 3, matching reactor gtsmPeerOf).
+func gtsmTTLLeaf(scope map[string]any) (string, bool) {
 	conn, ok := scope["connection"].(map[string]any)
 	if !ok {
 		return "", false
@@ -86,6 +90,12 @@ func nonzeroTTLLeaf(scope map[string]any) (string, bool) {
 		}
 		value, valid := configvalue.Int(raw)
 		if !valid {
+			continue
+		}
+		if leaf == "set" {
+			if value == 255 {
+				return leaf, true
+			}
 			continue
 		}
 		if value > 0 {

@@ -11,10 +11,11 @@ import (
 
 // TestGTSMInUseFollowsTTLLeaves validates the GTSM data-plane in-use predicate.
 // VALIDATES: AC-5 -- GTSM is in use iff a BGP peer, peer group, or peer inside
-// a group sets a nonzero ttl max, ttl set, or ttl min leaf, and the finding
-// names that leaf and its delete command as the second fix.
+// a group enables GTSM (nonzero ttl max or min, or ttl set 255), and the
+// finding names that leaf and its delete command as the second fix.
 // PREVENTS: refusing BGP configurations under VPP when no GTSM ttl leaf is
-// active (absent or zero), or missing a nonzero ttl leaf on a group or peer.
+// active (absent, zero, or ordinary eBGP ttl set 1..254), or missing a GTSM
+// ttl leaf on a group or peer.
 func TestGTSMInUseFollowsTTLLeaves(t *testing.T) {
 	t.Parallel()
 
@@ -168,13 +169,43 @@ func TestGTSMInUseFollowsTTLLeaves(t *testing.T) {
 			wantSecondFix:  "delete bgp group transit connection ttl max",
 		},
 		{
-			name: "group with nonzero ttl set",
+			name: "standalone peer with eBGP ttl set 1 (not GTSM)",
+			tree: map[string]any{
+				"bgp": map[string]any{
+					"peer": map[string]any{
+						"gre4": map[string]any{
+							"connection": map[string]any{
+								"ttl": map[string]any{"set": "1"},
+							},
+						},
+					},
+				},
+			},
+			wantInUse: false,
+		},
+		{
+			name: "group with eBGP multihop ttl set 64 (not GTSM)",
 			tree: map[string]any{
 				"bgp": map[string]any{
 					"group": map[string]any{
 						"transit": map[string]any{
 							"connection": map[string]any{
 								"ttl": map[string]any{"set": "64"},
+							},
+						},
+					},
+				},
+			},
+			wantInUse: false,
+		},
+		{
+			name: "group with GTSM ttl set 255",
+			tree: map[string]any{
+				"bgp": map[string]any{
+					"group": map[string]any{
+						"transit": map[string]any{
+							"connection": map[string]any{
+								"ttl": map[string]any{"set": "255"},
 							},
 						},
 					},

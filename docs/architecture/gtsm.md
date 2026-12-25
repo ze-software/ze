@@ -66,7 +66,7 @@ A member of a dynamic group without GTSM changes no published set, so its connec
 | The table of an earlier process could not be looked for or removed | `earlierFilterFailure` | tries again, when the set owes no table |
 | A configuration restore holds the firewall while Ze removes that table | `earlierFilterFailure`, with `errFilterQueued` | tries again. The firewall also empties the table when the restore ends, and `earlierRunFailures` sees that |
 
-`register.go` enrolls `"gtsm"` as a kernel-only data-plane feature via `registry.RegisterDataPlaneFeature`. Its predicate (`gtsmDataPlaneInUse`) inspects `bgp` peers and peer groups for any nonzero `connection ttl` leaf (`max`, `set`, or `min`), so configurations mixing GTSM with a VPP dataplane are refused consistently at validate, commit, and start.
+`register.go` enrolls `"gtsm"` as a kernel-only data-plane feature via `registry.RegisterDataPlaneFeature`. Its predicate (`gtsmDataPlaneInUse`) inspects `bgp` peers and peer groups for a GTSM `connection ttl` leaf (nonzero `max` or `min`, or `set` equal to `255`, matching `gtsmPeerOf`), so configurations mixing GTSM with a VPP dataplane are refused consistently at validate, commit, and start while ordinary eBGP `ttl set` values below 255 stay allowed on VPP.
 <!-- source: internal/component/bgp/reactor/gtsm.go -- publishGTSMKernelState, publishGTSMFilter, publishGTSMAtPeerStart, publishGTSMWithJoining, publishGTSMForPeer, publishGTSMAfterUndo, gtsmSessions, WithdrawGTSMKernelState -->
 <!-- source: internal/component/bgp/reactor/gtsm_publisher.go -- takeOverGTSMPublications, CloseGTSMPublications -->
 <!-- test: internal/component/bgp/reactor/gtsm_withdrawn_test.go TestReplacedReactorLeavesTheKernelStateToTheNextOne, TestGTSMPublishesNothingAfterTheClose -->
@@ -85,7 +85,7 @@ A member of a dynamic group without GTSM changes no published set, so its connec
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- tryCreateDynamicPeerEligible, reconcileDynamicGroupsJournaled -->
 <!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
 <!-- source: internal/component/gtsm/gtsm.go -- SetPeers, SetFilter, sortedPeers, sortedRanges, owedRanges, unsettledState -->
-<!-- source: internal/component/gtsm/register.go -- init, gtsmDataPlaneInUse, nonzeroTTLLeaf -->
+<!-- source: internal/component/gtsm/register.go -- init, gtsmDataPlaneInUse, gtsmTTLLeaf -->
 
 ## Firewall table `ze_gtsm` and rule ordering
 
