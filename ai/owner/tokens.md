@@ -40,7 +40,7 @@ Reading and editing need no token.
 A session holding a server token may have Claude do the work there.
 
 - Start a long-running Claude on the server, in a Rex session of its own. When
-  `rex -S claude` does not answer, run `ssh claude rex ...`.
+  `rex -S "Rex Claude"` does not answer, use `rex -S ssh://claude`.
 - Brief it with what to do, what to return, how you take it back (a report, and
   a git bundle for any commit), and to end once that is returned.
 - It works under your token and follows the rules of that checkout like any

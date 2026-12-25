@@ -9,7 +9,7 @@ Generate a session handoff document for continuing work in a new session.
 
 The output is a self-contained document that a fresh session can execute without re-reading the full codebase.
 
-See also: `/ze-status full` (session detail), `/ze-status project` (project overview)
+See also: `/ze-status full` (session detail), `/ze-status project` (project overview), `/ze-rex continue` (inside Rex, start the next session from the handoff)
 
 ## Steps
 

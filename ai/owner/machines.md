@@ -32,7 +32,7 @@ QEMU guest a Linux-only harness is measured in, runs on the Mac. Memory
 allocation figures do not depend on the host and are measured on the server.
 
 Each machine reaches the other through Rex, directly over Tailscale: the Mac
-reaches the server as Rex host `claude`, the server reaches the Mac as Rex host
+reaches the server as Rex host `Rex Claude`, the server reaches the Mac as Rex host
 `mac`. Both Rex servers serve their API on the tailnet, so neither direction
 needs the VPN or an SSH tunnel. A run started through Rex sits in a pane Thomas
 can watch.
@@ -95,16 +95,18 @@ it.
 
 ## From the Mac to the server
 
-Use Rex host `claude`, which reaches the server's Rex over Tailscale. `rex` is
-not on the Mac's PATH. It lives inside the Rex app:
+Use Rex host `Rex Claude`, which reaches the server's Rex over Tailscale. The
+label has a space, so quote it. `rex` is not always on the Mac's PATH. It lives
+inside the Rex app:
 
 ```sh
 REX=$(find /Applications/Rex*.app -name rex -type f | head -1)
-X() { "$REX" -S claude "$@"; }
+X() { "$REX" -S "Rex Claude" "$@"; }
 X whoami --json   # fails when the server or Tailscale is down; `"$REX" hosts check` says which
 ```
 
-If Rex host `claude` does not answer, try SSH host `claude`, which uses the VPN
+If Rex host `Rex Claude` does not answer, try SSH host `claude`
+(`"$REX" -S ssh://claude`, or plain `ssh claude`), which uses the VPN
 when it answers and Tailscale otherwise; if the server is unreachable or lacks
 capacity/space, run the tests locally on the Mac instead and note that in your
 report.

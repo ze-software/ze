@@ -36,6 +36,7 @@ qualify the path (for example, `/ze-explore internal/plugins/help`).
 | `/ze-review-docs` | Documentation accuracy, completeness, and quality |
 | `/ze-commit` | Commit the named changes through a scoped commit script from `internal/le/commit.Answer`, run at once; no verification (`/ze-commit-check` adds it) |
 | `/ze-handoff` | Generate a handoff document for the next session |
+| `/ze-rex [run\|serve\|continue\|remote]` | Inside the Rex terminal: run work in a pane, start the next session, or test on the other development machine |
 | `/ze-rfc` | Generate an implementation summary from an RFC |
 | `/ze-find-alloc` | Scan encoding paths for allocations that should use buffers |
 | `/ze-fix-alloc <file:line>` | Convert a specific allocation to buffer-writing |
