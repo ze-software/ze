@@ -1224,7 +1224,7 @@ func (s *supervisor) setState(name string, state State) {
 		}
 		s.mu.Lock()
 		if s.states[name] == StateWaitingImage {
-			if change, changed := s.queueIssueRaiseLocked(codeImageAbsent, name, imageAbsentMessage(name, imageRef), FixFetch(imageRef)); changed {
+			if change, changed := s.queueIssueRaiseLocked(codeImageAbsent, name, imageAbsentMessage(name, imageRef), s.imageAbsentFix(imageRef)); changed {
 				changes = append(changes, change)
 			}
 		}

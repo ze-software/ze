@@ -23,14 +23,20 @@ writable layers and persistent volumes are hard-capped with project quotas.
   no `start` or `stop` command. Use `set container instance <name> enabled false`
   to keep configuration while stopping the container, or
   `request container restart name <name>` to bounce it.
-- **Images are fetched explicitly.** Committing a container whose image is not
-  in the store succeeds and places the container in `waiting-image`. Run
-  `ze create container image reference <ref>` to pull it; waiting containers
+- **Images and registries stay explicit.** Committing a container whose image
+  is not in the store succeeds without any `container registry` entry and
+  places the container in `waiting-image`. Ze contacts no registry that the
+  configuration does not name: before fetching with
+  `ze create container image reference <ref>`, configure
+  `container registry <host> source-address <auto|ip>` for the resolved
+  registry host (including `docker.io` for short names). Waiting containers
   start automatically once the fetch completes.
 - **Short image names resolve once.** A name with no registry host resolves on
   `docker.io` (with `library/` for a single-word name), and no tag means
   `latest`. Listings always record the whole resolved reference and the
-  content-addressed `sha256` digest.
+  content-addressed `sha256` digest. A short name only completes the
+  reference string; fetching still requires a configured
+  `container registry docker.io` entry with `source-address`.
 - **Limits are mandatory with positive defaults.** No resource limit accepts
   `0` as "unlimited". Every container starts with `memory 512`,
   `shared-memory 64`, `cpu 100`, `process-limit 256`, `storage 256`, and
@@ -55,7 +61,9 @@ writable layers and persistent volumes are hard-capped with project quotas.
 
 ## First container walkthrough
 
-1. Run Ze as root on the router. Fetch the image into the local store.
+1. Run Ze as root on the router. Configure the registry and its outbound
+   source address in `ze config edit` (`set container registry docker.io source-address auto`
+   and `commit`), then fetch the image into the local store:
 
 ```
 ze create container image reference redis:7
@@ -63,13 +71,15 @@ ze show container image list
 ```
 
 2. Enable the kernel interface backend so Ze can create the network bridge.
-   Configure the network, instance, published port and matching firewall rule
-   in `ze config edit`. **The forward chain below drops all other transit
-   traffic.** On a router that already forwards for a LAN, add a term that accepts
-   that traffic first, or add the `cache` term to your existing forward chain.
+   Configure the registry, network, instance, published port and matching
+   firewall rule in `ze config edit`. **The forward chain below drops all other
+   transit traffic.** On a router that already forwards for a LAN, add a term
+   that accepts that traffic first, or add the `cache` term to your existing
+   forward chain.
 
 ```ze-container-root
 set interface backend kernel
+set container registry docker.io source-address auto
 set container network lan prefix 10.200.0.0/24
 set container instance cache image redis:7
 set container instance cache network lan
@@ -291,7 +301,7 @@ and network (`798`–`805`) checks:
 
 | Check | Order | Code | Severity | Reported when | Fix |
 |-------|-------|------|----------|---------------|-----|
-| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | Container is in `waiting-image` | `ze create container image reference REFERENCE` |
+| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | Container is in `waiting-image` | `ze create container image reference REFERENCE` (or `set container registry HOST source-address auto` when no usable registry entry exists) |
 | `container-restarting` | 807 | `doctor-container-restarting` | warning | Container restarted 3 or more times since its last 60 s stable run | `ze show container log \| limit name NAME` |
 | `container-stopped` | 797 | `doctor-container-stopped` | warning | Container exited on its own with non-zero status and stays stopped | `ze request container restart name NAME` |
 | `container-failed` | 795 | `doctor-container-failed` | error | Container failed five consecutive starts and is in `failed` | Cause-specific command or `ze request container restart name NAME` |

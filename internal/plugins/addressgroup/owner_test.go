@@ -176,7 +176,8 @@ func TestStoreWriteOrder(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("first publish = (%v, %v), want (true, nil)", changed, err)
 	}
-	firstKey := o.pointers["drop"].DatasetKey()
+	firstPtr := o.pointers["drop"]
+	firstKey := firstPtr.DatasetKey()
 
 	// Verify exact Step 9 order on first publish.
 	wantPrefix := []string{
@@ -198,7 +199,8 @@ func TestStoreWriteOrder(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("second publish = (%v, %v), want (true, nil)", changed, err)
 	}
-	secondKey := o.pointers["drop"].DatasetKey()
+	secondPtr := o.pointers["drop"]
+	secondKey := secondPtr.DatasetKey()
 	wantReplace := []string{
 		"put:" + secondKey,
 		"incr:" + policygroup.GenerationKey(),
@@ -301,7 +303,8 @@ func TestSameDigestNewSource(t *testing.T) {
 	if !o.pointers["drop"].Source.Equal(g2.Source) {
 		t.Errorf("pointer source = %+v, want %+v", o.pointers["drop"].Source, g2.Source)
 	}
-	if _, found, _ := st.StateGet(ctx, o.pointers["drop"].DatasetKey()); !found {
+	dropPtr := o.pointers["drop"]
+	if _, found, _ := st.StateGet(ctx, dropPtr.DatasetKey()); !found {
 		t.Fatal("active dataset key missing after source change")
 	}
 }
@@ -904,7 +907,7 @@ func TestPrepareRestoreAddressGroupInputs(t *testing.T) {
 		FetchedAt:   now,
 		ValidatedAt: now,
 	}
-	ptrBytes, err := policygroup.EncodePointer(ptr)
+	ptrBytes, err := policygroup.EncodePointer(&ptr)
 	if err != nil {
 		t.Fatalf("EncodePointer: %v", err)
 	}

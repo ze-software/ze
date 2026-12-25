@@ -1,0 +1,80 @@
+# Test: parse-refused source-address fails start; unspecified 0.0.0.0 keeps system irr closed with zero queries
+# Question: Does `ze start` refuse a parse-invalid `system irr source-address
+#           here` with exit 1, while surviving an unspecified `source-address
+#           0.0.0.0` cleanly with `doctor-service-not-started` and zero whois
+#           queries to the mock server? A unit test cannot prove both daemon
+#           startup paths and zero outbound sockets together.
+# VALIDATES: spec-no-built-in-servers AC-33
+# PREVENTS: start crashing on 0.0.0.0 or silently dialing whois with a closed source-address.
+
+option=timeout:value=45s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+tmpfs=bad-parse.conf:terminator=EOF_BAD_PARSE
+system {
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address here;
+	}
+}
+EOF_BAD_PARSE
+
+tmpfs=unspec-source.conf:terminator=EOF_UNSPEC
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address 0.0.0.0;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_UNSPEC
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+
+# Part 1: parse-refused source-address fails ze start before services start.
+cmd=foreground:seq=2:exec=sh -c "ze start bad-parse.conf; rc=$?; test $rc -eq 1":exit=0
+expect=stderr:contains=here
+
+# Part 2: unspecified 0.0.0.0 keeps system irr closed, starts cleanly, sends zero queries.
+cmd=background:seq=3:name=daemon:exec=ze start unspec-source.conf:ready=Ze running.
+expect=stderr:contains=doctor-service-not-started
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=5:exec=ze cli -c "show irr | json compact":exit=0
+expect=stdout:contains="server":"127.0.0.1:
+expect=stdout:contains="next-refresh":"none"
+
+cmd=stop:seq=6:name=daemon:signal=term
+
+cmd=foreground:seq=7:exec=sh -c "test ! -s irr-queries.log":exit=0

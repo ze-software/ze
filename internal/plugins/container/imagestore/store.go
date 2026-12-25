@@ -132,6 +132,17 @@ func openStore(dataDir string, notices container.StoreNotices) *Store {
 	return s
 }
 
+// RegistryConfigured reports whether the running configuration holds a usable
+// container registry entry for host. Implements container.RegistryChecker.
+// Safe for concurrent use.
+func (s *Store) RegistryConfigured(host string) bool {
+	entry, ok := appliedRegistries.current().entry(host)
+	if !ok {
+		return false
+	}
+	return usableSource(entry.sourceAddress)
+}
+
 // storePath answers the absolute path of the store root under dataDir. An
 // empty dataDir is no data directory: the binary sits in no known layout and
 // the override is not set, so the store has no place and says so.

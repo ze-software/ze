@@ -584,6 +584,9 @@ func (s *rirStore) allReady(sources map[string]rirSourceSpec) bool {
 }
 
 func (s *rirStore) registryReady(reg string, spec rirSourceSpec) bool {
+	if !spec.usable() {
+		return false
+	}
 	st := s.regState(reg)
 	if !st.hasData {
 		return false
@@ -681,6 +684,9 @@ func (s *rirStore) findings(cfg ownerConfig, now time.Time) []sdk.DoctorCheckDia
 		return nil
 	}
 	fix := updateFix(cfg.firstCountryGroupName())
+	if cfg.hasMissingRIRSources() {
+		fix = missingRegistriesFix(cfg.rirSources)
+	}
 	var out []sdk.DoctorCheckDiagnostic
 	for _, reg := range irr.RegistryTokens() {
 		st := s.regState(reg)
@@ -715,6 +721,9 @@ func (s *rirStore) syncIssues(cfg ownerConfig, now time.Time) {
 		return
 	}
 	fix := updateFix(cfg.firstCountryGroupName())
+	if cfg.hasMissingRIRSources() {
+		fix = missingRegistriesFix(cfg.rirSources)
+	}
 	for _, reg := range irr.RegistryTokens() {
 		st := s.regState(reg)
 		if st.lastError == "" && !st.ambiguous && !st.corrupt {

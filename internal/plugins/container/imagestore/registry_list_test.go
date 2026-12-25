@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -44,23 +45,24 @@ func mustParseRegistries(t *testing.T, data string) registryList {
 // a mirror that names its address only and a mirror on an IPv6 address. The
 // parsed list is compared whole, in key order.
 func TestRegistryListIsParsed(t *testing.T) {
+	auto := network.SourceAddressAuto()
 	list := mustParseRegistries(t, registryBody(`{
-		"docker.io":{"transport":"http","description":"the hub through the lab mirror",
-			"mirror":{"address":"127.0.0.1","port":"5000","path":"/cache"},
+		"docker.io":{"source-address":"auto","transport":"http","description":"the hub through the lab mirror",
+			"mirror":{"address":"127.0.0.1","port":"5000","path":"/cache","source-address":"auto"},
 			"authentication":{"username":"operator","password":"hub-secret"}},
-		"ghcr.io":{},
-		"quay.io":{"mirror":{"address":"mirror.example"}},
-		"registry.example:5000":{"transport":"https","mirror":{"address":"::1","port":"8443"}}
+		"ghcr.io":{"source-address":"auto"},
+		"quay.io":{"source-address":"auto","mirror":{"address":"mirror.example","source-address":"auto"}},
+		"registry.example:5000":{"source-address":"auto","transport":"https","mirror":{"address":"::1","port":"8443","source-address":"auto"}}
 	}`))
 	want := registryList{entries: []registryEntry{
 		{
-			host: "docker.io", transport: registry.TransportHTTP,
-			mirror: "127.0.0.1:5000", mirrorPath: "/cache",
+			host: "docker.io", sourceAddress: auto, transport: registry.TransportHTTP,
+			mirror: "127.0.0.1:5000", mirrorPath: "/cache", mirrorSourceAddress: auto,
 			credentials: registry.NewCredentials("operator", "hub-secret"),
 		},
-		{host: "ghcr.io", transport: registry.TransportHTTPS},
-		{host: "quay.io", transport: registry.TransportHTTPS, mirror: "mirror.example:443", mirrorPath: "/"},
-		{host: "registry.example:5000", transport: registry.TransportHTTPS, mirror: "[::1]:8443", mirrorPath: "/"},
+		{host: "ghcr.io", sourceAddress: auto, transport: registry.TransportHTTPS},
+		{host: "quay.io", sourceAddress: auto, transport: registry.TransportHTTPS, mirror: "mirror.example:443", mirrorPath: "/", mirrorSourceAddress: auto},
+		{host: "registry.example:5000", sourceAddress: auto, transport: registry.TransportHTTPS, mirror: "[::1]:8443", mirrorPath: "/", mirrorSourceAddress: auto},
 	}}
 	if !reflect.DeepEqual(list, want) {
 		t.Fatalf("parsed %#v, want %#v", list, want)
@@ -213,119 +215,19 @@ func TestRefusalNeverRepeatsThePassword(t *testing.T) {
 	}
 }
 
-// TestRegistryWithNoEntryIsReachedByTheDefault proves a registry the list
-// does not name is reached exactly as with no list: verified TLS, anonymous,
-// no mirror.
-//
-// Method: the list holds an entry for another registry. The configuration
-// for a short name of the hub equals defaultClientConfig's, under that list
-// and under the zero list, and no entry is reported to have decided it.
-func TestRegistryWithNoEntryIsReachedByTheDefault(t *testing.T) {
-	reference, err := registry.ParseReference("redis")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := defaultClientConfig(reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want.Transport != registry.TransportHTTPS {
-		t.Fatalf("the default transport is %v, want verified TLS", want.Transport)
-	}
-	if want.Mirror != "" {
-		t.Fatalf("the default names the mirror %q, want none", want.Mirror)
-	}
-	if !want.Credentials.IsZero() {
-		t.Fatal("the default holds credentials, want an anonymous client")
-	}
-	other := mustParseRegistries(t, registryBody(
-		`{"registry.example":{"transport":"http","mirror":{"address":"127.0.0.1"},"authentication":{"username":"u","password":"p"}}}`))
-	for name, list := range map[string]registryList{"another registry's entry": other, "the zero list": {}} {
-		reached, listed, err := listedClientConfig(list, reference)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if listed {
-			t.Errorf("%s: an entry is reported to decide how docker.io is reached", name)
-		}
-		if !reflect.DeepEqual(reached, want) {
-			t.Errorf("%s: configuration %#v, want the default %#v", name, reached, want)
-		}
-	}
-}
-
-// TestRegistryEntryDecidesTheClientConfiguration proves the mapping from an
-// entry to the registry client's configuration: the transport, the mirror as
-// host:port with its path, and the credentials, for the references that name
-// the entry's registry and for no other.
-//
-// Method: an entry named docker.io, the registry a short name completes to.
-// The short name redis and the whole spelling get the entry's settings; a
-// reference of another registry gets the default.
-func TestRegistryEntryDecidesTheClientConfiguration(t *testing.T) {
-	list := mustParseRegistries(t, registryBody(`{"docker.io":{"transport":"http",
-		"mirror":{"address":"127.0.0.1","port":"5000"},
-		"authentication":{"username":"operator","password":"hub-secret"}}}`))
-	for _, text := range []string{"redis", "docker.io/library/redis:7", "index.docker.io/library/redis"} {
-		reference, err := registry.ParseReference(text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := defaultClientConfig(reference)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want.Transport = registry.TransportHTTP
-		want.Mirror = "127.0.0.1:5000"
-		want.MirrorPath = "/"
-		want.Credentials = registry.NewCredentials("operator", "hub-secret")
-		reached, listed, err := listedClientConfig(list, reference)
-		if err != nil {
-			t.Fatalf("%s: %v", text, err)
-		}
-		if !listed {
-			t.Errorf("%s: the docker.io entry did not apply", text)
-		}
-		if !reflect.DeepEqual(reached, want) {
-			t.Errorf("%s: configuration %#v, want %#v", text, reached, want)
-		}
-		client, err := registry.New(reached)
-		if err != nil {
-			t.Fatalf("%s: the registry client refuses the configuration: %v", text, err)
-		}
-		client.Close()
-	}
-	elsewhere, err := registry.ParseReference("ghcr.io/team/app:1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reached, listed, err := listedClientConfig(list, elsewhere)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if listed {
-		t.Error("the docker.io entry applied to a reference of ghcr.io")
-	}
-	unlisted, err := defaultClientConfig(elsewhere)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(reached, unlisted) {
-		t.Errorf("ghcr.io is reached by %#v, want the default %#v", reached, unlisted)
-	}
-}
-
 // TestSchemaAcceptsRegistryEntry proves the first check of the pair: the
 // config loader accepts an entry that holds every node of the registry list,
 // and an entry named by a host with its port.
 func TestSchemaAcceptsRegistryEntry(t *testing.T) {
 	const whole = `container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port 5000
 			path /cache
+			source-address auto
 		}
 		authentication {
 			username operator
@@ -334,8 +236,10 @@ func TestSchemaAcceptsRegistryEntry(t *testing.T) {
 		description "the hub through the lab mirror"
 	}
 	registry registry.example:5000 {
+		source-address auto
 		mirror {
 			address mirror.example
+			source-address auto
 		}
 	}
 }
@@ -358,7 +262,7 @@ func TestSchemaAcceptsRegistryEntry(t *testing.T) {
 // the password leaf and that case loads.
 func TestSchemaRefusesMalformedRegistryEntry(t *testing.T) {
 	entry := func(body string) string {
-		return "container {\n\tregistry docker.io {\n" + body + "\t}\n}\n"
+		return "container {\n\tregistry docker.io {\n\t\tsource-address auto\n" + body + "\t}\n}\n"
 	}
 	cases := []struct {
 		name    string
@@ -368,20 +272,20 @@ func TestSchemaRefusesMalformedRegistryEntry(t *testing.T) {
 	}{
 		{"a transport outside the enumeration", "\t\ttransport ftp\n", "\t\ttransport http\n", ""},
 		{
-			"a mirror with no address", "\t\tmirror {\n\t\t\tport 5000\n\t\t}\n",
-			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 5000\n\t\t}\n", "mirror/address",
+			"a mirror with no address", "\t\tmirror {\n\t\t\tport 5000\n\t\t\tsource-address auto\n\t\t}\n",
+			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 5000\n\t\t\tsource-address auto\n\t\t}\n", "mirror/address",
 		},
 		{
 			"a username with no password", "\t\tauthentication {\n\t\t\tusername operator\n\t\t}\n",
 			"\t\tauthentication {\n\t\t\tusername operator\n\t\t\tpassword hub-secret\n\t\t}\n", "authentication/password",
 		},
 		{
-			"a mirror port of 0", "\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 0\n\t\t}\n",
-			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 1\n\t\t}\n", "",
+			"a mirror port of 0", "\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 0\n\t\t\tsource-address auto\n\t\t}\n",
+			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tport 1\n\t\t\tsource-address auto\n\t\t}\n", "",
 		},
 		{
-			"a mirror path with no leading slash", "\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tpath cache\n\t\t}\n",
-			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tpath /cache\n\t\t}\n", "",
+			"a mirror path with no leading slash", "\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tpath cache\n\t\t\tsource-address auto\n\t\t}\n",
+			"\t\tmirror {\n\t\t\taddress 127.0.0.1\n\t\t\tpath /cache\n\t\t\tsource-address auto\n\t\t}\n", "",
 		},
 	}
 	for _, tc := range cases {

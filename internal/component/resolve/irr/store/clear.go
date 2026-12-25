@@ -41,13 +41,19 @@ func (s *PrefixStore) ClearResolverCache(input rpc.ResolverCacheClearInput) (int
 		input.Cache, rpc.ResolverCacheIRR, rpc.ResolverCachePeeringDB)
 }
 
-// clearIRRClient applies input to the IRR client. irrClient is never nil:
-// New and UseClients require it.
+// clearIRRClient applies input to the IRR client. A store built with no IRR
+// client (when no system irr server is configured) holds no cache entries.
 func clearIRRClient(irrClient *irr.IRR, input rpc.ResolverCacheClearInput) (int, error) {
 	switch input.Action {
 	case rpc.ResolverCacheClearAll:
+		if irrClient == nil {
+			return 0, nil
+		}
 		return irrClient.ClearCache(), nil
 	case rpc.ResolverCacheDeleteEntry:
+		if irrClient == nil {
+			return 0, nil
+		}
 		return irrClient.ClearCachedASSet(input.Key), nil
 	}
 	return 0, unknownClearAction(input.Action)

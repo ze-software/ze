@@ -64,6 +64,7 @@ network {
 }
 system {
 	irr {
+		server whois.example.test;
 		source-address 192.0.2.1;
 	}
 }

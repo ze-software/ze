@@ -34,10 +34,15 @@ import (
 
 	"github.com/ze-software/ze/internal/component/resolve/cache"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errIrrEmptyAsSetName = errors.New("irr: empty AS-SET name")
+var (
+	errIrrEmptyAsSetName = errors.New("irr: empty AS-SET name")
+	// ErrEmptyServer is returned when NewIRR is called with no whois server.
+	ErrEmptyServer = errors.New("irr: server is not set")
+)
 
 const (
 	defaultPort    = "43"
@@ -131,11 +136,17 @@ type IRR struct {
 }
 
 // NewIRR creates an IRR client for the given whois server.
-// The server string may be "host", "host:port", or empty for the default
-// (whois.radb.net:43).
-func NewIRR(server string) *IRR {
+// The server string may be "host" or "host:port". An empty server is refused
+// because Ze contacts no whois server that was not explicitly named.
+func NewIRR(server string) (*IRR, error) {
+	server = strings.TrimSpace(server)
 	if server == "" {
-		server = "whois.radb.net"
+		return nil, opererr.Wrap(
+			ErrEmptyServer,
+			"system irr: server is not set",
+			"Ze contacts no whois server that the configuration does not name",
+			"set system irr server "+SuggestedWhoisServer,
+		)
 	}
 	if _, _, err := net.SplitHostPort(server); err != nil {
 		server = net.JoinHostPort(server, defaultPort)
@@ -145,7 +156,7 @@ func NewIRR(server string) *IRR {
 		timeout:     defaultTimeout,
 		asSetCache:  cache.New[[]uint32](cacheTTL),
 		prefixCache: cache.New[PrefixList](cacheTTL),
-	}
+	}, nil
 }
 
 // ClearCache empties the client's cache, AS-SET members and prefix lists
@@ -374,16 +385,20 @@ func (c *IRR) lookupFamilyPrefixes(ctx context.Context, asSet string, family int
 
 // query sends an RPSL query to the IRR server and returns the raw response.
 // Each query opens a new TCP connection (whois protocol is one-shot).
+// An unstated source address is refused without opening a socket.
 func (c *IRR) query(ctx context.Context, command string) (string, error) {
-	dialer := &network.RealDialer{Timeout: c.timeout}
-	src := network.SourceAddressAuto()
-	if c.sourceAddress != "" {
-		var err error
-		src, err = network.ParseSourceAddress(c.sourceAddress)
-		if err != nil {
-			return "", fmt.Errorf("irr: %w", err)
-		}
+	if strings.TrimSpace(c.sourceAddress) == "" {
+		return "", opererr.New(
+			"system irr: source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			"set system irr source-address auto",
+		)
 	}
+	src, err := network.ParseSourceAddress(c.sourceAddress)
+	if err != nil {
+		return "", fmt.Errorf("irr: %w", err)
+	}
+	dialer := &network.RealDialer{Timeout: c.timeout}
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return "", fmt.Errorf("irr: %w", err)
 	}

@@ -40,6 +40,9 @@ system {
 		# shared, and the file is not what the resolver reads here.
 		resolv-conf-path "";
 	}
+	asn-lookup {
+		zone asn.cymru.com;
+	}
 }
 
 bus {

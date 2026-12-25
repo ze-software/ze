@@ -43,18 +43,21 @@ func fetchRIRHTTP(ctx context.Context, fetcher *urlFetcher, spec rirSourceSpec) 
 	if err := config.ValidateFetchURL(spec.URL); err != nil {
 		return nil, outcomeFailedTransport, err
 	}
+	if spec.SourceErr != nil {
+		return nil, outcomeFailedTransport, spec.SourceErr
+	}
 	if fetcher == nil {
 		return nil, outcomeFailedTransport, errors.New("address-group: HTTP fetcher is not wired")
 	}
 
-	raw, fetchOutcome, fetchErr := fetcher.fetchBounded(ctx, spec.URL, rirMaxFileBytes, rirFetchTimeout)
+	raw, fetchOutcome, fetchErr := fetcher.fetchBounded(ctx, spec.URL, spec.SourceAddress, rirMaxFileBytes, rirFetchTimeout)
 	if fetchErr != nil {
 		return nil, fetchOutcome, redactRIRFetchError(spec, fetchErr)
 	}
 
 	if spec.VerifyMD5 {
 		md5URL := spec.URL + ".md5"
-		md5Raw, md5Outcome, md5Err := fetcher.fetchBounded(ctx, md5URL, maxRIRMD5Bytes, fetchRequestTimeout)
+		md5Raw, md5Outcome, md5Err := fetcher.fetchBounded(ctx, md5URL, spec.SourceAddress, maxRIRMD5Bytes, fetchRequestTimeout)
 		if md5Err != nil {
 			var tb textbuf.Buffer
 			tb.Str("address-group: RIR ").Str(spec.Registry).Str(" companion MD5 fetch ").Str(redact.URL(md5URL)).Str(": ").Err(redact.URLError(md5Err))

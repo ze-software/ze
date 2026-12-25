@@ -1,0 +1,249 @@
+# Test: daemon resolve/update IRR, PeeringDB, RIR, and country address-group commands refuse when unconfigured, then work after commit with no restart
+# Question: Do `resolve irr`, `resolve peeringdb`, `update irr all/asn/as-set`,
+#           `update bgp peer <selector> prefix`, `update resolve rir`, and
+#           `update policy address-group <country group>` (both with 0/5 and
+#           3/5 registries) refuse with the exact `set` fix lines before
+#           changing anything when their servers are absent, does
+#           `update resolve rir` refuse a `file` entry naming its file without
+#           a `set ... url` line, and do all commands succeed on the same
+#           running daemon as soon as the servers are committed? A unit test
+#           cannot prove live hub resolver reload and command dispatch across
+#           a commit.
+# VALIDATES: spec-no-built-in-servers AC-10 (IRR, PeeringDB, RIR, and country group cases)
+# PREVENTS: daemon commands silently querying built-in servers, misreporting
+#           `file` entries on `update resolve rir`, or requiring a restart
+#           after committing server addresses.
+
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|2|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=no-servers.conf:terminator=EOF_CONF
+bus {
+	endpoint irr { internal irr; }
+}
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=three-with-file.conf:terminator=EOF_THREE_FILE
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address auto; verify-md5 false; }
+		delegation-source apnic   { file delegated-apnic-extended-latest; verify-md5 false; }
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+EOF_THREE_FILE
+
+tmpfs=add-irr-pdb.script:terminator=EOF_SCRIPT_IRR
+send delete policy address-group blocked
+send set system irr server 127.0.0.1:$PORT2
+send set system irr source-address auto
+send set system peeringdb url http://127.0.0.1:$PORT3
+send set system peeringdb source-address auto
+send commit now
+wait Session committed:
+EOF_SCRIPT_IRR
+
+tmpfs=add-rir.script:terminator=EOF_SCRIPT_RIR
+send set policy address-group blocked country NL
+send set system rir delegation-source ripencc url http://127.0.0.1:$PORT2/ripencc
+send set system rir delegation-source ripencc source-address auto
+send set system rir delegation-source ripencc verify-md5 false
+send set system rir delegation-source arin url http://127.0.0.1:$PORT2/arin
+send set system rir delegation-source arin source-address auto
+send set system rir delegation-source arin verify-md5 false
+send set system rir delegation-source apnic url http://127.0.0.1:$PORT2/apnic
+send set system rir delegation-source apnic source-address auto
+send set system rir delegation-source apnic verify-md5 false
+send set system rir delegation-source afrinic url http://127.0.0.1:$PORT2/afrinic
+send set system rir delegation-source afrinic source-address auto
+send set system rir delegation-source afrinic verify-md5 false
+send set system rir delegation-source lacnic url http://127.0.0.1:$PORT2/lacnic
+send set system rir delegation-source lacnic source-address auto
+send set system rir delegation-source lacnic verify-md5 false
+send commit now
+wait Session committed:
+EOF_SCRIPT_RIR
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=irr:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=3:exec=le mock peeringdb --port $PORT3:ready=le mock peeringdb: listening on port
+
+cmd=background:seq=4:name=daemon:exec=ze start no-servers.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# All eight commands refuse cleanly with the exact fix lines when servers are absent.
+cmd=foreground:seq=5:exec=ze cli -c "resolve irr expand AS-TEST":exit=1
+expect=stderr:contains=set system irr server whois.radb.net
+expect=stderr:contains=set system irr source-address auto
+
+cmd=foreground:seq=6:exec=ze cli -c "resolve peeringdb as-set 65003":exit=1
+expect=stderr:contains=set system peeringdb url https://www.peeringdb.com
+expect=stderr:contains=set system peeringdb source-address auto
+
+cmd=foreground:seq=7:exec=ze cli -c "update irr as-set AS-TEST":exit=1
+expect=stderr:contains=set system irr server whois.radb.net
+expect=stderr:contains=set system irr source-address auto
+
+cmd=foreground:seq=8:exec=ze cli -c "update irr asn 65003":exit=1
+expect=stderr:contains=set system irr server whois.radb.net
+
+cmd=foreground:seq=9:exec=ze cli -c "update irr all":exit=1
+expect=stderr:contains=set system irr server whois.radb.net
+
+cmd=foreground:seq=10:exec=ze cli -c "update bgp peer peer1 prefix":exit=1
+expect=stderr:contains=set system peeringdb url https://www.peeringdb.com
+expect=stderr:contains=set system peeringdb source-address auto
+
+cmd=foreground:seq=11:exec=ze cli -c "update resolve rir":exit=1
+expect=stderr:contains=set system rir delegation-source ripencc url
+expect=stderr:contains=set system rir delegation-source ripencc source-address auto
+expect=stderr:contains=set system rir delegation-source arin url
+expect=stderr:contains=set system rir delegation-source lacnic url
+
+cmd=foreground:seq=12:exec=ze cli -c "update policy address-group blocked":exit=1
+expect=stderr:contains=set system rir delegation-source ripencc url
+expect=stderr:contains=set system rir delegation-source arin url
+expect=stderr:contains=set system rir delegation-source lacnic url
+
+cmd=foreground:seq=13:exec=ze cli -c "show policy address-group | json compact":exit=0
+expect=stdout:contains="source":""
+
+# Commit IRR and PeeringDB with NO restart; all IRR and PeeringDB commands now succeed.
+cmd=foreground:seq=14:exec=le test fixture plugin/session-editor $PORT no-servers.conf add-irr-pdb.script:exit=0
+
+cmd=foreground:seq=15:exec=ze cli -c "resolve irr expand AS-TEST":exit=0
+expect=stdout:contains=65001
+
+cmd=foreground:seq=16:exec=ze cli -c "resolve peeringdb as-set 65003":exit=0
+expect=stdout:contains=AS-TEST
+
+cmd=foreground:seq=17:exec=ze cli -c "update irr as-set AS-TEST":exit=0
+expect=stdout:contains=AS-TEST
+
+cmd=foreground:seq=18:exec=ze cli -c "update irr asn 65003":exit=0
+expect=stdout:contains=AS-TEST
+
+cmd=foreground:seq=19:exec=ze cli -c "update bgp peer peer1 prefix":exit=0
+
+# Reuse $PORT2 for the mock RIR HTTP server, commit all five RIR registries with NO restart.
+cmd=stop:seq=20:name=irr:signal=term
+cmd=background:seq=21:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir:ready=httpd: listening on
+cmd=foreground:seq=22:exec=le test fixture plugin/session-editor $PORT no-servers.conf add-rir.script:exit=0
+
+cmd=foreground:seq=23:exec=ze cli -c "update resolve rir":exit=0
+
+cmd=foreground:seq=24:exec=ze cli -c "update policy address-group blocked":exit=0
+cmd=foreground:seq=25:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+
+cmd=stop:seq=26:name=daemon:signal=term
+
+# Second run with 3 of 5 registries (apnic uses `file`): country update names ONLY the 2 missing registries;
+# update resolve rir names apnic and its file with NO `set ... url` line for it.
+cmd=background:seq=27:name=partial:exec=ze start three-with-file.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=28:exec=ze cli -c "update policy address-group blocked":exit=1
+expect=stderr:contains=set system rir delegation-source afrinic url
+expect=stderr:contains=set system rir delegation-source lacnic url
+reject=stderr:contains=set system rir delegation-source ripencc
+reject=stderr:contains=set system rir delegation-source arin
+reject=stderr:contains=set system rir delegation-source apnic
+
+cmd=foreground:seq=29:exec=ze cli -c "update resolve rir":exit=1
+expect=stderr:contains=apnic
+expect=stderr:contains=delegated-apnic-extended-latest
+reject=stderr:contains=set system rir delegation-source apnic url
+
+cmd=stop:seq=30:name=partial:signal=term

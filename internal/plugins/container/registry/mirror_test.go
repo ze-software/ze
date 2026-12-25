@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/test/ociregistry"
 )
 
@@ -98,6 +99,10 @@ func TestMirrorPathRule(t *testing.T) {
 		config.Registry = "registry.example"
 		config.Transport = TransportHTTPS
 		config.Architecture = ArchitectureAMD64
+		config.SourceAddress = network.SourceAddressAuto()
+		if config.Mirror != "" {
+			config.MirrorSourceAddress = network.SourceAddressAuto()
+		}
 		c, err := New(config)
 		if err == nil {
 			c.Close()

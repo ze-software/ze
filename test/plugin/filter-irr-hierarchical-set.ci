@@ -51,7 +51,7 @@ bus {
 		encoding json;
 	}
 }
-system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; } }
 bgp {
 	peer upper {
 		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }

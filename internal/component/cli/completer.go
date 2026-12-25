@@ -820,10 +820,13 @@ func (c *completion) holdsListKey(listPath []string, token string) bool {
 
 // listKeyCompletions returns completions for list keys.
 // contextPath is used to navigate to the correct container in the config tree.
-// Single-entry lists return nil (auto-selected, no key needed).
+// Single-entry lists return nil (auto-selected, no key needed) unless the key's
+// vocabulary (enumeration, reference, or registered suggestions) still offers an
+// unused key.
 // Multi-entry lists show positional IDs (#1, #2, ...) instead of raw keys.
-// A list keyed by an enumeration also offers the keys the operator has not
-// created yet, because for that list the schema knows every key there can be.
+// A list keyed by an enumeration, a reference, or a leaf with registered
+// suggestions also offers the keys the operator has not created yet, after
+// wildcard `*` and existing entries.
 func (c *completion) listKeyCompletions(listName, prefix string, contextPath []string) []Completion {
 	// Count existing entries to decide behavior
 	var entryCount int
@@ -857,6 +860,7 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 	}
 	vocabulary := enumKeyVocabulary(keyEntry, c.enumValueSummaries(keyEntry), taken)
 	vocabulary = append(vocabulary, c.referenceKeyVocabulary(listPath, keyEntry, keyLeaves, taken)...)
+	vocabulary = append(vocabulary, c.suggestionKeyVocabulary(keyEntry, keyLeaves, taken)...)
 
 	// Single entry with no prefix — auto-select, no key needed.
 	// A list whose vocabulary still has an unused key is the exception: there
@@ -900,8 +904,8 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 		}
 	}
 
-	// The keys the schema allows and the config does not hold yet. They come
-	// after the existing entries, so what is configured stays at the top.
+	// The keys the schema allows or suggests and the config does not hold yet.
+	// They come after the existing entries, so what is configured stays at the top.
 	for _, option := range vocabulary {
 		if prefix != "" && !strings.HasPrefix(option.name, prefix) {
 			continue
@@ -910,6 +914,7 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 			Text:      option.name,
 			ShortHelp: option.help,
 			Type:      completionListKey,
+			Suggested: option.suggested,
 		})
 	}
 
@@ -945,19 +950,18 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 	return completions
 }
 
-// enumKeyOption is one key an enumeration-keyed list can still take, with the
-// help text the YANG enum declares for it.
+// enumKeyOption is one key a list's key leaf vocabulary (enumeration,
+// reference, or registered suggestions) can still take, with its help text.
 type enumKeyOption struct {
-	name string
-	help string
+	name      string
+	help      string
+	suggested bool
 }
 
 // enumKeyVocabulary returns the enum values keyEntry allows and taken does not
 // already hold, sorted by name, which is the order EnumType.Names gives and the
 // order every other value completion in this file uses. It returns nil for
-// any key that is not an enumeration, which is every other list in the schema:
-// for those the set of keys is what the operator has created, and there is
-// nothing more the schema can offer.
+// any key that is not an enumeration.
 //
 // help is the summary each value declares (enumValueSummaries); a value the
 // map does not name comes back with no help rather than with the wrong help.
@@ -1017,6 +1021,58 @@ func (c *completion) referenceKeyVocabulary(listPath []string, keyEntry *model.N
 			continue
 		}
 		options = append(options, enumKeyOption{name: name, help: "configured " + keyEntry.Name})
+	}
+	return options
+}
+
+// suggestionKeyVocabulary answers the keys a list whose single key leaf
+// declares ze:validate suggestions (RegisterSuggestion / CompleteFn) may still
+// take, omitting keys already present in taken and deduplicating across piped
+// validators. Suggestions keep the declaration order returned by CompleteFn and
+// refuse nothing: any other valid key remains accepted by listKeyCompletions.
+func (c *completion) suggestionKeyVocabulary(keyEntry *model.Node, keyLeaves []string, taken map[string]bool) []enumKeyOption {
+	if len(keyLeaves) != 1 {
+		return nil
+	}
+	if keyEntry == nil {
+		return nil
+	}
+	if c.registry == nil {
+		return nil
+	}
+	arg := yang.GetValidateExtension(keyEntry)
+	if arg == "" {
+		return nil
+	}
+
+	var options []enumKeyOption
+	seen := make(map[string]bool)
+	for _, name := range yang.SplitValidatorNames(arg) {
+		cv := c.registry.Get(name)
+		if cv == nil {
+			continue
+		}
+		if cv.CompleteFn == nil {
+			continue
+		}
+		for _, v := range cv.CompleteFn() {
+			if taken[v] {
+				continue
+			}
+			if seen[v] {
+				continue
+			}
+			seen[v] = true
+			var comment string
+			if cv.DescribeFn != nil {
+				comment = cv.DescribeFn(v)
+			}
+			options = append(options, enumKeyOption{
+				name:      v,
+				help:      comment,
+				suggested: comment != "",
+			})
+		}
 	}
 	return options
 }
@@ -1479,7 +1535,8 @@ func (c *Completer) validateCompletions(entry *model.Node, prefix string) []Comp
 		if prefix != "" && !strings.HasPrefix(v, prefix) {
 			continue
 		}
-		description := help[v]
+		comment := help[v]
+		description := comment
 		if description == "" {
 			description = "valid value"
 		}
@@ -1487,6 +1544,7 @@ func (c *Completer) validateCompletions(entry *model.Node, prefix string) []Comp
 			Text:      v,
 			ShortHelp: description,
 			Type:      completionValue,
+			Suggested: comment != "",
 		})
 	}
 	return completions

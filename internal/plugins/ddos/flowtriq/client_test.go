@@ -12,7 +12,17 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/ddosevent"
+	"github.com/ze-software/ze/internal/core/network"
 )
+
+func mustNewTestClient(t *testing.T, base, apiKey, nodeUUID string) *client {
+	t.Helper()
+	c, err := newClient(base, apiKey, nodeUUID, network.SourceAddressAuto())
+	if err != nil {
+		t.Fatalf("newClient(%q): %v", base, err)
+	}
+	return c
+}
 
 func TestClientOpenIncident(t *testing.T) {
 	// VALIDATES: incident open sends correct payload to Flowtriq API
@@ -38,7 +48,7 @@ func TestClientOpenIncident(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := newClient(srv.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid")
 	event := &ddosevent.AttackDetected{
 		Interface: "xe0",
 		Target: ddosevent.VectorTuple{
@@ -81,7 +91,7 @@ func TestClientResolveIncident(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := newClient(srv.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid")
 	err := c.resolveIncident("inc-123", 120.5, 75000, 4800000, 88)
 	if err != nil {
 		t.Fatalf("ResolveIncident: %v", err)
@@ -106,7 +116,7 @@ func TestClientHeartbeat(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := newClient(srv.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid")
 	err := c.heartbeat(true, 1000, 3000)
 	if err != nil {
 		t.Fatalf("Heartbeat: %v", err)
@@ -154,7 +164,7 @@ func TestClientRefusesRedirect(t *testing.T) {
 			}))
 			defer origin.Close()
 
-			c := newClient(origin.URL+"/api/v1", "test-key", "test-uuid")
+			c := mustNewTestClient(t, origin.URL+"/api/v1", "test-key", "test-uuid")
 			err := c.heartbeat(true, 1000, 3000)
 			if err == nil {
 				t.Fatalf("heartbeat answered with %d succeeded; a redirect must fail", tc.status)
@@ -199,7 +209,7 @@ func TestClientRedirectFixNamesTheFinalAPIBase(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	c := newClient(origin.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, origin.URL+"/api/v1", "test-key", "test-uuid")
 	err := c.heartbeat(true, 1000, 3000)
 	if err == nil {
 		t.Fatal("heartbeat answered with 308 succeeded; a redirect must fail")
@@ -221,7 +231,7 @@ func TestClientRedirectWithoutLocationFails(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	c := newClient(origin.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, origin.URL+"/api/v1", "test-key", "test-uuid")
 	err := c.heartbeat(true, 1000, 3000)
 	if err == nil {
 		t.Fatal("heartbeat answered with 304 succeeded; only a 2xx is success")
@@ -249,7 +259,7 @@ func TestCircuitBreakerTripsAfterFailures(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := newClient(srv.URL+"/api/v1", "test-key", "test-uuid")
+	c := mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid")
 	for range 6 {
 		_ = c.heartbeat(false, 0, 0)
 	}

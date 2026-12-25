@@ -11,7 +11,12 @@ action to take.
 
 ## The decisions
 
-**The handler writes through the draft flow, never directly.** It opens an
+**The handler writes through the draft flow, never directly.** It validates
+that `system peeringdb url` and `system peeringdb source-address` are both
+configured and usable before contacting PeeringDB or touching any config draft:
+when either is missing, it refuses with the exact `set system peeringdb` fix
+lines and leaves all drafts and prefix limits unchanged. When configured, it
+binds outbound requests to `source-address`, opens an
 `EditSession("peeringdb", "api")`, calls `SetSession()`, then `SetValue()`, then
 `SaveDraft()`. The operator commits with `config commit`. The original code
 called `Save()`, which wrote the config file directly, and that is the behavior

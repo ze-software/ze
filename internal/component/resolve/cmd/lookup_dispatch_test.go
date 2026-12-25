@@ -82,7 +82,10 @@ func irrServer(t *testing.T) string {
 // PREVENTS: the dispatcher refusing the name as a word the command does not
 // take, and the keyword itself being looked up.
 func TestIRRLookupsTakeAnASSet(t *testing.T) {
-	d := lookupDispatcher(t, &resolve.Resolvers{IRR: irr.NewIRR(irrServer(t))})
+	client, err := irr.NewIRR(irrServer(t))
+	require.NoError(t, err)
+	client.SetSourceAddress("auto")
+	d := lookupDispatcher(t, &resolve.Resolvers{IRR: client})
 	for _, tc := range []struct {
 		command, key string
 		want         []string
@@ -119,7 +122,9 @@ func TestCymruLookupTakesTheASNKeyword(t *testing.T) {
 		asked = append(asked, name)
 		return nil, nil
 	}
-	d := lookupDispatcher(t, &resolve.Resolvers{Cymru: cymru.New(txt, cache.New[string](time.Hour))})
+	client, err := cymru.New(cymru.KnownZone, txt, cache.New[string](time.Hour))
+	require.NoError(t, err)
+	d := lookupDispatcher(t, &resolve.Resolvers{Cymru: client})
 	for _, line := range []string{"resolve cymru asn-name 65001", "resolve cymru asn-name asn 65001"} {
 		resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
 		require.NoError(t, err, line)

@@ -1,0 +1,148 @@
+# Test: ze start with an IRR filter and no system irr keeps stored lists enforced, reports the fix, and recovers on commit
+# Question: When Ze starts with an IRR filter and no `system irr` block over a
+#           store holding AS-TEST, does it start cleanly, keep AS-TEST stored
+#           with `server ""` and `next-refresh "none"`, send zero whois queries,
+#           emit `doctor-service-not-started` with both `set system irr` lines,
+#           and fetch missing AS-V4ONLY once a correcting commit writes server
+#           and source-address? A unit test cannot prove end-to-end daemon
+#           startup, store persistence across restart, and live commit recovery.
+# VALIDATES: spec-no-built-in-servers AC-12, Wiring Test row 4, A-1, A-7
+# PREVENTS: startup exiting when system irr is missing, deleting stored lists,
+#           or silently falling back to whois.radb.net.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=seed.conf:terminator=EOF_SEED
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address auto;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=no-server.conf:terminator=EOF_NO_SRV
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+	peer isp2 {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-V4ONLY; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_NO_SRV
+
+tmpfs=correct.script:terminator=EOF_CORRECT
+send set system irr server 127.0.0.1:$PORT2
+send set system irr source-address auto
+send commit now
+wait Session committed:
+EOF_CORRECT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+
+# Run 1: seed AS-TEST into the disk store.
+cmd=background:seq=3:name=seed:exec=ze start seed.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=stop:seq=5:name=seed:signal=term
+cmd=foreground:seq=6:exec=sh -c "rm -f irr-queries.log":exit=0
+
+# Run 2: restart WITHOUT system irr; verify stored AS-TEST stays enforced and zero queries are sent.
+cmd=background:seq=7:name=daemon:exec=ze start no-server.conf:ready=Ze running.
+expect=stderr:contains=doctor-service-not-started
+expect=stderr:contains=set system irr server whois.radb.net
+expect=stderr:contains=set system irr source-address auto
+reject=stderr:contains=connect whois.radb.net
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show irr | json compact":exit=0
+expect=stdout:contains="server":""
+expect=stdout:contains="as-set":"AS-TEST"
+expect=stdout:contains="next-refresh":"none"
+expect=stdout:contains="as-set":"AS-V4ONLY"
+expect=stdout:contains="status":"pending"
+
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=set system irr server whois.radb.net
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=11:exec=sh -c "test ! -s irr-queries.log":exit=0
+
+# Correcting commit supplies server and source-address: AS-V4ONLY is fetched and stored.
+cmd=foreground:seq=12:exec=le test fixture plugin/session-editor $PORT no-server.conf correct.script:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-V4ONLY"' '"status":"stored"':exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-service-not-started
+
+cmd=stop:seq=15:name=daemon:signal=term

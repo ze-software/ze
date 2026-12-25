@@ -19,7 +19,7 @@ import (
 // interest, and ask both readers before the load, after the load but before
 // the publish, and after the publish.
 func TestShowRefusesBeforeFirstView(t *testing.T) {
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.server = "whois.example.net"
 	cfg.refreshInterval = 900 * time.Second
 	h := newHarness(t, newFakeState(), cfg)

@@ -1590,18 +1590,22 @@ referenced list at its first start, and refreshes each one every
 ### IRR Settings
 
 The IRR server, the source address and the refresh period are the `irr`
-plugin's, set once for BGP and the firewall:
+plugin's, set once for BGP and the firewall (Ze carries no built-in whois or
+PeeringDB default; tab completion offers `whois.radb.net`, `rr.ntt.net`, and
+`rr.arin.net` for `server` and `https://www.peeringdb.com` for PeeringDB `url`):
 
 ```ze
 system {
     irr {
         server whois.radb.net;
+        source-address auto;
         refresh-interval 3600;  # 0 = manual only, 60-86400 = seconds
     }
 }
 ```
 
-The PeeringDB endpoint asked for a bare ASN is `system peeringdb url`.
+The PeeringDB endpoint asked for a bare ASN is `system peeringdb url` together
+with `system peeringdb source-address`.
 `firewall irr` holds only the interface bindings; it has no server, URL or
 interval of its own.
 
@@ -1934,12 +1938,15 @@ intervals per family.
 | `system address-group refresh-interval` | uint32 (60..604800), seconds | System-wide default URL refresh interval. Default `3600` |
 | `system address-group country-refresh-interval` | uint32 (60..604800), seconds | System-wide default refresh interval for the five RIR delegated-extended files used by `country` groups. Default `86400` |
 | `system address-group retry-interval` | uint32 (10..86400), seconds | System-wide default initial retry delay for URL and RIR fetches. Default `60` |
-| `system rir delegation-source <registry> url` | string (HTTPS or loopback HTTP) | Override URL for one RIR (`afrinic`, `apnic`, `arin`, `lacnic`, or `ripencc`). Mutually exclusive with `file`. Defaults to the registry's published HTTPS URL |
-| `system rir delegation-source <registry> file` | string (1..255, single clean filename) | Local RIR delegated-extended filename inside `<config-dir>/rir-import/`. Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url` |
+| `system rir delegation-source <registry> url` | string (HTTPS or loopback HTTP) | Download URL for one RIR (`afrinic`, `apnic`, `arin`, `lacnic`, or `ripencc`). Mutually exclusive with `file`. No built-in default; requires `source-address` |
+| `system rir delegation-source <registry> source-address` | `auto`, IPv4, or IPv6 | Outbound source address for downloading `<registry> url`. Required when `url` is set; forbidden without `url` (`file` needs none) |
+| `system rir delegation-source <registry> file` | string (1..255, single clean filename) | Local RIR delegated-extended filename inside `<config-dir>/rir-import/`. Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url`; takes no `source-address` |
 | `system rir delegation-source <registry> verify-md5` | boolean | Verify companion `.md5` (`<url>.md5` or `<file>.md5`, 4 KiB cap) for transfer consistency. Defaults to `true` |
 
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- country, url, dns, refresh-interval, retry-interval, ttl-floor, system address-group, system rir delegation-source file/verify-md5 -->
-<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system rir delegation-source url, source-address -->
+<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens -->
+<!-- source: internal/component/resolve/irr/known_rir_sources.go -- KnownRIRDelegationSources -->
 
 ### Registration-Country Sources (RIR Delegated Statistics)
 
@@ -1962,16 +1969,21 @@ that carry `EU`, `AP`, `UK`, or a blank country field (`available` and
 every ISO country bucket.
 
 **Sources, mirrors, local files, and MD5 verification:** Ze shares one download
-per registry across every configured `country` group. Unconfigured registries
-read their official published HTTPS URLs with companion `.md5` verification
-enabled (`verify-md5 true`). To mirror one or more registries over HTTPS (or
-loopback HTTP), configure `system rir delegation-source <registry> url <url>`.
-For air-gapped hosts, place regular files inside `<config-dir>/rir-import/` and
-configure `system rir delegation-source <registry> file <filename>`. Set
-`verify-md5 false` only when a trusted mirror or local import omits `.md5`
-files. HTTPS certificate verification, redirect refusal, proxy disablement, the
-64 MiB decompressed cap, and strict RIR format checks remain active regardless
-of `verify-md5`.
+per registry across every configured `country` group and ships no built-in RIR
+download URLs. Before committing any active `country` address group, configure
+all five registries under `system rir delegation-source` with either a remote
+URL (`url <url>` + `source-address <ip | auto>`) over HTTPS (or loopback HTTP),
+or a local file inside `<config-dir>/rir-import/` (`file <filename>`, which
+contacts nobody and takes no `source-address`). Validation and commit refuse
+any missing registry and print the exact suggested `set system rir
+delegation-source` lines; at `ze start`, an existing stored country list stays
+enforced without contacting any registry while `show doctor` reports the
+missing registry lines under `config-plugin-verify`. Companion `.md5`
+verification is enabled by default (`verify-md5 true`); set `verify-md5 false`
+only when a trusted mirror or local import omits `.md5` files. HTTPS
+certificate verification, redirect refusal, proxy disablement, the 64 MiB
+decompressed cap, and strict RIR format checks remain active regardless of
+`verify-md5`.
 
 **Parsing, merging, and interval-level inversion:** Ze parses version `2` and
 `2.3` RIR headers and verifies `asn`, `ipv4`, and `ipv6` summary totals across

@@ -38,7 +38,7 @@ func (h *ownerHarness) storedBinding(asn uint32) (store.Binding, bool) {
 // answer being queried under a guessed set.
 func TestUpdateFailurePreservesState(t *testing.T) {
 	state := newFakeState()
-	first := newHarness(t, state, defaultOwnerConfig())
+	first := newHarness(t, state, testOwnerConfig())
 	first.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	first.resolver.answers["AS65010"] = fakeAnswer{ipv4: prefixes("198.51.100.0/24")}
 	first.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST", "AS65010"}})
@@ -54,7 +54,7 @@ func TestUpdateFailurePreservesState(t *testing.T) {
 	}
 	asnCheckedAt := first.dataset("AS65010").CheckedAt()
 
-	second := newHarness(t, state, defaultOwnerConfig())
+	second := newHarness(t, state, testOwnerConfig())
 	second.resolver.answers["AS-TEST"] = fakeAnswer{err: errors.New("connection refused")}
 	second.resolver.answers["AS65010"] = fakeAnswer{err: errors.New("connection refused")}
 	second.resolver.pdbErr = errors.New("peeringdb timeout")
@@ -138,7 +138,7 @@ func TestUpdateFailurePreservesState(t *testing.T) {
 // PREVENTS: the first answer, or the AS<asn> literal an outage produced,
 // becoming the set for the owner's life, and an outage dropping a binding.
 func TestDiscoveryFollowsPeeringDB(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS65001"] = fakeAnswer{ipv4: prefixes("198.51.100.0/24")}
 	h.resolver.answers["AS-ONE"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.resolver.answers["AS-TWO"] = fakeAnswer{ipv4: prefixes("203.0.113.0/24")}
@@ -195,7 +195,7 @@ func TestDiscoveryFollowsPeeringDB(t *testing.T) {
 // interest then names AS 65001 alone, PeeringDB fails, and one pass runs.
 // PREVENTS: the dropped set coming back as the discovery fallback.
 func TestRemovedASSetIsNotThePeeringDBFallback(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-OLD"] = fakeAnswer{ipv4: prefixes("10.0.0.0/24")}
 	h.resolver.answers["AS65001"] = fakeAnswer{ipv4: prefixes("198.51.100.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-OLD"}})

@@ -153,7 +153,7 @@ func TestPolicyGroupSourceIdentityExtraRoots(t *testing.T) {
 			Digest:     strings.Repeat("a", 64),
 			Generation: 1,
 		}
-		encoded, err := EncodePointer(ptr)
+		encoded, err := EncodePointer(&ptr)
 		if err != nil {
 			t.Fatalf("EncodePointer: %v", err)
 		}

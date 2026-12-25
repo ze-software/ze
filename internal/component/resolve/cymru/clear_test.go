@@ -26,8 +26,14 @@ func countingDNS(originQueries *atomic.Int32) TXTResolver {
 // PREVENTS: clear cymru cache all counting a resolver nobody consults.
 func TestClearCache_ExactCount(t *testing.T) {
 	var queries atomic.Int32
-	first := New(countingDNS(&queries), nil)
-	second := New(countingDNS(&queries), nil)
+	first, err := New(KnownZone, countingDNS(&queries), nil)
+	if err != nil {
+		t.Fatalf("New(first): %v", err)
+	}
+	second, err := New(KnownZone, countingDNS(&queries), nil)
+	if err != nil {
+		t.Fatalf("New(second): %v", err)
+	}
 	ctx := context.Background()
 
 	for _, resolver := range []*CymruResolver{first, second} {
@@ -57,7 +63,10 @@ func TestClearCache_ExactCount(t *testing.T) {
 // PREVENTS: clear cymru cache address missing an entry cached as 2001:DB8::1.
 func TestClearCachedAddress_OneEntry(t *testing.T) {
 	var queries atomic.Int32
-	resolver := New(countingDNS(&queries), nil)
+	resolver, err := New(KnownZone, countingDNS(&queries), nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	ctx := context.Background()
 
 	for _, ip := range []string{"2001:DB8:0::1", "192.0.2.7"} {

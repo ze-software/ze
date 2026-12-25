@@ -16,6 +16,10 @@
 # (internal/test/fixture/plugin_fixture_filter_wire_transports.go).
 
 tmpfs=refs.conf:terminator=EOF_CONF
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bus {
 	endpoint acme {
 		external { run "le test fixture plugin/filter-wire-transports dryrun internal 0 0 0"; }

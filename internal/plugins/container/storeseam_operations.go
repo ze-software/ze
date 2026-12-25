@@ -77,6 +77,15 @@ type StoreChecker interface {
 	CheckStoreSpace() error
 }
 
+// RegistryChecker is what the container plugin asks the store to decide
+// whether the running configuration names a usable registry entry for an image
+// host. A Store built by the factory MAY also implement RegistryChecker.
+type RegistryChecker interface {
+	// RegistryConfigured reports whether the running configuration holds a
+	// usable container registry entry for host. Safe for concurrent use.
+	RegistryConfigured(host string) bool
+}
+
 // StoreInstanceDetail holds store-owned facts for one container's
 // `show container list | extensive` detail view.
 type StoreInstanceDetail struct {

@@ -7,8 +7,6 @@ import (
 	"net/netip"
 	"sync"
 	"testing"
-
-	"github.com/ze-software/ze/internal/component/resolve/irr"
 )
 
 // VALIDATES: concurrent Refreshes of distinct names each install their own
@@ -25,7 +23,7 @@ func TestPrefixStoreConcurrentRefresh(t *testing.T) {
 	for i, n := range names {
 		v4[n] = fmt.Sprintf("10.%d.0.0/24", i)
 	}
-	s := New(irr.NewIRR(fakeIRR(t, v4, nil)), nil)
+	s := New(mustNewIRR(t, fakeIRR(t, v4, nil)), nil)
 
 	var wg sync.WaitGroup
 	for _, n := range names {

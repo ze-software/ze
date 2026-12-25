@@ -1,0 +1,98 @@
+# Test: ze config validate requires source-address on container registry and container registry mirror
+# Question: Does `ze config validate` refuse `container registry <host>` without
+#           `source-address`, refuse `container registry <host> mirror` without
+#           its own `source-address`, refuse unspecified `0.0.0.0`/`::`, accept
+#           both once `source-address` is set, and accept a `container instance`
+#           naming an image with no `container registry` entry at all?
+#           A unit test cannot prove the YANG schema, `config.RegisterSourceAddress`
+#           subcontainer registration, and CLI validator door agree end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-8, AC-9
+# PREVENTS: committing a container registry or mirror without an outbound
+#           source-address, or blocking an instance config that uses a stored image.
+
+stdin=registry-no-source:terminator=EOF_REG_NO_SRC
+container {
+	registry docker.io {
+		transport https;
+	}
+}
+EOF_REG_NO_SRC
+
+stdin=mirror-no-source:terminator=EOF_MIRROR_NO_SRC
+container {
+	registry docker.io {
+		source-address auto;
+		mirror {
+			address "127.0.0.1";
+			port 5000;
+		}
+	}
+}
+EOF_MIRROR_NO_SRC
+
+stdin=unspec-v4:terminator=EOF_UNSPEC_V4
+container {
+	registry docker.io {
+		source-address 0.0.0.0;
+	}
+}
+EOF_UNSPEC_V4
+
+stdin=mirror-unspec-v6:terminator=EOF_MIRROR_UNSPEC_V6
+container {
+	registry docker.io {
+		source-address auto;
+		mirror {
+			address "2001:db8::1";
+			port 5000;
+			source-address ::;
+		}
+	}
+}
+EOF_MIRROR_UNSPEC_V6
+
+stdin=valid-both:terminator=EOF_VALID_BOTH
+container {
+	registry docker.io {
+		source-address auto;
+		mirror {
+			address "127.0.0.1";
+			port 5000;
+			source-address auto;
+		}
+	}
+}
+EOF_VALID_BOTH
+
+stdin=instance-no-registry:terminator=EOF_INST_NO_REG
+container {
+	instance app {
+		image nginx;
+		enabled false;
+	}
+}
+EOF_INST_NO_REG
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=registry-no-source
+expect=exit:code=1
+expect=stdout:contains=set container registry docker.io source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=mirror-no-source
+expect=exit:code=1
+expect=stdout:contains=set container registry docker.io mirror source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=unspec-v4
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=mirror-unspec-v6
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=valid-both
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=instance-no-registry
+expect=exit:code=0
+expect=stdout:contains=configuration valid

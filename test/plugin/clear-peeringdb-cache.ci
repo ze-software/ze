@@ -17,6 +17,7 @@ stdin=ze-bgp:terminator=EOF_CONF
 system {
 	peeringdb {
 		url http://127.0.0.1:$PORT2
+		source-address auto;
 	}
 }
 

@@ -778,6 +778,9 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 			if !op.hasAddressFields() {
 				return "", addressOperatorRefusal("origin")
 			}
+			if msg := originUnavailableRefusal(); msg != "" {
+				return "", msg
+			}
 			result = applyOrigin(result, op.addressFields, op.allAddressFields)
 		case pipeFirst:
 			if lineFormatExecuted {

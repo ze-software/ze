@@ -15,6 +15,12 @@ EOF_PEER
 
 
 stdin=ze-bgp:terminator=EOF_CONF
+system {
+	asn-lookup {
+		zone asn.cymru.com;
+	}
+}
+
 bus {
 	endpoint clear-cymru-cache-test {
 		external {

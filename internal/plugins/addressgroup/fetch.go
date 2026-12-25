@@ -201,8 +201,8 @@ func (f *urlFetcher) closeIdleConnections() {
 
 // dialContext dials IP literals directly and resolves non-IP hostnames
 // exclusively through f.resolve (resolve:dns), preserving the original URL
-// hostname for HTTP Host and TLS ServerName verification. Used by fetchBounded
-// (RIR delegated files, whose source-address belongs to spec-no-built-in-servers).
+// hostname for HTTP Host and TLS ServerName verification. Used when
+// source-address is auto.
 func (f *urlFetcher) dialContext(ctx context.Context, nw, addr string) (net.Conn, error) {
 	return f.dialContextWithSource(ctx, nw, addr, network.SourceAddressAuto())
 }
@@ -446,9 +446,16 @@ func (f *urlFetcher) doOneGET(ctx context.Context, client *http.Client, rawURL s
 }
 
 // fetchBounded downloads one unconditional HTTP/HTTPS resource through f's
-// hardened transport (hub-DNS DialContext, no env proxy, redirect refusal,
-// identity encoding only, Content-Length check, and maxBytes read cap).
-func (f *urlFetcher) fetchBounded(ctx context.Context, rawURL string, maxBytes int, timeout time.Duration) (body []byte, outcome string, err error) {
+// hardened transport bound to src (hub-DNS DialContext, no env proxy, redirect
+// refusal, identity encoding only, Content-Length check, and maxBytes read cap).
+func (f *urlFetcher) fetchBounded(ctx context.Context, rawURL string, src network.SourceAddress, maxBytes int, timeout time.Duration) (body []byte, outcome string, err error) {
+	client, err := f.clientForSource(src)
+	if err != nil {
+		return nil, outcomeFailedTransport, err
+	}
+	if err := network.CheckSourceFamily(src, urlTargetHost(rawURL)); err != nil {
+		return nil, outcomeFailedTransport, err
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -457,7 +464,7 @@ func (f *urlFetcher) fetchBounded(ctx context.Context, rawURL string, maxBytes i
 		return nil, outcomeFailedTransport, err
 	}
 
-	httpResp, err := f.client.Do(req)
+	httpResp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, errRedirectRefused) {
 			return nil, outcomeFailedRedirect, errRedirectRefused

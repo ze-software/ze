@@ -53,7 +53,7 @@ func TestUpdateIRRAsnRejectsOutOfRange(t *testing.T) {
 	for _, command := range []string{cmdUpdateIRRAsn, cmdClearIRRAsn} {
 		for _, tc := range tests {
 			t.Run(command+"/"+tc.name, func(t *testing.T) {
-				h := newHarness(t, newFakeState(), defaultOwnerConfig())
+				h := newHarness(t, newFakeState(), testOwnerConfig())
 				stop := h.runWorker()
 				status, data, err := h.owner.handleCommand(command, tc.args)
 				stop()

@@ -160,16 +160,20 @@ func TestListenerSourceResolution(t *testing.T) {
 	})
 }
 
-// TestClosedLeafBelowListEntry checks that RegisterClosedBlock accepts one
-// fixed leaf below a list entry, matches keys containing '/', '[', or ']',
-// and never matches a different leaf of the same entry.
+// TestClosedLeafBelowListEntry checks that RegisterClosedBlock accepts a fixed
+// path below a list entry (immediate leaf or nested container leaf), rejects
+// malformed paths below [*], matches keys containing '/', '[', or ']', and
+// never matches a different leaf of the same entry.
 //
 // VALIDATES: A-5 / Section 5 -- closed-leaf matching survives special key characters.
 // PREVENTS: a key containing a slash or bracket missing its closed leaf.
 func TestClosedLeafBelowListEntry(t *testing.T) {
 	t.Cleanup(snapshotServiceBlocks())
 	require.NoError(t, RegisterClosedBlock("fixtures/item[*]/source-address", "item", "it is not contacted"))
-	require.Error(t, RegisterClosedBlock("fixtures/item[*]/a/b", "item", "too deep"))
+	require.NoError(t, RegisterClosedBlock("fixtures/item[*]/mirror/source-address", "item mirror", "its mirror is not contacted"))
+	require.Error(t, RegisterClosedBlock("fixtures/item[*]/", "item", "empty leaf"))
+	require.Error(t, RegisterClosedBlock("fixtures/item[*]/a//b", "item", "empty segment"))
+	require.Error(t, RegisterClosedBlock("fixtures/item[*]/a/b*", "item", "wildcard segment"))
 
 	for _, key := range []string{"plain", "a/b", "a[b", "a]b", "a[b]/c"} {
 		leafPath := "fixtures/item[" + key + "]/source-address"
@@ -182,6 +186,13 @@ func TestClosedLeafBelowListEntry(t *testing.T) {
 		gotPath, _, matched := MatchServiceBlock(leafPath)
 		require.True(t, matched, "MatchServiceBlock key %q", key)
 		require.Equal(t, leafPath, gotPath)
+
+		nestedPath := "fixtures/item[" + key + "]/mirror/source-address"
+		nestedBlock, nestedOK := matchTreeFailure(nestedPath)
+		require.True(t, nestedOK, "nested key %q", key)
+		require.Equal(t, nestedPath, nestedBlock.path)
+		require.Equal(t, "item mirror "+key, nestedBlock.service)
+		require.Equal(t, "its mirror is not contacted", nestedBlock.keptEffect)
 
 		otherPath := "fixtures/item[" + key + "]/other"
 		_, _, otherMatched := MatchServiceBlock(otherPath)
@@ -429,4 +440,66 @@ func TestSourceAddressOptionalUntilConverted(t *testing.T) {
 		}
 	}
 	require.True(t, foundRequired, "unrefined required-server must report missing source-address, got %+v", errs)
+}
+
+// TestClosedLeafBelowListSubcontainer proves RegisterClosedBlock and
+// RegisterSourceAddress accept a fixed subcontainer leaf below a list entry
+// (such as container/registry[*]/mirror/source-address), match keys containing
+// '/', '[', or ']', refuse malformed paths, keep the subcontainer at start,
+// and refuse strict validation.
+//
+// VALIDATES: spec-no-built-in-servers AC-9 and AC-26 -- closed source-address
+// leaf inside a presence container beneath a list entry.
+// PREVENTS: startup dropping a registry entry when only its mirror lacks a
+// source-address, or strict validation skipping mirror source-address.
+func TestClosedLeafBelowListSubcontainer(t *testing.T) {
+	t.Cleanup(snapshotTreeValidators())
+	t.Cleanup(snapshotServiceBlocks())
+	t.Cleanup(snapshotInterfaceUses())
+
+	require.Error(t, RegisterClosedBlock("fixtures/item[*]/a//b", "item", "empty segment"))
+	require.Error(t, RegisterClosedBlock("fixtures/item[*]/a/", "item", "trailing slash"))
+
+	require.NoError(t, RegisterSourceAddress(SourceAddressRegistration{
+		Name:    "test-subcontainer-source-closed-leaf",
+		Path:    "fixtures/registry[*]/mirror",
+		Service: "fixture registry mirror",
+		Feature: "a fixture registry mirror",
+		Effect:  "skips this mirror",
+		Target: func(node *Tree, _ string) string {
+			addr, _ := node.Get("address")
+			return addr
+		},
+	}))
+
+	for _, key := range []string{"docker.io", "[::1]:5000", "a/b"} {
+		leafPath := "fixtures/registry[" + key + "]/mirror/source-address"
+		block, ok := matchTreeFailure(leafPath)
+		require.True(t, ok, "key %q", key)
+		require.Equal(t, leafPath, block.path)
+		require.Equal(t, "fixture registry mirror "+key, block.service)
+		require.Equal(t, "skips this mirror", block.keptEffect)
+
+		gotPath, _, matched := MatchServiceBlock(leafPath)
+		require.True(t, matched, "MatchServiceBlock key %q", key)
+		require.Equal(t, leafPath, gotPath)
+	}
+
+	tree := NewTree()
+	entry := NewTree()
+	entry.Set("source-address", "auto")
+	mirror := entry.GetOrCreateContainer("mirror")
+	mirror.Set("address", "127.0.0.1")
+	tree.GetOrCreateContainer("fixtures").AddListEntry("registry", "docker.io", entry)
+
+	_, err := ValidateCustomSections(tree)
+	require.ErrorIs(t, err, ErrCustomValidation)
+	require.ErrorContains(t, err, "set fixtures registry docker.io mirror source-address auto")
+
+	excluded, err := excludeInvalidServiceBlocks(tree)
+	require.NoError(t, err)
+	require.Len(t, excluded, 1)
+	require.Equal(t, "fixtures/registry[docker.io]/mirror/source-address", excluded[0].Path)
+	require.Equal(t, "skips this mirror", excluded[0].KeptEffect)
+	require.NotNil(t, tree.GetContainerPath("fixtures").getListEntry("registry", "docker.io"))
 }

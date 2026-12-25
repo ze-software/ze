@@ -360,8 +360,10 @@ func containerStoreSeed(base string, registryPort int) string {
 	var tb textbuf.Buffer
 	tb.Str(base).Byte('\n')
 	tb.Str("set container registry docker.io transport http\n")
+	tb.Str("set container registry docker.io source-address auto\n")
 	tb.Str("set container registry docker.io mirror address ").Str(containerStoreRegistryHost).Byte('\n')
 	tb.Str("set container registry docker.io mirror port ").Int(int64(registryPort)).Byte('\n')
+	tb.Str("set container registry docker.io mirror source-address auto\n")
 	tb.Str("set container instance ").Str(containerStoreInstance).Str(" image probe\n")
 	tb.Str("set container instance ").Str(containerStoreInstance).Str(" storage ").Int(containerStoreLayerMiB).Byte('\n')
 	tb.Str("set container instance ").Str(containerStoreInstance).Str(" volume ").Str(containerStoreVolume).Str(" destination /data\n")

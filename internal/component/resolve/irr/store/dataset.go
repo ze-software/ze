@@ -63,6 +63,16 @@ const (
 	datasetNameMax = 512
 	// whoisPort is the IRR whois port, which a dataset key leaves out.
 	whoisPort = 43
+	// UnknownProvider is the server mark written for a legacy IRR record
+	// converted when no server is configured. DatasetServer refuses parentheses,
+	// so no configured server or command can name this mark.
+	UnknownProvider = "(unknown)"
+	// unknownProviderKeySegment is the state-key segment written under
+	// meta/irr-data/{server}/{as-set}/{digest} for UnknownProvider.
+	// pkg/plugin/rpc/state.go restricts state keys to [a-zA-Z0-9_.:/-]
+	// (refusing parentheses), while DatasetServer lowercases every server host,
+	// so an uppercase segment can never collide with any configured server.
+	unknownProviderKeySegment = "UNKNOWN"
 )
 
 // The named errors a dataset read can return. A reader treats each one as "no
@@ -78,15 +88,18 @@ var (
 )
 
 // DatasetInput is what the owner hands NewDataset: the resolved lists and the
-// three schedule times of one AS-SET from one server.
+// three schedule times of one AS-SET from one server. When UnknownProvider is
+// true, Server MUST be empty and NewDataset writes UnknownProvider itself for
+// a legacy record converted with no server configured.
 type DatasetInput struct {
-	ASSet       string
-	Server      string
-	IPv4        []netip.Prefix
-	IPv6        []netip.Prefix
-	RefreshedAt time.Time
-	CheckedAt   time.Time
-	StaleSince  time.Time
+	ASSet           string
+	Server          string
+	UnknownProvider bool
+	IPv4            []netip.Prefix
+	IPv6            []netip.Prefix
+	RefreshedAt     time.Time
+	CheckedAt       time.Time
+	StaleSince      time.Time
 }
 
 // Dataset is a validated dataset: only NewDataset and DecodeDataset return one,
@@ -112,9 +125,18 @@ func NewDataset(in DatasetInput) (Dataset, error) {
 	if err := validateName(in.ASSet); err != nil {
 		return Dataset{}, err
 	}
-	server, err := DatasetServer(in.Server)
-	if err != nil {
-		return Dataset{}, err
+	var server string
+	if in.UnknownProvider {
+		if in.Server != "" {
+			return Dataset{}, fmt.Errorf("%w: cannot specify both server %q and UnknownProvider", ErrDatasetServer, in.Server)
+		}
+		server = UnknownProvider
+	} else {
+		var err error
+		server, err = DatasetServer(in.Server)
+		if err != nil {
+			return Dataset{}, err
+		}
 	}
 	if len(in.ASSet) > datasetNameMax {
 		return Dataset{}, fmt.Errorf("%w: AS-SET name is %d bytes", ErrDatasetTooLarge, len(in.ASSet))
@@ -365,6 +387,13 @@ func DatasetServer(server string) (string, error) {
 	return key.String(), nil
 }
 
+func datasetServerKeySegment(server string) string {
+	if server == UnknownProvider {
+		return unknownProviderKeySegment
+	}
+	return server
+}
+
 // datasetKeyOf forms the key a decoded value names: its server, its AS-SET and
 // its own digest. A name KeyEntry.Key would panic on (empty, or holding "..")
 // names no key, so the second result is false and the identity check refuses
@@ -382,7 +411,7 @@ func datasetKeyOf(server, asSet, digest string) (string, bool) {
 	if strings.Contains(asSet, "..") {
 		return "", false
 	}
-	return zefs.KeyIRRDataset.Key(server, asSet, digest), true
+	return zefs.KeyIRRDataset.Key(datasetServerKeySegment(server), asSet, digest), true
 }
 
 // significantBytes is the address bytes a prefix of bits bits carries.

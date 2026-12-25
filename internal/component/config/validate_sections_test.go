@@ -58,6 +58,7 @@ func TestLoadConfigRefusesADelegationSourceOffTheBox(t *testing.T) {
 	rir {
 		delegation-source ripencc {
 			url "http://mirror.example.com/delegated-ripencc-extended-latest";
+			source-address auto;
 		}
 	}
 }
@@ -82,6 +83,7 @@ func TestLoadConfigAcceptsALoopbackDelegationSource(t *testing.T) {
 	rir {
 		delegation-source ripencc {
 			url "http://127.0.0.1:8080/delegated-ripencc-extended-latest";
+			source-address auto;
 		}
 	}
 }

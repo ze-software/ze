@@ -2008,12 +2008,13 @@ dump.
 
 ### PeeringDB Prefix Data
 
-Ze can query PeeringDB to suggest prefix maximums. Configure the PeeringDB API URL and margin in the system block:
+Ze can query PeeringDB to suggest prefix maximums and resolve bare AS numbers to IRR AS-SETs. Ze has no built-in PeeringDB URL; configure `url` and `source-address` explicitly under `system peeringdb` (tab completion on `url` suggests `https://www.peeringdb.com` with a comment):
 
 ```ze
 system {
     peeringdb {
         url "https://www.peeringdb.com"
+        source-address auto
         margin 10
     }
 }
@@ -2021,30 +2022,49 @@ system {
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `url` | `https://www.peeringdb.com` | PeeringDB-compatible API base URL. |
+| `url` | (none) | PeeringDB-compatible API base URL. Required (with `source-address`) when an IRR filter resolves a bare AS number, or before running `resolve peeringdb` or `update bgp peer <selector> prefix`. Tab completion offers `https://www.peeringdb.com`. |
+| `source-address` | (none) | Outbound source IP address or `auto`. Required whenever `url` is set; setting `source-address` without `url` is also refused at validate, commit, and reload. |
 | `margin` | `10` | Percentage added above PeeringDB prefix count (0-100). |
 
 Use `resolve peeringdb max-prefix <asn>` to look up prefix limits, then apply them via the config editor.
 <!-- source: internal/component/bgp/reactor/session_prefix.go -- prefix limit enforcement; internal/component/bgp/yang/ze-bgp-conf.yang -- prefix config -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- peeringdb config -->
+<!-- source: internal/component/config/system/peeringdb_validate.go -- validatePeeringDBURLTree -->
 
 ### RIR Delegation Sources
 
 `update resolve rir` and `country`-sourced `policy address-group` definitions
 share the five Regional Internet Registry delegated-extended statistics files
-configured under `system rir`. Override any registry with a mirror URL or a
-local air-gapped file instead of its default published HTTPS URL:
+configured under `system rir`. Ze contacts no registry that the configuration
+does not name: a `country` address group requires all five registries
+(`ripencc`, `arin`, `apnic`, `afrinic`, and `lacnic`), each configured with
+either `url` and `source-address` or a local `file`, and `update resolve rir`
+requires all five registries with `url` and `source-address`. Tab completion on
+`url` offers each registry's published HTTPS URL with a comment:
 
 ```ze
 system {
     rir {
         delegation-source ripencc {
-            url "https://mirror.example.com/delegated-ripencc-extended-latest";
+            url "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest";
+            source-address auto;
             verify-md5 true;
         }
         delegation-source arin {
             file "delegated-arin-extended-latest";
             verify-md5 false;
+        }
+        delegation-source apnic {
+            url "https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest";
+            source-address auto;
+        }
+        delegation-source afrinic {
+            url "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest";
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest";
+            source-address auto;
         }
     }
 }
@@ -2052,21 +2072,47 @@ system {
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `delegation-source <registry>` | the registry's published HTTPS URL | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
-| `url` | none | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with `file`. |
-| `file` | none | Single clean relative filename inside `<config-dir>/rir-import/` for local or air-gapped import (`address-group` plugin). Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url`. |
+| `delegation-source <registry>` | (none) | One block per registry, keyed by `ripencc`, `arin`, `apnic`, `afrinic` or `lacnic`. |
+| `url` | (none) | Where that registry's delegation file is read from. HTTPS, or plain HTTP when the host is loopback. Mutually exclusive with `file`. Tab completion suggests the five published registry HTTPS URLs. |
+| `source-address` | (none) | Outbound source IP address or `auto`. Required when `url` is set; refused when `file` is set or `url` is absent. |
+| `file` | (none) | Single clean relative filename inside `<config-dir>/rir-import/` for local or air-gapped import (`address-group` plugin). Refuses path separators, `..`, leading `.`, and symlinks. Mutually exclusive with `url` and needs no `source-address`. |
 | `verify-md5` | `true` | Verify companion `.md5` checksum (`<url>.md5` or `<file>.md5`, 4 KiB cap) before Ze accepts the file (`address-group` plugin). Set `false` only for a trusted mirror or local import without `.md5` files. |
 
-A registry with no block is read from the file it publishes, so mirroring one
-blocked registry takes one block rather than five. The sources are read when
-`update resolve rir` runs and on every `address-group` config reload, so a block
-committed after startup needs no restart. The stored ASN delegation table
-records the URLs that run read.
+A `country` address group missing any of the five registries is refused at
+validate, commit, and reload with the `set` lines for each missing registry. At
+`ze start`, the group stays defined, any previously stored list matching the
+written registries stays enforced without contacting any registry, and the
+missing registries are reported under `config-plugin-verify`. The sources are
+read when `update resolve rir` runs and on every `address-group` config reload,
+so a block committed after startup needs no restart. The stored ASN delegation
+table records the URLs that run read.
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
+<!-- source: internal/component/config/system/rir_validate.go -- validateRIRDelegationSourceURL -->
 <!-- source: internal/plugins/addressgroup/yang/ze-address-group-conf.yang -- augment system rir delegation-source file, verify-md5 -->
 <!-- source: internal/plugins/addressgroup/config.go -- resolveRIRSources, parseOneRIRSourceEntry -->
 <!-- source: internal/plugins/addressgroup/rir_fetch.go -- fetchRIRSource, fetchRIRLocal, readRootRegularFile -->
 <!-- source: internal/component/config/validators.go -- ValidateFetchURL -->
+
+### AS Name Lookup
+
+Ze looks up AS organization names and IP origin ASNs only when `system asn-lookup zone` is configured. Tab completion offers `asn.cymru.com` with a comment:
+
+```ze
+system {
+    asn-lookup {
+        zone asn.cymru.com;
+    }
+}
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `zone` | (none) | DNS domain zone (1-181 characters) queried as `AS<n>.<zone>`, `<reversed-v4>.origin.<zone>`, and `<reversed-v6>.origin6.<zone>` through the router's configured DNS servers. No `source-address` is needed because queries leave through the router's DNS servers. |
+
+When `zone` is absent, web UI and looking glass pages display bare AS numbers with no warning and send no DNS queries, while `resolve cymru` and the `| origin` pipe refuse with `fix: set system asn-lookup zone asn.cymru.com`. Committing or removing `zone` takes effect on live lookups without a daemon restart.
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- container asn-lookup, leaf zone -->
+<!-- source: internal/component/resolve/cymru/known_servers.go -- KnownZone -->
+<!-- source: internal/component/lg/as_names.go -- ASNameNotConfigured, isASNameNotConfigured -->
 
 ## Hardware Tuning
 
@@ -2555,17 +2601,24 @@ on BGP, Loc-RIB, IGP export, and `redistribute` chains alike.
 
 The `bgp-filter-irr` plugin generates prefix-list filters from IRR (Internet
 Routing Registry) data and applies them as import filters, replacing the
-external bgpq4 workflow. The `irr` plugin queries the whois server for each
-AS-SET's prefixes and stores them; the filter enforces what it stored.
+external bgpq4 workflow. The `irr` plugin queries the configured whois server
+for each AS-SET's prefixes and stores them; the filter enforces what it stored.
+Ze carries no built-in whois or PeeringDB default: configure `system irr server`
+and `source-address` explicitly (and `system peeringdb url` and `source-address`
+when resolving bare AS numbers). Tab completion suggests `whois.radb.net`,
+`rr.ntt.net`, and `rr.arin.net` for `system irr server` and
+`https://www.peeringdb.com` for `system peeringdb url`, each with a comment.
 
 ```ze
 system {
     irr {
-        server whois.radb.net    # IRR whois server (default)
+        server whois.radb.net    # IRR whois server (required for IRR filters)
+        source-address auto      # outbound source IP or auto (required with server)
         refresh-interval 3600    # seconds between re-queries: 0 (manual only) or 60-86400
     }
     peeringdb {
-        url https://www.peeringdb.com  # PeeringDB API base URL (default)
+        url https://www.peeringdb.com  # PeeringDB API base URL (required for bare ASNs)
+        source-address auto            # outbound source IP or auto (required with url)
     }
 }
 
@@ -5685,7 +5738,12 @@ only Ze's own identity.
 
 ### DNS Name Servers
 
-Configure static DNS name servers and resolver tuning under `system {}`:
+Configure static DNS name servers and resolver tuning under `system {}`. No DNS
+server is built in as a default; tab completion on `system name-server`,
+`service dns-resolver forward server`, and `container instance name-server`
+offers 40 known public DNS servers (Google, Cloudflare, Quad9, Cisco OpenDNS,
+AdGuard, and DNS4EU) with comments describing who runs each and whether it
+filters:
 
 ```ze
 system {
@@ -5884,7 +5942,7 @@ environment {
 | `interval` | uint32 | `3600` | Sync interval in seconds. Range: 60-86400. |
 | `max-step` | uint32 | `3600` | Maximum accepted NTP clock step in seconds. `0` explicitly allows unlimited steps. |
 | `slew-threshold` | uint32 | `128` | Largest offset, in milliseconds, that Ze corrects gradually. Ze steps the clock for a larger one. Range: 0-1000. `0` always steps. |
-| `server <name>.address` | string | (none) | NTP server hostname or IP address. Configured servers take priority over DHCP option 42 servers. |
+| `server <name>.address` | string | (none) | NTP server hostname or IP address. No built-in NTP server is contacted by default; tab completion offers `pool.ntp.org` with a comment. Configured servers take priority over DHCP option 42 servers, and `ze doctor`'s `doctor-clock-skew` check queries only configured `environment ntp server` entries (even when `enabled false`), contacting nobody when none is configured. |
 | `server <name>.source-address` | `auto` or IP address | (required) | Outbound source address for NTP queries to this server. |
 
 NTP responses are validated and timestamps outside years 2020-2100 are
@@ -6650,7 +6708,11 @@ exact `set` line to fix it.
 | MCP OAuth | `environment mcp oauth` (when `authorization-server` set) | `source-address` (`<ip>`, `auto`, or `listener`) / `source-listener` | HTTP/HTTPS |
 | Address-group URL | `policy address-group <name>` (with `url`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
 | Syslog / crashlog | `environment log` (host `destination`) | `source-address` (`<ip>` or `auto`) / `ze.log.source-address` | UDP |
-| IRR (whois) | `system irr` | `source-address` (optional until `spec-no-built-in-servers`) | TCP |
+| IRR (whois) | `system irr` | `source-address` (`<ip>` or `auto`, required when `server` is set) | TCP |
+| PeeringDB | `system peeringdb` | `source-address` (`<ip>` or `auto`, required when `url` is set) | HTTP/HTTPS |
+| RIR delegation files | `system rir delegation-source <registry>` (with `url`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
+| Flowtriq (DDoS) | `ddos flowtriq` (when `enabled true` or `api-base` set) | `source-address` (`<ip>` or `auto`) | HTTPS |
+| Container registry | `container registry <host>` (and `mirror`) | `source-address` (`<ip>` or `auto`) | HTTP/HTTPS |
 | LDP | `ldp` | `transport-address` | TCP |
 
 LDP reuses its existing `transport-address` leaf: RFC 5036 defines the transport
@@ -6873,16 +6935,21 @@ networks and the published ports of a container are described in
 <!-- source: internal/plugins/container/imagestore/resolve.go -- Resolve, makeVolumeFolder -->
 <!-- source: internal/plugins/container/supervise.go -- ImagePresent -->
 
-A registry needs no statement: Ze reaches it over HTTPS, checks its
-certificate against the system roots, and sends no credentials. One
-`registry` entry changes how one registry is reached:
+Downloading an image requires an explicit `container registry <host>` entry
+with `source-address` (`<ip>` or `auto`), including `docker.io` for short image
+names. Ze contacts no registry that the configuration does not name; naming an
+image in `container instance` contacts nobody, and containers whose images are
+already stored keep running without a registry entry. Tab completion on
+`container registry` offers `docker.io` with a comment:
 
 ```ze
 container {
     registry docker.io {
+        source-address auto
         mirror {
             address mirror.example.net
             port 5000
+            source-address auto
         }
         authentication {
             username operator
@@ -6891,16 +6958,18 @@ container {
     }
     registry registry.lab.example:5000 {
         transport http
+        source-address auto
     }
 }
 ```
 
 | Statement | Meaning |
 |-----------|---------|
-| `registry <host>` | Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is `docker.io`, the registry a short name such as `redis` completes to. A name no reference can name is refused at the commit |
+| `registry <host>` | Settings for one image registry. The name is the registry host, with its port when it has one, exactly as the image references write it. Docker Hub is `docker.io`, the registry a short name such as `redis` completes to (tab completion suggests `docker.io`). A name no reference can name is refused at the commit |
+| `source-address <ip \| auto>` | Mandatory outbound source IP address or `auto` for requests to this registry (including bearer token and download redirects) |
 | `transport <protocol>` | Protocol Ze speaks to the registry and to its mirror: `https` or `http`. The default is `https`. Over `https` the certificate is always checked |
 | `trust-anchor <ca>` | Optional name of a `pki ca` entry (`ze:reference "pki-ca"`, 1 to 255 characters matching `[A-Za-z0-9._-]+`). Trusted exclusively in place of the system roots when verifying the registry's TLS certificate |
-| `mirror` | Server Ze asks first; the registry is asked when it fails. `address` is mandatory: an IP address or a host name in lower case, and a loopback address is accepted. `port` is 1 to 65535 and defaults to 443 whatever the transport. `path` starts with one slash, never two, holds no backslash, query, fragment or space, defaults to `/`, and is placed before the `/v2/` path of every request to the mirror. The mirror is asked with no credentials, and what it serves passes the same digest and size checks |
+| `mirror` | Server Ze asks first; the registry is asked when it fails. `address` and `source-address` (`<ip>` or `auto`) are mandatory: `address` is an IP address or a host name in lower case, and a loopback address is accepted. `port` is 1 to 65535 and defaults to 443 whatever the transport. `path` starts with one slash, never two, holds no backslash, query, fragment or space, defaults to `/`, and is placed before the `/v2/` path of every request to the mirror. The mirror is asked from its own `source-address` with no credentials, and what it serves passes the same digest and size checks |
 | `authentication` | Credentials Ze presents to the registry: `username` (1 to 255 characters) and `password` (1 to 4096 characters), both mandatory. They are sent to the registry or to the token service it names, never to the mirror. `show config` masks the password as `/* SECRET-DATA */` |
 | `description <text>` | Free text shown with the registry, 1 to 255 characters |
 

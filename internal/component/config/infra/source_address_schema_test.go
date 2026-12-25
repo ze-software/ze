@@ -24,12 +24,6 @@ var sharedSourceTypeNames = []string{
 	"ipv4-listener-source-address-value",
 }
 
-// sourceAddressExceptions lists source-address leaves temporarily exempt until
-// spec-no-built-in-servers.md converts them.
-var sourceAddressExceptions = map[string]string{
-	"system/irr/source-address": "converted by spec-no-built-in-servers.md",
-}
-
 // sourceLeafHit describes one leaf using a shared outbound source-address typedef.
 type sourceLeafHit struct {
 	schemaPath string
@@ -111,8 +105,7 @@ func registeredSourcePaths() map[string]config.SourceAddressRegistration {
 }
 
 // VALIDATES: Phase 6 schema walk -- every outbound source-address leaf is
-// either mandatory true or refined with a registered owner check (except
-// system/irr/source-address).
+// either mandatory true or refined with a registered owner check.
 // PREVENTS: a new service forgetting to make source-address required.
 func TestSourceAddressMandatoryInEveryServerEntry(t *testing.T) {
 	useLinuxSchema(t)
@@ -120,9 +113,6 @@ func TestSourceAddressMandatoryInEveryServerEntry(t *testing.T) {
 	regs := registeredSourcePaths()
 
 	for _, h := range leaves {
-		if _, exempt := sourceAddressExceptions[h.schemaPath]; exempt {
-			continue
-		}
 		if h.node.Mandatory == model.True {
 			continue
 		}
@@ -133,17 +123,13 @@ func TestSourceAddressMandatoryInEveryServerEntry(t *testing.T) {
 }
 
 // VALIDATES: Phase 6 schema walk -- every outbound source-address leaf is
-// closed at start or lies inside a whole excluded service block (except
-// system/irr/source-address).
+// closed at start or lies inside a whole excluded service block.
 // PREVENTS: a new service leaf losing its entry or failing startup on a bad source.
 func TestEverySourceLeafIsClosedAtStart(t *testing.T) {
 	useLinuxSchema(t)
 	leaves := walkSourceAddressLeaves(t)
 
 	for _, h := range leaves {
-		if _, exempt := sourceAddressExceptions[h.schemaPath]; exempt {
-			continue
-		}
 		_, _, matched := config.MatchServiceBlock(h.samplePath)
 		assert.Truef(t, matched,
 			"source-address leaf %s (sample %s) has neither a closed leaf nor an enclosing service block", h.schemaPath, h.samplePath)
@@ -152,7 +138,7 @@ func TestEverySourceLeafIsClosedAtStart(t *testing.T) {
 
 // VALIDATES: Phase 6 schema walk -- every outbound source-address leaf refuses
 // 0.0.0.0 under strict validation (naming source-address and auto) and is held
-// closed or left out whole at start (except system/irr/source-address).
+// closed or left out whole at start.
 // PREVENTS: a new service omitting the shared unspecified-address check.
 func TestEverySourceLeafRefusesUnspecified(t *testing.T) {
 	useLinuxSchema(t)
@@ -164,6 +150,9 @@ func TestEverySourceLeafRefusesUnspecified(t *testing.T) {
 		"bgp/bmp/sender/collector/source-address":            "bgp { router-id 1.2.3.4; session { asn { local 65000; } } bmp { sender { collector c1 { address 192.0.2.40; port 11019; source-address 0.0.0.0; } } } }\n",
 		"bgp/rpki/cache-server/source-address":               "bgp { rpki { cache-server 192.0.2.30 { trusted-network true; source-address 0.0.0.0; } } }\n",
 		"bus/hub/client/source-address":                      "bus { hub { client c1 { address 192.0.2.60; secret \"abcdefghijklmnopqrstuvwxyz012345\"; source-address 0.0.0.0; } } }\n",
+		"container/registry/mirror/source-address":           "container { registry docker.io { source-address auto; mirror { address 127.0.0.1; source-address 0.0.0.0; } } }\n",
+		"container/registry/source-address":                  "container { registry docker.io { source-address 0.0.0.0; } }\n",
+		"ddos/flowtriq/source-address":                       "ddos { flowtriq { enabled true; api-key \"k\"; node-uuid \"u\"; api-base \"https://flowtriq.example.test/api/v1\"; source-address 0.0.0.0; } }\n",
 		"environment/log/source-address":                     "environment { log { backend syslog; destination 192.0.2.60:514; source-address 0.0.0.0; } }\n",
 		"environment/mcp/oauth/source-address":               "environment { mcp { enabled true; auth-mode oauth; server main { ip 127.0.0.1; port 9000; } oauth { authorization-server \"https://as.example.net\"; audience \"https://mcp.example.net\"; source-address 0.0.0.0; } } }\n",
 		"environment/ntp/server/source-address":              "environment { ntp { enabled true; server t1 { address 192.0.2.123; source-address 0.0.0.0; } } }\n",
@@ -174,14 +163,14 @@ func TestEverySourceLeafRefusesUnspecified(t *testing.T) {
 		"system/archive/source-address":                      "system { archive a1 { location \"https://backup.example.net/ze\"; source-address 0.0.0.0; } }\n",
 		"system/authentication/radius/server/source-address": "system { authentication { radius { server 192.0.2.10 { key \"s3cret\"; source-address 0.0.0.0; } } } }\n",
 		"system/authentication/tacacs/server/source-address": "system { authentication { tacacs { server 192.0.2.20 { key \"s3cret\"; source-address 0.0.0.0; } } } }\n",
+		"system/irr/source-address":                          "system { irr { server 192.0.2.43; source-address 0.0.0.0; } }\n",
 		"system/name-server/source-address":                  "system { name-server 192.0.2.53 { source-address 0.0.0.0; } }\n",
+		"system/peeringdb/source-address":                    "system { peeringdb { url \"https://peeringdb.example.net\"; source-address 0.0.0.0; } }\n",
+		"system/rir/delegation-source/source-address":        "system { rir { delegation-source ripencc { url \"https://mirror.example.net/delegated-ripencc-extended-latest\"; source-address 0.0.0.0; } } }\n",
 		"system/update-check/source-address":                 "system { update-check { url \"https://updates.example.net/ze.json\"; source-address 0.0.0.0; } }\n",
 	}
 
 	for _, h := range leaves {
-		if _, exempt := sourceAddressExceptions[h.schemaPath]; exempt {
-			continue
-		}
 		t.Run(h.schemaPath, func(t *testing.T) {
 			_, hasReg := regs[h.schemaPath]
 			require.Truef(t, hasReg, "missing config.RegisterSourceAddress for %s", h.schemaPath)

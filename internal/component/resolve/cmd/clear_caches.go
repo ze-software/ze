@@ -189,8 +189,10 @@ func handleClearPeeringDBCacheAll(ctx *pluginserver.CommandContext, validated co
 			"clear peeringdb cache all"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.PeeringDB != nil {
-		hub = resolvers.PeeringDB.ClearCache
+	if resolvers != nil {
+		if pdb, _, _ := resolvers.PeeringDBClient(); pdb != nil {
+			hub = pdb.ClearCache
+		}
 	}
 	return answerClear(ctx, "clear peeringdb cache all", clearAllRequest(rpc.ResolverCachePeeringDB, hub), "", nil), nil
 }
@@ -209,9 +211,10 @@ func handleClearPeeringDBCacheASN(ctx *pluginserver.CommandContext, validated co
 			"clear peeringdb cache asn 65001"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.PeeringDB != nil {
-		pdb := resolvers.PeeringDB
-		hub = func() int { return pdb.ClearCachedASN(number) }
+	if resolvers != nil {
+		if pdb, _, _ := resolvers.PeeringDBClient(); pdb != nil {
+			hub = func() int { return pdb.ClearCachedASN(number) }
+		}
 	}
 	request := deleteEntryRequest(rpc.ResolverCachePeeringDB, textbuf.StringUint32(number), hub)
 	return answerClear(ctx, "clear peeringdb cache asn "+args[0], request, keyASNumber, number), nil
@@ -223,8 +226,10 @@ func handleClearIRRCacheAll(ctx *pluginserver.CommandContext, validated command.
 			"clear irr cache all"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.IRR != nil {
-		hub = resolvers.IRR.ClearCache
+	if resolvers != nil {
+		if client, _, _ := resolvers.IRRClient(); client != nil {
+			hub = client.ClearCache
+		}
 	}
 	return answerClear(ctx, "clear irr cache all", clearAllRequest(rpc.ResolverCacheIRR, hub), "", nil), nil
 }
@@ -241,9 +246,10 @@ func handleClearIRRCacheASSet(ctx *pluginserver.CommandContext, validated comman
 			"clear irr cache as-set AS-EXAMPLE"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.IRR != nil {
-		client := resolvers.IRR
-		hub = func() int { return client.ClearCachedASSet(name) }
+	if resolvers != nil {
+		if client, _, _ := resolvers.IRRClient(); client != nil {
+			hub = func() int { return client.ClearCachedASSet(name) }
+		}
 	}
 	request := deleteEntryRequest(rpc.ResolverCacheIRR, name, hub)
 	return answerClear(ctx, "clear irr cache as-set "+name, request, keyName, name), nil
@@ -255,8 +261,10 @@ func handleClearCymruCacheAll(ctx *pluginserver.CommandContext, validated comman
 			"clear cymru cache all"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.Cymru != nil {
-		hub = resolvers.Cymru.ClearCache
+	if resolvers != nil {
+		if client, _ := resolvers.CymruClient(); client != nil {
+			hub = client.ClearCache
+		}
 	}
 	return answerClear(ctx, "clear cymru cache all", clearAllRequest(rpc.ResolverCacheCymru, hub), "", nil), nil
 }
@@ -273,9 +281,10 @@ func handleClearCymruCacheAddress(ctx *pluginserver.CommandContext, validated co
 			"clear cymru cache address 192.0.2.1"), nil
 	}
 	var hub func() int
-	if resolvers != nil && resolvers.Cymru != nil {
-		resolver := resolvers.Cymru
-		hub = func() int { return resolver.ClearCachedAddress(addr) }
+	if resolvers != nil {
+		if resolver, _ := resolvers.CymruClient(); resolver != nil {
+			hub = func() int { return resolver.ClearCachedAddress(addr) }
+		}
 	}
 	request := deleteEntryRequest(rpc.ResolverCacheCymru, addr.String(), hub)
 	return answerClear(ctx, "clear cymru cache address "+args[0], request, keyIPAddress, addr.String()), nil

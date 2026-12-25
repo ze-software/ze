@@ -411,12 +411,14 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 	for i := range prev.groups {
 		old := &prev.groups[i]
 		updated, exists := nextByName[old.Name]
-		if !exists || !updated.Source.Equal(old.Source) {
+		if !exists || !policygroup.SameConfiguredSource(updated.Source, old.Source) {
 			o.cancelGroupInFlight(old.Name)
 			o.sched.dropGroup(old.Name)
 			// Changing a group's source identity releases any prior tombstone
-			// pause for the old source so the new source fetches right away.
-			if exists && !updated.Source.Equal(old.Source) {
+			// pause for the old source so the new source fetches right away,
+			// EXCEPT when a commit writes RIR registries for the first time on
+			// a cleared country group (AC-32).
+			if exists && shouldReleasePauseOnSourceChange(*old, updated, prev, next) {
 				o.sched.resumeGroup(old.Name)
 			}
 			if !exists {
@@ -461,10 +463,37 @@ func (o *owner) installConfig(ctx context.Context, next ownerConfig) {
 	o.dns.open(ctx, next.groups)
 	if !next.hasCountryGroups() {
 		o.rir.gcUnusedAll(ctx)
-	} else if o.rir.allReady(next.rirSources) {
+	} else if next.allRIRSourcesUsable() && o.rir.allReady(next.rirSources) {
 		o.rebuildPendingCountryGroups(ctx, o.clock())
 	}
 	o.rearmSchedule()
+}
+
+// shouldReleasePauseOnSourceChange decides whether a config transition from old
+// to updated releases a durable clear pause. Writing RIR registries for the
+// first time on a cleared country group does NOT release the pause (AC-32);
+// changing the country codes or changing a registry that was already written
+// does release it.
+func shouldReleasePauseOnSourceChange(old, updated groupConfig, prevCfg, nextCfg ownerConfig) bool {
+	if old.Source.Kind != sourceKindCountry {
+		return !policygroup.SameConfiguredSource(old.Source, updated.Source)
+	}
+	if updated.Source.Kind != sourceKindCountry {
+		return !policygroup.SameConfiguredSource(old.Source, updated.Source)
+	}
+	if !slices.Equal(old.Countries, updated.Countries) {
+		return true
+	}
+	for _, reg := range irr.RegistryTokens() {
+		prevSpec := prevCfg.rirSources[reg]
+		if !prevSpec.configured() {
+			continue
+		}
+		if !prevSpec.sameLocation(nextCfg.rirSources[reg]) {
+			return true
+		}
+	}
+	return false
 }
 
 func (o *owner) rearmSchedule() {
@@ -481,10 +510,7 @@ func (o *owner) urlNextDueFromStore(g groupConfig) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	if ptr.Removed {
-		return time.Time{}, false
-	}
-	if !ptr.Source.Equal(g.Source) {
+	if !policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) {
 		return time.Time{}, false
 	}
 	if _, hasDS := o.datasets[g.Name]; !hasDS {
@@ -665,7 +691,7 @@ func (o *owner) rebuildPendingCountryGroups(ctx context.Context, now time.Time) 
 		}
 		ptr, hasPtr := o.pointers[g.Name]
 		_, hasDS := o.datasets[g.Name]
-		if hasPtr && !ptr.Removed && ptr.Source.Equal(g.Source) && hasDS {
+		if hasPtr && policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) && hasDS {
 			continue
 		}
 		_, _ = o.rebuildCountryGroup(ctx, *g, now) //nolint:errcheck // rebuildCountryGroup logs and records per-group failures
@@ -837,10 +863,7 @@ func (o *owner) validatorsFor(g groupConfig) storedValidators {
 	if !hasPtr {
 		return storedValidators{}
 	}
-	if ptr.Removed {
-		return storedValidators{}
-	}
-	if !ptr.Source.Equal(g.Source) {
+	if !policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) {
 		return storedValidators{}
 	}
 	// refuse-by-default: guards refreshURLGroup -- missing dataset means unconditional GET with no validators
@@ -998,13 +1021,13 @@ func nonNilStrings(in []string) []string {
 }
 
 // refreshGroupNow executes an explicit `update policy address-group <name>` on
-// the worker goroutine, lifting any clear pause and refreshing immediately.
+// the worker goroutine, refusing missing configuration BEFORE lifting any clear
+// pause or contacting any external server (AC-10, AC-32).
 func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed int, err error) {
 	g, ok := o.cfg.groupByName(groupName)
 	if !ok {
 		return 0, unknownGroupError(o.cfg, groupName)
 	}
-	o.sched.resumeGroup(g.Name)
 
 	switch g.Source.Kind {
 	case sourceKindURL:
@@ -1012,6 +1035,7 @@ func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed 
 			o.recordProblem(g.Name, codeDoctorServiceNotStarted, g.SourceErr, urlSourceFix(g.Name))
 			return 0, g.SourceErr
 		}
+		o.sched.resumeGroup(g.Name)
 		didChange, fetchErr := o.refreshURLGroup(ctx, g)
 		if didChange {
 			changed = 1
@@ -1026,6 +1050,7 @@ func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed 
 				fixBuf.Str("set policy address-group ").Str(g.Name).Str(" dns [ example.net ]").String(),
 			)
 		}
+		o.sched.resumeGroup(g.Name)
 		var firstErr error
 		for _, name := range g.DNSNames {
 			for _, fam := range dnsFamilies {
@@ -1041,6 +1066,10 @@ func (o *owner) refreshGroupNow(ctx context.Context, groupName string) (changed 
 		}
 		return changed, firstErr
 	case sourceKindCountry:
+		if !o.cfg.allRIRSourcesUsable() {
+			return 0, missingRegistriesError(g.Name, o.cfg.rirSources)
+		}
+		o.sched.resumeGroup(g.Name)
 		return o.refreshCountryGroupNow(ctx, g)
 	default:
 		var tb textbuf.Buffer
@@ -1058,7 +1087,7 @@ func (o *owner) refreshCountryGroupNow(ctx context.Context, g groupConfig) (int,
 	now := o.clock()
 	ptr, hasPtr := o.pointers[g.Name]
 	_, hasDS := o.datasets[g.Name]
-	hasActive := hasPtr && !ptr.Removed && ptr.Source.Equal(g.Source) && hasDS
+	hasActive := hasPtr && policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) && hasDS
 
 	var firstErr error
 	anyRIRChanged := false

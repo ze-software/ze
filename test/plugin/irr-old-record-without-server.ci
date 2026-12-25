@@ -1,0 +1,90 @@
+# Test: legacy meta/irr/{name} converts with provider "(unknown)" when no server is configured, then refreshes on commit
+# Question: When Ze starts on a store holding a legacy `meta/irr/AS-TEST`
+#           record with no `system irr` configured, does it convert the record
+#           with provider `(unknown)` and zero whois queries, report the unknown
+#           provider with both `set system irr` lines, and fetch from the
+#           written server as soon as one is committed? A unit test cannot prove
+#           real disk-store conversion and live commit refresh through the daemon.
+# VALIDATES: spec-no-built-in-servers AC-30
+# PREVENTS: legacy conversion inventing whois.radb.net or losing enforced lists
+#           on upgrade without a configured IRR server.
+
+option=storage:value=disk
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=no-server.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=add-server.script:terminator=EOF_SCRIPT
+send set system irr server 127.0.0.1:$PORT2
+send set system irr source-address auto
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=le test fixture plugin/irr-old-record-without-server/seed:exit=0
+cmd=background:seq=2:exec=le mock irr --port $PORT2 --query-log irr-queries.log:ready=le mock irr: listening on port
+
+cmd=background:seq=3:name=daemon:exec=ze start no-server.conf:ready=Ze running.
+expect=stderr:contains=(unknown)
+reject=stderr:contains=connect whois.radb.net
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"server":"(unknown)"':exit=0
+cmd=foreground:seq=5:exec=ze cli -c "show irr | json compact":exit=0
+expect=stdout:contains="server":""
+expect=stdout:contains="server":"(unknown)"
+expect=stdout:contains="next-refresh":"none"
+
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=unknown
+expect=stdout:contains=set system irr server whois.radb.net
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=7:exec=sh -c "test ! -s irr-queries.log":exit=0
+
+# Commit system irr server + source-address: AS-TEST is called due at once and fetched.
+cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT no-server.conf add-server.script:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"server":"127.0.0.1:':exit=0
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=foreground:seq=11:exec=cat irr-queries.log:exit=0
+expect=stdout:contains=!a4AS-TEST

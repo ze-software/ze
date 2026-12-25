@@ -89,11 +89,8 @@ func TestCheckClockSkew(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			previous := clockSkewServer
-			clockSkewServer = serveNTP(t, tc.ahead, tc.change)
-			t.Cleanup(func() { clockSkewServer = previous })
-
-			diags := checkClockSkew(diagnostic.DoctorCheckContext{})
+			serverAddr := serveNTP(t, tc.ahead, tc.change)
+			diags := checkClockSkew(diagnostic.DoctorCheckContext{Tree: ntpTree(serverAddr)})
 			if !tc.warns {
 				if len(diags) != 0 {
 					t.Fatalf("diagnostics = %+v, want none", diags)

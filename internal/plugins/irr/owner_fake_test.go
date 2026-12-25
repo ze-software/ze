@@ -251,6 +251,16 @@ type ownerHarness struct {
 	owner    *owner
 }
 
+func testOwnerConfig() ownerConfig {
+	return ownerConfig{
+		server:          "whois.radb.net",
+		sourceAddress:   "auto",
+		refreshInterval: defaultRefreshInterval,
+		peeringDBURL:    "https://www.peeringdb.com",
+		peeringDBSource: "auto",
+	}
+}
+
 func newHarness(t *testing.T, state *fakeState, cfg ownerConfig) *ownerHarness {
 	t.Helper()
 	clock := &testClock{at: time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)}

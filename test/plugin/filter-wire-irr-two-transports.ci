@@ -48,7 +48,7 @@ bus {
     }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
-system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; } }
 bgp {
 peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
@@ -124,7 +124,7 @@ bus {
     }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
-system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; } }
 bgp {
 peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }

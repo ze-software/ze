@@ -67,7 +67,7 @@ func (s *fakeStateStore) putDataset(t *testing.T, group string, src SourceIdenti
 		ValidatedAt: now,
 		LastOutcome: "updated",
 	}
-	ptrBytes, err := EncodePointer(ptr)
+	ptrBytes, err := EncodePointer(&ptr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestReaderNotStoredVersusUnusable(t *testing.T) {
 
 	// Removed tombstone: ReadPointerRaw returns tombstone, ReadPointer returns ErrNotStored.
 	tombstone := Pointer{Group: "cleared", Source: src, Generation: 3, Removed: true}
-	tombBytes, err := EncodePointer(tombstone)
+	tombBytes, err := EncodePointer(&tombstone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestReaderNotStoredVersusUnusable(t *testing.T) {
 	}
 
 	// Pointer naming a different group than its key -> ErrPointerMalformed.
-	wrongGroupPtr, err := EncodePointer(Pointer{Group: "other", Source: src, Digest: testZeroDigest, Generation: 1})
+	wrongGroupPtr, err := EncodePointer(&Pointer{Group: "other", Source: src, Digest: testZeroDigest, Generation: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestReaderNotStoredVersusUnusable(t *testing.T) {
 	// Pointer present, dataset missing -> ErrDatasetNotPointed (not ErrNotStored).
 	ptr, raw := store.putDataset(t, "drop", src, 5, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
 	delete(store.data, ptr.DatasetKey())
-	_, err = ReadDataset(ctx, store, "drop", ptr)
+	_, err = ReadDataset(ctx, store, "drop", &ptr)
 	if !errors.Is(err, ErrDatasetNotPointed) || errors.Is(err, ErrNotStored) {
 		t.Fatalf("missing dataset behind unchanged pointer = %v, want ErrDatasetNotPointed", err)
 	}
@@ -150,7 +150,7 @@ func TestReaderNotStoredVersusUnusable(t *testing.T) {
 	corruptRaw := slices.Clone(raw)
 	corruptRaw[len(corruptRaw)-1] ^= 0xff
 	store.data[ptr.DatasetKey()] = corruptRaw
-	_, err = ReadDataset(ctx, store, "drop", ptr)
+	_, err = ReadDataset(ctx, store, "drop", &ptr)
 	if !errors.Is(err, ErrDatasetDigest) || errors.Is(err, ErrNotStored) {
 		t.Fatalf("corrupt dataset = %v, want ErrDatasetDigest", err)
 	}
@@ -164,7 +164,7 @@ func TestReaderNotStoredVersusUnusable(t *testing.T) {
 
 	// Removed pointer carrying a digest is refused by EncodePointer and DecodePointer.
 	badTomb := Pointer{Group: "bad", Source: src, Generation: 1, Removed: true, Digest: testZeroDigest}
-	if _, err := EncodePointer(badTomb); !errors.Is(err, ErrPointerMalformed) {
+	if _, err := EncodePointer(&badTomb); !errors.Is(err, ErrPointerMalformed) {
 		t.Fatalf("EncodePointer removed with digest = %v, want ErrPointerMalformed", err)
 	}
 }
@@ -185,7 +185,7 @@ func TestReaderFollowsMovedPointer(t *testing.T) {
 	delete(store.data, oldPtr.DatasetKey())
 	newPtr, _ := store.putDataset(t, "drop", src, 2, newPrefixes)
 
-	stored, err := ReadDataset(ctx, store, "drop", oldPtr)
+	stored, err := ReadDataset(ctx, store, "drop", &oldPtr)
 	if err != nil {
 		t.Fatalf("ReadDataset following moved pointer failed: %v", err)
 	}
@@ -198,19 +198,19 @@ func TestReaderFollowsMovedPointer(t *testing.T) {
 
 	// If pointer was tombstoned while dataset disappeared, return ErrNotStored.
 	delete(store.data, newPtr.DatasetKey())
-	tombBytes, err := EncodePointer(Pointer{Group: "drop", Source: src, Generation: 3, Removed: true})
+	tombBytes, err := EncodePointer(&Pointer{Group: "drop", Source: src, Generation: 3, Removed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	store.data[PointerKey("drop")] = tombBytes
-	if _, err := ReadDataset(ctx, store, "drop", newPtr); !errors.Is(err, ErrNotStored) {
+	if _, err := ReadDataset(ctx, store, "drop", &newPtr); !errors.Is(err, ErrNotStored) {
 		t.Fatalf("ReadDataset after clear = %v, want ErrNotStored", err)
 	}
 
 	// If pointer moved again and the new dataset is also missing, fail with ErrDatasetNotPointed.
 	movedPtr, _ := store.putDataset(t, "drop", src, 4, newPrefixes)
 	delete(store.data, movedPtr.DatasetKey())
-	if _, err := ReadDataset(ctx, store, "drop", oldPtr); !errors.Is(err, ErrDatasetNotPointed) {
+	if _, err := ReadDataset(ctx, store, "drop", &oldPtr); !errors.Is(err, ErrDatasetNotPointed) {
 		t.Fatalf("ReadDataset double-missing = %v, want ErrDatasetNotPointed", err)
 	}
 }

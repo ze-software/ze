@@ -1,0 +1,114 @@
+# Test: completion offers all known servers with comments for all 10 Section 3 settings
+# Question: Through `ze config completion` and `ze config validate`, do all 10 Section 3
+#           settings offer their servers with operator comments, does a list key
+#           omit an already-written entry, and does an unlisted DNS address still
+#           validate cleanly? Unit tests of the completer use probe schemas and
+#           cannot prove every real YANG module and plugin registration wires up.
+# VALIDATES: spec-no-built-in-servers AC-17, AC-19
+# PREVENTS: missing ze:validate annotations, missing RegisterSuggestion calls,
+#           duplicate already-written list keys, or suggestions refusing unlisted servers.
+
+tmpfs=empty.conf:terminator=EOF_EMPTY
+system {
+}
+EOF_EMPTY
+
+tmpfs=written.conf:terminator=EOF_WRITTEN
+system {
+    name-server 8.8.8.8 { source-address auto; }
+    name-server 192.0.2.53 { source-address auto; }
+}
+EOF_WRITTEN
+
+# 1. system name-server with 8.8.8.8 already written: offers other known DNS servers
+#    with comments, and omits 8.8.8.8 from suggestions (existing entry has label "name-server").
+cmd=foreground:seq=1:exec=ze config completion --context system --input set+name-server+ written.conf
+expect=exit:code=0
+expect=stdout:contains=192.0.2.53
+expect=stdout:contains=1.1.1.1
+expect=stdout:contains=Cloudflare. No filtering
+expect=stdout:contains=9.9.9.9
+expect=stdout:contains=Quad9. Blocks malware, checks DNSSEC
+expect=stdout:contains=208.67.222.222
+expect=stdout:contains=Cisco OpenDNS. Filters by the settings of the account
+expect=stdout:contains=94.140.14.14
+expect=stdout:contains=AdGuard. Blocks advertising and trackers
+expect=stdout:contains=86.54.11.1
+expect=stdout:contains=DNS4EU. Blocks malware and phishing, and what a court orders
+expect=stdout:contains=8.8.4.4
+expect=stdout:contains=Google. No filtering, except rare legal or security blocks
+reject=stdout:contains=8.8.8.8                  Google
+
+# 2. service dns-resolver forward server
+cmd=foreground:seq=2:exec=ze config completion --input set+service+dns-resolver+forward+server+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=8.8.8.8
+expect=stdout:contains=Google. No filtering, except rare legal or security blocks
+expect=stdout:contains=1.1.1.1
+expect=stdout:contains=Cloudflare. No filtering
+
+# 3. container instance name-server
+cmd=foreground:seq=3:exec=ze config completion --input set+container+instance+app+name-server+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=8.8.8.8
+expect=stdout:contains=Google. No filtering, except rare legal or security blocks
+expect=stdout:contains=9.9.9.9
+expect=stdout:contains=Quad9. Blocks malware, checks DNSSEC
+
+# 4. system irr server
+cmd=foreground:seq=4:exec=ze config completion --context system --input set+irr+server+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=whois.radb.net
+expect=stdout:contains=RADb, run by Merit. Also holds copies of other registries
+expect=stdout:contains=rr.ntt.net
+expect=stdout:contains=NTT's registry
+expect=stdout:contains=rr.arin.net
+expect=stdout:contains=ARIN's registry
+
+# 5. environment ntp server <name> address
+cmd=foreground:seq=5:exec=ze config completion --input set+environment+ntp+server+main+address+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=pool.ntp.org
+expect=stdout:contains=NTP Pool. A service run by volunteers
+
+# 6. system peeringdb url
+cmd=foreground:seq=6:exec=ze config completion --context system --input set+peeringdb+url+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=https://www.peeringdb.com
+expect=stdout:contains=PeeringDB. Free and public
+
+# 7. system rir delegation-source <registry> url
+cmd=foreground:seq=7:exec=ze config completion --input set+system+rir+delegation-source+arin+url+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest
+expect=stdout:contains=RIPE NCC
+expect=stdout:contains=https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest
+expect=stdout:contains=ARIN
+expect=stdout:contains=https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest
+expect=stdout:contains=APNIC
+expect=stdout:contains=https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest
+expect=stdout:contains=AFRINIC
+expect=stdout:contains=https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest
+expect=stdout:contains=LACNIC
+
+# 8. ddos flowtriq api-base
+cmd=foreground:seq=8:exec=ze config completion --input set+ddos+flowtriq+api-base+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=https://flowtriq.com/api/v1
+expect=stdout:contains=Flowtriq, its REST API
+
+# 9. container registry <host>
+cmd=foreground:seq=9:exec=ze config completion --input set+container+registry+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=docker.io
+expect=stdout:contains=Docker Hub. Short image names use it
+
+# 10. system asn-lookup zone
+cmd=foreground:seq=10:exec=ze config completion --context system --input set+asn-lookup+zone+ empty.conf
+expect=exit:code=0
+expect=stdout:contains=asn.cymru.com
+expect=stdout:contains=Team Cymru. Names an AS number, and gives the origin AS of an address
+
+# 11. Unlisted DNS server address is accepted by validation.
+cmd=foreground:seq=11:exec=ze config validate written.conf
+expect=exit:code=0

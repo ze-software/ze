@@ -73,7 +73,7 @@ func selectSourcedGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigS
 		if ptr.Group != group {
 			return sourcedGroupUnreadableError(group, policygroup.ErrPointerMalformed)
 		}
-		if !ptr.Source.Equal(expectedID) {
+		if !policygroup.PointerMatchesSource(group, &ptr, expectedID, policygroup.MatchModeStrict) {
 			return sourcedGroupSourceChangedError(group)
 		}
 		if err := source.Keep(ptrKey, ptrRaw); err != nil {
@@ -185,7 +185,7 @@ func readSourcedRestoreDatasets(ctx context.Context, cfg *firewallConfig, read t
 		if ptr.Group != group {
 			return nil, sourcedGroupUnreadableError(group, policygroup.ErrPointerMalformed)
 		}
-		if !ptr.Source.Equal(expectedID) {
+		if !policygroup.PointerMatchesSource(group, &ptr, expectedID, policygroup.MatchModeStrict) {
 			return nil, sourcedGroupSourceChangedError(group)
 		}
 		dsKey := ptr.DatasetKey()

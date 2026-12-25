@@ -338,6 +338,7 @@ module ze-container-conf {
 
             leaf-list name-server {
                 type zt:ip-address;
+                ze:validate "known-dns-servers";
                 description "Resolver addresses written into the container's resolv.conf. When
                              absent, the container receives the router's non-loopback resolver
                              addresses at start.";
@@ -703,11 +704,11 @@ module ze-container-conf {
 
         list registry {
             key "name";
-            description "One entry holds the settings of one image registry. A registry with
-                         no entry is reached over HTTPS, verified through the system roots,
-                         with no credentials and no mirror. The public hub needs no entry;
-                         an entry named docker.io gives it a mirror or credentials like any
-                         other registry. A change applies to the next fetch.";
+            description "One entry holds the settings of one image registry. Ze contacts no
+                         registry that has no entry: fetching or updating an image whose
+                         registry has no entry is refused with the statement to add it. An
+                         entry named docker.io covers short image names. A change applies
+                         to the next fetch.";
             ze:help "Settings for one image registry.";
 
             leaf name {
@@ -715,11 +716,21 @@ module ze-container-conf {
                     length "1..255";
                     pattern '[a-z0-9.:\[\]-]+';
                 }
+                ze:validate "known-container-registries";
                 description "The registry host, with its port when it has one, exactly as an
                              image reference writes it: a host in lower case that holds a
                              dot or a colon, or localhost. The public hub is docker.io, the
                              registry a short image name completes to.";
                 ze:help "Registry host, as image references write it.";
+            }
+
+            uses zt:source-address {
+                refine source-address {
+                    description "Source IP address or auto for outbound requests to this
+                                 registry, including any token realm or blob download host
+                                 the registry names in its answer.";
+                    ze:help "Source IP address or auto for outbound requests to this registry.";
+                }
             }
 
             leaf transport {
@@ -748,7 +759,7 @@ module ze-container-conf {
                              the mirror first, once and with no credentials, and of the
                              registry when the mirror fails in any way. What the mirror
                              serves passes the same digest and size checks.";
-                ze:help "Server Ze asks first; the registry is asked when it fails.";
+                ze:help "Mirror server Ze asks before falling back to the registry.";
 
                 leaf address {
                     type string {
@@ -779,6 +790,14 @@ module ze-container-conf {
                                  is placed before the /v2/ path of every request to the
                                  mirror.";
                     ze:help "Path prefix of the mirror, starting with a slash.";
+                }
+
+                uses zt:source-address {
+                    refine source-address {
+                        description "Source IP address or auto for outbound requests to this
+                                     mirror. Required when mirror is configured.";
+                        ze:help "Source IP address or auto for outbound requests to this mirror.";
+                    }
                 }
             }
 

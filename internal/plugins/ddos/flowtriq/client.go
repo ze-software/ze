@@ -5,7 +5,9 @@ package flowtriq
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,10 +17,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/ddosevent"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// ErrEmptyAPIBase is returned when a Flowtriq client is constructed with no
+// api-base configured.
+var ErrEmptyAPIBase = errors.New("flowtriq: api-base is not set")
 
 type client struct {
 	base     string
@@ -28,15 +36,34 @@ type client struct {
 	cb       circuitBreaker
 }
 
-// newClient builds the client that posts to the Flowtriq API at base. Its HTTP
+// newClient builds the client that posts to the Flowtriq API at base, binding
+// outbound connections to src via network.RealDialer. An empty base or an
+// unstated/unusable src returns an error without opening any socket. Its HTTP
 // client follows no redirect (refuseFlowtriqRedirect).
-func newClient(base, apiKey, nodeUUID string) *client {
+func newClient(base, apiKey, nodeUUID string, src network.SourceAddress) (*client, error) {
+	if strings.TrimSpace(base) == "" {
+		return nil, ErrEmptyAPIBase
+	}
+	dialer := &network.RealDialer{Timeout: 10 * time.Second}
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, fmt.Errorf("flowtriq: source-address: %w", err)
+	}
+	transport := &http.Transport{
+		Proxy:               nil,
+		DialContext:         dialer.DialContext,
+		TLSClientConfig:     certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 	return &client{
 		base:     base,
 		apiKey:   apiKey,
 		nodeUUID: nodeUUID,
-		http:     &http.Client{Timeout: 10 * time.Second, CheckRedirect: refuseFlowtriqRedirect},
-	}
+		http: &http.Client{
+			Timeout:       10 * time.Second,
+			Transport:     transport,
+			CheckRedirect: refuseFlowtriqRedirect,
+		},
+	}, nil
 }
 
 // refuseFlowtriqRedirect answers http.ErrUseLastResponse, so the client hands
@@ -223,13 +250,13 @@ func (r apiRedirect) refusal(endpoint, path string) error {
 // the request path removed, which is what Ze appends to api-base. A Location
 // that is not https names no api-base verify accepts, and one that does not
 // end with the path names no api-base at all, so for either the answer is the
-// default api-base, the Flowtriq API itself.
+// suggested Flowtriq API base.
 func (r apiRedirect) apiBase(path string) string {
 	if r.target.Scheme != schemeHTTPS {
-		return defaultAPIBase
+		return knownFlowtriqAPIBase
 	}
 	if !strings.HasSuffix(r.target.Path, path) {
-		return defaultAPIBase
+		return knownFlowtriqAPIBase
 	}
 	base := *r.target
 	base.Path = strings.TrimSuffix(r.target.Path, path)

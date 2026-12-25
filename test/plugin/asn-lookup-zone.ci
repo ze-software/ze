@@ -1,0 +1,88 @@
+# Test: system asn-lookup zone enables AS names on looking glass, resolve cymru, and | origin
+# Question: When `system asn-lookup zone asn.example.test` is configured, do
+#           the looking glass peer view, `resolve cymru asn-name`, and
+#           `show bgp peer | origin` show the organization name and origin AS,
+#           and does the DNS stub receive queries under `asn.example.test`?
+# VALIDATES: spec-no-built-in-servers AC-21
+# PREVENTS: hardcoded asn.cymru.com ignoring system asn-lookup zone or breaking
+#           looking glass / resolve cymru / | origin enrichment.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=asn-lookup-zone.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+	asn-lookup {
+		zone asn.example.test;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+			tls false;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	peer peer1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init --batch:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock cymru --port 53 --zone asn.example.test --log-queries $WORKDIR/cymru-queries.log:ready=le mock cymru: listening on port
+cmd=background:seq=3:exec=ze start asn-lookup-zone.conf:name=daemon:ready=Ze running.
+
+# 1. Looking glass peer view shows the organization name from asn.example.test.
+http=wait:seq=1:url=http://127.0.0.1:$PORT2/lg/peers:status=200:contains=Test AS65001:timeout=20s
+
+# 2. Daemon `resolve cymru asn-name` returns the organization name under asn.example.test.
+cmd=foreground:seq=4:exec=ze cli -p $PORT -u admin -c "resolve cymru asn-name 65002"
+expect=exit:code=0
+expect=stdout:contains=Test AS65002
+
+# 3. `| origin` enriches peer IP with origin ASN and organization name under asn.example.test.
+cmd=foreground:seq=5:exec=ze cli -p $PORT -u admin -c "show bgp peer | origin | json"
+expect=exit:code=0
+expect=stdout:contains=65001
+expect=stdout:contains=Test AS65001
+
+# 4. Confirm the mock DNS server received queries under asn.example.test and never asn.cymru.com.
+cmd=foreground:seq=6:exec=cat $WORKDIR/cymru-queries.log
+expect=exit:code=0
+expect=stdout:contains=AS65001.asn.example.test.
+expect=stdout:contains=AS65002.asn.example.test.
+expect=stdout:contains=2.2.0.192.origin.asn.example.test.
+reject=stdout:contains=asn.cymru.com

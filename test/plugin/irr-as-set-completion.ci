@@ -39,7 +39,7 @@ bus {
 	}
 }
 system {
-	irr { server 127.0.0.1:$PORT2; }
+	irr { server 127.0.0.1:$PORT2; source-address auto; }
 }
 bgp {
 	peer peer1 {

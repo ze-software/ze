@@ -6,6 +6,7 @@ import (
 	"github.com/ze-software/ze/internal/component/firewall"
 	irryang "github.com/ze-software/ze/internal/component/firewall/plugins/irr/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	resolveirr "github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -36,6 +37,9 @@ const (
 func init() {
 	if err := transaction.RegisterFilterRestoreConfigRoot(pluginName, configRoot); err != nil {
 		panic("BUG: firewall-irr: restore operation registration failed: " + err.Error())
+	}
+	if err := resolveirr.RegisterConsumer(pluginName, firewallIRRNeeds); err != nil {
+		panic("BUG: firewall-irr: consumer registration failed: " + err.Error())
 	}
 	// meta/irr-interest/firewall-irr tells the irr plugin what this plugin
 	// enforces, and it writes no other consumer's interest key; it reads the

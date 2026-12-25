@@ -33,12 +33,18 @@ type EditSession struct {
 // explanation the ? box shows, and it is empty when the node declares none. The
 // two texts are declared separately, in the ze:help extension and the YANG
 // description statement, and neither is derived from the other.
+//
+// Suggested marks a schema-suggested candidate whose ShortHelp carries a
+// per-value comment from DescribeFn rather than a generic label or command
+// summary. When it is the sole remaining candidate, interactive surfaces show
+// it with its comment on the first Tab and apply it on the next Tab or Enter.
 type Completion struct {
 	Text        string
 	ShortHelp   string
 	Description string
 	Type        string
 	Group       string
+	Suggested   bool
 }
 
 // ConflictType distinguishes live vs stale conflicts.

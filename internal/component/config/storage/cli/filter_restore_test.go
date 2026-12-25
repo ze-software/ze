@@ -136,7 +136,7 @@ func TestOfflineRestoreRefusesIncompleteFilterInputs(t *testing.T) {
 			delete(inputs, irrstore.BindingKey(filterRestoreASN))
 		}},
 		{"removed-address-group", filterRestoreGroup, func(t *testing.T, inputs map[string][]byte) {
-			removed, err := policygroup.EncodePointer(policygroup.Pointer{
+			removed, err := policygroup.EncodePointer(&policygroup.Pointer{
 				Group:      filterRestoreGroup,
 				Source:     policygroup.SourceIdentity{Kind: "dns", DNSNames: []string{"api.example.com"}},
 				Generation: 9,
@@ -389,7 +389,7 @@ func filterRestoreAddressGroupEntry(t *testing.T, group, dnsName, v4, v6 string,
 		FetchedAt:   when,
 		ValidatedAt: when,
 	}
-	ptrBytes, err := policygroup.EncodePointer(pointer)
+	ptrBytes, err := policygroup.EncodePointer(&pointer)
 	require.NoError(t, err)
 	return policygroup.PointerKey(group), ptrBytes, pointer.DatasetKey(), dsBytes
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -31,6 +32,13 @@ const asNameCommand = "resolve cymru asn-name "
 // internal/component/resolve/cmd ASNameUnknown, which this package cannot
 // import; cmd/ze/hub/service_lg_test.go compares the two.
 const ASNameUnknown = "(unknown)"
+
+// ASNameNotConfigured is the refusal detail `resolve cymru asn-name` emits
+// when `system asn-lookup zone` is not configured. Like RBAC permission
+// denial, it yields bare AS numbers with no warning and no further lookups on
+// the page part. It is a copy of internal/component/resolve/cmd
+// ASNameNotConfigured; cmd/ze/hub/service_lg_test.go compares the two.
+const ASNameNotConfigured = "system asn-lookup zone is not set"
 
 // asNameBudget bounds the name lookups of one page part: one graph, one peer
 // table, one peer's detail. The lookups share one deadline, and a lookup
@@ -75,6 +83,11 @@ type asNames struct {
 	// asks once. It lives as long as the page part, and holds at most its
 	// AS numbers: maxGraphNodes for a graph.
 	known map[uint32]string
+
+	// notConfigured records that the daemon reported no system asn-lookup zone
+	// is configured, so remaining AS numbers on this page part return bare
+	// without repeated dispatches or warnings.
+	notConfigured bool
 
 	// named counts the lookups that answered, a name or ASNameUnknown.
 	named int
@@ -133,6 +146,9 @@ func (n *asNames) ask(number uint32) string {
 	if n.dispatch == nil {
 		return ""
 	}
+	if n.notConfigured {
+		return ""
+	}
 	if err := n.ctx.Err(); err != nil {
 		n.fail(number, fmt.Errorf("not asked, the %s budget for the page was spent: %w", asNameBudget, err))
 		return ""
@@ -148,12 +164,19 @@ func (n *asNames) ask(number uint32) string {
 			// failing the page or raising a DNS resolver warning.
 			return ""
 		}
+		if isASNameNotConfigured(err) {
+			// Fourth answer: no system asn-lookup zone is configured. Show bare
+			// AS numbers with no warning and skip further lookups on this page part.
+			n.notConfigured = true
+			return ""
+		}
 		n.fail(number, err)
 		return ""
 	}
 
 	answer := parseJSON(result.Output)
 	name, isString := answer["name"].(string)
+	// refuse-by-default: guards asNames.name -- n.fail records the missing name so done() logs and raises doctor-dns-resolver
 	if !isString {
 		n.fail(number, errNoNameInAnswer)
 		return ""
@@ -163,6 +186,12 @@ func (n *asNames) ask(number uint32) string {
 		return ""
 	}
 	return name
+}
+
+// isASNameNotConfigured reports whether err is the resolve component's refusal
+// when system asn-lookup zone is not set.
+func isASNameNotConfigured(err error) bool {
+	return strings.Contains(err.Error(), ASNameNotConfigured)
 }
 
 // fail counts a lookup that learned no name, and keeps the first for done.

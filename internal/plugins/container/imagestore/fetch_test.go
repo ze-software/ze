@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/diskspace"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
@@ -92,8 +93,10 @@ func newFetchFixture(t *testing.T, options ociregistry.Options) fetchFixture {
 			return registry.Config{}, err
 		}
 		config.Transport = registry.TransportHTTP
+		config.SourceAddress = network.SourceAddressAuto()
 		if reference.Registry() != server.Host() {
 			config.Mirror = server.Host()
+			config.MirrorSourceAddress = network.SourceAddressAuto()
 		}
 		return config, nil
 	}

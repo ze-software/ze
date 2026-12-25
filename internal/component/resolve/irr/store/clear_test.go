@@ -9,6 +9,26 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+func mustNewIRR(t *testing.T, server string) *irr.IRR {
+	t.Helper()
+	c, err := irr.NewIRR(server)
+	if err != nil {
+		t.Fatalf("irr.NewIRR(%q): %v", server, err)
+	}
+	c.SetSourceAddress("auto")
+	return c
+}
+
+func mustNewPeeringDB(t *testing.T, baseURL string) *peeringdb.PeeringDB {
+	t.Helper()
+	c, err := peeringdb.NewPeeringDB(baseURL)
+	if err != nil {
+		t.Fatalf("peeringdb.NewPeeringDB(%q): %v", baseURL, err)
+	}
+	c.SetSourceAddress("auto")
+	return c
+}
+
 func clearInput(cache, action, key string) rpc.ResolverCacheClearInput {
 	return rpc.ResolverCacheClearInput{Cache: cache, Action: action, Key: key}
 }
@@ -33,7 +53,7 @@ func TestClearResolverCache_CurrentClientsOnly(t *testing.T) {
 	ctx := context.Background()
 	whois := fakeIRR(t, map[string]string{"AS-X": "192.0.2.0/24"}, nil)
 	pdbURL := fakePeeringDB(t, map[string]string{"65001": "AS-X"})
-	oldIRR, oldPDB := irr.NewIRR(whois), peeringdb.NewPeeringDB(pdbURL)
+	oldIRR, oldPDB := mustNewIRR(t, whois), mustNewPeeringDB(t, pdbURL)
 	s := New(oldIRR, oldPDB)
 
 	if _, err := oldIRR.LookupPrefixes(ctx, "AS-X"); err != nil {
@@ -48,7 +68,7 @@ func TestClearResolverCache_CurrentClientsOnly(t *testing.T) {
 	if _, err := oldIRR.LookupPrefixes(ctx, "AS-X"); err != nil {
 		t.Fatalf("LookupPrefixes: %v", err)
 	}
-	newIRR, newPDB := irr.NewIRR(whois), peeringdb.NewPeeringDB(pdbURL)
+	newIRR, newPDB := mustNewIRR(t, whois), mustNewPeeringDB(t, pdbURL)
 	s.UseClients(newIRR, newPDB)
 	mustClear(t, s, clearInput(rpc.ResolverCacheIRR, rpc.ResolverCacheClearAll, ""), 0)
 	mustClear(t, s, clearInput(rpc.ResolverCachePeeringDB, rpc.ResolverCacheClearAll, ""), 0)
@@ -63,7 +83,7 @@ func TestClearResolverCache_CurrentClientsOnly(t *testing.T) {
 // and a store with no PeeringDB client holds no PeeringDB entry.
 // PREVENTS: a malformed request answered as removed 0.
 func TestClearResolverCache_Refusals(t *testing.T) {
-	s := New(irr.NewIRR("127.0.0.1:1"), nil)
+	s := New(mustNewIRR(t, "127.0.0.1:1"), nil)
 	mustClear(t, s, clearInput(rpc.ResolverCachePeeringDB, rpc.ResolverCacheClearAll, ""), 0)
 	for _, input := range []rpc.ResolverCacheClearInput{
 		clearInput(rpc.ResolverCachePeeringDB, rpc.ResolverCacheDeleteEntry, "AS-FOO"),
@@ -81,8 +101,8 @@ func TestClearResolverCache_Refusals(t *testing.T) {
 // PREVENTS: a hand-written decimal parse that refuses an RFC 5396 spelling.
 func TestClearResolverCache_PeeringDBKeyASDot(t *testing.T) {
 	ctx := context.Background()
-	pdb := peeringdb.NewPeeringDB(fakePeeringDB(t, map[string]string{"196618": "AS-Y"}))
-	s := New(irr.NewIRR("127.0.0.1:1"), pdb)
+	pdb := mustNewPeeringDB(t, fakePeeringDB(t, map[string]string{"196618": "AS-Y"}))
+	s := New(mustNewIRR(t, "127.0.0.1:1"), pdb)
 
 	if _, err := pdb.LookupASSet(ctx, 196618); err != nil {
 		t.Fatalf("LookupASSet: %v", err)

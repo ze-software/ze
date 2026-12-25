@@ -111,6 +111,12 @@ func init() {
 	); err != nil {
 		panic("BUG: address-group: register rir delegation-source validator failed: " + err.Error())
 	}
+	if err := config.RegisterCandidateVerifier(
+		"address-group-country-rir",
+		verifyCountryGroupsHaveAllRIRSources,
+	); err != nil {
+		panic("BUG: address-group: register country RIR candidate verifier failed: " + err.Error())
+	}
 
 	statestore.RegisterPluginKeys(
 		policygroup.OwnerPlugin,

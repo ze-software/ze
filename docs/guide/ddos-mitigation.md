@@ -346,6 +346,8 @@ announced.
 ddos {
     flowtriq {
         enabled true
+        api-base "https://flowtriq.com/api/v1"
+        source-address auto
         api-key YOUR_API_KEY
         node-uuid YOUR_NODE_UUID
     }
@@ -473,9 +475,10 @@ duration is not a factor.
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
 | `enabled` | `false` | bool | Enable Flowtriq reporting |
-| `api-key` | (required) | 1-512 chars | Flowtriq API bearer token |
-| `node-uuid` | (required) | 1-128 chars | Node UUID from Flowtriq setup |
-| `api-base` | `https://flowtriq.com/api/v1` | https URL | API base URL. Ze refuses an `http` URL, a loopback one included, because each request carries the bearer token. Ze follows no redirect: a 3xx answer is a failure that names the Location, so configure the final URL |
+| `api-key` | (required when enabled) | 1-512 chars | Flowtriq API bearer token |
+| `node-uuid` | (required when enabled) | 1-128 chars | Node UUID from Flowtriq setup |
+| `api-base` | (none; required when enabled or when `source-address` is set) | https URL | API base URL (for example `https://flowtriq.com/api/v1`). Ze carries no built-in endpoint default, refuses an `http` URL (loopback included) because each request carries the bearer token, and follows no redirect: a 3xx answer is a failure naming the Location so you configure the final URL |
+| `source-address` | (none; required when enabled or when `api-base` is set) | `auto` or local IP | Outbound source address for Flowtriq HTTPS requests. At `ze start`, missing `api-base` or `source-address` leaves Flowtriq quiet while detection and local mitigation run, and `ze doctor` reports `doctor-service-not-started` with both `set ddos flowtriq` commands |
 
 ## Operational Notes
 

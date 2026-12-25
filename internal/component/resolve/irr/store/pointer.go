@@ -138,7 +138,7 @@ func PointerKey(asSet string) string {
 // the key is what makes each stored value's key its own: a write of another
 // value never lands on the key a pointer names.
 func (p Pointer) DatasetKey(asSet string) string {
-	return zefs.KeyIRRDataset.Key(p.Server, asSet, p.Digest)
+	return zefs.KeyIRRDataset.Key(datasetServerKeySegment(p.Server), asSet, p.Digest)
 }
 
 // EncodePointer returns the stored form of p.

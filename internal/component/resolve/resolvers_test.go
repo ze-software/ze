@@ -37,7 +37,8 @@ func TestResolvers_CymruUsesDNS(t *testing.T) {
 		return []string{"65001 | US | arin | 2000-01-01 | TEST - Test Inc, US"}, nil
 	}
 
-	cymruResolver := cymru.New(fakeTXT, nil)
+	cymruResolver, err := cymru.New(cymru.KnownZone, fakeTXT, nil)
+	require.NoError(t, err)
 
 	r := Resolvers{
 		Cymru: cymruResolver,

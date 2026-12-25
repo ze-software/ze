@@ -1,0 +1,151 @@
+# Test: a cleared country address group stays cleared across a refused update and a first-time RIR commit, then fills on update
+# Question: When `clear policy address-group cleared_grp` empties a country
+#           group and Ze restarts with no RIR registries written alongside a
+#           second active country group `active_grp`:
+#           (1) does `update policy address-group cleared_grp` refuse naming
+#               all 5 missing registries while leaving `cleared_grp` empty and
+#               `paused`;
+#           (2) after committing all 5 RIR registries, does `cleared_grp` stay
+#               empty and `paused` while `active_grp` fills automatically;
+#           (3) does a second `update policy address-group cleared_grp` now
+#               fill `cleared_grp`?
+#           A unit test cannot prove pause persistence across restart, live
+#           commit reload, and CLI update dispatch end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-32
+# PREVENTS: a refused update or a first-time RIR commit releasing the pause on
+#           an explicitly cleared country group.
+
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|3|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|*|ipv6|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+arin|US|ipv6|2001:db8:2::|48|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=no-rir.conf:terminator=EOF_NO_RIR
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group cleared_grp {
+		country [ NL ];
+	}
+	address-group active_grp {
+		country [ US ];
+	}
+}
+firewall {
+	backend kernel;
+}
+EOF_NO_RIR
+
+tmpfs=add-rir.script:terminator=EOF_SCRIPT
+send set system rir delegation-source ripencc url http://127.0.0.1:$PORT2/ripencc
+send set system rir delegation-source ripencc source-address auto
+send set system rir delegation-source ripencc verify-md5 false
+send set system rir delegation-source arin url http://127.0.0.1:$PORT2/arin
+send set system rir delegation-source arin source-address auto
+send set system rir delegation-source arin verify-md5 false
+send set system rir delegation-source apnic url http://127.0.0.1:$PORT2/apnic
+send set system rir delegation-source apnic source-address auto
+send set system rir delegation-source apnic verify-md5 false
+send set system rir delegation-source afrinic url http://127.0.0.1:$PORT2/afrinic
+send set system rir delegation-source afrinic source-address auto
+send set system rir delegation-source afrinic verify-md5 false
+send set system rir delegation-source lacnic url http://127.0.0.1:$PORT2/lacnic
+send set system rir delegation-source lacnic source-address auto
+send set system rir delegation-source lacnic verify-md5 false
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir --peer-log rir-peers.log:ready=httpd: listening on
+
+# Start with no RIR registries, clear cleared_grp, then restart to verify persisted pause.
+cmd=background:seq=3:name=setup:exec=ze start no-rir.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"cleared_grp"':exit=0
+cmd=foreground:seq=5:exec=ze cli -c "clear policy address-group cleared_grp":exit=0
+cmd=stop:seq=6:name=setup:signal=term
+
+# Restart with cleared_grp paused and no registries written.
+cmd=background:seq=7:name=daemon:exec=ze start no-rir.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+# First update on cleared_grp is refused with the 5 registry lines and contacts nobody.
+cmd=foreground:seq=8:exec=ze cli -c "update policy address-group cleared_grp":exit=1
+expect=stderr:contains=set system rir delegation-source ripencc url
+expect=stderr:contains=set system rir delegation-source arin url
+
+cmd=foreground:seq=9:exec=ze cli -c "show policy address-group | limit name cleared_grp | json compact":exit=0
+expect=stdout:contains="members-ipv4":0
+expect=stdout:contains="next-attempt":"paused"
+cmd=foreground:seq=10:exec=sh -c "test ! -s rir-peers.log":exit=0
+
+# Commit all 5 registries: active_grp fills, cleared_grp stays empty and paused.
+cmd=foreground:seq=11:exec=le test fixture plugin/session-editor $PORT no-rir.conf add-rir.script:exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show policy address-group | limit name active_grp | json compact" '"203.0.113.0/24"':exit=0
+
+cmd=foreground:seq=13:exec=ze cli -c "show policy address-group | limit name cleared_grp | json compact":exit=0
+expect=stdout:contains="members-ipv4":0
+expect=stdout:contains="next-attempt":"paused"
+
+# Second update on cleared_grp releases the pause and fills it.
+cmd=foreground:seq=14:exec=ze cli -c "update policy address-group cleared_grp":exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show policy address-group | limit name cleared_grp | json compact" '"198.51.100.0/24"':exit=0
+
+cmd=stop:seq=16:name=daemon:signal=term

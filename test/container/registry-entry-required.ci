@@ -1,0 +1,97 @@
+# Test: create container image refuses any unconfigured registry host and fetches after a registry entry is configured
+# Question: With no `container registry` entry in running configuration, does
+#           `create container image reference hello` refuse with
+#           `set container registry docker.io source-address auto`, does an
+#           explicit host refuse with `set container registry <host> source-address auto`,
+#           sending zero HTTP requests, and does adding the registry entry with
+#           `source-address 127.0.0.1` and a mirror allow the fetch to succeed
+#           from that source address?
+#           A unit test cannot prove live daemon fetch dispatch, SSH error
+#           reporting, config reload, and real loopback socket binding together.
+# VALIDATES: spec-no-built-in-servers AC-8
+# PREVENTS: unconfigured image fetches falling back to Docker Hub or dialing
+#           an unlisted host.
+
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.data.dir:value=/run/ze-container-reg-req-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	store {
+		largest-image 1024
+	}
+}
+EOF_CONF
+
+tmpfs=configured.conf:terminator=EOF_CONFIGURED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		source-address 127.0.0.1
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+			source-address 127.0.0.1
+		}
+	}
+}
+EOF_CONFIGURED
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-reg-req-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:reg-peers.log:name=registry:timeout=85s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=ze start running.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference hello":timeout=30s:exit=1
+expect=stderr:contains=set container registry docker.io source-address auto
+
+cmd=foreground:seq=5:exec=ze cli -c "create container image reference registry.example/library/hello:latest":timeout=30s:exit=1
+expect=stderr:contains=set container registry registry.example source-address auto
+
+cmd=foreground:seq=6:exec=sh -c "test ! -s reg-peers.log":exit=0
+
+cmd=foreground:seq=7:exec=ze-containerprobe adopt running.conf configured.conf:timeout=45s:exit=0
+cmd=foreground:seq=8:exec=ze cli -c "create container image reference hello":timeout=45s:exit=0
+cmd=foreground:seq=9:exec=cat reg-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 /v2/library/hello/manifests/latest
+
+cmd=stop:seq=10:name=daemon:signal=term

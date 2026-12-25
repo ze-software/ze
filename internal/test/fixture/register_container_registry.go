@@ -21,8 +21,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/ociregistry"
 )
 
@@ -46,6 +48,9 @@ const (
 	// containerRegistryV2Word is the optional word that publishes a second
 	// revision of library/probe:latest with a distinct digest.
 	containerRegistryV2Word = "v2"
+	// containerRegistryPeerLogPrefix appends `<remote-ip> <path>\n` to the
+	// named file for every HTTP request received by the registry fixture.
+	containerRegistryPeerLogPrefix = "peer-log:"
 	// containerRegistrySeedFix is how every refusal about the seed ends: the
 	// reason the copy matters, and the command that writes it.
 	containerRegistrySeedFix = ": the test fetches the published image from this registry, and the machine holds no usable copy of it. Run: " + ociregistry.SeedCommand
@@ -85,7 +90,7 @@ func init() {
 // adds ZE_PROBE_GEN=v2 to library/probe:latest so it has a distinct manifest
 // digest while still running ze-containerprobe.
 func containerRegistry(ctx context.Context, args []string) error {
-	requiredSeeds, probeV2, err := containerRegistryWords(args)
+	requiredSeeds, probeV2, peerLogPath, err := containerRegistryWords(args)
 	if err != nil {
 		return err
 	}
@@ -96,9 +101,26 @@ func containerRegistry(ctx context.Context, args []string) error {
 	if port == 0 {
 		return errors.New("container/registry: port 0 names no port the daemon can be told")
 	}
+	var onRequest func(remoteIP, path string)
+	if peerLogPath != "" {
+		var logMu sync.Mutex
+		onRequest = func(remoteIP, path string) {
+			logMu.Lock()
+			defer logMu.Unlock()
+			f, openErr := os.OpenFile(peerLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // test fixture peer-log path
+			if openErr != nil {
+				return
+			}
+			var tb textbuf.Buffer
+			tb.Str(remoteIP).Byte(' ').Str(path).Byte('\n')
+			_, _ = f.Write(tb.Bytes())
+			_ = f.Close()
+		}
+	}
 	server, err := ociregistry.Start(ociregistry.Options{
-		Auth:   ociregistry.AuthBearer,
-		Listen: net.JoinHostPort("127.0.0.1", args[0]),
+		Auth:      ociregistry.AuthBearer,
+		Listen:    net.JoinHostPort("127.0.0.1", args[0]),
+		OnRequest: onRequest,
 	})
 	if err != nil {
 		return fmt.Errorf("container/registry: %w", err)
@@ -122,13 +144,15 @@ func containerRegistry(ctx context.Context, args []string) error {
 }
 
 // containerRegistryWords reads the fixture's command line:
-// <port> [redis|v2|seed:<name>]... and answers the deduplicated required seed
-// names and whether library/probe:latest carries the v2 environment marker.
-func containerRegistryWords(args []string) (requiredSeeds []string, probeV2 bool, err error) {
+// <port> [redis|v2|seed:<name>|peer-log:<path>]... and answers the deduplicated
+// required seed names, whether library/probe:latest carries the v2 environment
+// marker, and the optional peer-log file path.
+func containerRegistryWords(args []string) (requiredSeeds []string, probeV2 bool, peerLogPath string, err error) {
 	usage := errors.New("container/registry: usage: le test fixture container/registry <port> [" +
-		containerRegistryRedisWord + "|" + containerRegistryV2Word + "|" + containerRegistrySeedPrefix + "<name>] (repeatable)")
+		containerRegistryRedisWord + "|" + containerRegistryV2Word + "|" +
+		containerRegistrySeedPrefix + "<name>|" + containerRegistryPeerLogPrefix + "<path>] (repeatable)")
 	if len(args) == 0 {
-		return nil, false, usage
+		return nil, false, "", usage
 	}
 	seen := make(map[string]struct{}, len(args)-1)
 	addSeed := func(name string) {
@@ -139,23 +163,27 @@ func containerRegistryWords(args []string) (requiredSeeds []string, probeV2 bool
 		requiredSeeds = append(requiredSeeds, name)
 	}
 	for _, word := range args[1:] {
-		switch word {
-		case containerRegistryRedisWord:
+		switch {
+		case word == containerRegistryRedisWord:
 			addSeed(containerRegistryRedisWord)
-		case containerRegistryV2Word:
+		case word == containerRegistryV2Word:
 			probeV2 = true
-		default:
-			name, ok := strings.CutPrefix(word, containerRegistrySeedPrefix)
-			if !ok {
-				return nil, false, usage
+		case strings.HasPrefix(word, containerRegistryPeerLogPrefix):
+			peerLogPath = strings.TrimPrefix(word, containerRegistryPeerLogPrefix)
+			if peerLogPath == "" {
+				return nil, false, "", usage
 			}
+		case strings.HasPrefix(word, containerRegistrySeedPrefix):
+			name := strings.TrimPrefix(word, containerRegistrySeedPrefix)
 			if _, err := ociregistry.SeedLayoutDirFor(".", name); err != nil {
-				return nil, false, fmt.Errorf("container/registry: invalid seed argument %q: %w", word, err)
+				return nil, false, "", fmt.Errorf("container/registry: invalid seed argument %q: %w", word, err)
 			}
 			addSeed(name)
+		default:
+			return nil, false, "", usage
 		}
 	}
-	return requiredSeeds, probeV2, nil
+	return requiredSeeds, probeV2, peerLogPath, nil
 }
 
 // containerRegistryLoadSeeds serves every explicitly required seed and, when

@@ -2019,7 +2019,12 @@ plugins that are actually loaded.
 
 Each offered value is labeled `valid value` unless the validator carries a
 `DescribeFn`, which returns the meaning of one value. A value that `DescribeFn`
-does not know keeps the generic label.
+does not know keeps the generic label. A candidate whose `DescribeFn` returned
+a non-empty comment is marked `Suggested` on `contract.Completion`. When such
+a commented suggestion is the sole remaining candidate, interactive surfaces
+(the terminal editor, the web command bar, and the web terminal) show it with
+its comment on the first Tab and apply it on the next Tab or Enter; command
+words and candidates with no per-value comment still complete at once.
 
 ### List Key Completion
 
@@ -2034,13 +2039,25 @@ A list key is not a leaf value, so `listKeyCompletions` answers it rather than
 `valueCompletions`. It offers the wildcard `*`, then the keys the config already
 holds.
 
-**A list keyed by an `enumeration` also offers the keys nobody has created yet**,
-each carrying the help text its `enum` declares, because for that list the
-schema knows every key there can be. For every other list the set of keys is
-what the operator created, so there is nothing more the schema can offer and the
-placeholder hint `<value>` is shown instead.
+**A list keyed by an `enumeration`, a reference leaf, or a key leaf that
+declares `ze:validate` suggestions (`yang.RegisterSuggestion`) also offers the
+keys nobody has created yet**, after `*` and existing entries, omitting any key
+already present in the configuration:
 
-The help text is read off the parse-tree type statements: the resolved
+- An enumeration key offers each unused enum value carrying the `ze:help` its
+  `enum` declares.
+- A single-leaf reference key (`leafref` or `ze:reference`) offers each
+  configured target instance not yet taken (`referenceKeyVocabulary`).
+- A single-leaf key carrying `ze:validate` with a `CompleteFn` offers each
+  suggested key in declaration order with its `DescribeFn` comment
+  (`suggestionKeyVocabulary`). Suggestions refuse nothing: any other value the
+  key's YANG type admits remains accepted.
+
+For every other list the set of keys is what the operator created, so there is
+nothing more the schema can offer and the placeholder hint `<value>` is shown
+instead.
+
+The help text for an enumeration is read off the parse-tree type statements: the resolved
 `EnumType` keeps only the name and the value. An enumeration that arrives
 through a typedef, in whichever scope the typedef sits and through however many
 typedefs, completes with the help the typedef's own `enum` statements declare,
@@ -2049,7 +2066,10 @@ resolves the reference and `yang.EnumValueSummaries` follows that chain. A value
 declared with no `ze:help` completes with no help rather than with the wrong
 help.
 
-<!-- source: internal/component/cli/completer.go -- listKeyCompletions, enumKeyVocabulary -->
+<!-- source: internal/component/cli/completer.go -- listKeyCompletions, enumKeyVocabulary, referenceKeyVocabulary, suggestionKeyVocabulary -->
+<!-- source: internal/component/cli/model_keys.go -- isCommentedSuggestion, handleTab -->
+<!-- source: internal/component/web/cli.go -- HandleCLICompleteWithSource -->
+<!-- source: internal/component/web/assets/cli.js -- isCommentedSuggestion, doComplete, doTermComplete -->
 
 ### Ghost Text
 

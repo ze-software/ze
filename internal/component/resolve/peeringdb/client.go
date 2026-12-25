@@ -17,10 +17,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/resolve/cache"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -28,6 +31,9 @@ const (
 	defaultTimeout = 10 * time.Second
 	cacheTTL       = time.Hour
 )
+
+// ErrEmptyURL is returned when NewPeeringDB is called with no base URL.
+var ErrEmptyURL = errors.New("peeringdb: url is not set")
 
 // ErrASNNotRegistered means PeeringDB answered and holds no network for the AS
 // number. Every other lookup error means PeeringDB gave no usable answer, so a
@@ -53,48 +59,102 @@ func (p PrefixCounts) Suspicious() bool {
 // PeeringDB queries a PeeringDB-compatible API for prefix counts.
 // Results are cached for 1h to avoid redundant HTTP requests.
 type PeeringDB struct {
-	baseURL     string
-	http        *http.Client
-	prefixCache *cache.Cache[PrefixCounts]
-	asSetCache  *cache.Cache[[]string]
+	baseURL       string
+	sourceMu      sync.RWMutex
+	sourceAddress string
+	http          *http.Client
+	prefixCache   *cache.Cache[PrefixCounts]
+	asSetCache    *cache.Cache[[]string]
 }
 
 // NewPeeringDB creates a PeeringDB client for the given base URL.
-// For localhost (127.0.0.1) URLs, TLS certificate validation is skipped
-// to support functional tests with fake servers.
-func NewPeeringDB(baseURL string) *PeeringDB {
+// An empty or non-HTTP(S) URL is refused because Ze contacts no PeeringDB
+// server that was not explicitly named. For localhost (127.0.0.1) URLs, TLS
+// certificate validation is skipped to support functional tests with fake
+// servers.
+func NewPeeringDB(baseURL string) (*PeeringDB, error) {
+	baseURL = strings.TrimSpace(baseURL)
+	if baseURL == "" {
+		return nil, opererr.Wrap(
+			ErrEmptyURL,
+			"system peeringdb: url is not set",
+			"Ze contacts no PeeringDB server that the configuration does not name",
+			"set system peeringdb url "+KnownURL,
+		)
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("peeringdb: invalid url %q: %w", baseURL, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, fmt.Errorf("peeringdb: url scheme must be http or https, got %q", scheme)
+	}
+	if parsed.Host == "" {
+		return nil, fmt.Errorf("peeringdb: url %q has no host", baseURL)
+	}
+
 	transport := &http.Transport{}
 	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport = dt.Clone()
 	}
 
 	// Skip TLS verification for localhost only.
-	parsed, err := url.Parse(baseURL)
-	if err == nil {
-		host, _, _ := net.SplitHostPort(parsed.Host)
-		if host == "" {
-			host = parsed.Host
-		}
-		if host == "127.0.0.1" {
-			// A new configuration, never the cloned one with one field changed:
-			// the clone carries the certification path check of the default
-			// transport (certpath.EnforceDefaultTransport), which refuses every
-			// connection that has no verified chain.
-			transport.TLSClientConfig = &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // localhost only, for testing with fake PeeringDB
-			}
+	host, _, _ := net.SplitHostPort(parsed.Host)
+	if host == "" {
+		host = parsed.Host
+	}
+	if host == "127.0.0.1" {
+		// A new configuration, never the cloned one with one field changed:
+		// the clone carries the certification path check of the default
+		// transport (certpath.EnforceDefaultTransport), which refuses every
+		// connection that has no verified chain.
+		transport.TLSClientConfig = &tls.Config{
+			InsecureSkipVerify: true, //nolint:gosec // localhost only, for testing with fake PeeringDB
 		}
 	}
 
-	return &PeeringDB{
-		baseURL: baseURL,
-		http: &http.Client{
-			Timeout:   defaultTimeout,
-			Transport: transport,
-		},
+	client := &PeeringDB{
+		baseURL:     baseURL,
 		prefixCache: cache.New[PrefixCounts](cacheTTL),
 		asSetCache:  cache.New[[]string](cacheTTL),
 	}
+	transport.DialContext = client.dialContext
+	client.http = &http.Client{
+		Timeout:   defaultTimeout,
+		Transport: transport,
+	}
+	return client, nil
+}
+
+// SetSourceAddress sets the local IP address (or "auto") for outbound PeeringDB
+// HTTP connections. Safe for concurrent use.
+func (c *PeeringDB) SetSourceAddress(addr string) {
+	c.sourceMu.Lock()
+	c.sourceAddress = addr
+	c.sourceMu.Unlock()
+}
+
+func (c *PeeringDB) dialContext(ctx context.Context, nw, addr string) (net.Conn, error) {
+	c.sourceMu.RLock()
+	rawSource := c.sourceAddress
+	c.sourceMu.RUnlock()
+	if strings.TrimSpace(rawSource) == "" {
+		return nil, opererr.New(
+			"system peeringdb: source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			"set system peeringdb source-address auto",
+		)
+	}
+	src, err := network.ParseSourceAddress(rawSource)
+	if err != nil {
+		return nil, fmt.Errorf("peeringdb: %w", err)
+	}
+	dialer := &network.RealDialer{Timeout: defaultTimeout}
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, fmt.Errorf("peeringdb: %w", err)
+	}
+	return dialer.DialContext(ctx, nw, addr)
 }
 
 // ClearCache empties the client's cache, prefix counts and AS-SET names alike,

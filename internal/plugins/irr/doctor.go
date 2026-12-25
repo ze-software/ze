@@ -217,7 +217,7 @@ func (o *owner) consumerIndex() map[string][]string {
 }
 
 // findings turns the recorded problems into doctor diagnostics, sorted by
-// subject, then reports the stale lists (staleFindings).
+// subject, then reports datasets with an unknown provider and stale lists.
 func (o *owner) findings() []sdk.DoctorCheckDiagnostic {
 	subjects := make([]string, 0, len(o.problems))
 	for subject := range o.problems {
@@ -230,14 +230,46 @@ func (o *owner) findings() []sdk.DoctorCheckDiagnostic {
 		var tb textbuf.Buffer
 		tb.Str("irr: ").Str(subject).Str(" ").Str(problemText(found.code)).Str(" since ")
 		tb.Str(found.since.UTC().Format(time.RFC3339)).Str(" (").Err(found.err).Str(")")
+		fix := fixOf(found, subject)
+		if !o.cfg.peeringDBReady() && strings.HasPrefix(subject, store.BindingPrefix) {
+			fix = peeringDBFixForConfig(o.cfg)
+		}
 		out = append(out, sdk.DoctorCheckDiagnostic{
 			Code:     found.code,
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  tb.String(),
-			Fix:      fixOf(found, subject),
+			Fix:      fix,
 		})
 	}
+	out = append(out, o.unknownProviderFindings()...)
 	return append(out, o.staleFindings()...)
+}
+
+// unknownProviderFindings reports each stored dataset converted from a legacy
+// record with no server configured (provider "(unknown)"), naming the lines
+// to configure system irr so the named server replaces it (AC-30).
+func (o *owner) unknownProviderFindings() []sdk.DoctorCheckDiagnostic {
+	var out []sdk.DoctorCheckDiagnostic
+	for _, asSet := range slices.Sorted(maps.Keys(o.datasets)) {
+		info := o.datasets[asSet]
+		if info.server != store.UnknownProvider {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Str("irr: ").Str(asSet).Str(" has an unknown provider (").Str(store.UnknownProvider).
+			Str("); the stored list stays enforced without contacting any whois server")
+		fix := irrFixForConfig(o.cfg)
+		if o.cfg.irrReady() {
+			fix = "update irr as-set " + asSet
+		}
+		out = append(out, sdk.DoctorCheckDiagnostic{
+			Code:     codeIRRRefreshOverdue,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  tb.String(),
+			Fix:      fix,
+		})
+	}
+	return out
 }
 
 // staleFindings reports each stale list a consumer enforces, sorted by AS-SET.

@@ -6,8 +6,10 @@ package policygroup
 
 import (
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -67,17 +69,53 @@ func (l Lookup) Group(kind, name string) (map[string]any, bool) {
 // as an error. An authoritative empty dataset is a successful empty slice.
 type Resolver func(name string, group map[string]any) ([]netip.Prefix, error)
 
-// SourceIdentity identifies the configured source of a sourced address-group.
-// Kind names the registered source node, and exactly one of URL, DNSNames, or
-// Key carries the canonical target for that source.
-type SourceIdentity struct {
-	Kind     string   `json:"kind"`
-	URL      string   `json:"url,omitempty"`
-	DNSNames []string `json:"dns-names,omitempty"`
-	Key      string   `json:"key,omitempty"`
+// SourceMatchMode controls whether a configured source that is not fully
+// written may match a stored pointer. The zero value (MatchModeUnspecified)
+// matches nothing so a caller MUST state the mode explicitly.
+type SourceMatchMode uint8
+
+const (
+	// MatchModeUnspecified is the zero value and never matches.
+	MatchModeUnspecified SourceMatchMode = iota
+	// MatchModeStrict requires a complete configured source matching the stored
+	// source exactly. Commit, reload, and restore MUST use MatchModeStrict.
+	MatchModeStrict
+	// MatchModeStart allows a configured source in the "not fully written"
+	// state (Partial != nil) to match a stored pointer at daemon startup when
+	// group, kind, base key, and every written sub-source digest agree.
+	MatchModeStart
+)
+
+// PartialSource carries matching metadata for a configured address-group
+// source that is not fully written. BaseKey holds the group's base selection
+// key (matching the prefix of Key before ';'), WrittenSubSources holds opaque
+// sub-source name -> digest for each sub-source that IS written, and
+// MissingSubSources lists the sorted names of sub-sources that are NOT written.
+type PartialSource struct {
+	BaseKey           string
+	WrittenSubSources map[string]string
+	MissingSubSources []string
 }
 
-// Equal reports whether s and other name the same source kind and target.
+// SourceIdentity identifies the configured source of a sourced address-group.
+// Kind names the registered source node. For a complete source (Partial == nil),
+// exactly one of URL, DNSNames, or Key carries the canonical target. For a
+// configured source that is not fully written, Partial is non-nil and carries
+// the base key, written sub-source digests, and missing sub-source names.
+type SourceIdentity struct {
+	Kind     string         `json:"kind"`
+	URL      string         `json:"url,omitempty"`
+	DNSNames []string       `json:"dns-names,omitempty"`
+	Key      string         `json:"key,omitempty"`
+	Partial  *PartialSource `json:"-"` // nil when source is complete
+}
+
+// IsPartial reports whether s represents a configured source that is not fully written.
+func (s SourceIdentity) IsPartial() bool {
+	return s.Partial != nil
+}
+
+// Equal reports whether s and other describe the exact same source identity.
 func (s SourceIdentity) Equal(other SourceIdentity) bool {
 	if s.Kind != other.Kind {
 		return false
@@ -88,12 +126,92 @@ func (s SourceIdentity) Equal(other SourceIdentity) bool {
 	if s.Key != other.Key {
 		return false
 	}
-	return slices.Equal(s.DNSNames, other.DNSNames)
+	if !slices.Equal(s.DNSNames, other.DNSNames) {
+		return false
+	}
+	if (s.Partial == nil) != (other.Partial == nil) {
+		return false
+	}
+	if s.Partial == nil {
+		return true
+	}
+	if s.Partial.BaseKey != other.Partial.BaseKey {
+		return false
+	}
+	if !maps.Equal(s.Partial.WrittenSubSources, other.Partial.WrittenSubSources) {
+		return false
+	}
+	return slices.Equal(s.Partial.MissingSubSources, other.Partial.MissingSubSources)
+}
+
+// SameConfiguredSource reports whether two configured SourceIdentity values
+// represent the same configuration state. Callers comparing two configs (never
+// a stored pointer) use this helper.
+func SameConfiguredSource(a, b SourceIdentity) bool {
+	return a.Equal(b)
+}
+
+// PointerMatchesSource is the single authoritative decision of whether stored
+// pointer ptr belongs to configured source want for group under mode. Every
+// consumer and owner MUST ask this function instead of comparing SourceIdentity
+// fields directly.
+func PointerMatchesSource(group string, ptr *Pointer, want SourceIdentity, mode SourceMatchMode) bool {
+	if mode == MatchModeUnspecified {
+		return false
+	}
+	if ptr == nil {
+		return false
+	}
+	if ptr.Removed {
+		return false
+	}
+	if ptr.Group != group {
+		return false
+	}
+	if want.Partial == nil {
+		return ptr.Source.Equal(want)
+	}
+	if mode != MatchModeStart {
+		return false
+	}
+	if ptr.Source.IsPartial() {
+		return false
+	}
+	if ptr.Source.Kind != want.Kind {
+		return false
+	}
+	if storedBaseKey(ptr.Source.Key) != want.Partial.BaseKey {
+		return false
+	}
+	if len(want.Partial.WrittenSubSources) == 0 {
+		return true
+	}
+	if len(ptr.SubSourceDigests) == 0 {
+		return false
+	}
+	for sub, wantDigest := range want.Partial.WrittenSubSources {
+		gotDigest, ok := ptr.SubSourceDigests[sub]
+		if !ok {
+			return false
+		}
+		if gotDigest != wantDigest {
+			return false
+		}
+	}
+	return true
+}
+
+func storedBaseKey(key string) string {
+	base, _, _ := strings.Cut(key, ";")
+	return base
 }
 
 // CanonicalKey returns a stable canonical string identifying s's source.
 func (s SourceIdentity) CanonicalKey() string {
 	var tb textbuf.Buffer
+	if s.Partial != nil {
+		return tb.Str(s.Kind).Byte(':').Str(s.Partial.BaseKey).String()
+	}
 	if s.URL != "" {
 		return tb.Str(s.Kind).Byte(':').Str(s.URL).String()
 	}
@@ -106,14 +224,43 @@ func (s SourceIdentity) CanonicalKey() string {
 	return s.Kind
 }
 
-// Valid reports whether s carries a non-empty kind and exactly one well-formed
-// target payload within dataset key bounds.
+// Valid reports whether s carries a non-empty kind and a well-formed complete
+// or partial target payload within dataset key bounds.
 func (s SourceIdentity) Valid() bool {
 	if s.Kind == "" {
 		return false
 	}
 	if len(s.Kind) > datasetNameMax {
 		return false
+	}
+	if s.Partial != nil {
+		if s.URL != "" {
+			return false
+		}
+		if len(s.DNSNames) > 0 {
+			return false
+		}
+		if s.Key != "" {
+			return false
+		}
+		if s.Partial.BaseKey == "" {
+			return false
+		}
+		if len(s.Partial.MissingSubSources) == 0 {
+			return false
+		}
+		if slices.Contains(s.Partial.MissingSubSources, "") {
+			return false
+		}
+		for k, v := range s.Partial.WrittenSubSources {
+			if k == "" {
+				return false
+			}
+			if v == "" {
+				return false
+			}
+		}
+		return len(s.CanonicalKey()) <= datasetSourceKeyMax
 	}
 	targets := 0
 	if s.URL != "" {

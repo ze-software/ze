@@ -166,6 +166,27 @@ sample with traffic clears it.
 <!-- source: internal/plugins/ddos/detect/doctor.go -- checkRateFeed, rateFeedCheckDecl -->
 <!-- source: internal/plugins/ddos/detect/register.go -- runEngine -->
 
+### Flowtriq requires explicit `api-base` and `source-address`
+
+`ddos flowtriq` carries no built-in endpoint URL: `api-base` has no YANG
+default, and `source-address` (`uses zt:source-address`) is registered via
+`config.RegisterSourceAddress` alongside a closed block and scoped tree
+validator on `ddos/flowtriq/api-base`. When `enabled true`, both `api-base`
+and `source-address` are required (missing both yields one combined error
+naming both `set ddos flowtriq` commands); setting either leaf without the
+other is refused even when `enabled false`. `newClient` refuses an empty
+`api-base` and binds every outbound HTTPS connection to `source-address` via
+`network.RealDialer` without opening a socket on an unstated or unusable
+source. At `ze start`, missing `api-base` or `source-address` stays closed so
+detection and local mitigation run normally, Flowtriq posts nothing, and
+`ze doctor` reports `doctor-service-not-started` with the fix commands.
+<!-- source: internal/plugins/ddos/flowtriq/yang/ze-ddos-flowtriq-conf.yang -- container flowtriq -->
+<!-- source: internal/plugins/ddos/flowtriq/config.go -- Config, DefaultConfig, Validate, readyForReporting -->
+<!-- source: internal/plugins/ddos/flowtriq/validate.go -- validateFlowtriqAPIBaseTree -->
+<!-- source: internal/plugins/ddos/flowtriq/register.go -- init, runEngine -->
+<!-- source: internal/plugins/ddos/flowtriq/client.go -- ErrEmptyAPIBase, newClient -->
+<!-- test: internal/plugins/ddos/flowtriq/no_builtin_server_test.go TestEmptyServerIsRefused, TestFlowtriqValidationAndClosedStart, TestForkedReporterStartsQuietlyWithoutAddress -->
+
 ## Traps
 
 - The detector's input is `onRates`, which receives packets and bytes per

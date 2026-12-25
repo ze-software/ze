@@ -27,16 +27,21 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -90,30 +95,22 @@ var rirNames = map[string]string{
 	registryLACNIC:  RIRLACNIC,
 }
 
-// publishedDelegation names the file each registry publishes, in the order a
-// refresh reads them.
-//
-// The token is carried beside the URL rather than left implicit in its path,
-// because an operator names a source BY registry and a run has to say which
-// of the five a URL replaces (system { rir { delegation-source } }).
-var publishedDelegation = []struct {
-	token string
-	url   string
-}{
-	{registryRIPE, "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest"},
-	{registryARIN, "https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest"},
-	{registryAPNIC, "https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest"},
-	{registryAFRINIC, "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest"},
-	{registryLACNIC, "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest"},
+// registryTokenOrder names the five RIR registry tokens in the deterministic
+// order a delegation table refresh reads them.
+var registryTokenOrder = [...]string{
+	registryRIPE,
+	registryARIN,
+	registryAPNIC,
+	registryAFRINIC,
+	registryLACNIC,
 }
 
-// delegationSourceURLs answers the URL a run reads for each registry: the one
-// an operator named for it, and the file that registry publishes otherwise.
+// delegationSourceURLs answers the URL a run reads for each registry from the
+// operator-configured sources map, in deterministic registry order.
 //
-// A source keyed by a token no registry spells is an ERROR rather than a
-// source nobody reads. An operator who misspells a registry has named no
-// mirror, and a run that quietly read all five published files would report
-// success over data they never asked for (ai/rules/principles.md).
+// Every registry MUST be explicitly named in sources with a non-empty URL; Ze
+// never falls back to a built-in server. A source keyed by a token no registry
+// spells is also an error.
 func delegationSourceURLs(sources map[string]string) ([]string, error) {
 	for token := range sources {
 		if _, known := rirNames[token]; !known {
@@ -122,13 +119,19 @@ func delegationSourceURLs(sources map[string]string) ([]string, error) {
 		}
 	}
 
-	urls := make([]string, 0, len(publishedDelegation))
-	for _, published := range publishedDelegation {
-		if configured, named := sources[published.token]; named {
-			urls = append(urls, configured)
+	var missing []string
+	urls := make([]string, 0, len(registryTokenOrder))
+	for _, token := range registryTokenOrder {
+		configured := strings.TrimSpace(sources[token])
+		if configured == "" {
+			missing = append(missing, token)
 			continue
 		}
-		urls = append(urls, published.url)
+		urls = append(urls, configured)
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return nil, fmt.Errorf("delegation sources missing for registries: %s", strings.Join(missing, ", "))
 	}
 	return urls, nil
 }
@@ -136,30 +139,11 @@ func delegationSourceURLs(sources map[string]string) ([]string, error) {
 // RegistryTokens answers the five tokens, sorted: the words an operator writes
 // under system { rir { delegation-source } }, and the words a message has to
 // name when a caller wrote something else.
-//
-// It is derived from publishedDelegation, which is the one place Go names the
-// five, so a caller that needs the set reads it here rather than spelling the
-// tokens again (ai/rules/principles.md).
 func RegistryTokens() []string {
-	tokens := make([]string, 0, len(publishedDelegation))
-	for _, published := range publishedDelegation {
-		tokens = append(tokens, published.token)
-	}
+	tokens := make([]string, len(registryTokenOrder))
+	copy(tokens, registryTokenOrder[:])
 	slices.Sort(tokens)
 	return tokens
-}
-
-// PublishedDelegationURLs returns a fresh map from each RIR registry token to
-// its default published HTTPS delegated-extended statistics URL.
-//
-// It is derived from publishedDelegation so every consumer reads the one
-// declaration beside RegistryTokens rather than duplicating the URLs.
-func PublishedDelegationURLs() map[string]string {
-	urls := make(map[string]string, len(publishedDelegation))
-	for _, published := range publishedDelegation {
-		urls[published.token] = published.url
-	}
-	return urls
 }
 
 // RIREntry describes an ASN range allocated to a Regional Internet Registry.
@@ -487,37 +471,34 @@ const fetchTimeout = 60 * time.Second
 // for the five files shares one connection pool.
 var delegationClient = &http.Client{Timeout: fetchTimeout}
 
+// DelegationRegistryFetch answers the body of one registry delegation file,
+// receiving both the registry token and the configured URL so callers can bind
+// per-registry outbound source addresses.
+type DelegationRegistryFetch func(ctx context.Context, registry, delegationURL string) (io.ReadCloser, error)
+
 // FetchDelegationTable reads the five registry delegation files and builds the
 // table every writer of this format publishes. `update resolve rir` stores
 // what it answers, and `./le data asn-delegation update` renders the shipped seed from it.
-// One recipe is what keeps a guard off one path and on the other: the parse,
-// the collapse and the render are this package's, and this is their one
-// caller.
 //
-// It answers TWO facts about one run, and they are not the same fact. The
-// table carries the collapsed ranges a lookup searches. The record count is
-// how many delegation records the five files yielded BEFORE the collapse, so a
-// reader can tell a run that read the whole world from one that read a
-// fraction of it. The count is not a field of DelegationTable, because a table
-// read back from a file has no such count, and a zero there would read as "no
-// records" rather than "never fetched" (ai/rules/principles.md).
-//
-// It is ALL OR NOTHING, and each half of that is a fail-closed guard. A
-// registry that does not answer, or answers something the parser refuses,
-// stops the run and names its URL, so the previous table stays whole (AC-5). A
-// run that reached all five and took no ASN record from them stops as well: an
-// empty table is not a smaller answer, it is every AS number becoming
-// unanswerable (AC-6).
-//
-// The sources map names, per registry token, a URL to read instead of the file
-// that registry publishes. A registry with no entry is read from its published
-// file, so a nil map is the daemon nobody configured, and a token no registry
-// spells is an error rather than a source nobody reads.
-//
+// Every registry MUST be named in sources with a non-empty URL; an empty or
+// incomplete map returns an error rather than falling back to built-in URLs.
 // A nil fetch reads the files over HTTPS.
 func FetchDelegationTable(ctx context.Context, sources map[string]string, fetch DelegationFetch) (DelegationTable, int, error) {
 	if fetch == nil {
 		fetch = httpDelegationFetch
+	}
+	return FetchDelegationTableForRegistries(ctx, sources, func(ctx context.Context, _ string, delegationURL string) (io.ReadCloser, error) {
+		return fetch(ctx, delegationURL)
+	})
+}
+
+// FetchDelegationTableForRegistries reads all five explicitly configured RIR
+// delegation files through fetch, passing each registry token alongside its URL.
+func FetchDelegationTableForRegistries(ctx context.Context, sources map[string]string, fetch DelegationRegistryFetch) (DelegationTable, int, error) {
+	if fetch == nil {
+		fetch = func(ctx context.Context, _ string, delegationURL string) (io.ReadCloser, error) {
+			return httpDelegationFetch(ctx, delegationURL)
+		}
 	}
 
 	urls, err := delegationSourceURLs(sources)
@@ -526,8 +507,11 @@ func FetchDelegationTable(ctx context.Context, sources map[string]string, fetch 
 	}
 
 	var records []RIREntry
-	for _, delegationURL := range urls {
-		entries, err := fetchDelegationRecords(ctx, fetch, delegationURL)
+	for i, delegationURL := range urls {
+		reg := registryTokenOrder[i]
+		entries, err := fetchDelegationRecords(ctx, func(ctx context.Context, u string) (io.ReadCloser, error) {
+			return fetch(ctx, reg, u)
+		}, delegationURL)
 		if err != nil {
 			return DelegationTable{}, 0, err
 		}
@@ -547,10 +531,71 @@ func FetchDelegationTable(ctx context.Context, sources map[string]string, fetch 
 		return DelegationTable{}, 0, err
 	}
 
-	// The URLs this run read travel with the table, so the file it becomes
-	// says where its ranges came from rather than where they usually come from.
-	// The registries answered now, so now is the date this data was collected.
 	return DelegationTable{Generated: time.Now().UTC(), Ranges: ranges, Sources: urls}, len(records), nil
+}
+
+// httpDelegationClientForSource builds the source-bound HTTP client used by
+// HTTPDelegationFetchForSource, enforcing Ze's certification path rules
+// (certpath.Enforce) and TLS 1.2 minimum on every HTTPS delegation fetch.
+func httpDelegationClientForSource(src network.SourceAddress) (*http.Client, error) {
+	var check network.RealDialer
+	if err := check.SetSourceAddress(src); err != nil {
+		return nil, err
+	}
+	transport := &http.Transport{
+		Proxy:               nil,
+		TLSClientConfig:     certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
+		TLSHandshakeTimeout: 10 * time.Second,
+		DialContext: func(ctx context.Context, nw, addr string) (net.Conn, error) {
+			dialer := &network.RealDialer{Timeout: 10 * time.Second}
+			if err := dialer.SetSourceAddress(src); err != nil {
+				return nil, err
+			}
+			host, _, splitErr := net.SplitHostPort(addr)
+			if splitErr == nil {
+				if famErr := network.CheckSourceFamily(src, host); famErr != nil {
+					return nil, famErr
+				}
+			}
+			return dialer.DialContext(ctx, nw, addr)
+		},
+	}
+	return &http.Client{
+		Timeout:   fetchTimeout,
+		Transport: transport,
+	}, nil
+}
+
+// HTTPDelegationFetchForSource returns a DelegationFetch that binds outbound
+// TCP sockets to src via network.RealDialer and refuses an unspecified or
+// family-mismatched source before opening any socket.
+func HTTPDelegationFetchForSource(src network.SourceAddress) (DelegationFetch, error) {
+	client, err := httpDelegationClientForSource(src)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, delegationURL string) (io.ReadCloser, error) {
+		parsed, err := url.Parse(delegationURL)
+		if err != nil {
+			return nil, err
+		}
+		if err := network.CheckSourceFamily(src, parsed.Hostname()); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, delegationURL, http.NoBody)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		return resp.Body, nil
+	}, nil
 }
 
 // fetchDelegationRecords reads the ASN records out of one registry's file.

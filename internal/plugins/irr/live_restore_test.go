@@ -44,6 +44,11 @@ func TestIRRLiveRestoreFencesEarlierPublication(t *testing.T) {
 		cancel()
 		owner.stopped()
 	})
+	require.NoError(t, owner.configure(ownerConfig{
+		server:          "irr.example.test",
+		sourceAddress:   "auto",
+		refreshInterval: time.Hour,
+	}))
 	initialWrites := state.log()
 	finished := make(chan error, 1)
 	go func() {
@@ -87,7 +92,7 @@ func TestIRRLiveRestoreUsesOnlyItsCapturedRecords(t *testing.T) {
 	ctx := t.Context()
 	const restored, unrelated = "AS-RESTORED", "AS-UNRELATED"
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.refreshInterval = time.Hour
 	dataset, err := store.NewDataset(store.DatasetInput{
 		ASSet: restored, Server: cfg.server,
@@ -150,7 +155,7 @@ func TestIRRLiveRestoreResumesRefreshWhenAuthorityReturns(t *testing.T) {
 	)
 	savedPrefixes := prefixes("192.0.2.0/24")
 	newPrefixes := prefixes("198.51.100.0/24")
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.refreshInterval = time.Hour
 	interest := store.Interest{ASSets: []string{asSet}}
 	source := newHarness(t, newFakeState(), cfg)

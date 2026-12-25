@@ -54,7 +54,7 @@ bus {
 		encoding json;
 	}
 }
-system { irr { server 127.0.0.1:1; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:1; refresh-interval 3600; source-address auto; } }
 bgp {
 	peer waits {
 		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
@@ -91,7 +91,7 @@ bus {
 		encoding json;
 	}
 }
-system { irr { server 127.0.0.1:1; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:1; refresh-interval 3600; source-address auto; } }
 bgp {
 	peer waits {
 		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }

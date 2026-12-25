@@ -46,12 +46,14 @@ container {
 		description "Container LAN bridge";
 	}
 	registry registry.example.test {
+		source-address auto;
 		transport https;
 		trust-anchor test-ca;
 		mirror {
 			address "127.0.0.1";
 			port 5000;
 			path "/mirror";
+			source-address auto;
 		}
 		authentication {
 			username "puller";

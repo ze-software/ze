@@ -1,0 +1,146 @@
+# Test: ze config validate requires system peeringdb url and source-address only for bare-ASN IRR filters
+# Question: Does `ze config validate` refuse bare-ASN BGP and firewall IRR
+#           filters when `system peeringdb` is absent or partial, while
+#           accepting AS-SET-only IRR filters without `system peeringdb` and
+#           accepting bare-ASN filters once url and source-address are written?
+#           A unit test cannot prove the schema, both consumers, and the CLI
+#           validator door work together.
+# VALIDATES: spec-no-built-in-servers AC-5
+# PREVENTS: silently querying www.peeringdb.com when system peeringdb is omitted
+#           or forcing system peeringdb when every filter names an explicit AS-SET.
+
+stdin=bgp-bare-asn:terminator=EOF_BGP_ASN
+system {
+	irr { server 192.0.2.43; source-address auto; }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 192.0.2.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_BGP_ASN
+
+stdin=fw-bare-asn:terminator=EOF_FW_ASN
+system {
+	irr { server 192.0.2.43; source-address auto; }
+}
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term from-asn {
+				when { source-asn 65001; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_FW_ASN
+
+stdin=url-only:terminator=EOF_URL_ONLY
+system {
+	peeringdb { url "https://peeringdb.example.test"; }
+}
+EOF_URL_ONLY
+
+stdin=source-only:terminator=EOF_SRC_ONLY
+system {
+	peeringdb { source-address auto; }
+}
+EOF_SRC_ONLY
+
+stdin=as-set-only:terminator=EOF_ASSET_ONLY
+system {
+	irr { server 192.0.2.43; source-address auto; }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 192.0.2.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-EXAMPLE; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_ASSET_ONLY
+
+stdin=valid-bare-asn:terminator=EOF_VALID
+system {
+	irr { server 192.0.2.43; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 192.0.2.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bgp-bare-asn
+expect=exit:code=1
+expect=stdout:contains=system peeringdb
+expect=stdout:contains=set system peeringdb url https://www.peeringdb.com
+expect=stdout:contains=set system peeringdb source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=fw-bare-asn
+expect=exit:code=1
+expect=stdout:contains=system peeringdb
+expect=stdout:contains=set system peeringdb url https://www.peeringdb.com
+expect=stdout:contains=set system peeringdb source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=url-only
+expect=exit:code=1
+expect=stdout:contains=set system peeringdb source-address auto
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=source-only
+expect=exit:code=1
+expect=stdout:contains=set system peeringdb url https://www.peeringdb.com
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=as-set-only
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=valid-bare-asn
+expect=exit:code=0
+expect=stdout:contains=configuration valid

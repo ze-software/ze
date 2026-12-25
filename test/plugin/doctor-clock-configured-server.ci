@@ -1,0 +1,48 @@
+# Test: ze doctor clock-skew queries configured environment ntp servers and contacts nobody when absent
+# Question: Through real `ze doctor config`, does a configured NTP server with a
+#           1-hour skewed reply trigger `doctor-clock-skew` even when the NTP
+#           client is disabled, while a config with no NTP server produces no
+#           `doctor-clock-skew` and sends zero packets?
+# VALIDATES: spec-no-built-in-servers AC-20
+# PREVENTS: ze doctor silently querying pool.ntp.org when no NTP server is configured.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+
+tmpfs=ntp-configured-disabled.conf:terminator=EOF_CFG
+environment {
+    ntp {
+        enabled false;
+        server local {
+            address "127.0.0.1:$PORT2";
+            source-address auto;
+        }
+    }
+}
+EOF_CFG
+
+tmpfs=ntp-absent.conf:terminator=EOF_ABSENT
+environment {
+    ntp {
+        enabled false;
+    }
+}
+EOF_ABSENT
+
+cmd=background:seq=1:exec=le test fixture ntp/mock-server --port $PORT2 --offset 1h --log ntp.log:ready=ntp-mock: listening on
+
+# 1. Configured server (even with NTP client disabled) is queried and reports doctor-clock-skew.
+cmd=foreground:seq=2:exec=ze doctor config ntp-configured-disabled.conf
+expect=stdout:contains=doctor-clock-skew
+expect=stdout:contains=set environment ntp enabled true
+
+# Confirm the mock server received the request from step 2.
+cmd=foreground:seq=3:exec=sh -c 'test -s ntp.log && : > ntp.log'
+expect=exit:code=0
+
+# 2. Absent NTP servers: no doctor-clock-skew and zero packets to any time server.
+cmd=foreground:seq=4:exec=ze doctor config ntp-absent.conf
+reject=stdout:contains=doctor-clock-skew
+
+cmd=foreground:seq=5:exec=sh -c 'test ! -s ntp.log'
+expect=exit:code=0

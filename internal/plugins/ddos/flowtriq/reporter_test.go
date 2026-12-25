@@ -64,7 +64,7 @@ func reporterTestDetected() *ddosevent.AttackDetected {
 func TestReporterStateIsOrderedAgainstAConfigApply(t *testing.T) {
 	srv := reporterTestServer(t)
 	var rep reporter
-	rep.swapClient(newClient(srv.URL+"/api/v1", "test-key", "test-uuid"))
+	rep.swapClient(mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid"))
 
 	const rounds = 50
 	var wg sync.WaitGroup
@@ -97,7 +97,7 @@ func TestReporterStateIsOrderedAgainstAConfigApply(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for range rounds {
-			rep.swapClient(newClient(srv.URL+"/api/v1", "test-key", "test-uuid"))
+			rep.swapClient(mustNewTestClient(t, srv.URL+"/api/v1", "test-key", "test-uuid"))
 		}
 	}()
 
@@ -125,11 +125,11 @@ func TestReporterApplyResolvesTheOpenIncident(t *testing.T) {
 	defer srv.Close()
 
 	var rep reporter
-	rep.swapClient(newClient(srv.URL+"/api/v1", "k", "n"))
+	rep.swapClient(mustNewTestClient(t, srv.URL+"/api/v1", "k", "n"))
 	rep.onDetected(reporterTestDetected())
 
 	// The apply arrives with the incident still open.
-	rep.swapClient(newClient(srv.URL+"/api/v1", "k", "n"))
+	rep.swapClient(mustNewTestClient(t, srv.URL+"/api/v1", "k", "n"))
 
 	mu.Lock()
 	got := append([]string(nil), paths...)

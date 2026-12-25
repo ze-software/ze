@@ -18,9 +18,6 @@ import (
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
-// DefaultServer is the server an IRR owner uses when system irr supplies none.
-const DefaultServer = "whois.radb.net"
-
 // OwnerConfigRoot is the section that supplies the provider for legacy lists.
 const OwnerConfigRoot = "system"
 
@@ -41,21 +38,26 @@ type RestoreReader struct {
 
 // NewRestoreReader binds selection to the source's configured provider, used
 // only when converting old per-name records with no provider in their codec.
+// When the configuration names no server and source-address, old records are
+// converted with UnknownProvider rather than an invented default server.
 func NewRestoreReader(source RestoreRecords, sections []rpc.ConfigSection) (*RestoreReader, error) {
-	server := DefaultServer
+	server := ""
 	for _, section := range sections {
 		if section.Root != OwnerConfigRoot {
 			continue
 		}
 		var root struct {
 			System struct {
-				IRR struct{ Server string } `json:"irr"`
+				IRR struct {
+					Server        string `json:"server"`
+					SourceAddress string `json:"source-address"`
+				} `json:"irr"`
 			} `json:"system"`
 		}
 		if err := json.Unmarshal([]byte(section.Data), &root); err != nil {
 			return nil, err
 		}
-		if root.System.IRR.Server != "" {
+		if root.System.IRR.Server != "" && root.System.IRR.SourceAddress != "" {
 			server = root.System.IRR.Server
 		}
 	}
@@ -229,10 +231,14 @@ func legacyDataset(asSet, server string, record legacyRecord) (Dataset, error) {
 	if record.entry.RefreshedAt.IsZero() {
 		return Dataset{}, errors.New("legacy prefix record has no successful refresh time")
 	}
-	return NewDataset(DatasetInput{
+	in := DatasetInput{
 		ASSet: asSet, Server: server, IPv4: record.entry.IPv4, IPv6: record.entry.IPv6,
 		RefreshedAt: record.entry.RefreshedAt, CheckedAt: record.entry.RefreshedAt, StaleSince: record.entry.StaleSince,
-	})
+	}
+	if server == "" {
+		in.UnknownProvider = true
+	}
+	return NewDataset(in)
 }
 
 type restoreStateReader struct {

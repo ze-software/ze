@@ -31,9 +31,13 @@ but selecting another `image.arch` does not make a foreign kernel build possible
 | Component | Purpose |
 |-----------|---------|
 | Linux kernel | Boot and hardware drivers |
-| [gokrazy](https://gokrazy.org/) init | Starts Ze, supervises it, seeds entropy, sends watchdog heartbeat |
+| [gokrazy](https://gokrazy.org/) init | Starts Ze, supervises it, seeds entropy |
 | Ze | BGP daemon with DHCP client and all internal plugins |
 | ze-serial-shell | Authenticated emergency shell on serial console (login required) |
+
+The image also includes gokrazy's optional `cmd/heartbeat` telemetry client. When passed `-gus_server <address>`, `cmd/heartbeat` posts machine metadata to that server every minute; Ze passes no `-gus_server` flag in `deploy/appliance/ze/config.json`, so `cmd/heartbeat` exits immediately at boot (status 125) without contacting any server or feeding a watchdog. `TestApplianceHeartbeatHasNoServer` guards against adding `-gus_server` to the appliance configuration.
+<!-- source: deploy/appliance/ze/config.json -- GokrazyPackages, PackageConfig -->
+<!-- source: internal/appliance/heartbeat_config_test.go -- TestApplianceHeartbeatHasNoServer, checkHeartbeatHasNoServer -->
 
 Ze owns network configuration in the appliance. The gokrazy default DHCP and
 NTP packages are excluded from the image; the shipped Ze seed template enables
@@ -761,7 +765,7 @@ deploy/appliance/
         go.mod, go.sum    # gokrazy init system version pin
         cmd/dhcp/         # DHCP client
         cmd/ntp/          # NTP client
-        cmd/heartbeat/    # watchdog heartbeat
+        cmd/heartbeat/    # optional gokrazy telemetry client (no -gus_server; exits at boot)
         cmd/randomd/      # entropy seeder
 cmd/ze-serial-shell/        # serial console login gate (replaces serial-busybox)
   main.go                   # gokrazy wrapper: symlink + DontStartOnBoot

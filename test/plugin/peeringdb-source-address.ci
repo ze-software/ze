@@ -1,0 +1,62 @@
+# Test: system peeringdb source-address binds outbound PeeringDB HTTP requests to the written address
+# Question: When `system peeringdb url` and `source-address` are explicitly
+#           written, does Ze bind outbound PeeringDB lookups to that source
+#           address and resolve the bare ASN to its AS-SET? A unit test cannot
+#           prove real HTTP dial binding from the daemon's IRR owner to the
+#           PeeringDB mock.
+# VALIDATES: spec-no-built-in-servers AC-5
+# PREVENTS: system peeringdb ignoring source-address on outbound HTTP requests.
+
+option=timeout:value=45s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+tmpfs=ze-pdb.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address 127.0.0.1;
+	}
+	peeringdb {
+		url "http://127.0.0.1:$PORT3";
+		source-address 127.0.0.1;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT3 --peer-log pdb-peers.log:ready=le mock peeringdb: listening on port
+cmd=background:seq=3:name=daemon:exec=ze start ze-pdb.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=stop:seq=5:name=daemon:signal=term
+
+cmd=foreground:seq=6:exec=cat pdb-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 65003

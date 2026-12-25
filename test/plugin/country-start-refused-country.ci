@@ -1,0 +1,123 @@
+# Test: ze start refuses a firewall drop rule naming a parse-refused or post-parse-refused country group
+# Question: When `ze start` loads a firewall `drop` rule naming a country group
+#           beside a filled `cidr` group with no RIR files written, does a
+#           country value over 16 characters (parse refusal) and a wrong country
+#           code `XX` (post-parse removal) both refuse start (exit 1 with no
+#           earlier version in store) rather than running with the `cidr` group
+#           alone, while correcting the country code starts cleanly as in AC-14?
+#           A unit test cannot prove end-to-end startup refusal across YANG
+#           parsing, post-parse group removal, and firewall startup.
+# VALIDATES: spec-no-built-in-servers AC-34
+# PREVENTS: a firewall drop rule silently dropping a refused country group and
+#           installing only its sibling cidr group.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=too-long.conf:terminator=EOF_LONG
+policy {
+	address-group safe_cidr {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group bad_country {
+		country [ THISCODEISWAYTOOLONG17 ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_refused {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-both {
+				when {
+					source-address @safe_cidr;
+					destination-address @bad_country;
+				}
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_LONG
+
+tmpfs=wrong-code.conf:terminator=EOF_WRONG
+policy {
+	address-group safe_cidr {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group bad_country {
+		country [ XX ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_refused {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-both {
+				when {
+					source-address @safe_cidr;
+					destination-address @bad_country;
+				}
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_WRONG
+
+tmpfs=fixed-code.conf:terminator=EOF_FIXED
+policy {
+	address-group safe_cidr {
+		cidr [ 192.0.2.0/24 ];
+	}
+	address-group bad_country {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_refused {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-both {
+				when {
+					source-address @safe_cidr;
+					destination-address @bad_country;
+				}
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_FIXED
+
+# Over 16 characters: parse refusal -> ze start exits 1 with no earlier store version.
+cmd=foreground:seq=1:exec=sh -c "ze start too-long.conf; rc=$?; test $rc -eq 1":exit=0
+expect=stderr:contains=bad_country
+reject=stderr:pattern=panic
+
+# Wrong ISO country code XX: post-parse removal -> firewall refuses start with exit 1.
+cmd=foreground:seq=2:exec=sh -c "ze start wrong-code.conf; rc=$?; test $rc -eq 1":exit=0
+expect=stderr:contains=bad_country
+reject=stderr:pattern=panic
+
+# Corrected country code NL (still no RIR files): Ze starts cleanly as in AC-14.
+cmd=background:seq=3:name=fixed:exec=ze start fixed-code.conf:ready=Ze running.
+expect=stderr:contains=config-plugin-verify
+reject=stderr:pattern=panic
+cmd=stop:seq=4:name=fixed:signal=term

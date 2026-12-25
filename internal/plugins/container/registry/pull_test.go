@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/fetch"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/test/ociregistry"
 )
 
@@ -38,6 +39,12 @@ func newClient(t *testing.T, config Config) *Client {
 	}
 	if config.Architecture == ArchitectureUnspecified {
 		config.Architecture = ArchitectureAMD64
+	}
+	if !config.SourceAddress.IsStated() {
+		config.SourceAddress = network.SourceAddressAuto()
+	}
+	if config.Mirror != "" && !config.MirrorSourceAddress.IsStated() {
+		config.MirrorSourceAddress = network.SourceAddressAuto()
 	}
 	c, err := New(config)
 	if err != nil {

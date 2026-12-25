@@ -181,6 +181,9 @@ func (o *owner) readDataset(ctx context.Context, asSet string, pointer store.Poi
 	}
 	o.resolve(key, codeIRRDatasetUnreadable)
 	o.datasets[asSet] = infoOf(dataset)
+	if o.serverKey == "" {
+		return
+	}
 	if dataset.Server() != o.serverKey {
 		return
 	}
@@ -240,10 +243,19 @@ func (o *owner) unreadable(key string, err error) {
 // stored copy (restoreEnforced). A stored copy clears the unreadable findings
 // of the pointer and of the dataset it replaced (AC-22).
 func (o *owner) writeDataset(ctx context.Context, asSet string, entry store.CachedEntry, checkedAt time.Time) error {
-	dataset, err := store.NewDataset(store.DatasetInput{
+	return o.writeDatasetWithProvider(ctx, asSet, entry, checkedAt, false)
+}
+
+func (o *owner) writeDatasetWithProvider(ctx context.Context, asSet string, entry store.CachedEntry, checkedAt time.Time, unknownProvider bool) error {
+	in := store.DatasetInput{
 		ASSet: asSet, Server: o.cfg.server, IPv4: entry.IPv4, IPv6: entry.IPv6,
 		RefreshedAt: entry.RefreshedAt, CheckedAt: checkedAt, StaleSince: entry.StaleSince,
-	})
+	}
+	if unknownProvider {
+		in.Server = ""
+		in.UnknownProvider = true
+	}
+	dataset, err := store.NewDataset(in)
 	if err != nil {
 		o.restoreEnforced(ctx, asSet)
 		o.answeredAt[asSet] = checkedAt
@@ -360,6 +372,9 @@ func (o *owner) restoreEnforced(ctx context.Context, asSet string) {
 // owner keeps of the dataset is read again with it, so a stale mark another
 // server's empty answer left in memory (markUnconfirmed) goes.
 func (o *owner) seedStored(ctx context.Context, asSet string) {
+	if o.serverKey == "" {
+		return
+	}
 	pointer, ok := o.pointers[asSet]
 	if !ok {
 		return

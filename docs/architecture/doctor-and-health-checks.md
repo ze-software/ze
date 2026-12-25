@@ -1643,9 +1643,13 @@ probe over UDP to each configured server. A TCP connect would hit a closed port
 and report a false failure. Doctor does bind UDP/123 separately, for the NTP
 listener check.
 
-The clock-skew check reads the time in a reply, so the NTP plugin owns it too
-and judges the reply with `acceptReply`, the function the client uses. A reply
-the client would refuse (a kiss code, a leap alarm, a stratum above 15, another
+The clock-skew check reads the time in a reply, so the NTP plugin owns it too.
+It queries the servers configured under `environment/ntp/server` in order
+(whether or not `environment ntp enabled` is `true`, skipping entries without a
+usable `source-address`), using `queryWithinFrom`, and judges each reply with
+`acceptReply`, the function the client uses. With no configured server (or none
+with a usable source), it contacts nobody and returns no finding. A reply the
+client would refuse (a kiss code, a leap alarm, a stratum above 15, another
 mode, or an origin timestamp Ze did not send) gives no finding. A build without
 `ze_ntp` has no clock-skew check.
 <!-- source: internal/plugins/ntp/doctor_clock_skew.go -- checkClockSkew -->

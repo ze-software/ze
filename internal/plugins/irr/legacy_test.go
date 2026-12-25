@@ -44,7 +44,7 @@ func TestLegacyEntryConvertedWhole(t *testing.T) {
 		RefreshedAt: refreshed, StaleSince: staleSince,
 	}
 	storeLegacyEntry(t, state, "meta/irr/AS-CF", entry)
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.writeInterest(consumerFirewall, store.Interest{ASSets: []string{"AS-CF"}})
 
 	h.boot()
@@ -85,7 +85,7 @@ func TestLegacyEntryNameMismatchKept(t *testing.T) {
 		store.CachedEntry{Name: "AS99999", ASSet: "AS-X", IPv4: prefixes("10.0.0.0/24"), RefreshedAt: refreshed})
 	storeLegacyEntry(t, state, "meta/irr/AS64500",
 		store.CachedEntry{Name: "AS64500", ASSet: "AS-GOOD", IPv4: prefixes("10.1.0.0/24"), RefreshedAt: refreshed})
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.writeInterest(consumerFirewall, store.Interest{ASNs: []uint32{64500}})
 
 	h.boot()

@@ -80,7 +80,7 @@ func refreshDue(h *ownerHarness) {
 // over the store before it asks anybody, then answer prefixes at a third.
 func TestIRRStaleFindingRaisedAndCleared(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	bootBGPSet(t, h)
 	h.owner.publishView()
 	requireNotStale(t, h, "after a good answer")
@@ -96,7 +96,7 @@ func TestIRRStaleFindingRaisedAndCleared(t *testing.T) {
 	refreshDue(h)
 	requireStale(t, h, since)
 
-	restarted := newHarness(t, state, defaultOwnerConfig())
+	restarted := newHarness(t, state, testOwnerConfig())
 	restarted.clock.at = h.clock.at
 	restarted.boot()
 	restarted.owner.publishView()
@@ -117,7 +117,7 @@ func TestIRRStaleFindingRaisedAndCleared(t *testing.T) {
 // METHOD: answer nothing at one due time, refuse the connection at the next,
 // read the doctor check.
 func TestStaleFindingBesideOverdue(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	bootBGPSet(t, h)
 	h.resolver.answers["AS-TEST"] = fakeAnswer{}
 	refreshDue(h)
@@ -136,7 +136,7 @@ func TestStaleFindingBesideOverdue(t *testing.T) {
 // PREVENTS: a WARN nothing can clear, on a list nobody enforces or refreshes.
 // METHOD: make AS-TEST stale, then point BGP at AS-OTHER and run a pass.
 func TestStaleFindingNeedsAConsumer(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	bootBGPSet(t, h)
 	h.resolver.answers["AS-TEST"] = fakeAnswer{}
 	h.resolver.answers["AS-OTHER"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
@@ -165,7 +165,7 @@ func TestStaleFindingAfterServerChange(t *testing.T) {
 	h, ipv6, _ := newFamilyHarness(t, newFakeState())
 	bootBothFamilies(t, h, ipv6)
 
-	other := defaultOwnerConfig()
+	other := testOwnerConfig()
 	other.server = "rr.ntt.net"
 	clear(ipv6)
 	h.resolver.answers["AS-TEST"] = fakeAnswer{}
@@ -183,7 +183,7 @@ func TestStaleFindingAfterServerChange(t *testing.T) {
 		t.Errorf("show irr status %q, want %q", row.Status, rowStale)
 	}
 
-	if err := h.owner.configure(defaultOwnerConfig()); err != nil {
+	if err := h.owner.configure(testOwnerConfig()); err != nil {
 		t.Fatal(err)
 	}
 	h.pass()
@@ -200,7 +200,7 @@ func TestStaleFindingAfterServerChange(t *testing.T) {
 // the IRR server answers, and read the counters, the binding and the doctor.
 func TestIRRDiscoveryFailedCounted(t *testing.T) {
 	reg := useCountingMetrics(t)
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.sets[65001] = "AS-X"
 	h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})

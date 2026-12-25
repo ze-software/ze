@@ -47,6 +47,10 @@ func TestLGUnknownASNameMatchesTheResolveCommand(t *testing.T) {
 		t.Fatalf("lg.ASNameUnknown = %q, resolvecmd.ASNameUnknown = %q: they MUST be equal",
 			lg.ASNameUnknown, resolvecmd.ASNameUnknown)
 	}
+	if lg.ASNameNotConfigured != resolvecmd.ASNameNotConfigured {
+		t.Fatalf("lg.ASNameNotConfigured = %q, resolvecmd.ASNameNotConfigured = %q: they MUST be equal",
+			lg.ASNameNotConfigured, resolvecmd.ASNameNotConfigured)
+	}
 }
 
 // TestBuildLGService_NamesASThroughTheDispatcher builds the looking glass the

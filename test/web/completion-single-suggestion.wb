@@ -1,0 +1,60 @@
+# Test: web CLI terminal shows a single commented suggestion before applying it
+# Question: In a real browser on `/cli`, when Tab leaves a single commented
+#           server suggestion (leaf value or list key), does the first Tab open
+#           the dropdown showing the comment without applying it yet, does the
+#           second Tab or Enter apply it, and does a single command word still
+#           auto-complete immediately on the first Tab?
+# VALIDATES: spec-no-built-in-servers AC-18 (web surface)
+# PREVENTS: cli.js auto-applying a single server suggestion before the operator
+#           sees its comment, or second Tab failing to apply a 1-item dropdown.
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+# 1. Single commented leaf suggestion (system peeringdb url): first Tab shows
+#    the dropdown with its comment; second Tab applies it and hides the dropdown.
+action=fill:id=terminal-input:value=set system peeringdb url
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions" id="terminal-completions"
+expect=html:contains=<b>https://www.peeringdb.com</b><span> PeeringDB. Free and public</span>
+
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=show system peeringdb
+action=press:id=terminal-input:key=Enter
+expect=element:text=https://www.peeringdb.com
+
+# 2. Single commented leaf suggestion narrowed by prefix (system irr server rr.nt):
+#    first Tab shows dropdown + comment; Enter applies without executing; second
+#    Enter executes the completed set command.
+action=fill:id=terminal-input:value=set system irr server rr.nt
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions" id="terminal-completions"
+expect=html:contains=<b>rr.ntt.net</b><span> NTT's registry</span>
+
+action=press:id=terminal-input:key=Enter
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=show system irr
+action=press:id=terminal-input:key=Enter
+expect=element:text=rr.ntt.net
+
+# 3. Single commented list-key suggestion (container registry d): first Tab shows
+#    docker.io with its comment; second Tab applies it.
+action=fill:id=terminal-input:value=set container registry d
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions" id="terminal-completions"
+expect=html:contains=<b>docker.io</b><span> Docker Hub. Short image names use it</span>
+
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
+
+# 4. Single command word (sh -> show) still auto-completes immediately on first Tab.
+action=fill:id=terminal-input:value=sh
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"

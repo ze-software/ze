@@ -89,16 +89,17 @@ func (c *Client) token(ctx context.Context, o *origin, params map[string]string,
 	}
 	var token string
 	err = c.withRetry(ctx, func() error {
-		answered, err := c.tokenOnce(ctx, realm, authorization)
+		answered, err := c.tokenOnce(ctx, o, realm, authorization)
 		token = answered
 		return err
 	})
 	return token, err
 }
 
-// tokenOnce makes one request to the realm and reads its token.
-func (c *Client) tokenOnce(ctx context.Context, realm *url.URL, authorization string) (string, error) {
-	response, err := c.follow(ctx, realm.String(), "application/json", canonicalHost(realm), authorization)
+// tokenOnce makes one request to the realm through o's source-bound HTTP
+// client and reads its token.
+func (c *Client) tokenOnce(ctx context.Context, o *origin, realm *url.URL, authorization string) (string, error) {
+	response, err := c.follow(ctx, o, realm.String(), "application/json", canonicalHost(realm), authorization)
 	if err != nil {
 		return "", err
 	}

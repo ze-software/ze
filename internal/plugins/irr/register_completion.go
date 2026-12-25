@@ -22,17 +22,40 @@ package irr
 import (
 	"context"
 
-	"github.com/ze-software/ze/internal/component/resolve/irr/store"
-
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	resolveirr "github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 )
 
 // asSetValidatorName is the ze:validate name every consumer AS-SET leaf
 // carries. It names a completion, not a rule.
-const asSetValidatorName = "irr-as-set"
+const (
+	asSetValidatorName            = "irr-as-set"
+	knownWhoisServersValidatorKey = "known-whois-servers"
+)
 
 func init() {
 	configyang.RegisterSuggestion(asSetValidatorName, asSetValues, asSetHelp)
+	configyang.RegisterSuggestion(knownWhoisServersValidatorKey, knownWhoisServerValues, describeKnownWhoisServer)
+}
+
+func knownWhoisServerValues() []string {
+	servers := resolveirr.KnownWhoisServers()
+	out := make([]string, 0, len(servers))
+	for _, srv := range servers {
+		out = append(out, srv.Host)
+	}
+	return out
+}
+
+func describeKnownWhoisServer(value string) string {
+	for _, srv := range resolveirr.KnownWhoisServers() {
+		if srv.Host == value {
+			return srv.Comment
+		}
+	}
+	// refuse-by-default: guards configyang.RegisterSuggestion -- unknown values return empty so the completer falls back to its generic label.
+	return ""
 }
 
 // asSetValues answers the AS-SET names the store holds, as an operator types

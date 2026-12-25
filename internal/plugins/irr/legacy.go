@@ -68,7 +68,9 @@ func (o *owner) convertLegacyKey(ctx context.Context, key string) error {
 // convertLegacyEntry stores entry as the dataset of asSet unless the set
 // already has a pointer. checked-at is the entry's refreshed-at: the oldest
 // time the server is known to have answered, so the converted set is due no
-// later than the old one was.
+// later than the old one was. When no server and source are configured, the
+// record is converted with provider "(unknown)" so the stored list stays
+// enforced without inventing a server or sending a query (AC-30).
 func (o *owner) convertLegacyEntry(ctx context.Context, asSet string, entry store.CachedEntry) error {
 	_, found, err := o.state.StateGet(ctx, store.PointerKey(asSet))
 	if err != nil {
@@ -81,7 +83,16 @@ func (o *owner) convertLegacyEntry(ctx context.Context, asSet string, entry stor
 		return errors.New("the stored entry holds no prefix")
 	}
 	entry.Name, entry.ASSet = asSet, asSet
-	return o.writeDataset(ctx, asSet, entry, entry.RefreshedAt)
+	unknownProvider := !o.cfg.irrReady()
+	if err := o.writeDatasetWithProvider(ctx, asSet, entry, entry.RefreshedAt, unknownProvider); err != nil {
+		return err
+	}
+	if unknownProvider {
+		logger().Warn("irr: converted legacy IRR record with unknown provider because system irr is not configured",
+			"as-set", asSet, "provider", store.UnknownProvider,
+			"code", codeIRRRefreshOverdue, "fix", irrFixBoth())
+	}
+	return nil
 }
 
 // parseLegacyASN reads the AS number of an old key named AS<asn>. An AS-SET

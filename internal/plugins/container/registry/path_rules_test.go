@@ -16,6 +16,6 @@ func TestRegistryClientAppliesThePathRules(t *testing.T) {
 		client := newClient(t, Config{
 			Registry: "registry.example.net", Transport: TransportHTTPS, TrustAnchor: chain.Roots(),
 		})
-		return &http.Client{Transport: client.transport}
+		return &http.Client{Transport: client.registry.transport}
 	})
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/ddosevent"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -240,8 +241,8 @@ func postToIncidentServer(t *testing.T) *incidentServer {
 	srv := httptest.NewServer(server)
 	t.Cleanup(srv.Close)
 	previous := newReporterClient
-	newReporterClient = func(_, apiKey, nodeUUID string) *client {
-		return newClient(srv.URL+"/api/v1", apiKey, nodeUUID)
+	newReporterClient = func(_, apiKey, nodeUUID string, src network.SourceAddress) (*client, error) {
+		return newClient(srv.URL+"/api/v1", apiKey, nodeUUID, src)
 	}
 	t.Cleanup(func() { newReporterClient = previous })
 	return server
@@ -337,7 +338,7 @@ func TestForkedReporterReportsADeliveredAttackAfterReload(t *testing.T) {
 	e.start(ctx)
 
 	updated := `{"ddos":{"flowtriq":{"enabled":"true","api-key":"rotated-key",` +
-		`"node-uuid":"abc-123","api-base":"` + forkedTestAPIBase + `"}}}`
+		`"node-uuid":"abc-123","api-base":"` + forkedTestAPIBase + `","source-address":"auto"}}}`
 	status, reason := e.configStatus(ctx, "ze-plugin-callback:config-verify", rpc.ConfigVerifyInput{
 		Sections: []rpc.ConfigSection{{Root: configRoot, Data: updated}},
 	})

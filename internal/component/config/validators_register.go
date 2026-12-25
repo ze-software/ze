@@ -37,6 +37,11 @@ func RegisterValidators(reg *yang.ValidatorRegistry) {
 	reg.Register("internal-plugin-name", InternalPluginNameValidator())
 	reg.Register("external-plugin-name", ExternalPluginNameValidator())
 	reg.Register("delegation-source-url", DelegationSourceValidator())
+	// Suggestion-only slots referenced by ze-system-conf.yang; config/system
+	// populates CompleteFn and DescribeFn through yang.RegisterSuggestion.
+	reg.Register("known-dns-servers", yang.CustomValidator{})
+	reg.Register("known-peeringdb-urls", yang.CustomValidator{})
+	reg.Register("known-asn-lookup-zones", yang.CustomValidator{})
 	reg.Register("archive-location", ArchiveLocationValidator())
 	reg.Register("archive-username", ArchiveUsernameValidator())
 	reg.Register("archive-password", ArchivePasswordValidator())

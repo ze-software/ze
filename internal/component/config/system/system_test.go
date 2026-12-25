@@ -87,13 +87,14 @@ func TestExtractSystemConfig_Missing(t *testing.T) {
 	sc := system.ExtractSystemConfig(tree)
 	assert.NotEmpty(t, sc.Host, "host must default to os.Hostname(), never empty")
 	assert.Equal(t, "", sc.Domain)
-	assert.Equal(t, "https://www.peeringdb.com", sc.PeeringDBURL)
+	assert.Equal(t, "", sc.PeeringDBURL)
+	assert.Equal(t, "", sc.PeeringDBSourceAddress)
 	assert.Equal(t, uint8(10), sc.PeeringDBMargin)
 }
 
 // TestExtractSystemConfig_PeeringDB verifies PeeringDB config extraction.
 //
-// VALIDATES: AC-11 -- custom PeeringDB URL is read from config.
+// VALIDATES: AC-11 -- custom PeeringDB URL and source-address are read from config.
 // VALIDATES: AC-12 -- custom margin is read from config.
 // PREVENTS: PeeringDB settings being ignored.
 func TestExtractSystemConfig_PeeringDB(t *testing.T) {
@@ -101,25 +102,28 @@ func TestExtractSystemConfig_PeeringDB(t *testing.T) {
 	sys := tree.GetOrCreateContainer("system")
 	pdb := sys.GetOrCreateContainer("peeringdb")
 	pdb.Set("url", "https://peeringdb.example.com")
+	pdb.Set("source-address", "192.0.2.1")
 	pdb.Set("margin", "20")
 
 	sc := system.ExtractSystemConfig(tree)
 	assert.Equal(t, "https://peeringdb.example.com", sc.PeeringDBURL)
+	assert.Equal(t, "192.0.2.1", sc.PeeringDBSourceAddress)
 	assert.Equal(t, uint8(20), sc.PeeringDBMargin)
 }
 
-// TestExtractSystemConfig_PeeringDB_Defaults verifies PeeringDB defaults
-// when peeringdb block exists but has no overrides.
+// TestExtractSystemConfig_PeeringDB_Defaults verifies PeeringDB has no built-in
+// URL when peeringdb block exists without overrides, while margin defaults to 10.
 //
-// VALIDATES: Default PeeringDB URL and margin are applied.
-// PREVENTS: Zero margin or empty URL when peeringdb block is present but empty.
+// VALIDATES: No built-in PeeringDB URL default; margin defaults to 10.
+// PREVENTS: Built-in PeeringDB URL silently returning when peeringdb block is empty.
 func TestExtractSystemConfig_PeeringDB_Defaults(t *testing.T) {
 	tree := config.NewTree()
 	sys := tree.GetOrCreateContainer("system")
 	sys.GetOrCreateContainer("peeringdb") // empty peeringdb block
 
 	sc := system.ExtractSystemConfig(tree)
-	assert.Equal(t, "https://www.peeringdb.com", sc.PeeringDBURL)
+	assert.Equal(t, "", sc.PeeringDBURL)
+	assert.Equal(t, "", sc.PeeringDBSourceAddress)
 	assert.Equal(t, uint8(10), sc.PeeringDBMargin)
 }
 

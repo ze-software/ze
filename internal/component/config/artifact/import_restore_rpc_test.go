@@ -260,7 +260,7 @@ firewall {
 			FetchedAt:   when,
 			ValidatedAt: when,
 		}
-		ptrBytes, err := policygroup.EncodePointer(ptr)
+		ptrBytes, err := policygroup.EncodePointer(&ptr)
 		require.NoError(t, err)
 		return ptr.DatasetKey(), dsBytes, ptrBytes
 	}

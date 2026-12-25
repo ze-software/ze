@@ -19,13 +19,16 @@ Both `api_key` and `node_uuid` are configured during `ftagent --setup` and
 stored in `/etc/ftagent.conf`.
 
 Ze's reporter (`internal/plugins/ddos/flowtriq`) is stricter than ftagent about
-where the token goes. ftagent posts through Python `requests`, which follows
-redirects. Ze follows none: a 3xx answer is a failure counted on the circuit
-breaker, and its error names the Location so the operator configures the final
-`api-base`. Only a 2xx answer is success. Verify refuses an `api-base` that is
-not an https URL naming a host.
-<!-- source: internal/plugins/ddos/flowtriq/client.go -- refuseFlowtriqRedirect, redirectOf, statusSuccess -->
-<!-- source: internal/plugins/ddos/flowtriq/config.go -- validateAPIBase -->
+where the token goes and carries no built-in default `api-base`. When enabled,
+the configuration must explicitly name both `api-base` and `source-address`
+(for example `set ddos flowtriq api-base https://flowtriq.com/api/v1` and
+`set ddos flowtriq source-address auto`). ftagent posts through Python `requests`,
+which follows redirects. Ze follows none: a 3xx answer is a failure counted on
+the circuit breaker, and its error names the Location so the operator
+configures the final `api-base`. Only a 2xx answer is success. Verify refuses
+an `api-base` that is not an https URL naming a host.
+<!-- source: internal/plugins/ddos/flowtriq/client.go -- refuseFlowtriqRedirect, redirectOf, statusSuccess, newClient -->
+<!-- source: internal/plugins/ddos/flowtriq/config.go -- validateAPIBase, Validate -->
 
 What answers success: ftagent calls `raise_for_status()` and then reads the
 JSON body, and the incident open answers its `uuid` in that body. No call

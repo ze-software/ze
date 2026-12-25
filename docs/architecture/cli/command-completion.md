@@ -269,10 +269,17 @@ disagree. `View` tests the explanation before the menu, in the order
 Escape takes off the explanation, and the candidate list is on the screen again.
 
 Tab advances the level. With something left to complete it completes, as it
-always did. `updateCompletions` hides the menu whenever one candidate or none is
-left, which is the state that exhausts Tab. Tab then calls `revealExplanation`,
-which asks the command completer for the long explanation the typed command
-declares. A second Tab reveals the same text, so the level stops at two.
+always did, with one exception: when a single schema suggestion carrying a
+per-value comment (`Completion.Suggested` with a non-empty `ShortHelp`, from
+`yang.RegisterSuggestion`) remains, the first Tab opens the candidate menu so
+the operator sees the comment before the next Tab or Enter writes the value.
+Command words and candidates with no per-value comment still complete at once
+on the first Tab. The web command bar and web terminal apply the same rule from
+the `suggested` field of `/cli/complete`. `updateCompletions` hides the menu
+whenever one candidate or none is left, which is the state that exhausts Tab.
+Tab then calls `revealExplanation`, which asks the command completer for the
+long explanation the typed command declares. A second Tab reveals the same
+text, so the level stops at two.
 
 PgUp and PgDn page through a revealed explanation. The box shows the available
 keys and current row range when the text needs more than one page. Page keys

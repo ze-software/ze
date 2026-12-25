@@ -29,6 +29,11 @@ const (
 	hubLibrary   = "library/"
 	defaultTag   = "latest"
 	localhostKey = "localhost"
+
+	// HubName is the canonical name of the public Docker Hub registry.
+	// Exported so completion and refusal fix lines read this single declaration
+	// instead of writing a second string literal.
+	HubName = hubName
 )
 
 // Bounds of a reference. The repository bound is the distribution

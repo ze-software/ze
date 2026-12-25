@@ -1,0 +1,119 @@
+# Test: ze config validate refuses a country address-group without all five RIR delegation-sources and source-address on url entries
+# Question: Does `ze config validate` refuse a `country` address group with 0/5
+#           or 3/5 `system rir delegation-source` entries (naming only the
+#           missing registries with both `url` and `source-address auto` lines),
+#           refuse `url` without `source-address` and `source-address` without
+#           `url`, accept `file` without `source-address`, and accept all five
+#           registries written with `url` + `source-address` or `file`? A unit
+#           test cannot prove YANG schema, closed-block validator, source-address
+#           validator, and candidate verifier agree through the CLI validator.
+# VALIDATES: spec-no-built-in-servers AC-6, Wiring Test row 3
+# PREVENTS: committing a country address group that depends on built-in RIR
+#           URLs or omits source-address on an outbound RIR URL entry.
+
+stdin=zero-registries:terminator=EOF_ZERO
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+EOF_ZERO
+
+stdin=three-registries:terminator=EOF_THREE
+system {
+	rir {
+		delegation-source ripencc { url "https://mirror.example.test/ripe"; source-address auto; }
+		delegation-source arin    { url "https://mirror.example.test/arin"; source-address auto; }
+		delegation-source apnic   { file delegated-apnic-extended-latest; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+EOF_THREE
+
+stdin=url-no-source:terminator=EOF_URL_NO_SRC
+system {
+	rir {
+		delegation-source ripencc { url "https://mirror.example.test/ripe"; }
+	}
+}
+EOF_URL_NO_SRC
+
+stdin=source-no-url:terminator=EOF_SRC_NO_URL
+system {
+	rir {
+		delegation-source ripencc { source-address auto; }
+	}
+}
+EOF_SRC_NO_URL
+
+stdin=file-no-source:terminator=EOF_FILE_NO_SRC
+system {
+	rir {
+		delegation-source ripencc { file delegated-ripencc-extended-latest; }
+	}
+}
+EOF_FILE_NO_SRC
+
+stdin=all-five-mixed:terminator=EOF_ALL_FIVE
+system {
+	rir {
+		delegation-source ripencc { url "https://mirror.example.test/ripe"; source-address auto; }
+		delegation-source arin    { url "https://mirror.example.test/arin"; source-address auto; }
+		delegation-source apnic   { file delegated-apnic-extended-latest; }
+		delegation-source afrinic { file delegated-afrinic-extended-latest; }
+		delegation-source lacnic  { url "https://mirror.example.test/lacnic"; source-address auto; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+EOF_ALL_FIVE
+
+# 0 of 5 registries: refused naming all 5 registries with url + source-address lines.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=zero-registries
+expect=exit:code=1
+expect=stdout:contains=blocked
+expect=stdout:contains=set system rir delegation-source ripencc url
+expect=stdout:contains=set system rir delegation-source ripencc source-address auto
+expect=stdout:contains=set system rir delegation-source arin url
+expect=stdout:contains=set system rir delegation-source apnic url
+expect=stdout:contains=set system rir delegation-source afrinic url
+expect=stdout:contains=set system rir delegation-source lacnic url
+
+# 3 of 5 registries: refused naming ONLY the 2 missing registries (afrinic, lacnic).
+cmd=foreground:seq=2:exec=ze config validate -:stdin=three-registries
+expect=exit:code=1
+expect=stdout:contains=blocked
+expect=stdout:contains=set system rir delegation-source afrinic url
+expect=stdout:contains=set system rir delegation-source afrinic source-address auto
+expect=stdout:contains=set system rir delegation-source lacnic url
+expect=stdout:contains=set system rir delegation-source lacnic source-address auto
+reject=stdout:contains=set system rir delegation-source ripencc
+reject=stdout:contains=set system rir delegation-source arin
+reject=stdout:contains=set system rir delegation-source apnic
+
+# url without source-address: refused with source-address auto fix line.
+cmd=foreground:seq=3:exec=ze config validate -:stdin=url-no-source
+expect=exit:code=1
+expect=stdout:contains=set system rir delegation-source ripencc source-address auto
+
+# source-address without url: refused with suggested url fix line.
+cmd=foreground:seq=4:exec=ze config validate -:stdin=source-no-url
+expect=exit:code=1
+expect=stdout:contains=set system rir delegation-source ripencc url
+
+# file without source-address: accepted (local file contacts nobody).
+cmd=foreground:seq=5:exec=ze config validate -:stdin=file-no-source
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+# All five registries written (url+source-address or file): accepted.
+cmd=foreground:seq=6:exec=ze config validate -:stdin=all-five-mixed
+expect=exit:code=0
+expect=stdout:contains=configuration valid

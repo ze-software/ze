@@ -28,8 +28,8 @@ func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 // does not use, or missing the next query.
 func TestClearCache_ExactCount(t *testing.T) {
 	srv, hits := countingServer(t)
-	first := NewPeeringDB(srv.URL)
-	second := NewPeeringDB(srv.URL)
+	first := mustNewPeeringDB(t, srv.URL)
+	second := mustNewPeeringDB(t, srv.URL)
 	ctx := context.Background()
 
 	for _, client := range []*PeeringDB{first, second} {
@@ -67,7 +67,7 @@ func TestClearCache_ExactCount(t *testing.T) {
 // PREVENTS: clear peeringdb cache asn emptying the whole cache, or claiming a find.
 func TestClearCachedASN_OneEntry(t *testing.T) {
 	srv, hits := countingServer(t)
-	client := NewPeeringDB(srv.URL)
+	client := mustNewPeeringDB(t, srv.URL)
 	ctx := context.Background()
 
 	for _, asn := range []uint32{64601, 64602} {

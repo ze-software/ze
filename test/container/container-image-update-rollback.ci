@@ -41,10 +41,12 @@ environment {
 }
 container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port $PORT2
+			source-address auto
 		}
 	}
 	instance probe {
@@ -73,10 +75,12 @@ environment {
 }
 container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port $PORT3
+			source-address auto
 		}
 	}
 	instance probe {

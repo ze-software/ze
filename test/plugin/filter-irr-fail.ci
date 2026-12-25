@@ -36,10 +36,12 @@ bus {
 system {
 	irr {
 		server 127.0.0.1:1
+		source-address auto;
 		refresh-interval 3600
 	}
 	peeringdb {
 		url http://127.0.0.1:$PORT2
+		source-address auto;
 	}
 }
 

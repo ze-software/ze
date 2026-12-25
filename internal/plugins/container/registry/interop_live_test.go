@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func livePinPath(t *testing.T) string {
@@ -59,9 +61,10 @@ func TestRegistryLivePublicPull(t *testing.T) {
 		t.Fatalf("running architecture: %v", err)
 	}
 	client, err := New(Config{
-		Registry:     ref.Registry(),
-		Transport:    TransportHTTPS,
-		Architecture: arch,
+		Registry:      ref.Registry(),
+		Transport:     TransportHTTPS,
+		SourceAddress: network.SourceAddressAuto(),
+		Architecture:  arch,
 	})
 	if err != nil {
 		t.Fatalf("registry.New: %v", err)

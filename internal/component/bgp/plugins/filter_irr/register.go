@@ -7,6 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -36,6 +37,9 @@ func filterIRRBusReceives() []rpc.MessageReceiveDecl {
 func init() {
 	filterapi.MustRegisterFilterNameForm(pluginName, "an AS-SET name, such as AS-TEST or AS64500:AS-CUSTOMERS")
 	filterapi.MustRegisterFilterNamesTakeNoVariable(pluginName)
+	if err := irr.RegisterConsumer(pluginName, bgpIRRNeeds); err != nil {
+		panic("BUG: bgp-filter-irr: consumer registration failed: " + err.Error())
+	}
 	if err := transaction.RegisterFilterRestoreParticipant(pluginName, transaction.FilterRestoreParticipant{
 		Root: configRootBGP, EnrollOnRootChange: true, HoldBGPImports: true,
 	}); err != nil {

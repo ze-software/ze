@@ -111,7 +111,7 @@ func (h *ownerHarness) metricsPass() {
 // zero, while the firewall and BGP run on a list nobody confirmed.
 func TestRefreshOutcomeCountsEmptyDistinctly(t *testing.T) {
 	reg := useCountingMetrics(t)
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -148,7 +148,7 @@ func TestRefreshOutcomeCountsEmptyDistinctly(t *testing.T) {
 // fetch that no counter shows.
 func TestRefreshOutcomeCountsStored(t *testing.T) {
 	reg := useCountingMetrics(t)
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -184,7 +184,7 @@ func TestRefreshOutcomeCountsStored(t *testing.T) {
 // panic that repeats crash-loops it into the respawn limit.
 func TestFetchPanicKeepsTheWorker(t *testing.T) {
 	reg := useCountingMetrics(t)
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()

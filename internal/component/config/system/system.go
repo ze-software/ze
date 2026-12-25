@@ -39,15 +39,21 @@ type SystemConfig struct {
 	ResolvConfPath   string
 	DNSSECValidation string // off | permissive | strict (from system { dns { dnssec-validation } })
 
-	// PeeringDB API settings for prefix data lookups.
-	PeeringDBURL    string
-	PeeringDBMargin uint8
+	// PeeringDB API settings for prefix data and AS-SET lookups.
+	PeeringDBURL           string
+	PeeringDBSourceAddress string
+	PeeringDBMargin        uint8
 
 	// Delegation file URLs, keyed by the registry token the delegation files
 	// themselves write (from system { rir { delegation-source ... } }).
-	// A registry with no entry is read from the file that registry publishes,
-	// so an empty map is the behavior of a daemon nobody configured.
 	RIRDelegationSources map[string]string
+
+	// Full per-registry delegation-source entries (url, file, source-address),
+	// keyed by registry token, for active entries under system rir.
+	RIRDelegationEntries map[string]RIRDelegationEntry
+
+	// DNS zone for AS name and origin lookups (from system { asn-lookup { zone ...; } }).
+	ASNLookupZone string
 
 	// Hardware tuning (from system { tuning {} }).
 	Tuning TuningSystemConfig
@@ -69,6 +75,13 @@ type SystemConfig struct {
 
 	// Config archive pruning (from system { commit-revisions N }).
 	CommitRevisions uint16
+}
+
+// RIRDelegationEntry holds one active system/rir/delegation-source entry.
+type RIRDelegationEntry struct {
+	URL           string
+	File          string
+	SourceAddress string
 }
 
 // TuningSystemConfig holds hardware tuning settings from config.
@@ -202,7 +215,6 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 		DNSCacheTTL:      86400,
 		ResolvConfPath:   "",
 		DNSSECValidation: "off",
-		PeeringDBURL:     "https://www.peeringdb.com",
 		PeeringDBMargin:  10,
 		DNSSource:        routerDefault,
 	}
@@ -291,6 +303,13 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 
 	if rir := sys.GetContainer("rir"); rir != nil {
 		sc.RIRDelegationSources = extractDelegationSources(rir)
+		sc.RIRDelegationEntries = extractDelegationEntries(rir)
+	}
+
+	if asnLookup := sys.GetContainer("asn-lookup"); asnLookup != nil {
+		if zone, ok := asnLookup.Get("zone"); ok {
+			sc.ASNLookupZone = zone
+		}
 	}
 
 	pdb := sys.GetContainer("peeringdb")
@@ -300,6 +319,10 @@ func ExtractSystemConfig(tree *config.Tree) SystemConfig {
 
 	if url, ok := pdb.Get("url"); ok {
 		sc.PeeringDBURL = url
+	}
+
+	if src, ok := pdb.Get("source-address"); ok {
+		sc.PeeringDBSourceAddress = src
 	}
 
 	if margin, ok := pdb.Get("margin"); ok {
@@ -403,6 +426,34 @@ func extractDelegationSources(rir *config.Tree) map[string]string {
 		return nil
 	}
 	return sources
+}
+
+// extractDelegationEntries reads all active system/rir/delegation-source
+// entries with their url, file, and source-address leaves.
+func extractDelegationEntries(rir *config.Tree) map[string]RIRDelegationEntry {
+	entries := rir.GetList("delegation-source")
+	if len(entries) == 0 {
+		return nil
+	}
+
+	out := make(map[string]RIRDelegationEntry, len(entries))
+	for registry, entry := range entries {
+		if registry == "" {
+			continue
+		}
+		if entry == nil {
+			continue
+		}
+		var e RIRDelegationEntry
+		e.URL, _ = entry.Get("url")
+		e.File, _ = entry.Get("file")
+		e.SourceAddress, _ = entry.Get("source-address")
+		out[registry] = e
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func extractTuning(sys *config.Tree) TuningSystemConfig {

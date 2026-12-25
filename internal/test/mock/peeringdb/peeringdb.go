@@ -24,11 +24,14 @@ func Run(args []string) int {
 	var port int
 	var bind string
 	var servedCount bool
+	var peerLogPath string
 
 	fs.IntVar(&port, "port", 0, "HTTP listen port (0 = auto)")
 	fs.StringVar(&bind, "bind", "127.0.0.1", "HTTP bind address")
 	fs.BoolVar(&servedCount, "served-count", false,
 		"answer irr_as_set as AS-SERVED-<n>, n counting the requests served for that ASN")
+	fs.StringVar(&peerLogPath, "peer-log", "",
+		"append '<remote-ip> <asn>' for every /api/net request to this file")
 
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: le mock peeringdb [flags]
@@ -57,9 +60,20 @@ Flags:
 		return err.ExitCode()
 	}
 
+	var peers *peerLog
+	if peerLogPath != "" {
+		opened, err := openPeerLog(peerLogPath)
+		if err != nil {
+			_, _ = os.Stderr.WriteString("error: peer log: " + err.Error() + "\n")
+			return 1
+		}
+		peers = opened
+	}
+	defer peers.close()
+
 	mux := http.NewServeMux()
 	served := &servedCounts{byASN: map[uint64]uint64{}, enabled: servedCount}
-	mux.HandleFunc("/api/net", func(w http.ResponseWriter, r *http.Request) { handleNet(w, r, served) })
+	mux.HandleFunc("/api/net", func(w http.ResponseWriter, r *http.Request) { handleNet(w, r, served, peers) })
 
 	lc := &net.ListenConfig{}
 	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
@@ -101,12 +115,48 @@ func (s *servedCounts) next(asn uint64) uint64 {
 	return s.byASN[asn]
 }
 
-func handleNet(w http.ResponseWriter, r *http.Request, served *servedCounts) {
+type peerLog struct {
+	mu   sync.Mutex
+	file *os.File
+}
+
+func openPeerLog(path string) (*peerLog, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the path is the test's own -peer-log argument
+	if err != nil {
+		return nil, err
+	}
+	return &peerLog{file: file}, nil
+}
+
+func (l *peerLog) record(remoteAddr, asn string) {
+	if l == nil {
+		return
+	}
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := l.file.WriteString(host + " " + asn + "\n"); err != nil {
+		_, _ = os.Stderr.WriteString("le mock peeringdb: peer log write: " + err.Error() + "\n")
+	}
+}
+
+func (l *peerLog) close() {
+	if l == nil {
+		return
+	}
+	_ = l.file.Close()
+}
+
+func handleNet(w http.ResponseWriter, r *http.Request, served *servedCounts, peers *peerLog) {
 	asnStr := r.URL.Query().Get("asn")
 	if asnStr == "" {
 		http.Error(w, `{"meta":{"error":"asn parameter required"}}`, http.StatusBadRequest)
 		return
 	}
+	peers.record(r.RemoteAddr, asnStr)
 
 	asn, err := strconv.ParseUint(asnStr, 10, 32)
 	if err != nil {

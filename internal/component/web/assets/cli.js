@@ -281,6 +281,18 @@
       if (e.key === 'Tab' || (e.key === '?' && !e.ctrlKey && !inputQuoteOpen(input.value.slice(0, input.selectionStart)))) {
         e.preventDefault();
         recall.edited();
+        if (e.key === 'Tab' && dropdownVisible) {
+          var options = box.querySelectorAll('.cli-completion-item');
+          if (options.length === 1) {
+            options[0].click();
+            return;
+          }
+          if (options.length > 1) {
+            selectedIndex = (selectedIndex + 1) % options.length;
+            highlightItem(box, selectedIndex);
+            return;
+          }
+        }
         var val = input.value;
         if (e.key === '?') {
           val = val.replace(/\?+$/, '');
@@ -352,6 +364,10 @@
     return { prefix: val.substring(0, lastSpace + 1), partial: val.substring(lastSpace + 1) };
   }
 
+  function isCommentedSuggestion(item) {
+    return Boolean(item && item.suggested && item.description);
+  }
+
   function doComplete(input, box, val) {
     var completePath = getContextPath();
     fetch('/cli/complete?input=' + encodeURIComponent(val) + '&path=' + encodeURIComponent(completePath), {credentials: 'same-origin'})
@@ -367,7 +383,7 @@
         cachedItems = items;
         cachedPrefix = parts.prefix;
 
-        if (items.length === 1) {
+        if (items.length === 1 && !isCommentedSuggestion(items[0])) {
           input.value = cachedPrefix + items[0].text + ' ';
           hideBox(box);
           cachedItems = null;
@@ -1591,9 +1607,15 @@
         }
         if (e.key === 'Tab' && dropdownVisible) {
           var options = completionsBox.querySelectorAll('.cli-completion-item');
-          termSelectedIndex = (termSelectedIndex + 1) % options.length;
-          highlightItem(completionsBox, termSelectedIndex);
-          return;
+          if (options.length === 1) {
+            options[0].click();
+            return;
+          }
+          if (options.length > 1) {
+            termSelectedIndex = (termSelectedIndex + 1) % options.length;
+            highlightItem(completionsBox, termSelectedIndex);
+            return;
+          }
         }
         doTermComplete(input, completionsBox, input.value, e.key === '?');
         return;
@@ -1676,11 +1698,13 @@
               });
               return;
             }
-            inp.value = termCachedPrefix + items[0].text + ' ';
-            hideBox(box);
-            termCachedItems = null;
-            inp.dispatchEvent(new Event('input'));
-            return;
+            if (!isCommentedSuggestion(items[0])) {
+              inp.value = termCachedPrefix + items[0].text + ' ';
+              hideBox(box);
+              termCachedItems = null;
+              inp.dispatchEvent(new Event('input'));
+              return;
+            }
           }
           showTermCompletions(inp, box, items, termCachedPrefix);
         })

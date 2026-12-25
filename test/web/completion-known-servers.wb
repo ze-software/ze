@@ -1,0 +1,55 @@
+# Test: web CLI terminal completion offers known servers with comments
+# Question: In a real browser on `/cli`, does Tab completion after
+#           `set system name-server `, `set service dns-resolver forward server `,
+#           and `set system irr server ` display the Section 3 servers with their
+#           comments, omit an already-written name-server key from suggestions,
+#           and still accept an unlisted DNS address?
+# VALIDATES: spec-no-built-in-servers AC-17 (web surface)
+# PREVENTS: web /cli/complete or cli.js dropping comments or failing on list keys.
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+# 1. `set system name-server ` offers known DNS servers with comments.
+action=fill:id=terminal-input:value=set system name-server
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>8.8.8.8</b><span> Google. No filtering, except rare legal or security blocks</span>
+expect=html:contains=<b>1.1.1.1</b><span> Cloudflare. No filtering</span>
+expect=html:contains=<b>9.9.9.9</b><span> Quad9. Blocks malware, checks DNSSEC</span>
+action=press:id=terminal-input:key=Escape
+
+# 2. `set service dns-resolver forward server ` offers known DNS servers with comments.
+action=fill:id=terminal-input:value=set service dns-resolver forward server
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>8.8.8.8</b><span> Google. No filtering, except rare legal or security blocks</span>
+expect=html:contains=<b>1.1.1.1</b><span> Cloudflare. No filtering</span>
+action=press:id=terminal-input:key=Escape
+
+# 3. `set system irr server ` offers the three known whois servers with comments.
+action=fill:id=terminal-input:value=set system irr server
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>whois.radb.net</b><span> RADb, run by Merit. Also holds copies of other registries</span>
+expect=html:contains=<b>rr.ntt.net</b><span> NTT's registry</span>
+expect=html:contains=<b>rr.arin.net</b><span> ARIN's registry</span>
+action=press:id=terminal-input:key=Escape
+
+# 4. Writing 8.8.8.8 removes it from suggestions while unlisted 192.0.2.53 is accepted.
+action=fill:id=terminal-input:value=set system name-server 8.8.8.8 source-address auto
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=set system name-server 192.0.2.53 source-address auto
+action=press:id=terminal-input:key=Enter
+expect=element:not-text=error:
+
+action=fill:id=terminal-input:value=set system name-server
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>192.0.2.53</b><span> name-server</span>
+expect=html:contains=<b>8.8.8.8</b><span> name-server</span>
+expect=html:not-contains=<b>8.8.8.8</b><span> Google. No filtering
+expect=html:contains=<b>1.1.1.1</b><span> Cloudflare. No filtering</span>

@@ -1406,7 +1406,7 @@ command answers one of these refusals:
 | `request container restart name was not run: it arrived with <n> words, not the values its proxy forwards` | the plugin's process was handed other words than the one name the daemon's proxy forwards: a Ze defect | `ze request container restart name NAME` |
 | `no container named <name> is configured` | the configuration holds no container of that name | `ze show config running` |
 | `container <name> is disabled in the configuration` | its `enabled` statement is false: a restart would start what the configuration keeps stopped | `set container instance <name> enabled true` |
-| `container <name> is waiting for its image` | the image store does not hold the container's configured reference yet | `ze create container image reference <reference>` |
+| `container <name> is waiting for its image` | the image store does not hold the container's configured reference yet | `ze create container image reference <reference>` (or `set container registry <host> source-address auto` first when the image's registry has no entry) |
 | `container <name> cannot start: this build of ze holds no image store` | the container is enabled, and the build has no store to take its image from | `set container instance <name> enabled false` |
 | `container <name> cannot start: containers run on Linux only` | the daemon runs on another platform | `set container instance <name> enabled false` |
 | `container <name> was not created: <step>`, or another start step that failed | a step of the start failed; the container was removed | `ze request container restart name <name>` once the cause is fixed |
@@ -1588,7 +1588,7 @@ image store, generations, writable layers, and uncapped persistent volumes
 | `show container image list` | Lists published images (`present`, `previous`), in-flight fetches (`fetching` with `received` bytes), and up to 16 failed fetches (`failed` with `error` and `code`) |
 | `show container store` | Reports `path`, filesystem `total`, `free`, `reserve`, `caps-enforced` (`false` while capped storage is deferred post-release), and per-instance `layers` |
 | `show container volume list` | Lists declared (`in-use`) and on-disk undeclared (`orphan`) volumes with configured `size` and measured `used` bytes |
-| `create container image reference <image>` | Queues a fetch of `<image>` on the store's serialized worker (answers within 20s; fetch continues in the worker if longer) |
+| `create container image reference <image>` | Queues a fetch of `<image>` on the store's serialized worker (answers within 20s; fetch continues in the worker if longer). Requires an explicit `container registry <host> source-address` entry (including `docker.io` for short names); refuses with `fix: set container registry <host> source-address auto` and sends no requests when absent |
 | `update container image name <container>` | Re-fetches the container's configured image; no-op if unchanged, refuses matching `previous` naming rollback, writes generation record before restart, and removes the displaced third-generation writable layer |
 | `update container image rollback name <container>` | Swaps `current` and `previous` generations, writes the generation record before restart, and restarts the container |
 | `delete container image digest <digest>` | Removes one image via staging unless actively held or recorded as a configured container's `current` or `previous` generation; clears any associated report-bus fetch issue |
@@ -3455,7 +3455,8 @@ streams (`ze monitor traceroute` and `ze cli -c`) probe 30 hops by default.
 
 In `| log` mode, the hop legend (printed every 25 rounds) is enriched by
 `| resolve` (adds reverse DNS hostnames) or `| origin` (adds ASN name
-or AS number from Team Cymru).
+or AS number via the DNS zone configured in `system asn-lookup zone`; refused
+with `fix: set system asn-lookup zone asn.cymru.com` when unset).
 
 Requires CAP_NET_RAW, as `show traceroute` does.
 
@@ -3628,19 +3629,27 @@ a table that cannot be read are two different answers, and both are errors.
 
 <!-- source: internal/component/resolve/cmd/rir.go -- handleRIRASN -->
 
-### resolve irr expand / resolve irr prefix
+### resolve irr expand / resolve irr prefix / resolve peeringdb / resolve cymru
 
 ```
 resolve irr expand AS-EXAMPLE                       # The AS numbers in an AS-SET, nested sets included
 resolve irr prefix AS-EXAMPLE                       # The prefixes those AS numbers registered
 resolve irr prefix as-set AS-EXAMPLE                # The same, with the keyword
+resolve peeringdb max-prefix 13335                  # IPv4/IPv6 prefix limits from PeeringDB
+resolve peeringdb as-set 13335                      # Registered IRR AS-SETs from PeeringDB
+resolve cymru asn-name 13335                        # AS organization name via system asn-lookup zone
 ```
 
-The daemon asks its IRR server and answers `members` or `prefixes`. The AS-SET
-name is required. The offline tool spells the first one `ze resolve irr as-set`
+Each daemon resolve command reads the running configuration and refuses with the
+exact `set` lines (without contacting any server) when its service is not
+configured: `system irr server` + `source-address` for `resolve irr`,
+`system peeringdb url` + `source-address` for `resolve peeringdb`, and
+`system asn-lookup zone` for `resolve cymru` (and `| origin`). Committing those
+lines takes effect immediately with no restart. For `resolve irr`, the AS-SET
+name is required; the offline tool spells the first one `ze resolve irr as-set`
 (see [ze resolve](#ze-resolve)).
-<!-- source: internal/component/resolve/cmd/resolve.go -- handleIRRExpand, handleIRRPrefix -->
-<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- resolve irr -->
+<!-- source: internal/component/resolve/cmd/resolve.go -- handleIRRExpand, handleIRRPrefix, handlePeeringDBMaxPrefix, handlePeeringDBASSet, handleCymruASNName, ASNameNotConfigured -->
+<!-- source: internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang -- resolve irr, resolve peeringdb, resolve cymru -->
 
 ### update resolve rir
 
@@ -3657,13 +3666,19 @@ parser refuses, and a run that read no ASN record each store nothing, report
 which one it was, and leave the previous table answering. A run that could not
 store reports an error and never reports success.
 
-Each file is read from the registry that publishes it, unless `system/rir` names
-a URL for that registry. A mirror is read over HTTPS, or over plain HTTP when it
-is the host itself. The sources are read when the command runs, so one committed
-after the daemon started needs no restart, and the stored table's `Source:` lines
-name the URLs that run actually read.
+Ze contacts no registry that the configuration does not name: all five
+registries (`ripencc`, `arin`, `apnic`, `afrinic`, and `lacnic`) must be
+configured under `system rir delegation-source` with both `url` and
+`source-address` (`<ip>` or `auto`). Missing registries are refused before any
+request is sent, naming only the missing registries and their `set` lines. A
+registry configured with local `file` is also refused because `update resolve
+rir` downloads over HTTP/HTTPS (naming that registry and its file, without
+printing `set ... url`, while the stored table stays in use). A mirror is read
+over HTTPS, or over plain HTTP when it is loopback. The sources are read when
+the command runs, so a commit after startup needs no restart, and the stored
+table's `Source:` lines name the URLs that run actually read.
 
-<!-- source: internal/component/resolve/cmd/rir.go -- handleRIRRefresh, configuredDelegationSources -->
+<!-- source: internal/component/resolve/cmd/rir.go -- handleRIRRefresh, validateRIRRefreshEntries, configuredDelegationEntries -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
 
 ### show vpn ipsec dataplane
@@ -5541,27 +5556,28 @@ Shell completion offers env keys after `ze env get` and `ze env registered` via 
 
 ### ze resolve
 
-Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required.
+Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required. No external server, URL, or DNS zone is built in: pass `--server`, `--url`, or `--zone` explicitly (omitting the required flag prints a refusal with the runnable command).
 
 ```
-ze resolve dns --server 9.9.9.9 a example.com          # IPv4 address records
-ze resolve dns --server 9.9.9.9 aaaa example.com       # IPv6 address records
-ze resolve dns --server 9.9.9.9 txt example.com        # TXT records
-ze resolve dns --server 9.9.9.9 ptr 8.8.8.8            # Reverse DNS
-ze resolve cymru --dns-server 9.9.9.9 asn-name 13335   # ASN to org name
-ze resolve peeringdb max-prefix 13335                  # IPv4/IPv6 prefix counts
-ze resolve peeringdb as-set 13335                      # Registered IRR AS-SETs
-ze resolve irr as-set AS-CLOUDFLARE                    # Expand AS-SET to member ASNs
-ze resolve irr prefix AS-CLOUDFLARE                    # Lookup announced prefixes
-ze resolve rir 15169                                   # Which registry holds an AS number
+ze resolve dns --server 9.9.9.9 a example.com                                     # IPv4 address records
+ze resolve dns --server 9.9.9.9 aaaa example.com                                  # IPv6 address records
+ze resolve dns --server 9.9.9.9 txt example.com                                   # TXT records
+ze resolve dns --server 9.9.9.9 ptr 8.8.8.8                                       # Reverse DNS
+ze resolve cymru --zone asn.cymru.com --dns-server 9.9.9.9 asn-name 13335         # ASN to org name
+ze resolve peeringdb --url https://www.peeringdb.com max-prefix 13335             # IPv4/IPv6 prefix counts
+ze resolve peeringdb --url https://www.peeringdb.com as-set 13335                 # Registered IRR AS-SETs
+ze resolve irr --server whois.radb.net as-set AS-CLOUDFLARE                       # Expand AS-SET to member ASNs
+ze resolve irr --server whois.radb.net prefix AS-CLOUDFLARE                       # Lookup announced prefixes
+ze resolve rir 15169                                                              # Which registry holds an AS number (offline table)
 ```
 
 | Flag | Subcommand | Purpose |
 |------|------------|---------|
 | `--server <host>` | dns | DNS server to ask. Required |
-| `--server <host>` | irr | Override the whois server |
+| `--server <host>` | irr | Whois server to query (for example `whois.radb.net`). Required |
+| `--zone <domain>` | cymru | DNS zone for ASN/origin TXT queries (for example `asn.cymru.com`). Required |
 | `--dns-server <host>` | cymru | DNS server for TXT queries. Required |
-| `--url <url>` | peeringdb | Override PeeringDB API base URL <!-- source: internal/component/resolve/cli/main.go -- Run --> |
+| `--url <url>` | peeringdb | PeeringDB API base URL (for example `https://www.peeringdb.com`). Required <!-- source: internal/component/resolve/cli/main.go -- Run --> <!-- source: internal/component/resolve/cli/cmd_cymru.go -- cmdCymru --> <!-- source: internal/component/resolve/cli/cmd_irr.go -- cmdIRR --> <!-- source: internal/component/resolve/cli/cmd_peeringdb.go -- cmdPeeringDB --> |
 
 ### le perf
 

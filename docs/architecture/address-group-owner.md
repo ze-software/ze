@@ -154,10 +154,46 @@ a DNS outage never empties a live firewall rule.
   (`afrinic`, `apnic`, `arin`, `lacnic`, `ripencc`) on a shared schedule.
   `system address-group country-refresh-interval` (default `86400` s) sets the
   refresh period, and failed registries retry with exponential backoff from
-  `system address-group retry-interval`. It reuses `system rir delegation-source`
-  (`irr.RegistryTokens()`, `irr.PublishedDelegationURLs()`,
-  `config.ValidateFetchURL`, `redact.URL`). `ze-address-group-conf.yang`
-  augments that list with optional `file` (mutually exclusive with `url`) and
+  `system address-group retry-interval`. It has no built-in registry URLs:
+  every registry must be written explicitly under `system rir delegation-source`
+  as either `url` + `source-address` (outbound HTTP bound through
+  `network.RealDialer` and validated by `config.ValidateFetchURL`, logged via
+  `redact.URL`) or local `file` (which contacts nobody and takes no
+  `source-address`). Suggested official URLs live in one declaration
+  (`irr.KnownRIRDelegationSources()`, `irr.RegistryTokens()`). A candidate
+  verifier (`verifyCountryGroupsHaveAllRIRSources`, registered via
+  `config.RegisterCandidateVerifier`) refuses validate, commit, reload, and
+  restore when any active `country` group lacks an active entry (or a usable
+  `source-address` on a `url` entry) for any of the five registries, naming
+  only the missing registries and their `set system rir delegation-source`
+  lines.
+
+  At `ze start` (where candidate verifiers do not run), a `country` group with
+  missing registries stays defined rather than being pruned, logs an error
+  under `code=config-plugin-verify` with the missing registry lines, never
+  suggests `update policy address-group` in doctor findings while any registry
+  is unwritten, and reports `source: ""` for each unwritten registry in
+  `show policy address-group`. `countrySourceIdentity` returns a non-error
+  partial `policygroup.SourceIdentity` (non-nil `Partial *PartialSource`,
+  carrying the base country key, written sub-source digests, and missing
+  sub-source names). Every
+  reader — firewall verify/startup/restore and the address-group owner — asks
+  the single shared decision function `policygroup.PointerMatchesSource`
+  (through `ReadPointerForSourceMode` / `ReadGroupMode`): strict modes
+  (commit, reload, restore) refuse partial sources, while `MatchModeStart`
+  keeps a stored list when zero registries are written (matching group, kind,
+  and country codes) or when some registries are written and every written
+  registry's digest matches `Pointer.SubSourceDigests`. For legacy lists stored
+  before per-registry digests existed, `backfillCountryPointerDigests` reads
+  the five stored `rirManifest` records at start and, when all five exist and
+  none has `FetchedAt` after `Pointer.ValidatedAt`, fills `SubSourceDigests`,
+  persists, and emits a notice so the firewall enforces the list. A cleared
+  country group stays cleared and `paused` across refused `update` commands and
+  across a commit that writes the five registries for the first time
+  (`shouldReleasePauseOnSourceChange`); only a non-refused `update` or a commit
+  changing country codes or an already-written registry releases the pause.
+  `ze-address-group-conf.yang` augments `system rir delegation-source` with
+  optional `file` (mutually exclusive with `url`) and
   `verify-md5` (default `true`). Local `file` imports accept one clean relative
   filename (`validateRIRImportFilename`, 1..255 bytes, no separators, `..`,
   leading `.`, or control characters). `fetchRIRLocal` opens it inside
@@ -299,15 +335,19 @@ explicit `update policy address-group <name>`.
   - Firewall consumer runtime check: `doctor-firewall-sourced-group-pending`,
     `doctor-firewall-sourced-group-unreadable`,
     `doctor-firewall-sourced-group-apply-failed`.
-<!-- source: internal/core/policygroup/consumer.go -- StateReader, ReadPointerForSource, ReadDataset, ReadGroup -->
+<!-- source: internal/core/policygroup/consumer.go -- StateReader, ReadPointerForSource, ReadPointerForSourceMode, ReadDataset, ReadGroup, ReadGroupMode -->
 <!-- source: internal/core/policygroup/dataset.go -- v1 binary dataset codec, RawFamilies bitmap, DatasetFamilyMax -->
 <!-- source: internal/core/policygroup/interval.go -- AddrInterval, MergeIntervals, ComplementIntervals, IntervalsContain -->
 <!-- source: internal/core/policygroup/notice.go -- OwnerPlugin, EventDatasetStored, DatasetNotice -->
-<!-- source: internal/core/policygroup/pointer.go -- Pointer, PointerKey, GenerationKey, DNSAnswerKey, HistoryKey -->
+<!-- source: internal/core/policygroup/pointer.go -- Pointer, SubSourceDigests, PointerKey, GenerationKey, DNSAnswerKey, HistoryKey -->
 <!-- source: internal/core/policygroup/setname.go -- SetNames single-source rule -->
-<!-- source: internal/core/policygroup/source.go -- SourceIdentity, RegisterSourceWithIdentity, RegisterSourceWithSectionsIdentity, SourceIdentityFromNode, SourceIdentityFromNodeWithSections, RegisterExtraConfigRead, RegisterExtraConfigReader, ExtraConfigReads -->
+<!-- source: internal/core/policygroup/source.go -- PartialSource, SourceIdentity, SourceMatchMode, PointerMatchesSource, SameConfiguredSource, RegisterSourceWithIdentity, RegisterSourceWithSectionsIdentity, SourceIdentityFromNode, SourceIdentityFromNodeWithSections, RegisterExtraConfigRead, RegisterExtraConfigReader, ExtraConfigReads -->
 <!-- source: pkg/zefs/keys.go -- KeyAddressGroupDataset, KeyAddressGroupSet, KeyAddressGroupGeneration, KeyAddressGroupDNS, KeyAddressGroupHistory, KeyAddressGroupRIRChunk, KeyAddressGroupRIRManifest, DatasetValueMax, AddressGroupHistoryValueMax, AddressGroupRIRChunkValueMax, AddressGroupRIRManifestValueMax -->
-<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens, PublishedDelegationURLs -->
+<!-- source: internal/component/resolve/irr/rir.go -- RegistryTokens -->
+<!-- source: internal/component/resolve/irr/known_rir_sources.go -- KnownRIRDelegationSources, SuggestedRIRDelegationURL -->
+<!-- source: internal/plugins/addressgroup/config.go -- verifyCountryGroupsHaveAllRIRSources -->
+<!-- source: internal/plugins/addressgroup/datasets.go -- backfillCountryPointerDigests, logCountryGroupsAtStart -->
+<!-- source: internal/plugins/addressgroup/owner.go -- shouldReleasePauseOnSourceChange -->
 <!-- source: internal/component/resolve/irr/store/dataset.go -- DatasetFamilyMax sharing core policygroup bound -->
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- ze:sourced-address-group-reader extension -->
 <!-- source: internal/component/config/yang/metadata_extensions.go -- HasSourcedAddressGroupReader -->

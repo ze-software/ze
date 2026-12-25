@@ -9,11 +9,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -59,7 +62,9 @@ func (o *owner) loadStored(ctx context.Context) {
 	}
 	if o.cfg.hasCountryGroups() {
 		o.rir.loadAll(ctx)
-		if o.rir.allReady(o.cfg.rirSources) {
+		o.backfillCountryPointerDigests(ctx)
+		o.logCountryGroupsAtStart()
+		if o.cfg.allRIRSourcesUsable() && o.rir.allReady(o.cfg.rirSources) {
 			o.rebuildPendingCountryGroups(ctx, o.clock())
 		}
 	} else {
@@ -92,10 +97,11 @@ func (o *owner) readPointers(ctx context.Context) (unread map[string]bool, liste
 		raw, found, readErr := o.state.StateGet(ctx, key)
 		if readErr != nil {
 			unread[group] = true
-			o.recordProblem(key, codeAddressGroupUnreadable, readErr, updateFix(group))
+			fix := o.fixForGroupName(group)
+			o.recordProblem(key, codeAddressGroupUnreadable, readErr, fix)
 			logger().Warn("address-group: stored pointer could not be read",
 				"group", group, "key", key, "error", readErr,
-				"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+				"code", codeAddressGroupUnreadable, "fix", fix)
 			continue
 		}
 		if !found {
@@ -104,19 +110,21 @@ func (o *owner) readPointers(ctx context.Context) (unread map[string]bool, liste
 		ptr, decErr := policygroup.DecodePointer(raw)
 		if decErr != nil {
 			unread[group] = true
-			o.recordProblem(key, codeAddressGroupUnreadable, decErr, updateFix(group))
+			fix := o.fixForGroupName(group)
+			o.recordProblem(key, codeAddressGroupUnreadable, decErr, fix)
 			logger().Warn("address-group: stored pointer could not be decoded",
 				"group", group, "key", key, "error", decErr,
-				"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+				"code", codeAddressGroupUnreadable, "fix", fix)
 			continue
 		}
 		if ptr.Group != group {
 			unread[group] = true
+			fix := o.fixForGroupName(group)
 			errMismatch := errors.New("pointer group name disagrees with key")
-			o.recordProblem(key, codeAddressGroupUnreadable, errMismatch, updateFix(group))
+			o.recordProblem(key, codeAddressGroupUnreadable, errMismatch, fix)
 			logger().Warn("address-group: stored pointer group disagrees with key",
 				"group", group, "pointer-group", ptr.Group,
-				"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+				"code", codeAddressGroupUnreadable, "fix", fix)
 			continue
 		}
 		o.clearProblem(key, codeAddressGroupUnreadable)
@@ -124,42 +132,175 @@ func (o *owner) readPointers(ctx context.Context) (unread map[string]bool, liste
 		if ptr.Removed {
 			continue
 		}
-		o.readDataset(ctx, group, ptr)
+		o.readDataset(ctx, group, &ptr)
 	}
 	return unread, true
 }
 
-func (o *owner) readDataset(ctx context.Context, group string, ptr policygroup.Pointer) {
+func (o *owner) readDataset(ctx context.Context, group string, ptr *policygroup.Pointer) {
 	key := ptr.DatasetKey()
 	if key == "" {
 		return
 	}
+	fix := o.fixForGroupName(group)
 	raw, found, err := o.state.StateGet(ctx, key)
 	if err != nil {
-		o.recordProblem(key, codeAddressGroupUnreadable, err, updateFix(group))
+		o.recordProblem(key, codeAddressGroupUnreadable, err, fix)
 		logger().Warn("address-group: stored dataset could not be read",
 			"group", group, "key", key, "error", err,
-			"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+			"code", codeAddressGroupUnreadable, "fix", fix)
 		return
 	}
 	if !found {
 		missingErr := policygroup.ErrDatasetNotPointed
-		o.recordProblem(key, codeAddressGroupUnreadable, missingErr, updateFix(group))
+		o.recordProblem(key, codeAddressGroupUnreadable, missingErr, fix)
 		logger().Warn("address-group: stored dataset named by pointer is missing",
 			"group", group, "key", key, "error", missingErr,
-			"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+			"code", codeAddressGroupUnreadable, "fix", fix)
 		return
 	}
 	ds, decErr := policygroup.DecodeDataset(key, raw)
 	if decErr != nil {
-		o.recordProblem(key, codeAddressGroupUnreadable, decErr, updateFix(group))
+		o.recordProblem(key, codeAddressGroupUnreadable, decErr, fix)
 		logger().Warn("address-group: stored dataset failed verification",
 			"group", group, "key", key, "error", decErr,
-			"code", codeAddressGroupUnreadable, "fix", updateFix(group))
+			"code", codeAddressGroupUnreadable, "fix", fix)
 		return
 	}
 	o.clearProblem(key, codeAddressGroupUnreadable)
 	o.datasets[group] = ds
+}
+
+// backfillCountryPointerDigests completes older stored country pointers that
+// predate per-registry SubSourceDigests using the five stored RIR manifests
+// (A-6, AC-28). It populates SubSourceDigests only when all five manifests
+// exist and no manifest was fetched after the pointer's ValidatedAt, then
+// persists the pointer at a raised generation and emits the usual notice so
+// the firewall re-reads and enforces the list.
+func (o *owner) backfillCountryPointerDigests(ctx context.Context) {
+	if o.state == nil {
+		return
+	}
+	tokens := irr.RegistryTokens()
+	digests := make(map[string]string, len(tokens))
+	fetchedAt := make(map[string]time.Time, len(tokens))
+	for _, reg := range tokens {
+		st := o.rir.regState(reg)
+		if !st.hasData {
+			return
+		}
+		if st.ambiguous {
+			return
+		}
+		if st.corrupt {
+			return
+		}
+		if st.manifest.Source == "" {
+			return
+		}
+		if st.manifest.FetchedAt.IsZero() {
+			return
+		}
+		digests[reg] = st.manifest.Source
+		fetchedAt[reg] = st.manifest.FetchedAt
+	}
+
+	cgroups := o.cfg.countryGroups()
+	for i := range cgroups {
+		g := cgroups[i]
+		ptr, hasPtr := o.pointers[g.Name]
+		if !hasPtr {
+			continue
+		}
+		if ptr.Removed {
+			continue
+		}
+		if len(ptr.SubSourceDigests) > 0 {
+			continue
+		}
+		if ptr.Source.Kind != sourceKindCountry {
+			continue
+		}
+		if ptr.ValidatedAt.IsZero() {
+			continue
+		}
+		newerFile := false
+		for _, reg := range tokens {
+			if fetchedAt[reg].After(ptr.ValidatedAt) {
+				newerFile = true
+				break
+			}
+		}
+		if newerFile {
+			continue
+		}
+		gen, err := o.state.StateIncrement(ctx, policygroup.GenerationKey())
+		if err != nil {
+			logger().Warn("address-group: failed to increment generation while backfilling country pointer digests",
+				"group", g.Name, "error", err, "code", codeAddressGroupUnsaved, "fix", o.fixForGroup(g))
+			continue
+		}
+		updated := ptr
+		updated.Generation = gen
+		updated.SubSourceDigests = make(map[string]string, len(digests))
+		maps.Copy(updated.SubSourceDigests, digests)
+		encoded, encErr := policygroup.EncodePointer(&updated)
+		if encErr != nil {
+			continue
+		}
+		if putErr := o.state.StatePut(ctx, policygroup.PointerKey(g.Name), encoded); putErr != nil {
+			logger().Warn("address-group: failed to persist backfilled country pointer digests",
+				"group", g.Name, "error", putErr, "code", codeAddressGroupUnsaved, "fix", o.fixForGroup(g))
+			continue
+		}
+		o.pointers[g.Name] = updated
+		o.emitNotice(ctx, policygroup.DatasetNotice{
+			Group:      g.Name,
+			Generation: gen,
+			Digest:     updated.Digest,
+			Removed:    false,
+		})
+	}
+}
+
+// logCountryGroupsAtStart emits the config-plugin-verify error with the exact
+// set system rir delegation-source fix lines for any country group whose RIR
+// sources are not all written, and logs an informational line when a stored
+// country list stays in use without all of its sources named.
+func (o *owner) logCountryGroupsAtStart() {
+	if !o.cfg.hasMissingRIRSources() {
+		return
+	}
+	fix := missingRegistriesFix(o.cfg.rirSources)
+	cgroups := o.cfg.countryGroups()
+	for i := range cgroups {
+		g := cgroups[i]
+		refusal := missingRegistriesError(g.Name, o.cfg.rirSources)
+		logger().Error(refusal.Error(),
+			"group", g.Name,
+			"code", diagnostic.CodeConfigPluginVerify,
+			"fix", fix)
+		if ptr, hasPtr := o.pointers[g.Name]; hasPtr &&
+			policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStart) {
+			logger().Info("address-group: keeping stored country list in use while the configuration does not name where it came from",
+				"group", g.Name,
+				"fetched-at", ptr.FetchedAt.UTC().Format(time.RFC3339))
+		}
+	}
+}
+
+func (o *owner) fixForGroup(g groupConfig) string {
+	if g.Source.Kind == sourceKindCountry && o.cfg.hasMissingRIRSources() {
+		return missingRegistriesFix(o.cfg.rirSources)
+	}
+	return updateFix(g.Name)
+}
+
+func (o *owner) fixForGroupName(name string) string {
+	if g, ok := o.cfg.groupByName(name); ok {
+		return o.fixForGroup(g)
+	}
+	return updateFix(name)
 }
 
 func (o *owner) removeUnpointed(ctx context.Context, unread map[string]bool) {
@@ -212,7 +353,12 @@ func (o *owner) publishDataset(
 
 	prevPtr, hadPtr := o.pointers[g.Name]
 	prevDS, hadDS := o.datasets[g.Name]
-	sameActiveSource := hadPtr && !prevPtr.Removed && prevPtr.Source.Equal(g.Source) && hadDS
+	sameActiveSource := hadPtr && policygroup.PointerMatchesSource(g.Name, &prevPtr, g.Source, policygroup.MatchModeStrict) && hadDS
+
+	var subDigests map[string]string
+	if g.Source.Kind == sourceKindCountry {
+		subDigests = rirSourceDigests(o.cfg.rirSources)
+	}
 
 	if sameActiveSource && sameRawMembership(prevDS, ipv4, ipv6, rawFamilies) {
 		// Unchanged raw members from the same source identity: update pointer
@@ -227,7 +373,10 @@ func (o *owner) publishDataset(
 		updatedPtr.FirstBadLine = meta.firstBadLine
 		updatedPtr.LastOutcome = meta.outcome
 		updatedPtr.LastError = ""
-		encoded, encErr := policygroup.EncodePointer(updatedPtr)
+		if subDigests != nil {
+			updatedPtr.SubSourceDigests = subDigests
+		}
+		encoded, encErr := policygroup.EncodePointer(&updatedPtr)
 		if encErr != nil {
 			return false, encErr
 		}
@@ -290,20 +439,21 @@ func (o *owner) publishDataset(
 
 	// 3. Write pointer carrying the new generation and digest.
 	ptr := policygroup.Pointer{
-		Group:         g.Name,
-		Source:        g.Source,
-		Digest:        digestHex,
-		Generation:    gen,
-		Removed:       false,
-		ETag:          meta.etag,
-		LastModified:  meta.lastModified,
-		FetchedAt:     now.UTC().Truncate(time.Second),
-		ValidatedAt:   now.UTC().Truncate(time.Second),
-		UnparsedLines: meta.unparsedLines,
-		FirstBadLine:  meta.firstBadLine,
-		LastOutcome:   meta.outcome,
+		Group:            g.Name,
+		Source:           g.Source,
+		SubSourceDigests: subDigests,
+		Digest:           digestHex,
+		Generation:       gen,
+		Removed:          false,
+		ETag:             meta.etag,
+		LastModified:     meta.lastModified,
+		FetchedAt:        now.UTC().Truncate(time.Second),
+		ValidatedAt:      now.UTC().Truncate(time.Second),
+		UnparsedLines:    meta.unparsedLines,
+		FirstBadLine:     meta.firstBadLine,
+		LastOutcome:      meta.outcome,
 	}
-	encodedPtr, err := policygroup.EncodePointer(ptr)
+	encodedPtr, err := policygroup.EncodePointer(&ptr)
 	if err != nil {
 		o.removeTornDataset(ctx, g.Name, dataKey, sharesKey)
 		return false, err
@@ -388,7 +538,7 @@ func (o *owner) updatePointerMetadata(ctx context.Context, g groupConfig, etag, 
 	}
 	ptr.LastOutcome = outcome
 	ptr.LastError = ""
-	encoded, err := policygroup.EncodePointer(ptr)
+	encoded, err := policygroup.EncodePointer(&ptr)
 	if err != nil {
 		return err
 	}
@@ -413,7 +563,7 @@ func (o *owner) updatePointerMetadata(ctx context.Context, g groupConfig, etag, 
 // source, its StaleSince (once), LastOutcome, and LastError are persisted.
 func (o *owner) recordURLFailure(ctx context.Context, g groupConfig, outcome string, fetchErr error, now time.Time) {
 	code := codeAddressGroupFetchFailed
-	fix := updateFix(g.Name)
+	fix := o.fixForGroup(g)
 	if outcome == outcomeFailedOversize {
 		code = codeAddressGroupOversize
 		fix = clearFix(g.Name)
@@ -442,10 +592,7 @@ func (o *owner) recordURLFailure(ctx context.Context, g groupConfig, outcome str
 	if !ok {
 		return
 	}
-	if ptr.Removed {
-		return
-	}
-	if !ptr.Source.Equal(g.Source) {
+	if !policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) {
 		return
 	}
 	if ptr.StaleSince.IsZero() {
@@ -453,7 +600,7 @@ func (o *owner) recordURLFailure(ctx context.Context, g groupConfig, outcome str
 	}
 	ptr.LastOutcome = outcome
 	ptr.LastError = fetchErr.Error()
-	encoded, encErr := policygroup.EncodePointer(ptr)
+	encoded, encErr := policygroup.EncodePointer(&ptr)
 	if encErr != nil {
 		return
 	}
@@ -504,14 +651,25 @@ func (o *owner) writeClearTombstone(ctx context.Context, g groupConfig) (generat
 		return 0, false, err
 	}
 
+	tombstoneSource := g.Source
+	if g.Source.IsPartial() {
+		if hadPtr && !prevPtr.Removed {
+			tombstoneSource = prevPtr.Source
+		} else {
+			tombstoneSource = policygroup.SourceIdentity{
+				Kind: g.Source.Kind,
+				Key:  g.Source.Partial.BaseKey,
+			}
+		}
+	}
 	tombstone := policygroup.Pointer{
 		Group:       g.Name,
-		Source:      g.Source,
+		Source:      tombstoneSource,
 		Generation:  gen,
 		Removed:     true,
 		LastOutcome: "cleared",
 	}
-	encoded, err := policygroup.EncodePointer(tombstone)
+	encoded, err := policygroup.EncodePointer(&tombstone)
 	if err != nil {
 		return 0, false, err
 	}
@@ -626,7 +784,7 @@ func resolveStoredSource(name string, group map[string]any) ([]netip.Prefix, err
 	if !sourced {
 		return nil, policygroup.ErrNotStored
 	}
-	stored, err := policygroup.ReadGroup(context.Background(), daemonStateReader{}, name, id)
+	stored, err := policygroup.ReadGroupMode(context.Background(), daemonStateReader{}, name, id, policygroup.MatchModeStart)
 	if err != nil {
 		return nil, err
 	}

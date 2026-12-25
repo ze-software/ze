@@ -127,6 +127,11 @@ func applyPipesRecords(
 			}
 			continue
 		}
+		if op.kind == pipeOrigin {
+			if msg := originUnavailableRefusal(); msg != "" {
+				return nil, fields, msg
+			}
+		}
 		if len(fields) > 0 {
 			if isAddressOp(op.kind) {
 				records, fields = recordsPositionalAddressTransformed(records, fields, op)

@@ -1,0 +1,75 @@
+# Test: Flowtriq posts incidents from its configured source-address and rebinds on live commit
+# Question: When `ddos flowtriq` is configured with `api-base` and
+#           `source-address 127.0.0.1`, does it post an incident over HTTPS
+#           from `127.0.0.1`, and after a live commit changes `source-address`
+#           to `127.0.0.2`, does the next incident arrive from `127.0.0.2`?
+#           A unit test cannot prove live daemon config reload, TLS trust,
+#           plugin bus event delivery, and real socket local-address rebinding.
+# VALIDATES: spec-no-built-in-servers AC-7, AC-25
+# PREVENTS: Flowtriq ignoring source-address or failing to rebind after commit.
+
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=SSL_CERT_FILE:value=flowtriq-ca.pem
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.ddos.flowtriq:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ze-flowtriq.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-api-key";
+		node-uuid "node-test-1";
+		api-base "https://127.0.0.1:$PORT2/api/v1";
+		source-address 127.0.0.1;
+	}
+}
+bus {
+	endpoint attack-emitter {
+		external {
+			run "le test fixture ddos/emit-attack emit1.go emit1.done emit2.go emit2.done";
+			respawn false;
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+tmpfs=change-source.script:terminator=EOF_SCRIPT
+send set ddos flowtriq source-address 127.0.0.2
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le test fixture flowtriq/server $PORT2 flowtriq-ca.pem flowtriq-peers.log:name=flowtriq:ready=FLOWTRIQ: listening on
+cmd=background:seq=3:exec=ze start ze-flowtriq.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-touch-file emit1.go:exit=0
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file emit1.done:exit=0
+cmd=foreground:seq=6:exec=cat flowtriq-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 POST /api/v1/agent/incidents
+
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT ze-flowtriq.conf change-source.script:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-touch-file emit2.go:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file emit2.done:exit=0
+cmd=foreground:seq=10:exec=cat flowtriq-peers.log:exit=0
+expect=stdout:contains=127.0.0.2 POST /api/v1/agent/incidents
+
+cmd=stop:seq=11:name=daemon:signal=term

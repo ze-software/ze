@@ -746,6 +746,7 @@ func geoipSystemAndSSHConfig(sshPort string, sources []geoipRIRSourceCfg) string
 		tb.Str("\t\tdelegation-source ").Str(s.registry).Str(" {\n")
 		if s.file == "" {
 			tb.Str("\t\t\turl \"").Str(s.url).Str("\";\n")
+			tb.Str("\t\t\tsource-address auto;\n")
 		} else {
 			tb.Str("\t\t\tfile \"").Str(s.file).Str("\";\n")
 		}

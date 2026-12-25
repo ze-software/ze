@@ -26,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/fetch"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -125,12 +126,16 @@ func (c Credentials) basic() string {
 }
 
 // Config is what one client needs: the registry, how it is reached, the
-// credentials and the trust anchor.
+// credentials, the source address(es), and the trust anchor.
 type Config struct {
 	// Registry is the registry host as a reference completes it.
 	Registry string
 	// Transport applies to the registry and to its mirror.
 	Transport Transport
+	// SourceAddress is the local source IP or auto for outbound requests to
+	// the registry, including any token realm or blob download host it names.
+	// Required; New refuses SourceUnstated.
+	SourceAddress network.SourceAddress
 	// Credentials go to the registry's realm, or to the registry under a
 	// basic challenge. Never to the mirror. The zero value is anonymous.
 	Credentials Credentials
@@ -141,6 +146,9 @@ type Config struct {
 	// slash; empty and a single slash are both the mirror's root. New
 	// refuses one set with no Mirror.
 	MirrorPath string
+	// MirrorSourceAddress is the local source IP or auto for outbound
+	// requests to Mirror. Required whenever Mirror is non-empty.
+	MirrorSourceAddress network.SourceAddress
 	// TrustAnchor replaces the system roots when it is not nil: a registry
 	// that names an anchor is trusted through that anchor only.
 	TrustAnchor *x509.CertPool
@@ -167,8 +175,8 @@ const (
 )
 
 // origin is one server a request may go to, the registry or its mirror,
-// with the authorization obtained for it. The authorization is sent to that
-// origin's exact host and port only.
+// with the authorization obtained for it and its own source-bound HTTP
+// client. The authorization is sent to that origin's exact host and port only.
 type origin struct {
 	host   string
 	scheme string
@@ -177,6 +185,8 @@ type origin struct {
 	prefix        string
 	credentials   Credentials
 	authorization string
+	http          *http.Client
+	transport     *http.Transport
 }
 
 // key answers the host:port the origin's authorization belongs to.
@@ -191,8 +201,6 @@ type Client struct {
 	architecture Architecture
 	registry     *origin
 	mirror       *origin
-	http         *http.Client
-	transport    *http.Transport
 	// retryDelay and stallTimeout are fields so the package's tests can
 	// shorten them.
 	retryDelay    time.Duration
@@ -200,8 +208,35 @@ type Client struct {
 	mirrorFailure error
 }
 
+// newOriginHTTP builds a source-bound HTTP transport and client for one
+// origin (registry or mirror). No proxy is used and redirects are followed
+// manually by follow.
+func newOriginHTTP(src network.SourceAddress, trustAnchor *x509.CertPool) (*http.Transport, *http.Client, error) {
+	dialer := &network.RealDialer{Timeout: dialTimeout}
+	if err := dialer.SetSourceAddress(src); err != nil {
+		return nil, nil, err
+	}
+	transport := &http.Transport{
+		// No proxy: the configuration names no proxy, and an environment
+		// variable is not a Ze setting.
+		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
+		TLSClientConfig:       certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trustAnchor}),
+		TLSHandshakeTimeout:   tlsHandshakeTimeout,
+		ResponseHeaderTimeout: responseHeaderTimeout,
+		IdleConnTimeout:       idleConnTimeout,
+		MaxIdleConns:          idleConnsMax,
+		ForceAttemptHTTP2:     true,
+	}
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return transport, client, nil
+}
+
 // New builds a client for config, refusing a config that names no valid
-// registry, transport or architecture.
+// registry, transport, architecture, or source address.
 func New(config Config) (*Client, error) {
 	if err := checkHost(config.Registry); err != nil {
 		return nil, fmt.Errorf("registry client: registry: %w", err)
@@ -213,28 +248,19 @@ func New(config Config) (*Client, error) {
 	if config.Architecture == ArchitectureUnspecified {
 		return nil, errors.New("registry client: no architecture chosen")
 	}
-	transport := &http.Transport{
-		// No proxy: the configuration names no proxy, and an environment
-		// variable is not a Ze setting.
-		Proxy:                 nil,
-		DialContext:           (&net.Dialer{Timeout: dialTimeout}).DialContext,
-		TLSClientConfig:       certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.TrustAnchor}),
-		TLSHandshakeTimeout:   tlsHandshakeTimeout,
-		ResponseHeaderTimeout: responseHeaderTimeout,
-		IdleConnTimeout:       idleConnTimeout,
-		MaxIdleConns:          idleConnsMax,
-		ForceAttemptHTTP2:     true,
+	regTransport, regHTTP, err := newOriginHTTP(config.SourceAddress, config.TrustAnchor)
+	if err != nil {
+		return nil, fmt.Errorf("registry client: source-address: %w", err)
 	}
 	c := &Client{
 		registryName: config.Registry,
 		architecture: config.Architecture,
-		registry:     &origin{host: endpointHost(config.Registry), scheme: scheme, credentials: config.Credentials},
-		transport:    transport,
-		// Redirects are followed by follow, which owns the rule for the
-		// authorization header, so the standard client follows none.
-		http: &http.Client{
-			Transport:     transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		registry: &origin{
+			host:        endpointHost(config.Registry),
+			scheme:      scheme,
+			credentials: config.Credentials,
+			http:        regHTTP,
+			transport:   regTransport,
 		},
 		retryDelay:   retryDelayDefault,
 		stallTimeout: stallTimeoutDefault,
@@ -247,7 +273,17 @@ func New(config Config) (*Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.mirror = &origin{host: config.Mirror, scheme: scheme, prefix: prefix}
+		mirrorTransport, mirrorHTTP, err := newOriginHTTP(config.MirrorSourceAddress, config.TrustAnchor)
+		if err != nil {
+			return nil, fmt.Errorf("registry client: mirror source-address: %w", err)
+		}
+		c.mirror = &origin{
+			host:      config.Mirror,
+			scheme:    scheme,
+			prefix:    prefix,
+			http:      mirrorHTTP,
+			transport: mirrorTransport,
+		}
 		return c, nil
 	}
 	if config.MirrorPath != "" {
@@ -284,7 +320,10 @@ func mirrorPrefix(path string) (string, error) {
 
 // Close releases the idle connections.
 func (c *Client) Close() {
-	c.transport.CloseIdleConnections()
+	c.registry.transport.CloseIdleConnections()
+	if c.mirror != nil {
+		c.mirror.transport.CloseIdleConnections()
+	}
 }
 
 // LastMirrorFailure answers why the mirror last failed a request that the
@@ -367,7 +406,7 @@ func (a *answer) close() {
 // redirects by the client's rule, and classifies an answer that is not 200.
 func (c *Client) get(ctx context.Context, o *origin, path, accept, scope string) (*answer, error) {
 	target := o.scheme + "://" + o.host + o.prefix + path
-	response, err := c.follow(ctx, target, accept, o.key(), o.authorization)
+	response, err := c.follow(ctx, o, target, accept, o.key(), o.authorization)
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +416,7 @@ func (c *Client) get(ctx context.Context, o *origin, path, accept, scope string)
 		if err := c.answerChallenge(ctx, o, challenge, scope); err != nil {
 			return nil, err
 		}
-		response, err = c.follow(ctx, target, accept, o.key(), o.authorization) //nolint:bodyclose // the answer returned below owns the body, and its caller closes it
+		response, err = c.follow(ctx, o, target, accept, o.key(), o.authorization) //nolint:bodyclose // the answer returned below owns the body, and its caller closes it
 		if err != nil {
 			return nil, err
 		}
@@ -390,11 +429,12 @@ func (c *Client) get(ctx context.Context, o *origin, path, accept, scope string)
 	return &answer{response: response, body: fetch.NewStallReader(response.Body, c.stallTimeout)}, nil
 }
 
-// follow sends one GET and follows its redirects, at most redirectMax of
-// them. The authorization goes only to the host and port named by authKey,
-// the one it was obtained for, so a blob redirect to another host carries
-// none. A redirect from HTTPS to HTTP is refused.
-func (c *Client) follow(ctx context.Context, target, accept, authKey, authorization string) (*http.Response, error) {
+// follow sends one GET through o's source-bound HTTP client and follows its
+// redirects, at most redirectMax of them. The authorization goes only to the
+// host and port named by authKey, the one it was obtained for, so a blob
+// redirect to another host carries none. A redirect from HTTPS to HTTP is
+// refused.
+func (c *Client) follow(ctx context.Context, o *origin, target, accept, authKey, authorization string) (*http.Response, error) {
 	for redirects := 0; ; redirects++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 		if err != nil {
@@ -406,7 +446,7 @@ func (c *Client) follow(ctx context.Context, target, accept, authKey, authorizat
 		if authorization != "" && canonicalHost(request.URL) == authKey {
 			request.Header.Set("Authorization", authorization)
 		}
-		response, err := c.http.Do(request)
+		response, err := o.http.Do(request)
 		if err != nil {
 			return nil, transportFailure(ctx, request.URL, err)
 		}
@@ -505,6 +545,7 @@ func statusFailure(what string, response *http.Response) *Error {
 // the empty string.
 func errorCode(body io.Reader) string {
 	limited, err := io.ReadAll(io.LimitReader(body, errorBodySizeMax))
+	// refuse-by-default: guards statusFailure -- the HTTP failure is still returned; an unreadable body only omits the optional error code suffix.
 	if err != nil {
 		return ""
 	}

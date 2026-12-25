@@ -82,6 +82,9 @@ type Options struct {
 	// daemon is told the address before the registry starts. Empty takes a
 	// free loopback port.
 	Listen string
+	// OnRequest, when non-nil, is called for every HTTP request received with
+	// the peer IP address (without port) and request path.
+	OnRequest func(remoteIP, path string)
 }
 
 // Descriptor is the OCI descriptor of one stored object, in the wire form.
@@ -349,7 +352,15 @@ func (r *Registry) Requests() []Request {
 func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.requests = append(r.requests, Request{Path: req.URL.Path, Authorization: req.Header.Get("Authorization")})
+	onReq := r.options.OnRequest
 	r.mu.Unlock()
+	if onReq != nil {
+		host, _, err := net.SplitHostPort(req.RemoteAddr)
+		if err != nil {
+			host = req.RemoteAddr
+		}
+		onReq(host, req.URL.Path)
+	}
 
 	if req.URL.Path == tokenPath {
 		r.serveToken(w, req)

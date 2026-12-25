@@ -10,6 +10,7 @@
 package container
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -41,6 +42,30 @@ func init() {
 func registerContainer() {
 	registerContainerDiagnosticCodes()
 	statestore.RegisterPluginKeys(pluginName, zefs.KeyContainerState)
+
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "container-registry-source-address",
+		Path:    "container/registry[*]",
+		Service: "container registry",
+		Feature: "the container image registry client",
+		Effect:  "keeps this registry entry without contacting it",
+		Target:  func(_ *config.Tree, key string) string { return key },
+	}); err != nil {
+		panic("BUG: container: registry source-address registration failed: " + err.Error())
+	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "container-registry-mirror-source-address",
+		Path:    "container/registry[*]/mirror",
+		Service: "container registry mirror",
+		Feature: "the container image registry mirror client",
+		Effect:  "skips this mirror and queries the registry from its own source-address",
+		Target: func(node *config.Tree, _ string) string {
+			addr, _ := node.Get("address")
+			return addr
+		},
+	}); err != nil {
+		panic("BUG: container: registry mirror source-address registration failed: " + err.Error())
+	}
 
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.

@@ -23,7 +23,7 @@ const (
 // after boot the fake server has seen each set once; a rewritten interest
 // plus interestChanged fetches only the new set.
 func TestInterestDrivesFetch(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	for _, set := range []string{"AS-SHARED", "AS-BGP", "AS-FW", "AS-NEW"} {
 		h.resolver.answers[set] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	}
@@ -49,7 +49,7 @@ func TestInterestDrivesFetch(t *testing.T) {
 // and that a refused dataset write leaves the pointer unwritten.
 func TestPointerFlipsAfterWrite(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 
@@ -91,7 +91,7 @@ func TestPointerFlipsAfterWrite(t *testing.T) {
 // do, and list the set's dataset keys.
 func TestTornPointerWriteKeepsOldCopy(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -138,7 +138,7 @@ func TestTornPointerWriteKeepsOldCopy(t *testing.T) {
 func TestStartRemovesUnpointedDatasets(t *testing.T) {
 	ctx := context.Background()
 	state := newFakeState()
-	first := newHarness(t, state, defaultOwnerConfig())
+	first := newHarness(t, state, testOwnerConfig())
 	first.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	first.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	first.boot()
@@ -159,7 +159,7 @@ func TestStartRemovesUnpointedDatasets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := newHarness(t, state, defaultOwnerConfig())
+	second := newHarness(t, state, testOwnerConfig())
 	second.clock.at = first.dataset("AS-TEST").CheckedAt().Add(10 * time.Minute)
 	second.boot()
 
@@ -181,7 +181,7 @@ func TestStartRemovesUnpointedDatasets(t *testing.T) {
 // (AC-7).
 func TestFailedFetchKeepsPointer(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -208,7 +208,7 @@ func TestFailedFetchKeepsPointer(t *testing.T) {
 // stored list, marks it stale and advances checked-at, so the next fetch
 // waits a full interval rather than a minute (AC-7).
 func TestEmptyAnswerAdvancesCheckedAt(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -234,13 +234,13 @@ func TestEmptyAnswerAdvancesCheckedAt(t *testing.T) {
 // interval (AC-1, AC-3, owner half).
 func TestRestartReadsStoredNoFetch(t *testing.T) {
 	state := newFakeState()
-	first := newHarness(t, state, defaultOwnerConfig())
+	first := newHarness(t, state, testOwnerConfig())
 	first.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	first.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	first.boot()
 	checkedAt := first.dataset("AS-TEST").CheckedAt()
 
-	second := newHarness(t, state, defaultOwnerConfig())
+	second := newHarness(t, state, testOwnerConfig())
 	second.clock.at = checkedAt.Add(40 * time.Minute)
 	second.boot()
 
@@ -260,14 +260,14 @@ func TestRestartReadsStoredNoFetch(t *testing.T) {
 // is removed once the new copy's pointer flips (AC-9).
 func TestServerChangeKeepsOldUntilNew(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
 	first, _ := h.pointer("AS-TEST")
 	oldKey := first.DatasetKey("AS-TEST")
 
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.server = "rr.ntt.net"
 	h.resolver.answers["AS-TEST"] = fakeAnswer{err: errors.New("connection refused")}
 	h.resolver.queries = nil
@@ -306,7 +306,7 @@ func TestLegacyEntryConverted(t *testing.T) {
 	if err := state.StatePut(context.Background(), "meta/irr/AS65001", legacy); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.writeInterest(consumerFirewall, store.Interest{ASNs: []uint32{65001}})
 
 	h.boot()
@@ -332,7 +332,7 @@ func TestLegacyEntryConverted(t *testing.T) {
 // does not fetch it again until update irr (AC-16).
 func TestClearNamesConsumers(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.writeInterest(consumerFirewall, store.Interest{ASSets: []string{"AS-TEST"}})
@@ -373,13 +373,13 @@ func TestClearNamesConsumers(t *testing.T) {
 // failure then keeping the stored set (AC-11).
 func TestBoundASNNotAskedAtStart(t *testing.T) {
 	state := newFakeState()
-	first := newHarness(t, state, defaultOwnerConfig())
+	first := newHarness(t, state, testOwnerConfig())
 	first.resolver.sets[65001] = "AS-Y"
 	first.resolver.answers["AS-Y"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	first.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
 	first.boot()
 
-	second := newHarness(t, state, defaultOwnerConfig())
+	second := newHarness(t, state, testOwnerConfig())
 	second.clock.at = first.clock.at.Add(10 * time.Minute)
 	second.resolver.pdbErr = errors.New("peeringdb timeout")
 	second.boot()
@@ -398,7 +398,7 @@ func TestBoundASNNotAskedAtStart(t *testing.T) {
 // TestManualShowsSchedule proves show irr reports the schedule as manual with
 // refresh-interval 0 and a stored set (AC-10).
 func TestManualShowsSchedule(t *testing.T) {
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.refreshInterval = 0
 	h := newHarness(t, newFakeState(), cfg)
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}

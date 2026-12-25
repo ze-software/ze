@@ -1,0 +1,23 @@
+# Test: completion after `set system name-server` offers known DNS servers with comments
+# Question: Over `ze config completion`, does completing the `system name-server`
+#           list key offer the well-known public DNS servers with their operator
+#           comments (Google, Cloudflare, Quad9)? A unit test of the suggestion
+#           list alone cannot prove list-key completion pulls suggestions from
+#           the YANG schema and ValidatorRegistry end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-17, Wiring Test row 3
+# PREVENTS: removing built-in DNS defaults without offering known servers in
+#           list-key completion.
+
+tmpfs=test.conf:terminator=EOF_CONF
+system {
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config completion --context system --input set+name-server+ test.conf
+expect=exit:code=0
+expect=stdout:contains=8.8.8.8
+expect=stdout:contains=Google
+expect=stdout:contains=1.1.1.1
+expect=stdout:contains=Cloudflare
+expect=stdout:contains=9.9.9.9
+expect=stdout:contains=Quad9

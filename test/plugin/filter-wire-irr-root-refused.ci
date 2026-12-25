@@ -13,6 +13,10 @@
 option=timeout:value=40s
 
 tmpfs=irr-root.conf:refused=config-yang-reference:terminator=EOF_CONF
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bus {
 	endpoint bgp-filter-irr {
 		internal bgp-filter-irr;

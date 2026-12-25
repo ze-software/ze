@@ -73,9 +73,9 @@ func RegisterServiceBlock(path, service string) error {
 // validation fails beneath it, LoadConfigForStart leaves the block in the tree
 // and records an ExcludedBlock whose KeptEffect is effect: one clause that says
 // what the block does until it is corrected. Every other loader refuses the
-// configuration. path is a fixed subtree, a list entry ending in "[*]", or one
-// fixed leaf below a list entry ("prefix[*]/<leaf>"). Callers MUST register
-// during init.
+// configuration. path is a fixed subtree, a list entry ending in "[*]", or a
+// fixed path below a list entry ("prefix[*]/<leaf>" or
+// "prefix[*]/<sub...>/<leaf>"). Callers MUST register during init.
 // Safe for concurrent use.
 func RegisterClosedBlock(path, service, effect string) error {
 	if strings.TrimSpace(effect) == "" {
@@ -183,10 +183,15 @@ func parseClosedBlockPath(normalized string) (prefix string, wildcardParts []str
 	}
 	leafPart, ok := strings.CutPrefix(after, PathSep)
 	if !ok {
-		return "", nil, "", false, fmt.Errorf("closed block %q allows at most one fixed leaf below [*]", normalized)
+		return "", nil, "", false, fmt.Errorf("closed block %q requires a fixed path below [*]", normalized)
 	}
-	if !blockChildName(leafPart) {
-		return "", nil, "", false, fmt.Errorf("closed block %q allows at most one fixed leaf below [*]", normalized)
+	if leafPart == "" {
+		return "", nil, "", false, fmt.Errorf("closed block %q requires a fixed path below [*]", normalized)
+	}
+	for seg := range strings.SplitSeq(leafPart, PathSep) {
+		if !blockChildName(seg) {
+			return "", nil, "", false, fmt.Errorf("closed block %q requires fixed path segments below [*]", normalized)
+		}
 	}
 	return prefix, wildcardParts, leafPart, true, nil
 }

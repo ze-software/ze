@@ -28,7 +28,8 @@ func TestCymruASNName(t *testing.T) {
 		"AS65300.asn.cymru.com.": {"65300 | US | arin | 2000-01-01 | TESTNET - Test Network Inc, US"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 65300)
 
 	require.NoError(t, err)
@@ -42,7 +43,8 @@ func TestCymruASNNameNoDash(t *testing.T) {
 		"AS13335.asn.cymru.com.": {"13335 | US | arin | 2010-07-14 | CLOUDFLARENET"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 13335)
 
 	require.NoError(t, err)
@@ -62,7 +64,8 @@ func TestCymruASNNameReportsDNSFailure(t *testing.T) {
 		return nil, errNetwork
 	}
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 65001)
 
 	require.ErrorIs(t, err, errNetwork)
@@ -79,7 +82,8 @@ func TestCymruASNNameReportsDNSFailure(t *testing.T) {
 func TestCymruGracefulDegradation_EmptyResponse(t *testing.T) {
 	dns := fakeDNS(map[string][]string{})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 99999)
 
 	require.NoError(t, err)
@@ -94,7 +98,8 @@ func TestCymruGracefulDegradation_MalformedResponse(t *testing.T) {
 		"AS65001.asn.cymru.com.": {"this is not a valid cymru response"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 65001)
 
 	require.Error(t, err, "an answer that is not the Cymru record format is not a name")
@@ -114,7 +119,8 @@ func TestCymruCache(t *testing.T) {
 		return nil, nil
 	}
 
-	r := New(dns, nil) // nil cache means use default (1h)
+	r, err := New(KnownZone, dns, nil) // nil cache means use default (1h)
+	require.NoError(t, err)
 	name1, err1 := r.LookupASNName(context.Background(), 65001)
 	require.NoError(t, err1)
 	assert.Equal(t, "Test Inc", name1)
@@ -133,7 +139,8 @@ func TestCymruASNMax(t *testing.T) {
 		"AS4294967295.asn.cymru.com.": {"4294967295 | ZZ | iana | 2000-01-01 | MAX-ASN - Max ASN Test, ZZ"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 4294967295)
 
 	require.NoError(t, err)
@@ -147,7 +154,8 @@ func TestCymruASNZero(t *testing.T) {
 		"AS0.asn.cymru.com.": {"0 | ZZ | iana | 2000-01-01 | RESERVED"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	name, err := r.LookupASNName(context.Background(), 0)
 
 	require.NoError(t, err)
@@ -155,22 +163,22 @@ func TestCymruASNZero(t *testing.T) {
 }
 
 func TestBuildOrigin4Query(t *testing.T) {
-	q := buildOrigin4Query("1.2.3.4")
+	q := buildOrigin4Query("1.2.3.4", KnownZone)
 	assert.Equal(t, "4.3.2.1.origin.asn.cymru.com.", q)
 }
 
 func TestBuildOrigin4QueryInvalid(t *testing.T) {
-	assert.Empty(t, buildOrigin4Query("1.2.3"))
+	assert.Empty(t, buildOrigin4Query("1.2.3", KnownZone))
 }
 
 func TestBuildOrigin6Query(t *testing.T) {
-	q := buildOrigin6Query("2001:db8::1")
+	q := buildOrigin6Query("2001:db8::1", KnownZone)
 	assert.Contains(t, q, ".origin6.asn.cymru.com.")
 	assert.Contains(t, q, "1.0.0.0.0.0.0.0")
 }
 
 func TestBuildOrigin6QueryInvalid(t *testing.T) {
-	assert.Empty(t, buildOrigin6Query("not-an-ip"))
+	assert.Empty(t, buildOrigin6Query("not-an-ip", KnownZone))
 }
 
 func TestParseOriginResponse(t *testing.T) {
@@ -190,7 +198,8 @@ func TestLookupOrigin(t *testing.T) {
 		"AS65001.asn.cymru.com.":        {"65001 | US | arin | 2000-01-01 | EXAMPLE - Example Corp, US"},
 	})
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	o, err := r.LookupOrigin(context.Background(), "1.2.3.4")
 
 	require.NoError(t, err)
@@ -204,7 +213,8 @@ func TestLookupOriginDNSFailure(t *testing.T) {
 		return nil, fmt.Errorf("network error")
 	}
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	o, err := r.LookupOrigin(context.Background(), "1.2.3.4")
 
 	require.NoError(t, err)
@@ -224,7 +234,8 @@ func TestLookupOriginCached(t *testing.T) {
 		return nil, nil
 	}
 
-	r := New(dns, nil)
+	r, err := New(KnownZone, dns, nil)
+	require.NoError(t, err)
 	o1, _ := r.LookupOrigin(context.Background(), "1.2.3.4")
 	assert.Equal(t, uint32(65001), o1.ASN)
 	first := queryCount.Load()

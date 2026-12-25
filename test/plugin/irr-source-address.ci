@@ -1,0 +1,80 @@
+# Test: changing system irr source-address keeps stored lists and sends the next query from the new source
+# Question: Does changing `system irr source-address` from 127.0.0.1 to
+#           127.0.0.2 in a live commit keep the stored AS-TEST dataset intact
+#           without restarting, and send the next whois query from 127.0.0.2?
+#           A unit test cannot prove real TCP socket local-address rebinding
+#           across a live commit in the daemon.
+# VALIDATES: spec-no-built-in-servers AC-24, AC-25
+# PREVENTS: source-address change dropping stored IRR lists or ignoring the
+#           new source until restart.
+
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=ze-irr.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address 127.0.0.1;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=change-source.script:terminator=EOF_SCRIPT
+send set system irr source-address 127.0.0.2
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock irr --port $PORT2 --peer-log irr-peers.log:ready=le mock irr: listening on port
+cmd=background:seq=3:name=daemon:exec=ze start ze-irr.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=foreground:seq=5:exec=cat irr-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 !a4AS-TEST
+
+# Commit new source-address 127.0.0.2; stored list stays enforced, next query binds 127.0.0.2.
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT ze-irr.conf change-source.script:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show irr | json compact":exit=0
+expect=stdout:contains="as-set":"AS-TEST"
+expect=stdout:contains="status":"stored"
+
+cmd=foreground:seq=8:exec=ze cli -c "update irr as-set AS-TEST":exit=0
+cmd=foreground:seq=9:exec=cat irr-peers.log:exit=0
+expect=stdout:contains=127.0.0.2 !a4AS-TEST
+
+cmd=stop:seq=10:name=daemon:signal=term

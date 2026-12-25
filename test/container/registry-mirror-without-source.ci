@@ -1,0 +1,71 @@
+# Test: ze start with a registry mirror missing source-address skips the mirror and fetches from the registry
+# Question: When `ze start` loads a `container registry` entry whose own
+#           `source-address` is valid (`127.0.0.1`) while its `mirror` omits
+#           `source-address`, does Ze start cleanly, report
+#           `doctor-service-not-started` naming the mirror fix line, skip the
+#           mirror (sending it zero requests), and fetch the image directly
+#           from the registry using the registry's `source-address`?
+#           A unit test cannot prove closed-leaf startup degradation on a list
+#           subcontainer (`container/registry[*]/mirror/source-address`) with
+#           real doctor output and two live HTTP registries.
+# VALIDATES: spec-no-built-in-servers AC-26
+# PREVENTS: a closed mirror source-address aborting daemon start, breaking
+#           fetches from a healthy registry, or contacting the mirror without a source.
+
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=90s
+option=env:var=ze.data.dir:value=/run/ze-container-mirror-nosrc-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry 127.0.0.1:$PORT2 {
+		source-address 127.0.0.1
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT3
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-mirror-nosrc-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:primary-peers.log:name=primary:timeout=85s:ready=REGISTRY: listening on
+cmd=background:seq=3:exec=le test fixture container/registry $PORT3 peer-log:mirror-peers.log:name=mirror:timeout=85s:ready=REGISTRY: listening on
+cmd=background:seq=4:exec=ze start running.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=doctor-service-not-started
+expect=stderr:contains=set container registry 127.0.0.1:$PORT2 mirror source-address auto
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=set container registry 127.0.0.1:$PORT2 mirror source-address auto
+
+cmd=foreground:seq=6:exec=ze cli -c "create container image reference 127.0.0.1:$PORT2/library/hello:latest":timeout=45s:exit=0
+cmd=foreground:seq=7:exec=cat primary-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 /v2/library/hello/manifests/latest
+
+cmd=foreground:seq=8:exec=sh -c "test ! -s mirror-peers.log":exit=0
+
+cmd=stop:seq=9:name=daemon:signal=term

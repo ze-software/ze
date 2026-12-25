@@ -94,14 +94,21 @@ func ReadPointer(ctx context.Context, r StateReader, group string) (Pointer, err
 }
 
 // ReadPointerForSource reads group's active stored pointer and verifies its
-// Source matches want. A missing, removed, or mismatched-source pointer returns
-// ErrNotStored.
+// Source matches want strictly (commit, reload, restore). A missing, removed,
+// or mismatched-source pointer returns ErrNotStored.
 func ReadPointerForSource(ctx context.Context, r StateReader, group string, want SourceIdentity) (Pointer, error) {
+	return ReadPointerForSourceMode(ctx, r, group, want, MatchModeStrict)
+}
+
+// ReadPointerForSourceMode reads group's active stored pointer and verifies
+// it against want using PointerMatchesSource under mode. A missing, removed,
+// or non-matching pointer returns ErrNotStored.
+func ReadPointerForSourceMode(ctx context.Context, r StateReader, group string, want SourceIdentity, mode SourceMatchMode) (Pointer, error) {
 	ptr, err := ReadPointer(ctx, r, group)
 	if err != nil {
 		return Pointer{}, err
 	}
-	if !ptr.Source.Equal(want) {
+	if !PointerMatchesSource(group, &ptr, want, mode) {
 		return Pointer{}, ErrNotStored
 	}
 	return ptr, nil
@@ -113,7 +120,10 @@ func ReadPointerForSource(ctx context.Context, r StateReader, group string, want
 // ErrNotStored; if unchanged, ErrDatasetNotPointed; if moved, it reads and
 // returns the new dataset with the moved pointer (or ErrDatasetNotPointed if
 // still missing).
-func ReadDataset(ctx context.Context, r StateReader, group string, ptr Pointer) (StoredDataset, error) {
+func ReadDataset(ctx context.Context, r StateReader, group string, ptr *Pointer) (StoredDataset, error) {
+	if ptr == nil {
+		return StoredDataset{}, fmt.Errorf("%w: nil pointer", ErrDatasetNotPointed)
+	}
 	if !ValidName(group) {
 		return StoredDataset{}, fmt.Errorf("%w: invalid group name %q", ErrDatasetNotPointed, group)
 	}
@@ -137,38 +147,45 @@ func ReadDataset(ctx context.Context, r StateReader, group string, ptr Pointer) 
 	if err != nil {
 		return StoredDataset{}, err
 	}
-	if samePointerVersion(moved, ptr) {
+	if samePointerVersion(&moved, ptr) {
 		return StoredDataset{}, missingDatasetError(ptr)
 	}
-	stored, found, err = readPointedDataset(ctx, r, moved)
+	stored, found, err = readPointedDataset(ctx, r, &moved)
 	if err != nil {
 		return StoredDataset{}, err
 	}
 	if !found {
-		return StoredDataset{}, missingDatasetError(moved)
+		return StoredDataset{}, missingDatasetError(&moved)
 	}
 	return stored, nil
 }
 
-// ReadGroup reads group's active pointer for want and then the verified dataset
-// it names. If ReadDataset follows a moved pointer whose source no longer
-// matches want, ReadGroup returns ErrNotStored.
+// ReadGroup reads group's active pointer for want strictly and then the
+// verified dataset it names. If ReadDataset follows a moved pointer that no
+// longer matches want, ReadGroup returns ErrNotStored.
 func ReadGroup(ctx context.Context, r StateReader, group string, want SourceIdentity) (StoredDataset, error) {
-	ptr, err := ReadPointerForSource(ctx, r, group, want)
+	return ReadGroupMode(ctx, r, group, want, MatchModeStrict)
+}
+
+// ReadGroupMode reads group's active pointer for want under mode and then the
+// verified dataset it names. If ReadDataset follows a moved pointer that no
+// longer matches want under mode, ReadGroupMode returns ErrNotStored.
+func ReadGroupMode(ctx context.Context, r StateReader, group string, want SourceIdentity, mode SourceMatchMode) (StoredDataset, error) {
+	ptr, err := ReadPointerForSourceMode(ctx, r, group, want, mode)
 	if err != nil {
 		return StoredDataset{}, err
 	}
-	stored, err := ReadDataset(ctx, r, group, ptr)
+	stored, err := ReadDataset(ctx, r, group, &ptr)
 	if err != nil {
 		return StoredDataset{}, err
 	}
-	if !stored.Pointer.Source.Equal(want) {
+	if !PointerMatchesSource(group, &stored.Pointer, want, mode) {
 		return StoredDataset{}, ErrNotStored
 	}
 	return stored, nil
 }
 
-func samePointerVersion(a, b Pointer) bool {
+func samePointerVersion(a, b *Pointer) bool {
 	if a.Generation != b.Generation {
 		return false
 	}
@@ -181,11 +198,11 @@ func samePointerVersion(a, b Pointer) bool {
 	return a.Source.Equal(b.Source)
 }
 
-func missingDatasetError(ptr Pointer) error {
+func missingDatasetError(ptr *Pointer) error {
 	return fmt.Errorf("%w: %s is named by its pointer and not stored", ErrDatasetNotPointed, ptr.DatasetKey())
 }
 
-func readPointedDataset(ctx context.Context, r StateReader, ptr Pointer) (stored StoredDataset, found bool, err error) {
+func readPointedDataset(ctx context.Context, r StateReader, ptr *Pointer) (stored StoredDataset, found bool, err error) {
 	key := ptr.DatasetKey()
 	value, found, err := r.StateGet(ctx, key)
 	if err != nil {
@@ -201,5 +218,5 @@ func readPointedDataset(ctx context.Context, r StateReader, ptr Pointer) (stored
 	if err != nil {
 		return StoredDataset{}, false, err
 	}
-	return StoredDataset{Pointer: ptr, Dataset: dataset}, true, nil
+	return StoredDataset{Pointer: *ptr, Dataset: dataset}, true, nil
 }

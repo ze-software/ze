@@ -1,0 +1,96 @@
+# Test: ze start with Flowtriq enabled and no api-base or source-address keeps mitigation running, posts nothing, and recovers on commit
+# Question: When `ze start` loads `ddos flowtriq enabled true` without `api-base`
+#           or `source-address`, does Ze start cleanly, keep local DDoS
+#           mitigation (`ddos-flowspec` alert responder) processing attack
+#           events, post nothing to Flowtriq, report `doctor-service-not-started`
+#           with both `set ddos flowtriq` lines, and begin posting once a
+#           correcting commit supplies `api-base` and `source-address`?
+#           A unit test cannot prove closed-leaf startup across daemon config
+#           loading, live bus delivery to sibling DDoS responders, doctor output,
+#           and live commit recovery together.
+# VALIDATES: spec-no-built-in-servers AC-15
+# PREVENTS: missing Flowtriq address aborting daemon start, blocking local DDoS
+#           responders, or silently posting to https://flowtriq.com/api/v1.
+
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=SSL_CERT_FILE:value=flowtriq-ca.pem
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.ddos.flowspec:value=info
+option=env:var=ze.log.ddos.flowtriq:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=no-address.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+ddos {
+	flowspec {
+		response-level alert;
+		action discard;
+	}
+	flowtriq {
+		enabled true;
+		api-key "test-api-key";
+		node-uuid "node-test-1";
+	}
+}
+bus {
+	endpoint attack-emitter {
+		external {
+			run "le test fixture ddos/emit-attack emit1.go emit1.done emit2.go emit2.done";
+			respawn false;
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+tmpfs=correct.script:terminator=EOF_CORRECT
+send set ddos flowtriq api-base https://127.0.0.1:$PORT2/api/v1
+send set ddos flowtriq source-address 127.0.0.1
+send commit now
+wait Session committed:
+EOF_CORRECT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le test fixture flowtriq/server $PORT2 flowtriq-ca.pem flowtriq-peers.log:name=flowtriq:ready=FLOWTRIQ: listening on
+cmd=background:seq=3:exec=ze start no-address.conf:name=daemon:ready=Ze running.
+expect=stderr:contains=doctor-service-not-started
+expect=stderr:contains=set ddos flowtriq api-base https://flowtriq.com/api/v1
+expect=stderr:contains=set ddos flowtriq source-address auto
+expect=stderr:contains=ddos-flowspec: alert mode, would announce
+reject=stderr:contains=flowtriq.com/api/v1/agent
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-touch-file emit1.go:exit=0
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file emit1.done:exit=0
+cmd=foreground:seq=6:exec=sh -c "test ! -s flowtriq-peers.log":exit=0
+
+cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=set ddos flowtriq api-base https://flowtriq.com/api/v1
+expect=stdout:contains=set ddos flowtriq source-address auto
+
+# Correcting commit supplies api-base and source-address: Flowtriq starts posting and doctor clears.
+cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT no-address.conf correct.script:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-touch-file emit2.go:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file emit2.done:exit=0
+cmd=foreground:seq=11:exec=cat flowtriq-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 POST /api/v1/agent/incidents
+
+cmd=foreground:seq=12:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-service-not-started
+
+cmd=stop:seq=13:name=daemon:signal=term

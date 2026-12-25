@@ -31,25 +31,29 @@ var ErrPointerMalformed = errors.New("policygroup: stored address-group pointer 
 // metadata. When Removed is true, Pointer is a durable clear tombstone with an
 // empty Digest.
 type Pointer struct {
-	Group         string         `json:"group"`
-	Source        SourceIdentity `json:"source"`
-	Digest        string         `json:"digest,omitempty"`
-	Generation    uint32         `json:"generation"`
-	Removed       bool           `json:"removed,omitempty"`
-	ETag          string         `json:"etag,omitempty"`
-	LastModified  string         `json:"last-modified,omitempty"`
-	FetchedAt     time.Time      `json:"fetched-at,omitzero"`
-	ValidatedAt   time.Time      `json:"validated-at,omitzero"`
-	StaleSince    time.Time      `json:"stale-since,omitzero"`
-	UnparsedLines int            `json:"unparsed-lines,omitempty"`
-	FirstBadLine  string         `json:"first-bad-line,omitempty"`
-	LastOutcome   string         `json:"last-outcome,omitempty"`
-	LastError     string         `json:"last-error,omitempty"`
+	Group            string            `json:"group"`
+	Source           SourceIdentity    `json:"source"`
+	SubSourceDigests map[string]string `json:"sub-source-digests,omitempty"`
+	Digest           string            `json:"digest,omitempty"`
+	Generation       uint32            `json:"generation"`
+	Removed          bool              `json:"removed,omitempty"`
+	ETag             string            `json:"etag,omitempty"`
+	LastModified     string            `json:"last-modified,omitempty"`
+	FetchedAt        time.Time         `json:"fetched-at,omitzero"`
+	ValidatedAt      time.Time         `json:"validated-at,omitzero"`
+	StaleSince       time.Time         `json:"stale-since,omitzero"`
+	UnparsedLines    int               `json:"unparsed-lines,omitempty"`
+	FirstBadLine     string            `json:"first-bad-line,omitempty"`
+	LastOutcome      string            `json:"last-outcome,omitempty"`
+	LastError        string            `json:"last-error,omitempty"`
 }
 
 // DatasetKey returns the state key of the dataset p names, or "" when p is a
 // removal tombstone without a dataset digest.
-func (p Pointer) DatasetKey() string {
+func (p *Pointer) DatasetKey() string {
+	if p == nil {
+		return ""
+	}
 	if p.Removed {
 		return ""
 	}
@@ -80,7 +84,7 @@ func HistoryKey(group string) string {
 }
 
 // EncodePointer validates p and returns its JSON-encoded stored form.
-func EncodePointer(p Pointer) ([]byte, error) {
+func EncodePointer(p *Pointer) ([]byte, error) {
 	if err := validatePointer(p); err != nil {
 		return nil, err
 	}
@@ -96,21 +100,35 @@ func DecodePointer(data []byte) (Pointer, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return Pointer{}, fmt.Errorf("%w: %w", ErrPointerMalformed, err)
 	}
-	if err := validatePointer(p); err != nil {
+	if err := validatePointer(&p); err != nil {
 		return Pointer{}, err
 	}
 	return p, nil
 }
 
-func validatePointer(p Pointer) error {
+func validatePointer(p *Pointer) error {
+	if p == nil {
+		return fmt.Errorf("%w: nil pointer", ErrPointerMalformed)
+	}
 	if !ValidName(p.Group) {
 		return fmt.Errorf("%w: invalid group name %q", ErrPointerMalformed, p.Group)
 	}
 	if len(p.Group) > datasetNameMax {
 		return fmt.Errorf("%w: group name is %d bytes", ErrPointerMalformed, len(p.Group))
 	}
+	if p.Source.IsPartial() {
+		return fmt.Errorf("%w: stored pointer for %s cannot carry a partial source identity", ErrPointerMalformed, p.Group)
+	}
 	if !p.Source.Valid() {
 		return fmt.Errorf("%w: invalid source identity for %s", ErrPointerMalformed, p.Group)
+	}
+	for k, v := range p.SubSourceDigests {
+		if k == "" {
+			return fmt.Errorf("%w: empty sub-source digest key for %s", ErrPointerMalformed, p.Group)
+		}
+		if v == "" {
+			return fmt.Errorf("%w: empty sub-source digest value for %s/%s", ErrPointerMalformed, p.Group, k)
+		}
 	}
 	if p.Generation == 0 {
 		return fmt.Errorf("%w: generation 0 for %s", ErrPointerMalformed, p.Group)

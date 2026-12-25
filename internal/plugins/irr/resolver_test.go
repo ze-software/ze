@@ -37,8 +37,9 @@ func TestStoreResolverDiscover(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.peeringDBURL = srv.URL
+	cfg.peeringDBSource = "auto"
 	res := newStoreResolver(cfg)
 	ctx := context.Background()
 
@@ -68,8 +69,9 @@ func TestStoreResolverDiscoverUnregistered(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	cfg := defaultOwnerConfig()
+	cfg := testOwnerConfig()
 	cfg.peeringDBURL = srv.URL
+	cfg.peeringDBSource = "auto"
 	if got, err := newStoreResolver(cfg).discover(context.Background(), 64496); err != nil || got != "AS64496" {
 		t.Errorf("discover(64496) = %q, %v, want the literal AS64496 and no error", got, err)
 	}

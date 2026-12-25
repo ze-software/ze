@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -21,7 +23,7 @@ func cmdIRR(ctx context.Context, args []string) int {
 	}
 
 	fs := flag.NewFlagSet("ze resolve irr", flag.ContinueOnError)
-	serverFlag := fs.String("server", "", "IRR whois server (default: whois.radb.net:43)")
+	serverFlag := fs.String("server", "", "IRR whois server (required)")
 	fs.Usage = func() { irrUsage() }
 
 	if err := fs.Parse(args); err != nil {
@@ -37,7 +39,25 @@ func cmdIRR(ctx context.Context, args []string) int {
 	op := remaining[0]
 	name := remaining[1]
 
-	c := irr.NewIRR(*serverFlag)
+	if strings.TrimSpace(*serverFlag) == "" {
+		var fix textbuf.Buffer
+		fix.Str("ze resolve irr --server ").Str(irr.SuggestedWhoisServer).Byte(' ').Str(op).Byte(' ').Str(name)
+		refusal := opererr.New(
+			"ze resolve irr: --server is required",
+			"Ze contacts no whois server that the command does not name",
+			fix.String(),
+		)
+		_, _ = os.Stderr.WriteString("error: " + refusal.Error() + "\n")
+		return exitError
+	}
+
+	c, err := irr.NewIRR(*serverFlag)
+	if err != nil {
+		_, _ = os.Stderr.WriteString("error: " + err.Error() + "\n")
+		return exitError
+	}
+	// Offline commands run on the operator's workstation without router config.
+	c.SetSourceAddress("auto")
 
 	switch op {
 	case opASSet:
@@ -84,20 +104,19 @@ func irrUsage() {
 	p := helpfmt.Page{
 		Command:   "ze resolve irr",
 		ShortHelp: "IRR AS-SET expansion and prefix lookup",
-		Usage:     []string{"ze resolve irr [--server <host>] <operation> <as-set-name>"},
+		Usage:     []string{"ze resolve irr --server <host> <operation> <as-set-name>"},
 		Sections: []helpfmt.HelpSection{
 			{Title: usageSectionOperations, Entries: []helpfmt.HelpEntry{
 				{Name: "as-set <name>", Desc: "Expand AS-SET to member ASNs"},
 				{Name: "prefix <name>", Desc: "Lookup announced prefixes for AS-SET"},
 			}},
 			{Title: usageSectionFlags, Entries: []helpfmt.HelpEntry{
-				{Name: "--server <host>", Desc: "IRR whois server (default: whois.radb.net:43)"},
+				{Name: "--server <host>", Desc: "IRR whois server (required; port 43 when omitted)"},
 			}},
 		},
 		Examples: []string{
-			"ze resolve irr as-set AS-CLOUDFLARE",
-			"ze resolve irr prefix AS-CLOUDFLARE",
 			"ze resolve irr --server rr.ntt.net as-set AS-EXAMPLE",
+			"ze resolve irr --server rr.ntt.net prefix AS-EXAMPLE",
 		},
 	}
 	p.WriteErr()

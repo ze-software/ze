@@ -42,6 +42,12 @@ bgp {
 EOF_AS_SET
 
 tmpfs=bgp-plugins-bad.conf:terminator=EOF_CONF
+system {
+	irr {
+		server whois.example.test;
+		source-address auto;
+	}
+}
 bgp {
 	router-id 192.0.2.1;
 	session {

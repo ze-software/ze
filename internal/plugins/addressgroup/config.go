@@ -74,15 +74,35 @@ const (
 // rirSourceSpec describes the resolved download or local-import source for one
 // Regional Internet Registry (one of irr.RegistryTokens).
 type rirSourceSpec struct {
-	Registry  string
-	URL       string
-	File      string
-	VerifyMD5 bool
+	Registry      string
+	URL           string
+	File          string
+	VerifyMD5     bool
+	SourceAddress network.SourceAddress
+	SourceRaw     string
+	SourceErr     error
+}
+
+func (s rirSourceSpec) configured() bool {
+	return s.URL != "" || s.File != ""
+}
+
+func (s rirSourceSpec) usable() bool {
+	if s.File != "" {
+		return true
+	}
+	if s.URL != "" {
+		return s.SourceErr == nil
+	}
+	return false
 }
 
 func (s rirSourceSpec) redactedLocation() string {
 	if s.File != "" {
 		return "file:" + s.File
+	}
+	if s.URL == "" {
+		return ""
 	}
 	return redact.URL(s.URL)
 }
@@ -112,7 +132,7 @@ func (s rirSourceSpec) sourceDigest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s rirSourceSpec) equal(other rirSourceSpec) bool {
+func (s rirSourceSpec) sameLocation(other rirSourceSpec) bool {
 	if s.Registry != other.Registry {
 		return false
 	}
@@ -123,6 +143,25 @@ func (s rirSourceSpec) equal(other rirSourceSpec) bool {
 		return false
 	}
 	return s.VerifyMD5 == other.VerifyMD5
+}
+
+func (s rirSourceSpec) equal(other rirSourceSpec) bool {
+	if !s.sameLocation(other) {
+		return false
+	}
+	if s.SourceAddress != other.SourceAddress {
+		return false
+	}
+	if s.SourceRaw != other.SourceRaw {
+		return false
+	}
+	if (s.SourceErr == nil) != (other.SourceErr == nil) {
+		return false
+	}
+	if s.SourceErr != nil && s.SourceErr.Error() != other.SourceErr.Error() {
+		return false
+	}
+	return true
 }
 
 // ownerConfig holds the parsed running configuration for the address-group
@@ -151,28 +190,184 @@ type groupConfig struct {
 	Countries       []string
 }
 
-// defaultOwnerConfig returns an empty configuration with the schema defaults.
+// defaultOwnerConfig returns an empty configuration with the schema defaults
+// and no built-in RIR delegation URLs.
 func defaultOwnerConfig() ownerConfig {
 	return ownerConfig{
 		systemRefresh:  defaultRefreshInterval,
 		countryRefresh: defaultCountryRefreshInterval,
 		systemRetry:    defaultRetryInterval,
-		rirSources:     defaultRIRSources(),
+		rirSources:     emptyRIRSources(),
 	}
 }
 
-func defaultRIRSources() map[string]rirSourceSpec {
-	published := irr.PublishedDelegationURLs()
+func emptyRIRSources() map[string]rirSourceSpec {
 	tokens := irr.RegistryTokens()
 	out := make(map[string]rirSourceSpec, len(tokens))
 	for _, token := range tokens {
 		out[token] = rirSourceSpec{
 			Registry:  token,
-			URL:       published[token],
 			VerifyMD5: true,
 		}
 	}
 	return out
+}
+
+func (c ownerConfig) allRIRSourcesUsable() bool {
+	for _, reg := range irr.RegistryTokens() {
+		spec, ok := c.rirSources[reg]
+		if !ok {
+			return false
+		}
+		if !spec.usable() {
+			return false
+		}
+	}
+	return true
+}
+
+func (c ownerConfig) hasMissingRIRSources() bool {
+	return !c.allRIRSourcesUsable()
+}
+
+func rirSourceDigests(sources map[string]rirSourceSpec) map[string]string {
+	tokens := irr.RegistryTokens()
+	out := make(map[string]string, len(tokens))
+	for _, reg := range tokens {
+		spec, ok := sources[reg]
+		if !ok {
+			continue
+		}
+		if !spec.configured() {
+			continue
+		}
+		out[reg] = spec.sourceDigest()
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func missingRIRRegistries(sources map[string]rirSourceSpec) []string {
+	var missing []string
+	for _, reg := range irr.RegistryTokens() {
+		spec, ok := sources[reg]
+		if !ok || !spec.usable() {
+			missing = append(missing, reg)
+		}
+	}
+	return missing
+}
+
+func missingRegistriesFix(sources map[string]rirSourceSpec) string {
+	missing := missingRIRRegistries(sources)
+	var lines []string
+	for _, reg := range missing {
+		spec := sources[reg]
+		if !spec.configured() {
+			suggested := irr.SuggestedRIRDelegationURL(reg)
+			var urlLine textbuf.Buffer
+			urlLine.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(suggested)
+			lines = append(lines, urlLine.String())
+			if spec.SourceRaw == "" || spec.SourceErr != nil {
+				var srcLine textbuf.Buffer
+				srcLine.Str("set system rir delegation-source ").Str(reg).Str(" source-address auto")
+				lines = append(lines, srcLine.String())
+			}
+			continue
+		}
+		if spec.URL != "" && spec.SourceErr != nil {
+			var srcLine textbuf.Buffer
+			srcLine.Str("set system rir delegation-source ").Str(reg).Str(" source-address auto")
+			lines = append(lines, srcLine.String())
+		}
+	}
+	return strings.Join(lines, "\n     ")
+}
+
+func joinRegistryNames(regs []string) string {
+	switch len(regs) {
+	case 0:
+		return ""
+	case 1:
+		return regs[0]
+	case 2:
+		return regs[0] + " and " + regs[1]
+	default:
+		return strings.Join(regs[:len(regs)-1], ", ") + " and " + regs[len(regs)-1]
+	}
+}
+
+func missingRegistriesError(groupName string, sources map[string]rirSourceSpec) error {
+	missing := missingRIRRegistries(sources)
+	pronoun := "them"
+	if len(missing) == 1 {
+		pronoun = "it"
+	}
+	var what textbuf.Buffer
+	what.Str("policy address-group ").Str(groupName).Str(": country needs the files of ")
+	what.Str(joinRegistryNames(missing)).Str(", and the configuration names no source for ").Str(pronoun)
+	return opererr.New(
+		what.String(),
+		"Ze contacts no registry that the configuration does not name",
+		missingRegistriesFix(sources),
+	)
+}
+
+// verifyCountryGroupsHaveAllRIRSources is the whole-tree candidate verifier
+// registered with config.RegisterCandidateVerifier. It runs at validate,
+// commit, reload, restore, and doctor config-semantics (never at ze start) and
+// refuses any active country address group unless all five RIR registries have
+// an active usable source (url + valid source-address, or file).
+func verifyCountryGroupsHaveAllRIRSources(_, candidate map[string]any) error {
+	if candidate == nil {
+		return nil
+	}
+	active := config.ActiveConfigMap(candidate)
+	polRaw, ok := active[policy.RootName].(map[string]any)
+	if !ok {
+		return nil
+	}
+	groupsRaw, ok := polRaw[leafAddressGroup].(map[string]any)
+	if !ok {
+		return nil
+	}
+	var countryGroupNames []string
+	for _, name := range slices.Sorted(maps.Keys(groupsRaw)) {
+		entryMap, ok := groupsRaw[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, hasCountry := entryMap[sourceKindCountry]; hasCountry {
+			countryGroupNames = append(countryGroupNames, name)
+		}
+	}
+	if len(countryGroupNames) == 0 {
+		return nil
+	}
+
+	var rirMap map[string]any
+	if sysRaw, hasSys := active[configRootSystem].(map[string]any); hasSys {
+		if r, hasRIR := sysRaw[leafRIR].(map[string]any); hasRIR {
+			rirMap = r
+		}
+	}
+	sources, err := resolveRIRSources(rirMap)
+	if err != nil {
+		return err
+	}
+	if len(missingRIRRegistries(sources)) == 0 {
+		return nil
+	}
+	if len(countryGroupNames) == 1 {
+		return missingRegistriesError(countryGroupNames[0], sources)
+	}
+	errs := make([]error, 0, len(countryGroupNames))
+	for _, name := range countryGroupNames {
+		errs = append(errs, missingRegistriesError(name, sources))
+	}
+	return errors.Join(errs...)
 }
 
 // effectiveCountryRefresh returns the refresh interval for RIR delegated feeds.
@@ -304,7 +499,7 @@ func (g groupConfig) equal(other groupConfig) bool {
 	if g.Name != other.Name {
 		return false
 	}
-	if !g.Source.Equal(other.Source) {
+	if !policygroup.SameConfiguredSource(g.Source, other.Source) {
 		return false
 	}
 	if g.RefreshInterval != other.RefreshInterval {
@@ -605,13 +800,12 @@ func urlSourceFix(name string) string {
 	return tb.Str("set policy address-group ").Str(name).Str(" source-address auto").String()
 }
 
-// parseURLSourceAddress parses the source-address leaf of a URL-sourced
-// address group without dropping the group on missing, unspecified, listener,
-// invalid, or family-mismatched values so startup keeps the group defined
-// while never starting a download (AC-21).
-func parseURLSourceAddress(name, rawURL string, entry map[string]any) (network.SourceAddress, string, error) {
-	cliPath := "policy address-group " + name
-	fix := urlSourceFix(name)
+// parseOutboundSourceAddress parses the source-address leaf of an outbound
+// HTTP/HTTPS fetch entry (URL address-group or RIR delegation-source) without
+// dropping the entry on missing, unspecified, listener, invalid, or
+// family-mismatched values so startup keeps the entry defined while never
+// starting a download.
+func parseOutboundSourceAddress(cliPath, fix, rawURL string, entry map[string]any) (network.SourceAddress, string, error) {
 	rawVal, present := entry[leafSourceAddress]
 	if !present {
 		return network.SourceAddress{}, "", opererr.New(
@@ -666,6 +860,14 @@ func parseURLSourceAddress(name, rawURL string, entry map[string]any) (network.S
 		)
 	}
 	return src, raw, nil
+}
+
+// parseURLSourceAddress parses the source-address leaf of a URL-sourced
+// address group without dropping the group on missing, unspecified, listener,
+// invalid, or family-mismatched values so startup keeps the group defined
+// while never starting a download (AC-21).
+func parseURLSourceAddress(name, rawURL string, entry map[string]any) (network.SourceAddress, string, error) {
+	return parseOutboundSourceAddress("policy address-group "+name, urlSourceFix(name), rawURL, entry)
 }
 
 func parseDNSGroup(name string, entry map[string]any) (groupConfig, error) {
@@ -729,8 +931,12 @@ func parseCountryGroup(name string, entry map[string]any, extraSections map[stri
 }
 
 // countrySourceIdentity computes the deterministic SourceIdentity for a
-// country-sourced address group from its sorted ISO country codes and all five
-// resolved RIR delegation sources (url/file + verify-md5).
+// country-sourced address group from its sorted ISO country codes and the
+// configured RIR delegation sources. When all five registries are configured
+// and usable it returns the complete SourceIdentity; when any registry is
+// omitted or lacks a usable source-address it returns a non-error Partial
+// SourceIdentity carrying the group's base key, each written registry's source
+// digest, and the missing registry names.
 func countrySourceIdentity(group map[string]any, extraSections map[string]map[string]any) (policygroup.SourceIdentity, error) {
 	raw, ok := group[sourceKindCountry]
 	if !ok {
@@ -762,13 +968,30 @@ func countrySourceIdentity(group map[string]any, extraSections map[string]map[st
 	if err != nil {
 		return policygroup.SourceIdentity{}, err
 	}
+
+	var baseBuf textbuf.Buffer
+	baseBuf.Str("countries=").Join(codes, ",")
+	baseKey := baseBuf.String()
+
+	missing := missingRIRRegistries(sources)
+	if len(missing) > 0 {
+		return policygroup.SourceIdentity{
+			Kind: sourceKindCountry,
+			Partial: &policygroup.PartialSource{
+				BaseKey:           baseKey,
+				WrittenSubSources: rirSourceDigests(sources),
+				MissingSubSources: missing,
+			},
+		}, nil
+	}
+
 	var specBuf textbuf.Buffer
 	for _, token := range irr.RegistryTokens() {
 		specBuf.Str(sources[token].identityString()).Byte('\n')
 	}
 	sum := sha256.Sum256(specBuf.Bytes())
 	var keyBuf textbuf.Buffer
-	keyBuf.Str("countries=").Join(codes, ",").Str(";rir=").Str(hex.EncodeToString(sum[:]))
+	keyBuf.Str(baseKey).Str(";rir=").Str(hex.EncodeToString(sum[:]))
 	return policygroup.SourceIdentity{
 		Kind: sourceKindCountry,
 		Key:  keyBuf.String(),
@@ -793,16 +1016,16 @@ func extractRIRSection(raw map[string]any) map[string]any {
 	return raw
 }
 
-// resolveRIRSources resolves the five RIR delegation sources from system/rir,
-// defaulting any unconfigured registry to its published HTTPS URL with
-// verify-md5 enabled.
+// resolveRIRSources resolves the five RIR delegation sources from system/rir.
+// An omitted registry stays unconfigured (empty URL and File); no built-in URL
+// is supplied.
 func resolveRIRSources(rirMap map[string]any) (map[string]rirSourceSpec, error) {
-	resolved := defaultRIRSources()
+	resolved := emptyRIRSources()
 	if rirMap == nil {
 		return resolved, nil
 	}
 	rawSources, present := rirMap[leafDelegationSource]
-	// refuse-by-default: guards parseOwnerConfig -- omitted delegation-source list inherits default published RIR URLs
+	// refuse-by-default: guards parseOwnerConfig -- omitted delegation-source list leaves all five registries unconfigured
 	if !present {
 		return resolved, nil
 	}
@@ -825,10 +1048,9 @@ func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, e
 		fix.Str("delete system rir delegation-source ").Str(reg)
 		return rirSourceSpec{}, opererr.New(prob.String(), why.String(), fix.String())
 	}
-	published := irr.PublishedDelegationURLs()
+	suggestedURL := irr.SuggestedRIRDelegationURL(reg)
 	spec := rirSourceSpec{
 		Registry:  reg,
-		URL:       published[reg],
 		VerifyMD5: true,
 	}
 
@@ -840,7 +1062,7 @@ func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, e
 		if !ok {
 			var prob, fix textbuf.Buffer
 			prob.Str("system rir delegation-source ").Str(reg).Str(" url must be a string")
-			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(published[reg])
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(suggestedURL)
 			return rirSourceSpec{}, opererr.New(prob.String(), "The url leaf carries one HTTPS (or loopback HTTP) URL.", fix.String())
 		}
 		urlText = s
@@ -877,19 +1099,21 @@ func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, e
 		if err := config.ValidateFetchURL(urlText); err != nil {
 			var prob, fix textbuf.Buffer
 			prob.Str("system rir delegation-source ").Str(reg).Str(" url is invalid")
-			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(published[reg])
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(suggestedURL)
 			return rirSourceSpec{}, opererr.Wrap(err, prob.String(),
 				"Delegation source URLs require https:// (or http:// on loopback)", fix.String())
 		}
 		spec.URL = urlText
 		spec.File = ""
-	}
-	if hasFile {
+		spec.SourceAddress, spec.SourceRaw, spec.SourceErr = parseRIRSourceAddress(reg, urlText, fields)
+	} else if hasFile {
 		if err := validateRIRImportFilename(reg, fileText); err != nil {
 			return rirSourceSpec{}, err
 		}
 		spec.URL = ""
 		spec.File = fileText
+	} else if rawSrc, ok := fields[leafSourceAddress].(string); ok && rawSrc != "" {
+		spec.SourceRaw = rawSrc
 	}
 	if rawMD5, hasMD5 := fields[leafVerifyMD5]; hasMD5 {
 		v, ok := configvalue.Bool(rawMD5)
@@ -902,6 +1126,18 @@ func parseOneRIRSourceEntry(reg string, fields map[string]any) (rirSourceSpec, e
 		spec.VerifyMD5 = v
 	}
 	return spec, nil
+}
+
+func rirSourceFix(reg string) string {
+	var tb textbuf.Buffer
+	return tb.Str("set system rir delegation-source ").Str(reg).Str(" source-address auto").String()
+}
+
+// parseRIRSourceAddress parses the source-address leaf of a URL-backed RIR
+// delegation-source entry non-fatally so ze start keeps the entry defined
+// without attempting downloads when source-address is missing or unusable.
+func parseRIRSourceAddress(reg, rawURL string, entry map[string]any) (network.SourceAddress, string, error) {
+	return parseOutboundSourceAddress("system rir delegation-source "+reg, rirSourceFix(reg), rawURL, entry)
 }
 
 // validateURL checks that rawURL is an absolute HTTP or HTTPS URL with a host,

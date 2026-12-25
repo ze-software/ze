@@ -14,8 +14,8 @@ func TestClearCache_ExactCount(t *testing.T) {
 	var hits atomic.Int32
 	addr, cleanup := countingIRRServer(t, &hits, handleASSetQuery)
 	defer cleanup()
-	first := NewIRR(addr)
-	second := NewIRR(addr)
+	first := mustNewIRR(t, addr)
+	second := mustNewIRR(t, addr)
 	ctx := context.Background()
 
 	for _, client := range []*IRR{first, second} {
@@ -50,7 +50,7 @@ func TestClearCachedASSet_OneEntry(t *testing.T) {
 	var hits atomic.Int32
 	addr, cleanup := countingIRRServer(t, &hits, handleASSetQuery)
 	defer cleanup()
-	client := NewIRR(addr)
+	client := mustNewIRR(t, addr)
 	ctx := context.Background()
 
 	for _, name := range []string{"AS-TEST", "AS-CHILD"} {

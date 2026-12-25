@@ -155,7 +155,7 @@ func (s *schedule) resetWithRIR(cfg ownerConfig, urlDue urlStoredDue, dnsExp dns
 			hasActiveCountry = true
 		}
 	}
-	if hasActiveCountry {
+	if hasActiveCountry && cfg.allRIRSourcesUsable() {
 		for _, reg := range irr.RegistryTokens() {
 			u := rirSchedUnit(reg)
 			if when, ok := s.due[u]; ok {

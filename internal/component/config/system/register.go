@@ -71,5 +71,56 @@ func init() {
 	}); err != nil {
 		panic("BUG: system name-server source-address registration refused: " + err.Error())
 	}
+	// system/peeringdb keeps stored AS-SET bindings untouched at start when
+	// url or source-address is missing or unusable, contacting nobody.
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "system-peeringdb-source-address",
+		Path:    "system/peeringdb",
+		Service: "system peeringdb",
+		Feature: "the PeeringDB client",
+		Effect:  "keeps stored AS-SET bindings without contacting PeeringDB",
+		Target: func(node *config.Tree, _ string) string {
+			rawURL, _ := node.Get("url")
+			return urlTargetHost(rawURL)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			rawURL, _ := node.Get("url")
+			return rawURL != ""
+		},
+	}); err != nil {
+		panic("BUG: system peeringdb source-address registration refused: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock("system/peeringdb/url", "system peeringdb", "keeps stored AS-SET bindings without contacting PeeringDB"); err != nil {
+		panic("BUG: system peeringdb url closed block registration refused: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("system-peeringdb-url", "system/peeringdb/url", validatePeeringDBURLTree); err != nil {
+		panic("BUG: system peeringdb url validator registration refused: " + err.Error())
+	}
+	// system/rir/delegation-source[*] requires source-address whenever url is
+	// set (local file imports need no source-address), and refuses
+	// source-address without url. Both leaves stay closed at start.
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "system-rir-delegation-source-source-address",
+		Path:    "system/rir/delegation-source[*]",
+		Service: "system rir delegation-source",
+		Feature: "the RIR delegation-source client",
+		Effect:  "keeps this entry without downloading its delegation file",
+		Target: func(node *config.Tree, _ string) string {
+			rawURL, _ := node.Get("url")
+			return urlTargetHost(rawURL)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			rawURL, _ := node.Get("url")
+			return rawURL != ""
+		},
+	}); err != nil {
+		panic("BUG: system rir delegation-source source-address registration refused: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock("system/rir/delegation-source[*]/url", "system rir delegation-source", "keeps this entry without downloading its delegation file"); err != nil {
+		panic("BUG: system rir delegation-source url closed block registration refused: " + err.Error())
+	}
+	if err := config.RegisterEntryLeafTreeValidator("system-rir-delegation-source-url", "system/rir/delegation-source[*]/url", validateRIRDelegationSourceURL); err != nil {
+		panic("BUG: system rir delegation-source url validator registration refused: " + err.Error())
+	}
 	registerBackend(BackendPackageManaged, newPackageManagedBackend)
 }

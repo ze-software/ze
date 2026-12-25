@@ -1,0 +1,161 @@
+# Test: ze start with 3 of 5 matching RIR registries enforces the stored country list and reports only the 2 missing registries
+# Question: When a country address-group list is stored on disk and `ze start`
+#           runs with 3 of the 5 matching `system rir delegation-source`
+#           entries written (and 2 absent), does the firewall keep enforcing
+#           the stored list, show empty `source` only for the 2 absent
+#           registries, send zero HTTP requests, and report only the 2 missing
+#           registries in `show doctor`? A unit test cannot prove the
+#           address-group owner and firewall reader agree across a real restart.
+# VALIDATES: spec-no-built-in-servers AC-28, A-6
+# PREVENTS: partial RIR configs dropping a matching stored country list or
+#           reporting already-configured registries as missing.
+
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|2|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=seed-five.conf:terminator=EOF_SEED
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address auto; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address auto; verify-md5 false; }
+		delegation-source afrinic { url "http://127.0.0.1:$PORT2/afrinic"; source-address auto; verify-md5 false; }
+		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";  source-address auto; verify-md5 false; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_partly {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=three-written.conf:terminator=EOF_THREE
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address auto; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address auto; verify-md5 false; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_partly {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_THREE
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir --peer-log rir-peers.log:ready=httpd: listening on
+
+# Run 1: seed stored country list with all 5 registries.
+cmd=background:seq=3:name=seed:exec=ze start seed-five.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+cmd=stop:seq=5:name=seed:signal=term
+cmd=foreground:seq=6:exec=sh -c "rm -f rir-peers.log":exit=0
+
+# Run 2: restart with 3 of 5 matching registries written -> list stays enforced, only afrinic & lacnic reported missing.
+cmd=background:seq=7:name=daemon:exec=ze start three-written.conf:ready=Ze running.
+expect=stderr:contains=config-plugin-verify
+expect=stderr:contains=set system rir delegation-source afrinic url
+expect=stderr:contains=set system rir delegation-source lacnic url
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=set system rir delegation-source afrinic url
+expect=stdout:contains=set system rir delegation-source lacnic url
+reject=stdout:contains=set system rir delegation-source ripencc url
+reject=stdout:contains=set system rir delegation-source arin url
+reject=stdout:contains=set system rir delegation-source apnic url
+reject=stdout:contains=update policy address-group
+
+cmd=foreground:seq=10:exec=sh -c "test ! -s rir-peers.log":exit=0
+cmd=stop:seq=11:name=daemon:signal=term

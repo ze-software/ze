@@ -1,0 +1,91 @@
+# Test: a router with a default configuration contacts no built-in outside server
+# Question: When ze starts with a default configuration (interfaces, SSH, web,
+#           looking glass, one BGP peer) and a recording DNS server on port 53,
+#           does opening the BGP pages and the looking glass and running
+#           `ze doctor` send zero queries for known outside servers while
+#           still delivering an explicit control lookup to the recorder? A unit
+#           test cannot decide this because every startup plugin, web handler,
+#           and doctor check participates together.
+# VALIDATES: spec-no-built-in-servers AC-1 (default config contacts nobody), A-4
+# PREVENTS: any default, web decorator, looking glass lookup, or doctor check
+#           sending DNS queries for unconfigured external services.
+#
+# Note: binds port 53 on loopback because `system name-server` carries no port
+# leaf (same convention as test/plugin/lg-graph-lab.ci).
+# Note: full packet-level capture across non-DNS traffic (e.g. direct UDP/TCP
+# to NTP/whois/PeeringDB) is a Linux namespace assertion checked on Linux runs;
+# this draft proves the DNS query surface and fails today on pool.ntp.org and
+# asn.cymru.com.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=linger:value=true
+EOF_PEER
+
+stdin=ze-default:terminator=EOF_CONF
+system {
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode open
+		server main {
+			ip 127.0.0.1
+			port $PORT2
+			tls false
+		}
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 10.0.0.1
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=background:seq=2:exec=le test peer --mode sink --port $PORT:stdin=peer
+cmd=background:seq=3:exec=ze -:stdin=ze-default
+
+# Open looking glass peer view to trigger any default AS-name lookup.
+http=wait:seq=1:url=http://127.0.0.1:$PORT2/lg/peers:status=200:contains=65001:timeout=20s
+
+# Run ze doctor to trigger any default clock-skew probe.
+cmd=foreground:seq=4:exec=ze doctor:timeout=20s
+
+# Positive control: one explicit DNS lookup must reach the recording mock so a
+# dead recorder cannot pass the rejections below.
+cmd=foreground:seq=5:exec=le dns query --server 127.0.0.1:53 --name v4only.example.test --type A --rd
+expect=stdout:contains=rcode NOERROR
+expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
+
+# No known outside server may be queried.
+reject=stderr:contains=pool.ntp.org
+reject=stderr:contains=asn.cymru.com
+reject=stderr:contains=whois.radb.net
+reject=stderr:contains=peeringdb.com
+reject=stderr:contains=flowtriq.com
+reject=stderr:contains=docker.io

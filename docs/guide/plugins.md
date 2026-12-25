@@ -1009,7 +1009,7 @@ no drain of its own (`static`, `connected`, `kernel`, `as112`, `ipsec`, `l2tp`,
 | `fib-dummy` | FIB dummy: holds selected system RIB routes in memory and installs none. Refuses MPLS label batches so label protocols never advertise unforwarded labels. `show fib dummy`, `show fib dummy \| counters`, `ze_fibdummy_*` metrics. | -- (Bus events, no peer binding) |
 | `fib-p4` | FIB P4: programs P4 switch from system RIB via gRPC/P4Runtime (noop backend) | -- (Bus events, no peer binding) |
 | `fib-vpp` | FIB VPP: programs VPP FIB from system RIB via GoVPP. MPLS label push (IPRouteAddDel with LabelStack), swap/pop (MplsRouteAddDel), interface enable (SwInterfaceSetMplsEnable). | -- (Bus events, no peer binding) |
-| `address-group` | Sourced `policy address-group` owner (`url`, `dns`, and `country` RIR delegated statistics, `system address-group` defaults, and `system rir delegation-source` `file`/`verify-md5`): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, fetches or locally imports the five RIR delegated-extended files into chunked `statestore` keys, persists raw datasets and bounded change history, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url`, `dns`, or `country` group or `system address-group` is configured (`ConfigReads` on `policy` and `system/rir`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
+| `address-group` | Sourced `policy address-group` owner (`url`, `dns`, and `country` RIR delegated statistics, `system address-group` defaults, and `system rir delegation-source` `file`/`verify-md5`): downloads HTTP/HTTPS prefix lists with conditional `ETag`/`Last-Modified` requests, resolves DNS names through `resolve:dns` on TTL, fetches or locally imports the five RIR delegated-extended files explicitly configured under `system rir delegation-source` (no built-in registry URLs; each `url` requires `source-address`, while local `file` needs none) into chunked `statestore` keys, persists raw datasets and bounded change history, emits `address-group:dataset-stored`, enriches `show firewall ruleset`, and serves `show`/`update`/`clear policy address-group`. Auto-loads only when a `url`, `dns`, or `country` group or `system address-group` is configured (`ConfigReads` on `policy` and `system/rir`) | -- (Config-driven, `resolve:dns`, `address-group:dataset-stored`) |
 | `firewall-vpp` | VPP ACL backend for firewall: translates ze Match/Action types to VPP ACL rules, read-merge-write bindings preserving foreign ACLs | -- (registered as firewall backend) |
 | `firewall-wireguard` | Firewall-enforced [source access lists](source-access-lists.md#wireguard-source-access-through-the-firewall) for `interface wireguard <name>`: augments WireGuard interfaces with `allow-from`/`deny-from` (`ConfigReads` on `policy`), lowers disjoint winning regions into reserved table `ze_wireguard_source_access`, holds boot on data-plane mismatch | -- (Config-driven, depends on firewall, in-process only) |
 | `policy-routes` | Policy-based routing via nftables packet marking and kernel ip rules. Steers traffic to alternate routing tables or next-hops based on L3/L4 match criteria. [Guide](policy-routing.md) | -- (Config-driven, depends on firewall) |
@@ -1989,9 +1989,10 @@ evaluators are linked in and run inside the `policy` plugin (see
 `TestPolicyOnlyConfigLoadsNoBGP` derives the plugins a policy-only config
 selects from the registry and refuses one that depends on `bgp`.
 `bgp-filter-irr` owns the `bgp` root and depends on the `irr` plugin, which
-fetches, schedules and stores the IRR prefix lists it enforces, so a config
-using the filter starts `irr` before it; the filter fetches nothing itself and
-reads the stored lists
+fetches (from the explicitly configured `system irr server` and `source-address`,
+with no built-in whois or PeeringDB default), schedules and stores the IRR prefix
+lists it enforces, so a config using the filter starts `irr` before it; the
+filter fetches nothing itself and reads the stored lists
 (see [IRR filtering](irr-filtering.md), "After a restart"). A peer that runs the
 filter starts only once its lists are stored. A chain names it
 alone, `bgp-filter-irr`, for each session's own AS-SET, or with one,

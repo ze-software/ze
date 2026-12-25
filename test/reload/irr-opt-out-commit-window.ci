@@ -52,7 +52,7 @@ bus {
 	}
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
-system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; } }
 policy {
 	prefix-list DOCUMENTATION { entry e1 { prefix 192.0.2.0/24; ge 24; le 24; } }
 	statement STRICT {
@@ -94,7 +94,7 @@ bus {
 	}
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT3; } } }
-system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; } }
+system { irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; } }
 policy {
 	prefix-list DOCUMENTATION { entry e1 { prefix 192.0.2.0/24; ge 24; le 24; } }
 	statement STRICT {

@@ -4,8 +4,8 @@
 //
 // Two commands read and write one table. `show resolve rir <asn>` answers
 // which Regional Internet Registry holds an AS number, and `update resolve
-// rir` refreshes the table from the five registry delegation files into the
-// managed zefs store.
+// rir` refreshes the table from the five registry delegation files configured
+// under system rir delegation-source into the managed zefs store.
 
 package cmd
 
@@ -13,6 +13,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/cli"
@@ -23,6 +26,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -30,9 +35,13 @@ import (
 
 // delegationFetch is how the refresh reads one registry delegation file. It is
 // a variable so a test answers from its own fixtures rather than reaching the
-// five public files; production leaves it nil, and irr.FetchDelegationTable
-// then reads them over HTTPS.
+// network; production leaves it nil, and handleRIRRefresh dials each registry
+// from its configured source-address.
 var delegationFetch irr.DelegationFetch
+
+// readDelegationEntries reads the configured delegation-source entries for
+// handleRIRRefresh. Tests may override it to supply entries without a store.
+var readDelegationEntries = configuredDelegationEntries
 
 // handleRIRASN answers which registry holds one AS number. An AS number in no
 // delegated range and a table that could not be read are two different
@@ -66,54 +75,49 @@ func handleRIRASN(_ *pluginserver.CommandContext, validated command.ValidatedArg
 	}, nil
 }
 
-// handleRIRRefresh fetches the five registry delegation files and stores the
-// table under the meta/rir/delegation key. The refresh is all-or-nothing: a
-// run that stored nothing reports an error and never reports success.
-//
-// The write goes through statestore, which holds the config system's own zefs
-// handle. This process MUST NOT open a second one: the config store's next
-// flush would then re-encode from a stale tree and drop every state key
-// (internal/core/statestore package doc).
+// handleRIRRefresh fetches the five registry delegation files configured under
+// system rir delegation-source and stores the table under meta/rir/delegation.
+// Every registry MUST configure a valid url and usable source-address: an
+// omitted registry or a local file entry stops the refresh before any request
+// is sent, leaving the stored table untouched.
 func handleRIRRefresh(cc *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) != 0 {
 		return errResponse("update resolve rir: unexpected arguments")
 	}
 
-	// The sources an operator committed are read HERE, when the command runs.
-	// Ze builds SystemConfig once at startup and never re-applies it to the
-	// resolvers, so a source committed after the daemon started would go
-	// unread until a restart. prefix_update.go opens the tree at command time
-	// for the same reason.
-	//
-	// A config file that will not open stops the refresh. An operator who
-	// named a mirror MUST NOT be served the five published files because the
-	// tree could not be read, which is what an empty answer here would mean
-	// (ai/rules/principles.md).
-	sources, err := configuredDelegationSources(cc)
+	entries, err := readDelegationEntries(cc)
 	if err != nil {
 		var tb textbuf.Buffer
 		return errResponse(tb.Str("update resolve rir: ").Err(err).String())
 	}
 
-	// Every configured URL answers to the fetch rule before a byte is read.
-	// The leaf's own ze:validate refuses one at commit time, and this refuses
-	// one that reached the tree another way: a config written by an older
-	// binary, or restored from a backup taken before the rule existed.
-	for registry, source := range sources {
-		if err := config.ValidateFetchURL(source); err != nil {
-			var tb textbuf.Buffer
-			return errResponse(tb.Str("update resolve rir: the ").Str(registry).
-				Str(" delegation source is refused: ").Err(err).String())
+	urls, sourceAddrs, refusal := validateRIRRefreshEntries(entries)
+	if refusal != nil {
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+
+	var fetch irr.DelegationRegistryFetch
+	if delegationFetch != nil {
+		fetch = func(ctx context.Context, _ string, delegationURL string) (io.ReadCloser, error) {
+			return delegationFetch(ctx, delegationURL)
+		}
+	} else {
+		fetchers := make(map[string]irr.DelegationFetch, len(sourceAddrs))
+		for reg, src := range sourceAddrs {
+			f, fetchErr := irr.HTTPDelegationFetchForSource(src)
+			if fetchErr != nil {
+				var tb textbuf.Buffer
+				return errResponse(tb.Str("update resolve rir: ").Str(reg).Str(" source-address: ").Err(fetchErr).String())
+			}
+			fetchers[reg] = f
+		}
+		fetch = func(ctx context.Context, registry, delegationURL string) (io.ReadCloser, error) {
+			return fetchers[registry](ctx, delegationURL)
 		}
 	}
 
-	// The fetch also answers how many records the five files yielded before the
-	// collapse. That number sizes a GENERATION run, and `./le data asn-delegation update`
-	// publishes it for a developer refreshing the shipped seed. What an
-	// operator asks of a refresh is what the table now holds, which is the
-	// range count below.
-	table, _, err := irr.FetchDelegationTable(refreshContext(cc), sources, delegationFetch)
+	table, _, err := irr.FetchDelegationTableForRegistries(refreshContext(cc), urls, fetch)
 	if err != nil {
 		var tb textbuf.Buffer
 		return errResponse(tb.Str("update resolve rir: ").Err(err).String())
@@ -144,22 +148,136 @@ func handleRIRRefresh(cc *pluginserver.CommandContext, validated command.Validat
 	}, nil
 }
 
-// configuredDelegationSources answers the delegation file URLs an operator
-// committed, keyed by registry token, read from the config tree as it stands
-// NOW.
-//
-// The ERROR is what separates two answers no map can tell apart. A process
-// that carries no config file has nothing to read and names no source, which
-// is the daemon reading the five published files as it always has. A config
-// file that exists and will not open answers an error, so the refresh stops
-// rather than reading the published files as if that were what the operator
-// asked for.
-//
-// "No source named" is an ANSWER, so it travels as an empty map beside a nil
-// error rather than as a nil one. A nil value beside a nil error asks the
-// caller to read absence as data, which is the shape `nilnil` refuses.
-func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]string, error) {
-	none := map[string]string{}
+// validateRIRRefreshEntries checks that all five RIR registries have a valid
+// fetch URL and usable outbound source-address for `update resolve rir`.
+// A registry configured with `file` is refused naming that registry and its
+// filename without printing any `set ... url` line for it (AC-10).
+func validateRIRRefreshEntries(entries map[string]system.RIRDelegationEntry) (map[string]string, map[string]network.SourceAddress, *opererr.Error) {
+	tokens := irr.RegistryTokens()
+
+	// Check for local file entries first: `update resolve rir` downloads over
+	// HTTP(S) and never reads a local file, and MUST NOT print a `set ... url`
+	// line for a registry that already names a local file.
+	var fileRegs []string
+	var fileDesc []string
+	for _, reg := range tokens {
+		entry := entries[reg]
+		if entry.File != "" {
+			fileRegs = append(fileRegs, reg)
+			fileDesc = append(fileDesc, reg+" ("+entry.File+")")
+		}
+	}
+	if len(fileRegs) > 0 {
+		var what, fix textbuf.Buffer
+		what.Str("update resolve rir: ").Str(strings.Join(fileDesc, ", "))
+		if len(fileRegs) == 1 {
+			what.Str(" uses a local file")
+			fix.Str("keep the file, which the country groups read, and the stored table stays in use; or replace file by url and source-address in system rir delegation-source ").Str(fileRegs[0])
+		} else {
+			what.Str(" use local files")
+			fix.Str("keep the files, which the country groups read, and the stored table stays in use; or replace file by url and source-address in each entry")
+		}
+		return nil, nil, opererr.New(
+			what.String(),
+			"this command downloads and does not read a local file",
+			fix.String(),
+		)
+	}
+
+	// Validate configured URLs against ValidateFetchURL before collecting
+	// missing url/source-address entries so off-box plain HTTP is refused
+	// with its exact fetch-rule message.
+	for _, reg := range tokens {
+		entry := entries[reg]
+		if entry.URL == "" {
+			continue
+		}
+		if err := config.ValidateFetchURL(entry.URL); err != nil {
+			var what, fix textbuf.Buffer
+			what.Str("update resolve rir: the ").Str(reg).Str(" delegation source is refused: ").Err(err)
+			fix.Str("set system rir delegation-source ").Str(reg).Str(" url ").Str(irr.SuggestedRIRDelegationURL(reg))
+			return nil, nil, opererr.New(
+				what.String(),
+				"Delegation source URLs require https:// (or http:// on loopback)",
+				fix.String(),
+			)
+		}
+	}
+
+	urls := make(map[string]string, len(tokens))
+	sources := make(map[string]network.SourceAddress, len(tokens))
+	var missingRegs []string
+	var fixLines []string
+
+	for _, reg := range tokens {
+		entry := entries[reg]
+		if entry.URL == "" {
+			missingRegs = append(missingRegs, reg)
+			fixLines = append(fixLines,
+				"set system rir delegation-source "+reg+" url "+irr.SuggestedRIRDelegationURL(reg),
+			)
+			if entry.SourceAddress == "" || parseUsableRIRSource(entry.SourceAddress, "") != nil {
+				fixLines = append(fixLines,
+					"set system rir delegation-source "+reg+" source-address auto",
+				)
+			}
+			continue
+		}
+		src, srcErr := parseUsableRIRSourceAddr(entry.SourceAddress, entry.URL)
+		if srcErr != nil {
+			missingRegs = append(missingRegs, reg)
+			fixLines = append(fixLines,
+				"set system rir delegation-source "+reg+" source-address auto",
+			)
+			continue
+		}
+		urls[reg] = entry.URL
+		sources[reg] = src
+	}
+
+	if len(missingRegs) > 0 {
+		var what textbuf.Buffer
+		what.Str("update resolve rir: delegation-source is not fully configured for ").Str(strings.Join(missingRegs, ", "))
+		return nil, nil, opererr.New(
+			what.String(),
+			"Ze contacts no registry that the configuration does not name",
+			strings.Join(fixLines, "\n     "),
+		)
+	}
+	return urls, sources, nil
+}
+
+func parseUsableRIRSource(rawSource, rawURL string) error {
+	_, err := parseUsableRIRSourceAddr(rawSource, rawURL)
+	return err
+}
+
+func parseUsableRIRSourceAddr(rawSource, rawURL string) (network.SourceAddress, error) {
+	if strings.TrimSpace(rawSource) == "" {
+		return network.SourceAddress{}, errors.New("source-address is not set")
+	}
+	src, err := network.ParseSourceAddress(rawSource)
+	if err != nil {
+		return network.SourceAddress{}, err
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}, errors.New("source-address listener is not supported")
+	}
+	if rawURL != "" {
+		if parsed, parseErr := url.Parse(rawURL); parseErr == nil {
+			if famErr := network.CheckSourceFamily(src, parsed.Hostname()); famErr != nil {
+				return network.SourceAddress{}, famErr
+			}
+		}
+	}
+	return src, nil
+}
+
+// configuredDelegationEntries answers the active delegation-source entries
+// committed under system rir, keyed by registry token, read from the config
+// tree as it stands NOW.
+func configuredDelegationEntries(cc *pluginserver.CommandContext) (map[string]system.RIRDelegationEntry, error) {
+	none := map[string]system.RIRDelegationEntry{}
 
 	if cc == nil || cc.Server == nil {
 		return none, nil
@@ -170,10 +288,6 @@ func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]st
 		return none, nil
 	}
 
-	// ReadActiveConfig, not the file/active mirror: the daemon records its
-	// boot configuration only after its listeners start, and until that
-	// record lands the mirror does not exist while the read gate answers the
-	// bytes the daemon booted from (storage.BootRecord).
 	store := statestore.Store()
 	if store == nil {
 		return nil, fmt.Errorf("read the config at %s: %w; run ze init", configPath, storage.ErrNoStore)
@@ -188,7 +302,23 @@ func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]st
 	}
 	defer func() { _ = ed.Close() }()
 
-	return system.ExtractSystemConfig(ed.Tree()).RIRDelegationSources, nil
+	return system.ExtractSystemConfig(ed.Tree()).RIRDelegationEntries, nil
+}
+
+// configuredDelegationSources answers the configured delegation-source URLs
+// keyed by registry token, retained for tests that check config-to-reader wiring.
+func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]string, error) {
+	entries, err := readDelegationEntries(cc)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(entries))
+	for reg, e := range entries {
+		if e.URL != "" {
+			out[reg] = e.URL
+		}
+	}
+	return out, nil
 }
 
 // refreshContext answers the context the fetch runs under. A command arriving

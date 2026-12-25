@@ -621,6 +621,7 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 			Description string `json:"description"`
 			Explanation string `json:"explanation,omitempty"`
 			Type        string `json:"type"`
+			Suggested   bool   `json:"suggested,omitempty"`
 		}
 
 		items := make([]completionItem, len(completions))
@@ -630,6 +631,7 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 				Description: c.ShortHelp,
 				Explanation: c.Description,
 				Type:        c.Type,
+				Suggested:   c.Suggested,
 			}
 		}
 

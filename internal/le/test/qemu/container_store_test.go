@@ -111,8 +111,10 @@ func TestContainerStoreSeed(t *testing.T) {
 	for _, want := range []string{
 		"base-line",
 		"set container registry docker.io transport http",
+		"set container registry docker.io source-address auto",
 		"set container registry docker.io mirror address 10.0.2.2",
 		"set container registry docker.io mirror port 41234",
+		"set container registry docker.io mirror source-address auto",
 		"set container instance app image probe",
 		"set container instance app storage 2",
 		"set container instance app volume data destination /data",

@@ -204,7 +204,12 @@ fetched, and its platform must be the running one too.
 | A blob | Each byte counted against the declared size as it arrives, the copy cut before the first byte past it, and the whole hashed against the digest. A refused blob leaves the store's file empty |
 
 **Requests.** The standard client follows no redirect: `follow` does, at
-most 10, refusing a redirect from HTTPS to another scheme. The
+most 10, refusing a redirect from HTTPS to another scheme. Every outbound
+connection binds through `network.RealDialer` to the configured
+`SourceAddress` (for the registry, any bearer token service it returns, and
+any blob redirect host) or `MirrorSourceAddress` (for the mirror); `New`
+refuses an unstated `SourceAddress` and refuses a mirror without
+`MirrorSourceAddress`. The
 authorization header goes only to the exact host and port it was obtained
 for, ports written out from the scheme, so a blob redirect to another host
 carries none. A transport error and a server error are retried, three
@@ -257,6 +262,7 @@ writes no log line.
 <!-- test: internal/plugins/container/registry/verify_test.go TestManifestDigestMismatchRefused, TestBlobDigestMismatchRefused, TestBlobSizeMismatchRefused, TestDigestMismatchNotRetried, TestManifestSizeBound, TestNonSHA256DigestRefused -->
 <!-- test: internal/plugins/container/registry/platform_test.go TestIndexSelectsRunningPlatform, TestIndexWithoutPlatformNamesOffered, TestUnacceptedManifestTypesRefused -->
 <!-- test: internal/plugins/container/registry/mirror_test.go TestMirrorTriedFirstThenRegistry, TestMirrorGetsNoRegistryCredentials, TestMirrorPathPrefixesEveryMirrorRequest, TestMirrorPathRule -->
+<!-- test: internal/plugins/container/registry/source_address_test.go TestRegistryClientSourceAddress -->
 <!-- test: internal/plugins/container/registry/tls_test.go TestHTTPTransportFetchesOverPlainHTTP, TestHTTPSTransportRefusesPlainHTTP, TestTrustAnchorReplacesSystemRoots, TestInvalidChainIsNotCalledUntrusted, TestRefusedCertificateIsNotCalledUnreachable -->
 <!-- test: internal/plugins/container/registry/secret_test.go TestCredentialsNeverInErrorOrLog -->
 <!-- test: internal/plugins/container/registry/interop_docker_test.go TestRegistryInteropDistribution, TestRegistryInteropRedis -->
@@ -410,7 +416,7 @@ at a time, and ends when none waits.
 
 | Step | What the worker does |
 |------|----------------------|
-| Client | `engineClientConfig`: how the registry list of the running config says the registry the reference names is reached (the section below), for the running architecture. A registry with no entry is reached over verified TLS through the system roots, anonymously, with no mirror. In a `zetest` daemon a registry with no entry is reached through the loopback mirror `ze.test.container.registry.port` names, over plain HTTP; an entry wins over the key |
+| Client | `engineClientConfig`: how the registry list of the running config says the registry the reference names is reached (the section below), for the running architecture. Ze contacts no registry that the configuration does not name: a registry with no entry, or whose `source-address` is missing or closed at start, refuses the fetch with `set container registry <host> source-address auto` and sends zero requests (short image names still complete to `docker.io`, which requires its own `container registry docker.io` entry). When a mirror's `source-address` is closed at start, the mirror is skipped (receives nothing) and the fetch queries the registry from its own `source-address`. In a `zetest` daemon, `ze.test.container.registry.port` supplies a loopback mirror only when explicitly set by the test harness; when unset, unlisted registries are refused identically to production |
 | Resolve | The client resolves the manifest and reads the image configuration. A digest already in the store downloads no layer: the answer says it was not new |
 | Leftover blobs | Every blob in `blobs/` that is no layer of this image is removed: the blobs of a stopped fetch of another image |
 | Free space | The bytes to download (manifest, configuration and each layer not kept) must leave the reserve free: the larger of 64 MiB and 5% of the filesystem. Otherwise the fetch is refused before any layer is asked for, naming the three numbers, under `doctor-container-fetch-no-space`. A filesystem whose space cannot be read refuses the fetch too, and so does one that reports zero bytes or a byte count past 64 bits. The doctor check `container-store` reads the same reserve (the section "Doctor codes") |
@@ -488,15 +494,23 @@ and only the server's operator can replace it.
 <!-- source: internal/plugins/container/imagestore/registry_config_zetest.go -- engineClientConfig -->
 <!-- source: internal/plugins/container/sibling_engine.go -- EngineClient, startedEngine, RaiseIssue, ClearIssue -->
 <!-- source: test/container/container-image-fetch-external-plugin.ci -- image fetch and listing across a separate forked container plugin process -->
+<!-- source: test/container/container-image-fetch-lists-digest.ci -- fetch lists whole reference and digest -->
+<!-- source: test/container/container-image-fetched-runs.ci -- fetched image starts waiting container -->
+<!-- source: test/container/container-image-names.ci -- short and full image reference completion in listings -->
+<!-- source: test/container/container-redis.ci -- fetch and run seeded published Redis image through configured mirror -->
 <!-- test: internal/plugins/container/imagestore/fetch_test.go TestFetchCommandAnswersResultAtEnd, TestFetchOfPresentDigestDownloadsNothing, TestFetchReusesCheckedBlob, TestFetchOfAnotherImageRemovesLeftoverBlobs, TestFreeSpaceRefusalBeforeAnyBlob, TestListingShowsFetchingWithBytesReceived, TestFetchQueueBound, TestFetchFailureClassesNameTheirCode, TestFetchShortNameRecordsResolvedDigest -->
 <!-- test: internal/plugins/container/imagestore/fetch_certificate_test.go TestFetchSaysTheRegistryCertificateWasRefused -->
 
 ### The registry list and store settings
 
-`container registry HOST` holds the settings of one registry: `transport`
+`container registry HOST` holds the settings of one registry: mandatory
+`source-address` (`uses zt:source-address`, registered with
+`config.RegisterSourceAddress` on `container/registry[*]`), `transport`
 (`https`, the default, or `http`), `trust-anchor` (optional `ze:reference
 "pki-ca"`, 1 to 255 characters matching `[A-Za-z0-9._-]+`), `mirror`
-(`address`, `port` with the default 443, `path` with the default `/`),
+(`address`, `port` with the default 443, `path` with the default `/`, and
+mandatory `source-address` registered with `config.RegisterSourceAddress` on
+`container/registry[*]/mirror`),
 `authentication` (`username` and `password`, both mandatory, the password a
 `ze:sensitive` leaf masked as `/* SECRET-DATA */` in `show config running`)
 and `description`.
@@ -527,28 +541,40 @@ reference grammar itself, so `docker.io` is accepted and `index.docker.io`
 or a host with no dot and no colon is refused, naming the registry such a
 reference completes to. The mirror's address and port are joined into the
 `host:port` the registry client takes and checked by the client's own host
-rule. Whether a registry or its mirror answers is not judged: the fetch
+rule. Both `container/registry[*]/source-address` and
+`container/registry[*]/mirror/source-address` are closed leaves: at validate,
+commit, and reload, a missing or invalid source is refused; at `ze start`, a
+closed leaf stays unconfigured and `ze doctor` reports
+`doctor-service-not-started` with the exact `set container registry ...` fix.
+Whether a registry or its mirror answers is not judged: the fetch
 reports that.
 
 The apply only stores the list (`appliedRegistries`). `engineClientConfig`
 reads it at each fetch and looks up the registry host the reference
-completed to: an entry gives the client its transport, its isolated trust
-anchor pool when configured, its mirror with the path, and its credentials,
-and states the whole of how its registry is reached, so an entry with no
-mirror has none. A change therefore reaches the next fetch with nothing
-restarted, and a fetch in flight keeps the client it built. The credentials
-go into the client's registry field alone, which the client never sends to
-the mirror.
+completed to: an entry with a usable `source-address` gives the client its
+source address, transport, isolated trust anchor pool when configured, mirror
+(only when the mirror's own `source-address` is usable; otherwise the mirror
+is skipped while the registry itself is queried), and credentials. An unlisted
+host or an entry with no usable `source-address` refuses the fetch with
+`set container registry <host> source-address auto` and sends zero requests. A
+change reaches the next fetch with nothing restarted, and a fetch in flight
+keeps the client it built. The credentials go into the client's registry field
+alone, which the client never sends to the mirror.
 
 <!-- source: internal/plugins/container/yang/ze-container-conf.yang -- list registry, leaf trust-anchor, container store, leaf largest-image -->
-<!-- source: internal/plugins/container/imagestore/registry_list.go -- registryList, registryEntry, parseRegistrySections, resolveTrustAnchors, parseRegistryEntry, checkRegistryName, parseTransport, parseTrustAnchor, parseMirror, parseMirrorPath, parseAuthentication, listedClientConfig, appliedRegistryList -->
+<!-- source: internal/plugins/container/imagestore/registry_list.go -- registryList, registryEntry, parseRegistrySections, resolveTrustAnchors, parseRegistryEntry, checkRegistryName, parseTransport, parseTrustAnchor, parseMirror, parseMirrorPath, parseAuthentication, listedClientConfig, appliedRegistryList, registryNotConfiguredError, registryNoSourceError, usableSource -->
+<!-- source: internal/plugins/container/imagestore/store.go -- Store.RegistryConfigured -->
 <!-- source: internal/plugins/container/imagestore/config_snapshot.go -- configSnapshot, appliedConfigSnapshot, parseConfigSnapshotSections, parseConfigSnapshot, parseLargestImageMiB, largestImageBytes -->
 <!-- source: internal/plugins/container/imagestore/register.go -- init -->
 <!-- source: internal/plugins/container/registry/reference.go -- CheckHost -->
+<!-- source: test/container/container-registry-mirror-from-config.ci -- configured docker.io entry and mirror fetch hello over HTTP -->
 <!-- source: test/container/container-registry-trust-anchor-unknown-refused.ci -- ze config validate refuses unknown trust-anchor and accepts valid pki ca -->
 <!-- source: test/container/container-registry-password-obfuscated.ci -- show config running masks registry authentication password -->
-<!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestConfigWithoutRegistryIsTheZeroList, TestRegistryListRefusals, TestRegistryListBoundsAreInclusive, TestRefusalNeverRepeatsThePassword, TestRegistryWithNoEntryIsReachedByTheDefault, TestRegistryEntryDecidesTheClientConfiguration, TestSchemaAcceptsRegistryEntry, TestSchemaRefusesMalformedRegistryEntry -->
+<!-- test: internal/plugins/container/imagestore/registry_list_test.go TestRegistryListIsParsed, TestConfigWithoutRegistryIsTheZeroList, TestRegistryListRefusals, TestRegistryListBoundsAreInclusive, TestRefusalNeverRepeatsThePassword, TestSchemaAcceptsRegistryEntry, TestSchemaRefusesMalformedRegistryEntry -->
+<!-- test: internal/plugins/container/imagestore/no_builtin_registry_list_test.go TestUnlistedRegistryRefusedAcrossEmptyAndOtherLists, TestConfiguredRegistryEntryDecidesClient -->
+<!-- test: internal/plugins/container/imagestore/no_builtin_registry_test.go TestUnconfiguredRegistryIsRefused, TestMirrorWithoutSourceSkippedAtStart, TestRegistryConfiguredReportsUsableEntries -->
 <!-- test: internal/plugins/container/imagestore/registry_list_fetch_test.go TestRegistryEntryMirrorIsAskedFirstOverHTTP, TestRegistryCredentialsReachTheRegistryNeverItsMirror -->
+<!-- test: internal/plugins/container/doctor_registry_test.go TestWaitingContainerFixNamesUnconfiguredRegistry -->
 
 <!-- source: internal/plugins/container/image_cmd.go -- imageCommandDecls, imageCommandRPCs, forwardToPlugin, forwardLeaves, forwardArgs, forwardedArgs, imageCommandHandlers, runImageCommand, forwardedValue, forwardedVolume, forwardFault -->
 <!-- source: internal/plugins/container/container.go -- commandDecls, handleCommand -->

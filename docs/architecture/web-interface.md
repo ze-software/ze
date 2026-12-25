@@ -1687,19 +1687,23 @@ from the hub's Team Cymru client, which caches each name for an hour
   number, `node AS<n> <name> layer=N`, the trace adds `name=<name>` to an AS
   line, and the next-hop graph writes an AS outside as `node AS<n> layer=N
   outside`, with no name. The birdwatcher API answers no name.
-- **Three answers (and graceful RBAC degradation).** A name is shown on mouse-over. `(unknown)`, the
-  command's answer for an AS Team Cymru names nothing for (every private and
-  documentation AS number), shows the number alone, with no tooltip. When the
-  caller's RBAC profile denies `resolve cymru asn-name` (`PermissionDenied()`),
-  `asNames.ask` degrades gracefully to bare AS numbers without failing the page
-  or raising a `doctor-dns-resolver` warning. Any other
-  failure (the name servers did not answer, the budget was spent, the answer
-  was unreadable) also shows the number alone, and is reported once per page part: one WARN
-  line under the doctor code `doctor-dns-resolver`, and one warning on the
-  report bus (`show warnings`, source `lg`, subject `as-names`) whose fix is
-  the command for the first AS that failed. The next part that names an AS
-  with no failure clears the warning.
-<!-- source: internal/component/lg/as_names.go -- asNames, asNameCommand, asNameBudget, asNames.ask, asNames.done -->
+- **Four answers (including no configured lookup and graceful RBAC degradation).**
+  A name is shown on mouse-over when `system asn-lookup zone` is configured.
+  `(unknown)`, the command's answer for an AS the configured zone names nothing
+  for (every private and documentation AS number), shows the number alone, with
+  no tooltip. When no `system asn-lookup zone` is configured
+  (`ASNameNotConfigured`), or when the caller's RBAC profile denies
+  `resolve cymru asn-name` (`PermissionDenied()`), `asNames.ask` degrades
+  gracefully to bare AS numbers without failing the page, sending DNS queries,
+  or raising a `doctor-dns-resolver` warning (and when unconfigured, skips
+  remaining AS lookups for that page part). Any other failure (the name servers
+  did not answer, the budget was spent, the answer was unreadable) also shows
+  the number alone, and is reported once per page part: one WARN line under the
+  doctor code `doctor-dns-resolver`, and one warning on the report bus
+  (`show warnings`, source `lg`, subject `as-names`) whose fix is the command
+  for the first AS that failed. The next part that names an AS with no failure
+  clears the warning.
+<!-- source: internal/component/lg/as_names.go -- asNames, asNameCommand, asNameBudget, ASNameNotConfigured, asNames.ask, asNames.done -->
 <!-- source: internal/component/lg/layout.go -- computeLayout, formatNodeLabel, asNodeTooltip -->
 <!-- source: internal/component/lg/peers.templ -- peersTableBody, bmpPeersContent: the AS name as title -->
 

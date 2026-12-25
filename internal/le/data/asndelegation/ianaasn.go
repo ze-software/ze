@@ -53,10 +53,15 @@ const outputFile = "internal/component/resolve/irr/rir-delegation.txt"
 //
 // A nil fetch reads the five files over HTTPS.
 func Write(ctx context.Context, root string, fetch irr.DelegationFetch) (WriteReport, error) {
-	// No source override: a build host carries no operator config, and the
-	// table this writes ships to every appliance, so it is read from the
-	// registries themselves.
-	delegation, records, err := irr.FetchDelegationTable(ctx, nil, fetch)
+	// This developer generator explicitly passes the five registry URLs read
+	// from the single suggestion declaration so the shipped seed is rebuilt
+	// from the registries without keeping built-in defaults in the daemon.
+	known := irr.KnownRIRDelegationSources()
+	sources := make(map[string]string, len(known))
+	for _, src := range known {
+		sources[src.Registry] = src.URL
+	}
+	delegation, records, err := irr.FetchDelegationTable(ctx, sources, fetch)
 	if err != nil {
 		return WriteReport{}, err
 	}

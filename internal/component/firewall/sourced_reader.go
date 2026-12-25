@@ -374,17 +374,17 @@ func readVerifiedGroupForCandidate(ctx context.Context, state policygroup.StateR
 	if err != nil {
 		return policygroup.StoredDataset{}, sourcedGroupUnreadableError(group, err)
 	}
-	if !ptr.Source.Equal(want) {
+	if !policygroup.PointerMatchesSource(group, &ptr, want, policygroup.MatchModeStrict) {
 		return policygroup.StoredDataset{}, sourcedGroupSourceChangedError(group)
 	}
-	stored, err := policygroup.ReadDataset(ctx, state, group, ptr)
+	stored, err := policygroup.ReadDataset(ctx, state, group, &ptr)
 	if errors.Is(err, policygroup.ErrNotStored) {
 		return policygroup.StoredDataset{}, sourcedGroupNotStoredError(group)
 	}
 	if err != nil {
 		return policygroup.StoredDataset{}, sourcedGroupUnreadableError(group, err)
 	}
-	if !stored.Pointer.Source.Equal(want) {
+	if !policygroup.PointerMatchesSource(group, &stored.Pointer, want, policygroup.MatchModeStrict) {
 		return policygroup.StoredDataset{}, sourcedGroupSourceChangedError(group)
 	}
 	return stored, nil
@@ -907,7 +907,7 @@ func readOneSourcedGroup(
 	want policygroup.SourceIdentity,
 	current *policygroup.StoredDataset,
 ) sourcedGroupReadOutcome {
-	ptr, err := policygroup.ReadPointerForSource(ctx, state, group, want)
+	ptr, err := policygroup.ReadPointerForSourceMode(ctx, state, group, want, policygroup.MatchModeStart)
 	if errors.Is(err, policygroup.ErrNotStored) {
 		return sourcedGroupReadOutcome{notStored: true}
 	}
@@ -915,19 +915,20 @@ func readOneSourcedGroup(
 		return sourcedGroupReadOutcome{err: err}
 	}
 	// Skip dataset read when digest and source identity match the enforced copy (R-8).
-	if current != nil && current.Pointer.Digest != "" && current.Pointer.Digest == ptr.Digest && current.Pointer.Source.Equal(ptr.Source) {
+	if current != nil && current.Pointer.Digest != "" && current.Pointer.Digest == ptr.Digest &&
+		policygroup.PointerMatchesSource(group, &current.Pointer, ptr.Source, policygroup.MatchModeStrict) {
 		updated := *current
 		updated.Pointer = ptr
 		return sourcedGroupReadOutcome{unchanged: true, stored: updated}
 	}
-	stored, err := policygroup.ReadDataset(ctx, state, group, ptr)
+	stored, err := policygroup.ReadDataset(ctx, state, group, &ptr)
 	if errors.Is(err, policygroup.ErrNotStored) {
 		return sourcedGroupReadOutcome{notStored: true}
 	}
 	if err != nil {
 		return sourcedGroupReadOutcome{err: err}
 	}
-	if !stored.Pointer.Source.Equal(want) {
+	if !policygroup.PointerMatchesSource(group, &stored.Pointer, want, policygroup.MatchModeStart) {
 		return sourcedGroupReadOutcome{notStored: true}
 	}
 	return sourcedGroupReadOutcome{stored: stored}

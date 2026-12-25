@@ -10,6 +10,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/component/resolve/peeringdb"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/suggest"
 )
@@ -91,9 +93,9 @@ func usage() {
 		Examples: []string{
 			"ze resolve dns --server 8.8.8.8 a example.com",
 			"ze resolve dns --server 8.8.8.8 ptr 8.8.8.8",
-			"ze resolve cymru --dns-server 8.8.8.8 asn-name 13335",
-			"ze resolve peeringdb max-prefix 13335",
-			"ze resolve irr as-set AS-CLOUDFLARE",
+			"ze resolve cymru --zone asn.cymru.com --dns-server 8.8.8.8 asn-name 13335",
+			"ze resolve peeringdb --url " + peeringdb.KnownURL + " max-prefix 13335",
+			"ze resolve irr --server " + irr.SuggestedWhoisServer + " as-set AS-CLOUDFLARE",
 			"ze resolve rir 15169",
 		},
 	}

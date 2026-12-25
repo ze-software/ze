@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
@@ -34,6 +35,7 @@ const (
 	containerRoot      = "container"
 	pkiRoot            = "pki"
 	listRegistry       = "registry"
+	leafSourceAddress  = "source-address"
 	leafTransport      = "transport"
 	leafTrustAnchor    = "trust-anchor"
 	nodeMirror         = "mirror"
@@ -62,9 +64,10 @@ const (
 )
 
 // registryList is the image store's part of the container config: one entry
-// per registry that needs settings. Its zero value holds no entry, so every
-// registry is reached by defaultClientConfig. It holds no func and no
-// channel: the config transaction compares two lists with reflect.DeepEqual.
+// per registry the operator authorized. Its zero value holds no entry, so
+// every fetch is refused until an entry names the registry. It holds no func
+// and no channel: the config transaction compares two lists with
+// reflect.DeepEqual.
 type registryList struct {
 	// entries are sorted by host. Nil when the config holds none, so the list
 	// of an empty config equals the zero list.
@@ -76,8 +79,9 @@ type registryList struct {
 // the registry client accepts.
 type registryEntry struct {
 	// host is the registry as a reference completes it: the list's key.
-	host      string
-	transport registry.Transport
+	host          string
+	sourceAddress network.SourceAddress
+	transport     registry.Transport
 	// trustAnchor is the pki ca entry name when configured, and trustAnchorDER
 	// is a copy of that CA certificate's DER bytes. Keeping DER bytes rather
 	// than *x509.CertPool keeps registryList comparable with reflect.DeepEqual.
@@ -85,34 +89,50 @@ type registryEntry struct {
 	trustAnchorDER []byte
 	// mirror is host:port of the registry's mirror, and empty when the entry
 	// names none. mirrorPath is the path the mirror serves under, set with
-	// mirror only.
-	mirror     string
-	mirrorPath string
+	// mirror only. mirrorSourceAddress is the mirror's own outbound source;
+	// zero (SourceUnstated) means the mirror had no usable source at start
+	// and is skipped while the registry is queried from sourceAddress.
+	mirror              string
+	mirrorPath          string
+	mirrorSourceAddress network.SourceAddress
 	// credentials are the authentication node, or the zero value, which is
 	// anonymous. They print as a placeholder under every verb.
 	credentials registry.Credentials
 }
 
 // entry answers the entry of the registry host, and false when the list
-// holds none: that registry is reached by the default.
+// holds none.
 func (l registryList) entry(host string) (registryEntry, bool) {
-	for _, entry := range l.entries {
-		if entry.host == host {
-			return entry, true
+	for i := range l.entries {
+		if l.entries[i].host == host {
+			return l.entries[i], true
 		}
 	}
 	return registryEntry{}, false
 }
 
+// usableSource reports whether src is a usable concrete or auto source.
+func usableSource(src network.SourceAddress) bool {
+	if !src.IsStated() {
+		return false
+	}
+	return !src.IsListener()
+}
+
 // clientConfig answers base as the entry changes it. The entry states the
-// whole of how its registry is reached: its transport, its trust anchor or
-// system roots, its mirror or none, and its credentials or none. The
-// credentials go into the client's registry field alone, which the client
-// never sends to the mirror (registry.New).
+// whole of how its registry is reached: its source-address, its transport, its
+// trust anchor or system roots, its mirror (when the mirror has a usable
+// source-address) or none, and its credentials or none. The credentials go
+// into the client's registry field alone, which the client never sends to the
+// mirror (registry.New).
 func (e registryEntry) clientConfig(base registry.Config) (registry.Config, error) {
+	base.SourceAddress = e.sourceAddress
 	base.Transport = e.transport
-	base.Mirror = e.mirror
-	base.MirrorPath = e.mirrorPath
+	if e.mirror != "" && usableSource(e.mirrorSourceAddress) {
+		base.Mirror = e.mirror
+		base.MirrorPath = e.mirrorPath
+		base.MirrorSourceAddress = e.mirrorSourceAddress
+	}
 	base.Credentials = e.credentials
 	if len(e.trustAnchorDER) > 0 {
 		cert, err := x509.ParseCertificate(e.trustAnchorDER)
@@ -130,18 +150,49 @@ func (e registryEntry) clientConfig(base registry.Config) (registry.Config, erro
 	return base, nil
 }
 
-// listedClientConfig answers how the registry reference names is reached
-// under list, and whether an entry of the list decided it: the entry's
-// settings over the default, or the default alone for a registry with no
-// entry.
-func listedClientConfig(list registryList, reference registry.Reference) (registry.Config, bool, error) {
-	config, err := defaultClientConfig(reference)
-	if err != nil {
-		return registry.Config{}, false, err
+// registryNotConfiguredError is the refusal when a fetch or update asks for an
+// image whose registry host has no configured container registry entry.
+func registryNotConfiguredError(reference registry.Reference) error {
+	host := reference.Registry()
+	return &fetchError{
+		code: container.CodeRegistryUnreachable,
+		err: opererr.New(
+			"image "+reference.String()+" was not fetched: container registry "+host+" is not configured",
+			"Ze contacts no container registry that the configuration does not name",
+			setRegistryStatement(host, leafSourceAddress+" auto"),
+		),
 	}
+}
+
+// registryNoSourceError is the refusal when a configured registry entry has no
+// usable source-address (for example, after startup kept a closed leaf).
+func registryNoSourceError(reference registry.Reference) error {
+	host := reference.Registry()
+	return &fetchError{
+		code: container.CodeRegistryUnreachable,
+		err: opererr.New(
+			"image "+reference.String()+" was not fetched: container registry "+host+" has no usable source-address",
+			"Ze opens outbound registry connections only from the source-address the configuration states",
+			setRegistryStatement(host, leafSourceAddress+" auto"),
+		),
+	}
+}
+
+// listedClientConfig answers how the registry reference names is reached
+// under list, and whether an entry of the list exists for it. A registry with
+// no entry, or whose entry has no usable source-address, is refused without
+// contacting any server.
+func listedClientConfig(list registryList, reference registry.Reference) (registry.Config, bool, error) {
 	entry, listed := list.entry(reference.Registry())
 	if !listed {
-		return config, false, nil
+		return registry.Config{}, false, registryNotConfiguredError(reference)
+	}
+	if !usableSource(entry.sourceAddress) {
+		return registry.Config{}, true, registryNoSourceError(reference)
+	}
+	config, err := defaultClientConfig(reference)
+	if err != nil {
+		return registry.Config{}, true, err
 	}
 	configured, err := entry.clientConfig(config)
 	if err != nil {
@@ -292,7 +343,10 @@ func parseRegistryEntry(entry configvalue.ListEntry) (registryEntry, error) {
 	if err := checkRegistryName(entry.Key); err != nil {
 		return registryEntry{}, err
 	}
-	parsed := registryEntry{host: entry.Key}
+	parsed := registryEntry{
+		host:          entry.Key,
+		sourceAddress: parseOptionalSourceAddress(entry.Fields, entry.Key),
+	}
 	var err error
 	parsed.transport, err = parseTransport(entry)
 	if err != nil {
@@ -305,7 +359,7 @@ func parseRegistryEntry(entry configvalue.ListEntry) (registryEntry, error) {
 		}
 	}
 	if raw, present := entry.Fields[nodeMirror]; present {
-		parsed.mirror, parsed.mirrorPath, err = parseMirror(entry.Key, raw)
+		parsed.mirror, parsed.mirrorPath, parsed.mirrorSourceAddress, err = parseMirror(entry.Key, raw)
 		if err != nil {
 			return registryEntry{}, err
 		}
@@ -419,30 +473,60 @@ func isTrustAnchorByte(b byte) bool {
 	return false
 }
 
+// parseOptionalSourceAddress reads a source-address leaf from fields without
+// failing when absent or invalid: strict validation is enforced by
+// config.RegisterSourceAddress, while startup keeps closed source-address
+// leaves in the tree so unaffected registries and stored images continue to
+// work.
+func parseOptionalSourceAddress(fields map[string]any, target string) network.SourceAddress {
+	raw, present := fields[leafSourceAddress]
+	// refuse-by-default: guards usableSource -- an absent leaf returns the zero SourceAddress, which usableSource refuses before any fetch or mirror dial.
+	if !present {
+		return network.SourceAddress{}
+	}
+	text, ok := raw.(string)
+	// refuse-by-default: guards usableSource -- a non-string leaf returns the zero SourceAddress, which usableSource refuses before any fetch or mirror dial.
+	if !ok {
+		return network.SourceAddress{}
+	}
+	src, err := network.ParseSourceAddress(text)
+	if err != nil {
+		return network.SourceAddress{}
+	}
+	if src.IsListener() {
+		return network.SourceAddress{}
+	}
+	if network.CheckSourceFamily(src, target) != nil {
+		return network.SourceAddress{}
+	}
+	return src
+}
+
 // parseMirror reads the mirror node of one entry and answers the mirror as
-// the registry client takes it: host:port, and the path it serves under.
-func parseMirror(name string, raw any) (mirror, path string, err error) {
+// the registry client takes it: host:port, the path it serves under, and its
+// parsed outbound source-address (zero when closed/missing at start).
+func parseMirror(name string, raw any) (mirror, path string, sourceAddr network.SourceAddress, err error) {
 	const why = "the mirror is asked for every manifest and blob before the registry, so Ze refuses one it could not reach rather than fetch without it"
 	fix := setRegistryStatement(name, nodeMirror+" "+leafAddress+" ADDRESS "+leafPort+" PORT")
 	fields, isNode := raw.(map[string]any)
 	if !isNode {
-		return "", "", opererr.New(registryProblem(name, "the mirror is not a group of statements"), why, fix)
+		return "", "", network.SourceAddress{}, opererr.New(registryProblem(name, "the mirror is not a group of statements"), why, fix)
 	}
 	address, err := boundedText(fields, leafAddress, mirrorAddressLengthMax)
 	if err != nil {
-		return "", "", opererr.Wrap(err, registryProblem(name, "the mirror needs an address of 1 to 253 characters"), why, fix)
+		return "", "", network.SourceAddress{}, opererr.Wrap(err, registryProblem(name, "the mirror needs an address of 1 to 253 characters"), why, fix)
 	}
 	port := mirrorPortDefault
 	if rawPort, present := fields[leafPort]; present {
 		number, read := configvalue.Int(rawPort)
 		if !read {
-			return "", "", opererr.New(registryProblem(name, "the mirror's port is not a whole number"), why, fix)
+			return "", "", network.SourceAddress{}, opererr.New(registryProblem(name, "the mirror's port is not a whole number"), why, fix)
 		}
 		if number < mirrorPortMin {
-			return "", "", opererr.New(registryProblem(name, "the mirror's port is below 1"), why, fix)
+			return "", "", network.SourceAddress{}, opererr.New(registryProblem(name, "the mirror's port is below 1"), why, fix)
 		}
 		if number > mirrorPortMax {
-			return "", "", opererr.New(registryProblem(name, "the mirror's port is above 65535"), why, fix)
+			return "", "", network.SourceAddress{}, opererr.New(registryProblem(name, "the mirror's port is above 65535"), why, fix)
 		}
 		// Between 1 and 65535, checked above.
 		port = int(number)
@@ -451,19 +535,20 @@ func parseMirror(name string, raw any) (mirror, path string, err error) {
 	if _, present := fields[leafPath]; present {
 		path, err = parseMirrorPath(name, fields)
 		if err != nil {
-			return "", "", err
+			return "", "", network.SourceAddress{}, err
 		}
 	}
 	// JoinHostPort brackets an IPv6 address, the form a registry host takes.
 	mirror = net.JoinHostPort(address, strconv.Itoa(port))
 	err = registry.CheckHost(mirror)
 	if err != nil {
-		return "", "", opererr.Wrap(err,
+		return "", "", network.SourceAddress{}, opererr.Wrap(err,
 			registryProblem(name, "the mirror's address is neither an IP address nor a host name in lower case"),
 			why, fix,
 		)
 	}
-	return mirror, path, nil
+	sourceAddr = parseOptionalSourceAddress(fields, address)
+	return mirror, path, sourceAddr, nil
 }
 
 // parseMirrorPath reads the path leaf of a mirror node that holds one.

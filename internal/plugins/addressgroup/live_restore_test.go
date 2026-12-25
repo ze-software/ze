@@ -209,7 +209,7 @@ func TestLiveRestoreFencesEarlierDNSReply(t *testing.T) {
 		FetchedAt:   now,
 		ValidatedAt: now,
 	})
-	rawPtr, err := policygroup.EncodePointer(policygroup.Pointer{
+	rawPtr, err := policygroup.EncodePointer(&policygroup.Pointer{
 		Group:       testRestoreDNSGroup,
 		Source:      dnsGroup.Source,
 		Digest:      digestHex,
@@ -370,7 +370,7 @@ func TestLiveRestoreFencesEarlierURLFetch(t *testing.T) {
 		FetchedAt:   now,
 		ValidatedAt: now,
 	})
-	rawPtr, err := policygroup.EncodePointer(policygroup.Pointer{
+	rawPtr, err := policygroup.EncodePointer(&policygroup.Pointer{
 		Group:       testRestoreURLGroup,
 		Source:      urlGroup.Source,
 		Digest:      digestHex,
@@ -466,7 +466,7 @@ func TestLiveRestoreRejectedPreservesPreviousState(t *testing.T) {
 		FetchedAt:   now,
 		ValidatedAt: now,
 	})
-	rawPtr, err := policygroup.EncodePointer(policygroup.Pointer{
+	rawPtr, err := policygroup.EncodePointer(&policygroup.Pointer{
 		Group:       testRestoreURLGroup,
 		Source:      urlGroup.Source,
 		Digest:      digestHex,
@@ -586,7 +586,7 @@ func TestLiveRestoreResumesRefreshWhenAuthorityReturns(t *testing.T) {
 		FetchedAt:   resolvedAt,
 		ValidatedAt: resolvedAt,
 	})
-	rawPtr, err := policygroup.EncodePointer(policygroup.Pointer{
+	rawPtr, err := policygroup.EncodePointer(&policygroup.Pointer{
 		Group:       testRestoreDNSGroup,
 		Source:      dnsGroup.Source,
 		Digest:      digestHex,
@@ -710,7 +710,7 @@ func TestLiveRestorePreservesCompleteAuthoritativeNegativeDNS(t *testing.T) {
 		FetchedAt:   when,
 		ValidatedAt: when,
 	})
-	rawPtr, err := policygroup.EncodePointer(policygroup.Pointer{
+	rawPtr, err := policygroup.EncodePointer(&policygroup.Pointer{
 		Group:       testRestoreDNSGroup,
 		Source:      dnsGroup.Source,
 		Digest:      digestHex,

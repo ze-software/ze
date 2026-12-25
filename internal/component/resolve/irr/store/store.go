@@ -369,6 +369,9 @@ func (s *PrefixStore) resolve(ctx context.Context, asSet string) (*CachedEntry, 
 	}
 
 	irrClient, _ := s.clients()
+	if irrClient == nil {
+		return &CachedEntry{Name: asSet, ASSet: asSet}, irr.ErrEmptyServer
+	}
 
 	pl, err := irrClient.RefreshPrefixes(ctx, asSet)
 	if err != nil {

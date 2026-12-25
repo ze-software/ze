@@ -29,7 +29,6 @@ func TestParseConfig_StringValuedDelivery(t *testing.T) {
 	if cfg.NodeUUID != "abc-123" {
 		t.Errorf("node-uuid = %q, want abc-123", cfg.NodeUUID)
 	}
-	// Default is https://flowtriq.com/api/v1; configured value must win.
 	if cfg.APIBase != "https://example.test/api" {
 		t.Errorf("api-base = %q, want https://example.test/api", cfg.APIBase)
 	}
@@ -39,7 +38,7 @@ func TestParseConfig_StringValuedDelivery(t *testing.T) {
 // an enabled reporter that posts to apiBase.
 func flowtriqConfig(apiBase string) string {
 	return `{"ddos":{"flowtriq":{"enabled":"true","api-key":"secret-key",` +
-		`"node-uuid":"abc-123","api-base":"` + apiBase + `"}}}`
+		`"node-uuid":"abc-123","api-base":"` + apiBase + `","source-address":"auto"}}}`
 }
 
 // TestValidate_RefusesAnAPIBaseWithoutHTTPS walks the two calls the plugin's

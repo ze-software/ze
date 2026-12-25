@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve"
+	resolvecmd "github.com/ze-software/ze/internal/component/resolve/cmd"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -176,8 +177,20 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 	return service, nil
 }
 
+// newWebOnlyResolvers builds the resolvers for web-only mode. Because
+// web-only runs without a router configuration, it constructs no IRR,
+// PeeringDB, or Team Cymru client; AS numbers stand alone and commands
+// that need an outside server refuse with the configuration fix.
+func newWebOnlyResolvers() (*resolve.Resolvers, func()) {
+	return newResolvers(nil, &system.SystemConfig{
+		DNSTimeout:   5,
+		DNSCacheSize: 10000,
+		DNSCacheTTL:  86400,
+	})
+}
+
 func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exit int) {
-	resolvers, unwatchResolvers := newResolvers(&system.SystemConfig{DNSTimeout: 5, DNSCacheSize: 10000, DNSCacheTTL: 86400})
+	resolvers, unwatchResolvers := newWebOnlyResolvers()
 	defer resolvers.Close()
 	defer unwatchResolvers()
 	// Web-only mode runs no daemon, learns no lease, and never reads
@@ -185,12 +198,13 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	if err := system.ProcessResolvers().Configure("", nil, system.DefaultRouterDNSSource()); err != nil {
 		slogutil.Logger("web").Warn("resolvers not configured", "err", err)
 	}
+	resolvecmd.SetResolvers(resolvers)
+	defer resolvecmd.SetResolvers(nil)
 	if resolvers.DNS != nil {
 		command.SetPTRResolver(resolvers.DNS)
 	}
-	if resolvers.Cymru != nil {
-		command.SetOriginResolver(cymruOriginAdapter{resolvers.Cymru})
-	}
+	command.SetOriginResolver(cymruOriginAdapter{resolvers: resolvers})
+	defer command.SetOriginResolver(nil)
 
 	var listenAddrs []string
 	if listenAddr != "" {
@@ -398,10 +412,10 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		return nil, nil, nil
 	}
 
-	// Register display-time decorators (e.g., ASN -> org name via Team Cymru DNS).
+	// Register display-time decorators (e.g., ASN -> org name via live Cymru client).
 	decorators := zeweb.NewDecoratorRegistry()
-	if resolvers != nil && resolvers.Cymru != nil {
-		decorators.Register(zeweb.NewASNNameDecoratorFromCymru(resolvers.Cymru))
+	if resolvers != nil {
+		decorators.Register(zeweb.NewASNNameDecoratorFromCymru(liveCymruASNResolver{resolvers: resolvers}))
 	}
 	if resolvers != nil && resolvers.DNS != nil {
 		decorators.Register(zeweb.NewReverseDNSDecoratorFromResolver(resolvers.DNS))

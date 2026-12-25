@@ -94,6 +94,7 @@ tmpfs=1-server.conf:terminator=EOF_SERVER
 system {
     irr {
         server 127.0.0.1:$PORT2
+        source-address auto;
         refresh-interval 3600
     }
 }

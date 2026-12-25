@@ -40,7 +40,7 @@ func (r *mergingResolver) refresh(_ context.Context, asSet string) (*store.Cache
 // store ten minutes later and read what it seeded.
 func TestOneFamilyAnswerStoredStaleAcrossRestart(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	merged := store.CachedEntry{
 		Name: "AS-TEST", ASSet: "AS-TEST",
 		IPv4:        prefixes("192.0.2.0/24", "198.51.100.0/24"),
@@ -51,7 +51,7 @@ func TestOneFamilyAnswerStoredStaleAcrossRestart(t *testing.T) {
 	merging := &mergingResolver{fakeResolver: h.resolver, merged: merged}
 	h.owner = newOwner(state, h.notices, func(ownerConfig) resolver { return merging })
 	h.owner.clock = h.clock.now
-	if err := h.owner.configure(defaultOwnerConfig()); err != nil {
+	if err := h.owner.configure(testOwnerConfig()); err != nil {
 		t.Fatal(err)
 	}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
@@ -70,7 +70,7 @@ func TestOneFamilyAnswerStoredStaleAcrossRestart(t *testing.T) {
 			dataset.RefreshedAt(), dataset.StaleSince(), merged.RefreshedAt, merged.StaleSince)
 	}
 
-	second := newHarness(t, state, defaultOwnerConfig())
+	second := newHarness(t, state, testOwnerConfig())
 	second.clock.at = h.clock.at.Add(10 * time.Minute)
 	second.boot()
 

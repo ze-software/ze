@@ -102,6 +102,41 @@ type sourceLeafError struct {
 func (e *sourceLeafError) Error() string { return e.err.Error() }
 func (e *sourceLeafError) Unwrap() error { return e.err }
 
+// splitSourcePath splits a normalized RegisterSourceAddress path into its
+// list prefix, optional fixed subcontainer path below [*], and whether it
+// addresses a list. Supported forms:
+//   - "system/irr"                        (fixed container)
+//   - "container/registry[*]"             (list entry)
+//   - "container/registry[*]/mirror"      (fixed subcontainer below list entry)
+func splitSourcePath(normalized string) (prefix, subPath string, isList bool, err error) {
+	lastWild := strings.LastIndex(normalized, serviceBlockWildcardSuffix)
+	if lastWild < 0 {
+		return normalized, "", false, nil
+	}
+	listPart := normalized[:lastWild+len(serviceBlockWildcardSuffix)]
+	after := normalized[lastWild+len(serviceBlockWildcardSuffix):]
+	prefix, err = entryBlockPrefix(listPart, false)
+	if err != nil {
+		return "", "", false, err
+	}
+	if after == "" {
+		return prefix, "", true, nil
+	}
+	rest, ok := strings.CutPrefix(after, PathSep)
+	if !ok {
+		return "", "", false, fmt.Errorf("source-address path %q requires a fixed subcontainer below [*]", normalized)
+	}
+	if rest == "" {
+		return "", "", false, fmt.Errorf("source-address path %q requires a fixed subcontainer below [*]", normalized)
+	}
+	for seg := range strings.SplitSeq(rest, PathSep) {
+		if !blockChildName(seg) {
+			return "", "", false, fmt.Errorf("source-address path %q requires fixed path segments below [*]", normalized)
+		}
+	}
+	return prefix, rest, true, nil
+}
+
 // RegisterSourceAddress registers the scoped tree validator, closed leaf(s)
 // (when WholeBlock is false), and network-instance InterfaceUse for one
 // outbound source-address site. Callers MUST register during init.
@@ -131,14 +166,9 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	if listenerLeaf == "" {
 		listenerLeaf = defaultSourceListenerLeaf
 	}
-	isList := strings.HasSuffix(normalized, serviceBlockWildcardSuffix)
-	var prefix string
-	if isList {
-		var err error
-		prefix, err = entryBlockPrefix(normalized, false)
-		if err != nil {
-			return err
-		}
+	prefix, subPath, isList, err := splitSourcePath(normalized)
+	if err != nil {
+		return err
 	}
 	if !reg.WholeBlock {
 		if err := RegisterClosedBlock(normalized+PathSep+leaf, reg.Service, reg.Effect); err != nil {
@@ -191,24 +221,34 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 		for _, entry := range parent.GetListOrdered(list) {
 			key := parent.ListEntryKey(list, entry.Key)
 			entryPath := prefix + "[" + entry.Key + "]"
+			targetNode := entry.Value
+			reportBase := entryPath
+			cliPath := strings.ReplaceAll(prefix, PathSep, " ") + " " + key
+			if subPath != "" {
+				targetNode = entry.Value.GetContainerPath(subPath)
+				if targetNode == nil {
+					continue
+				}
+				reportBase = entryPath + PathSep + subPath
+				cliPath += " " + strings.ReplaceAll(subPath, PathSep, " ")
+			}
 			target := ""
 			if reg.Target != nil {
-				target = reg.Target(entry.Value, key)
+				target = reg.Target(targetNode, key)
 			}
 			required := true
 			if reg.Required != nil {
-				required = reg.Required(entry.Value, key)
+				required = reg.Required(targetNode, key)
 			}
-			cliPath := strings.ReplaceAll(prefix, PathSep, " ") + " " + key
-			err := checkSourceNode(cliPath, entry.Value, tree, leaf, listenerLeaf, target, required, reg.IPv4Only, reg.Listener)
+			err := checkSourceNode(cliPath, targetNode, tree, leaf, listenerLeaf, target, required, reg.IPv4Only, reg.Listener)
 			if err == nil {
 				continue
 			}
-			reportPath := entryPath + PathSep + leaf
+			reportPath := reportBase + PathSep + leaf
 			if reg.WholeBlock {
-				reportPath = entryPath
+				reportPath = reportBase
 			} else if leafErr, ok := errors.AsType[*sourceLeafError](err); ok {
-				reportPath = entryPath + PathSep + leafErr.leaf
+				reportPath = reportBase + PathSep + leafErr.leaf
 				err = leafErr.err
 			}
 			failures = append(failures, treeValidatorFailure{
@@ -227,7 +267,7 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 		Feature:     reg.Feature,
 		SchemaPaths: []string{schemaPath},
 		Kind:        ni.InterfaceUseLocalAddress,
-		Values:      sourceAddressInterfaceUses(normalized, leaf, isList),
+		Values:      sourceAddressInterfaceUses(prefix, subPath, leaf, isList),
 	}); err != nil {
 		return err
 	}
@@ -237,9 +277,15 @@ func RegisterSourceAddress(reg SourceAddressRegistration) error {
 	return nil
 }
 
-func sourceAddressInterfaceUses(normalized, leaf string, isList bool) func(map[string]any) []ni.InterfaceUseValue {
-	parts := strings.Split(strings.TrimSuffix(normalized, serviceBlockWildcardSuffix), PathSep)
-	cliPrefix := strings.ReplaceAll(strings.TrimSuffix(normalized, serviceBlockWildcardSuffix), PathSep, " ")
+func sourceAddressInterfaceUses(prefix, subPath, leaf string, isList bool) func(map[string]any) []ni.InterfaceUseValue {
+	parts := strings.Split(prefix, PathSep)
+	cliPrefix := strings.ReplaceAll(prefix, PathSep, " ")
+	var subParts []string
+	subCLI := ""
+	if subPath != "" {
+		subParts = strings.Split(subPath, PathSep)
+		subCLI = " " + strings.ReplaceAll(subPath, PathSep, " ")
+	}
 	return func(root map[string]any) []ni.InterfaceUseValue {
 		if len(parts) == 0 {
 			return nil
@@ -274,7 +320,20 @@ func sourceAddressInterfaceUses(normalized, leaf string, isList bool) func(map[s
 		listName := parts[len(parts)-1]
 		var values []ni.InterfaceUseValue
 		for _, entry := range configvalue.ListEntries(parent[listName]) {
-			raw, _ := entry.Fields[leaf].(string) // absent or non-string leaf holds no address
+			fields := entry.Fields
+			present := true
+			for _, sp := range subParts {
+				next, ok := fields[sp].(map[string]any)
+				if !ok {
+					present = false
+					break
+				}
+				fields = next
+			}
+			if !present {
+				continue
+			}
+			raw, _ := fields[leaf].(string) // absent or non-string leaf holds no address
 			src, err := network.ParseSourceAddress(raw)
 			if err != nil {
 				continue
@@ -284,7 +343,7 @@ func sourceAddressInterfaceUses(normalized, leaf string, isList bool) func(map[s
 			}
 			values = append(values, ni.InterfaceUseValue{
 				Value: src.Addr().String(),
-				Path:  cliPrefix + " " + configtext.QuoteCommandWord(entry.Key) + " " + leaf,
+				Path:  cliPrefix + " " + configtext.QuoteCommandWord(entry.Key) + subCLI + " " + leaf,
 			})
 		}
 		return values

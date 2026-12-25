@@ -34,13 +34,29 @@ The DNS instance asks the router's resolver selection, every server in order,
 and `newResolvers` keeps it equal to that selection on each lease change and
 reload by watching `system.ProcessResolvers` (`docs/features/dns-resolver.md`,
 "Where the router's servers come from").
-Cymru receives a TXT resolver function wired to the DNS resolver. PeeringDB
-takes the URL `system/peeringdb/url` declares. The IRR client takes an empty server and falls back to `whois.radb.net`: no
-config leaf reaches the hub's IRR resolver, and `system/irr` configures the
-`irr` plugin's own client rather than this one.
+None of IRR, PeeringDB, or Team Cymru has a built-in default server or zone:
+`newResolvers` and `reloadResolvers` build and update the hub's IRR, PeeringDB,
+and Cymru clients from `system/irr` (`server` and `source-address`),
+`system/peeringdb` (`url` and `source-address`), and `system/asn-lookup`
+(`zone`, 1..181-character DNS domain name; queries leave through the router's
+DNS servers so it has no `source-address`) on startup and every accepted commit
+or reload with no restart. When a service's server/URL/zone or usable
+`source-address` is absent, its client stays nil: daemon `resolve irr`,
+`resolve peeringdb`, `resolve cymru`, and `| origin` refuse with the exact
+`set` fix lines before contacting any host, while web pages and the looking
+glass display bare AS numbers without warning. `NewIRR("")`,
+`NewPeeringDB("")`, and `cymru.New("", ...)` refuse empty addresses/zones, and
+IRR and PeeringDB clients refuse to open a socket when `source-address` is
+unset. In web-only mode (`runWebOnly`, which runs without a router
+configuration), `newWebOnlyResolvers` constructs no IRR, PeeringDB, or Cymru
+client at all.
 
-<!-- source: cmd/ze/hub/main_system.go -- newResolvers -->
+<!-- source: cmd/ze/hub/main_system.go -- newResolvers, reloadResolvers, applyResolversFromTree -->
+<!-- source: cmd/ze/hub/service_web.go -- newWebOnlyResolvers, runWebOnly -->
 <!-- source: internal/component/resolve/irr/client.go -- NewIRR -->
+<!-- source: internal/component/resolve/peeringdb/client.go -- NewPeeringDB -->
+<!-- source: internal/component/resolve/cymru/cymru.go -- New, validateZone -->
+<!-- source: internal/component/resolve/cymru/known_servers.go -- KnownZone -->
 
 ## Consumers
 
@@ -220,12 +236,14 @@ data was collected, and one `Source:` line for each of the five delegation
 files it was built from.
 <!-- source: internal/component/resolve/irr/rir.go -- delegationTableHeader, RenderDelegationTable -->
 
-`./le data asn-delegation update` rewrites that file. It reads the five registry delegation
-files, parses each one, sorts, collapses adjacent ranges of one registry, and
-writes the whole table in one call. It is the one generator whose input is the
-network rather than the tree, so it has no check twin: a checkout cannot be
-compared against it without asking five registries what they publish today.
+`./le data asn-delegation update` rewrites that file. It reads the five suggested
+registry delegation URLs from `irr.KnownRIRDelegationSources()`, parses each
+file, sorts, collapses adjacent ranges of one registry, and writes the whole
+table in one call. It is the one generator whose input is the network rather
+than the tree, so it has no check twin: a checkout cannot be compared against
+it without asking five registries what they publish today.
 <!-- source: internal/le/data/asndelegation/ianaasn.go -- Write -->
+<!-- source: internal/component/resolve/irr/known_rir_sources.go -- KnownRIRDelegationSources -->
 
 ### The stored copy
 
@@ -242,31 +260,56 @@ stale tree and drop every state key.
 <!-- source: internal/component/resolve/irr/rir.go -- FetchDelegationTable -->
 
 `./le data asn-delegation update` and `update resolve rir` run the same recipe. The parse,
-the collapse, the date and the render all belong to the `irr` package, and both
-callers reach them through `irr.FetchDelegationTable`. Two copies of that
-recipe existed until 2026-09-02, and each held a guard the other lacked.
-<!-- source: internal/component/resolve/irr/rir.go -- FetchDelegationTable, RenderDelegationTable -->
+the collapse, the date and the render all belong to the `irr` package: the
+generator calls `irr.FetchDelegationTable` with explicit URLs read from
+`irr.KnownRIRDelegationSources()`, and `update resolve rir` calls
+`irr.FetchDelegationTableForRegistries` binding each registry's outbound HTTP
+request to its configured `source-address` through `irr.HTTPDelegationFetchForSource`.
+Two copies of that recipe existed until 2026-09-02, and each held a guard the other lacked.
+<!-- source: internal/component/resolve/irr/rir.go -- FetchDelegationTable, FetchDelegationTableForRegistries, HTTPDelegationFetchForSource, RenderDelegationTable -->
 
 ### Where the files are read from
 
-Each registry publishes its own delegation file, and `system/rir` names a URL
-to read instead, per registry:
+Ze has no built-in RIR download addresses. Every registry (`ripencc`, `arin`,
+`apnic`, `afrinic`, `lacnic`) must be configured explicitly under `system/rir`
+with either `url` + `source-address` (for remote downloads) or `file` (for
+local air-gapped country address groups):
 
 ```
 system {
     rir {
-        delegation-source ripencc { url "https://mirror.example.com/delegated-ripencc-extended-latest"; }
+        delegation-source ripencc {
+            url "https://mirror.example.com/delegated-ripencc-extended-latest";
+            source-address auto;
+        }
     }
 }
 ```
 
-A registry with no block is read from the file it publishes, so mirroring the
-one registry a network blocks takes one block rather than five. The key is the
-token the delegation files themselves write: `ripencc`, `arin`, `apnic`,
-`afrinic`, `lacnic`. A source keyed by anything else is an error rather than a
-source nobody reads.
+The key is the token the delegation files themselves write: `ripencc`, `arin`,
+`apnic`, `afrinic`, `lacnic`. A source keyed by anything else is an error rather
+than a source nobody reads. A `url` entry requires `source-address` (`<ip | auto>`,
+registered via `config.RegisterSourceAddress`), and `source-address` without
+`url` is refused (`validateRIRDelegationSourceURL`). A `file` entry contacts no
+network and takes no `source-address`.
+
+`update resolve rir` downloads all five files over HTTP/HTTPS, so it requires
+every registry to have both `url` and a usable `source-address`:
+
+- If any registry has no entry (or lacks `url` or `source-address`), the command
+  refuses before contacting any host, naming only the missing registries and
+  their suggested `set system rir delegation-source <registry> url <url>` and
+  `source-address auto` lines, and leaves the stored table unchanged.
+- If any registry entry configures `file`, the command refuses naming that
+  registry and its filename (with no `set ... url` line for it), explaining
+  that `update resolve rir` downloads and does not read a local file, and
+  advising the operator to keep `file` (for country groups, leaving the stored
+  table in use) or replace `file` by `url` in that entry.
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
-<!-- source: internal/component/resolve/irr/rir.go -- delegationSourceURLs -->
+<!-- source: internal/component/config/system/rir_validate.go -- validateRIRDelegationSourceURL -->
+<!-- source: internal/component/resolve/irr/known_rir_sources.go -- KnownRIRDelegationSources, SuggestedRIRDelegationURL -->
+<!-- source: internal/component/resolve/irr/rir.go -- delegationSourceURLs, RegistryTokens -->
+<!-- source: internal/component/resolve/cmd/rir.go -- configuredDelegationEntries, validateRIRRefreshEntries -->
 
 A source is HTTPS, or plain HTTP from the host itself. What the rule protects is
 the ANSWER: this table decides which registry Ze reports as holding an AS
@@ -285,12 +328,13 @@ more people than the config is.
 <!-- source: internal/core/redact/redact.go -- URL, URLError -->
 <!-- source: internal/component/config/system/update.go -- ValidateUpdateCheckURL -->
 
-The sources are read from the config tree when the command RUNS, not at
+The sources are read from the live config tree when the command RUNS, not at
 startup. `SystemConfig` is built once and never re-applied to the resolvers, so
 a source read at startup would serve a stale mirror until a restart. A config
-file that will not open stops the refresh rather than falling back to the
-published files, because an operator who named a mirror did not ask for them.
-<!-- source: internal/component/resolve/cmd/rir.go -- configuredDelegationSources -->
+file that will not open stops the refresh rather than contacting any registry,
+and committing `system rir delegation-source` entries takes effect immediately
+with no restart.
+<!-- source: internal/component/resolve/cmd/rir.go -- configuredDelegationEntries -->
 
 The URLs a run read travel with the table it built, and the file it stores names
 them in its `Source:` lines. A stored table therefore says where its ranges came
@@ -349,11 +393,11 @@ No running daemon required.
 | Command | Flags | Output |
 |---------|-------|--------|
 | `ze resolve dns --server <host> <a\|aaaa\|txt\|ptr> <name>` | `--server` (required) | One record per line |
-| `ze resolve cymru --dns-server <host> asn-name <asn>` | `--dns-server` (required) | Org name |
-| `ze resolve peeringdb [--url <url>] max-prefix <asn>` | `--url` | `ipv4: N` / `ipv6: N` |
-| `ze resolve peeringdb [--url <url>] as-set <asn>` | `--url` | One AS-SET per line |
-| `ze resolve irr [--server <host>] as-set <name>` | `--server` | One `AS<N>` per line |
-| `ze resolve irr [--server <host>] prefix <name>` | `--server` | One prefix per line |
+| `ze resolve cymru --zone <domain> --dns-server <host> asn-name <asn>` | `--zone` (required), `--dns-server` (required) | Org name |
+| `ze resolve peeringdb --url <url> max-prefix <asn>` | `--url` (required) | `ipv4: N` / `ipv6: N` |
+| `ze resolve peeringdb --url <url> as-set <asn>` | `--url` (required) | One AS-SET per line |
+| `ze resolve irr --server <host> as-set <name>` | `--server` (required) | One `AS<N>` per line |
+| `ze resolve irr --server <host> prefix <name>` | `--server` (required) | One prefix per line |
 | `ze resolve rir <asn>` | none | Registry name and its whois server |
 
 `ze resolve rir` is the one subcommand that reaches no network. It reads the RIR
@@ -560,4 +604,4 @@ gokrazy's `tools` v0.0.0-20261026191944-942a8faaca93, the MCP SDK v1.8.0 and
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- name-server -->
 <!-- source: test/pppoe/dns-source-router-merge.ci -->
 <!-- source: internal/component/resolve/cymru/cymru.go -- LookupASNName -->
-<!-- source: internal/component/resolve/irr/rir.go -- publishedDelegation -->
+<!-- source: internal/component/resolve/irr/known_rir_sources.go -- KnownRIRDelegationSources -->

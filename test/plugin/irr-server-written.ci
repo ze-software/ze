@@ -1,0 +1,63 @@
+# Test: system irr server and source-address send whois queries from the written source and store the list
+# Question: When `system irr server` and `source-address` are explicitly
+#           written, does the IRR owner query the written server from the
+#           written source address and store the prefix list for enforcement?
+#           A unit test cannot prove real socket binding through the daemon's
+#           owner plugin and mock whois server.
+# VALIDATES: spec-no-built-in-servers AC-3
+# PREVENTS: system irr ignoring source-address or failing to populate stored lists.
+
+option=timeout:value=45s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+tmpfs=ze-irr.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address 127.0.0.1;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-TEST; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2 --peer-log irr-peers.log:ready=le mock irr: listening on port
+cmd=background:seq=2:name=daemon:exec=ze start ze-irr.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=foreground:seq=4:exec=ze cli -c "show irr | json compact":exit=0
+expect=stdout:contains="server":"127.0.0.1:
+expect=stdout:contains="as-set":"AS-TEST"
+expect=stdout:contains="status":"stored"
+
+cmd=stop:seq=5:name=daemon:signal=term
+
+cmd=foreground:seq=6:exec=cat irr-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 !a4AS-TEST

@@ -207,25 +207,6 @@ func TestWhoisForASN(t *testing.T) {
 // file and leaves the other four published (AC-2).
 // PREVENTS: an all-or-nothing setting, where mirroring the one registry a
 // network blocks would mean restating four URLs Ze already knows.
-func TestOneConfiguredSourceLeavesTheOtherFourPublished(t *testing.T) {
-	got, err := delegationSourceURLs(map[string]string{"ripencc": "http://127.0.0.1:9/ripe"})
-	if err != nil {
-		t.Fatalf("delegationSourceURLs: %v", err)
-	}
-
-	if len(got) != len(publishedDelegation) {
-		t.Fatalf("the run reads %d files, want %d", len(got), len(publishedDelegation))
-	}
-	if got[0] != "http://127.0.0.1:9/ripe" {
-		t.Errorf("RIPE is read from %q, want the configured source", got[0])
-	}
-	for i, published := range publishedDelegation[1:] {
-		if got[i+1] != published.url {
-			t.Errorf("%s is read from %q, want its published file %q", published.token, got[i+1], published.url)
-		}
-	}
-}
-
 // VALIDATES: a source keyed by a token no registry spells is an error, and the
 // message names the tokens that exist (AC-3).
 // PREVENTS: a misspelled registry silently naming no mirror, where the run
@@ -252,8 +233,12 @@ func TestTheStoredTableNamesTheURLsItWasBuiltFrom(t *testing.T) {
 		return io.NopCloser(strings.NewReader(record)), nil
 	}
 
-	table, _, err := FetchDelegationTable(context.Background(),
-		map[string]string{"arin": "http://127.0.0.1:9/arin"}, fetch)
+	sources := make(map[string]string, len(RegistryTokens()))
+	for _, src := range KnownRIRDelegationSources() {
+		sources[src.Registry] = src.URL
+	}
+	sources["arin"] = "http://127.0.0.1:9/arin"
+	table, _, err := FetchDelegationTable(context.Background(), sources, fetch)
 	if err != nil {
 		t.Fatalf("FetchDelegationTable: %v", err)
 	}
@@ -641,7 +626,12 @@ func TestARenderedTableParsesBackToWhatItHeld(t *testing.T) {
 // PREVENTS: a file whose header says nothing about where its data came from,
 // and a silent change of the line format the shipped seed is written in.
 func TestTheRenderedTableIsByteExact(t *testing.T) {
-	published, err := delegationSourceURLs(nil)
+	known := KnownRIRDelegationSources()
+	sources := make(map[string]string, len(known))
+	for _, src := range known {
+		sources[src.Registry] = src.URL
+	}
+	published, err := delegationSourceURLs(sources)
 	if err != nil {
 		t.Fatalf("delegationSourceURLs: %v", err)
 	}

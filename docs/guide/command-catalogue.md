@@ -729,12 +729,13 @@ Column orders: `peer`, `remote-as`, `message`
 
 ### `create container image reference`
 
-The image is fetched from its registry, each byte checked against its digest
-and size, and stored in one folder named by its digest. A name with no
-registry host is fetched from the default registry, and a name with no tag
-means the tag latest. The command answers once, at the end; the image
-listing shows the fetch meanwhile. Every container that waited for the image
-then starts.
+The image is fetched from its configured registry, each byte checked against its
+digest and size, and stored in one folder named by its digest. A name with no
+registry host completes to docker.io, and a name with no tag means the tag
+latest; fetching from any registry requires an explicit container registry
+<host> source-address entry (refused with the set command when absent). The
+command answers once, at the end; the image listing shows the fetch meanwhile.
+Every container that waited for the image then starts.
 
 Mode: daemon | Wire: `ze-container:create-image`
 Usage: `create container image reference <reference>`
@@ -3771,7 +3772,8 @@ Usage: `request wireguard keypair`
 
 ### `resolve cymru asn-name`
 
-Queries Team Cymru DNS to return the organization name for the ASN.
+Queries the DNS zone configured under system asn-lookup zone to return the
+organization name for the ASN. Refused when system asn-lookup zone is not set.
 
 Mode: read-only | Wire: `ze-resolve:cymru-asn-name`
 Usage: `resolve cymru asn-name <asn>`
@@ -3850,8 +3852,9 @@ Usage: `resolve dns txt <hostname>`
 
 ### `resolve irr expand`
 
-Recursively resolves nested AS-SET objects via WHOIS into a flat list. Useful
-for building prefix filters from IRR data.
+Recursively resolves nested AS-SET objects via the WHOIS server configured under
+system irr server and source-address into a flat list. Useful for building
+prefix filters from IRR data; refused when system irr is not configured.
 
 Mode: read-only | Wire: `ze-resolve:irr-expand`
 Usage: `resolve irr expand <as-set>`
@@ -3866,8 +3869,10 @@ Usage: `resolve irr expand <as-set>`
 
 ### `resolve irr prefix`
 
-Expands the AS-SET, then returns every route/route6 object for each member
-ASN. Use this to build or verify prefix filters.
+Expands the AS-SET using the WHOIS server configured under system irr server and
+source-address, then returns every route/route6 object for each member ASN. Use
+this to build or verify prefix filters; refused when system irr is not
+configured.
 
 Mode: read-only | Wire: `ze-resolve:irr-prefix`
 Usage: `resolve irr prefix <as-set>`
@@ -3882,7 +3887,9 @@ Usage: `resolve irr prefix <as-set>`
 
 ### `resolve peeringdb as-set`
 
-Feed the result into 'resolve irr expand' to get the full member list.
+Queries the PeeringDB API configured under system peeringdb url and
+source-address (refused when not configured). Feed the result into 'resolve irr
+expand' to get the full member list.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-as-set`
 Usage: `resolve peeringdb as-set <asn>`
@@ -3897,7 +3904,9 @@ Usage: `resolve peeringdb as-set <asn>`
 
 ### `resolve peeringdb max-prefix`
 
-Returns IPv4 and IPv6 prefix limits. Apply via the config editor.
+Returns IPv4 and IPv6 prefix limits from the PeeringDB API configured under
+system peeringdb url and source-address (refused when not configured). Apply via
+the config editor.
 
 Mode: read-only | Wire: `ze-resolve:peeringdb-max-prefix`
 Usage: `resolve peeringdb max-prefix <asn>`
@@ -10125,8 +10134,10 @@ Usage: `update policy address-group <name>`
 
 ### `update resolve rir`
 
-Fetches the delegation file of each of the five Regional Internet
-Registries, parses them, and stores one table under the meta/rir/delegation key.
+Fetches the delegation file of each of the five Regional Internet Registries
+configured with url and source-address under system rir delegation-source,
+parses them, and stores one table under the meta/rir/delegation key. Refused
+when any registry is missing url/source-address or uses a local file.
 All-or-nothing: a run in which any fetch or parse fails stores nothing and
 leaves the previous copy in place.
 

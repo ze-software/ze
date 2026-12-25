@@ -11,6 +11,18 @@ import (
 	"testing"
 )
 
+// mustNewIRR builds an IRR client with source-address "auto" for tests that
+// exercise whois queries against local fake servers.
+func mustNewIRR(t *testing.T, server string) *IRR {
+	t.Helper()
+	c, err := NewIRR(server)
+	if err != nil {
+		t.Fatalf("NewIRR(%q): %v", server, err)
+	}
+	c.SetSourceAddress("auto")
+	return c
+}
+
 // TestIRRSourceAddress verifies SetSourceAddress records the local IP and that
 // query applies it as the dialer's local source (so a non-local address fails
 // the bind rather than being silently ignored).
@@ -18,7 +30,10 @@ import (
 // VALIDATES: AC-11/AC-12 -- IRR whois queries bind the configured source-address.
 // PREVENTS: source-address being stored but never used by the dialer.
 func TestIRRSourceAddress(t *testing.T) {
-	c := NewIRR("192.0.2.2:43")
+	c, err := NewIRR("192.0.2.2:43")
+	if err != nil {
+		t.Fatalf("NewIRR: %v", err)
+	}
 	if c.sourceAddress != "" {
 		t.Fatalf("new client sourceAddress = %q, want empty", c.sourceAddress)
 	}
@@ -107,7 +122,7 @@ func TestResolveASSet(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	asns, err := c.ResolveASSet(context.Background(), "AS-TEST")
 	if err != nil {
 		t.Fatalf("ResolveASSet: %v", err)
@@ -130,7 +145,7 @@ func TestResolveASSetNested(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	asns, err := c.ResolveASSet(context.Background(), "AS-NESTED")
 	if err != nil {
 		t.Fatalf("ResolveASSet: %v", err)
@@ -153,7 +168,7 @@ func TestResolveASSetCycle(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	asns, err := c.ResolveASSet(context.Background(), "AS-CYCLE")
 	if err != nil {
 		t.Fatalf("ResolveASSet: %v", err)
@@ -170,7 +185,7 @@ func TestResolveASSetEmpty(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	asns, err := c.ResolveASSet(context.Background(), "AS-EMPTY")
 	if err != nil {
 		t.Fatalf("ResolveASSet: %v", err)
@@ -187,7 +202,7 @@ func TestLookupPrefixes(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	pl, err := c.LookupPrefixes(context.Background(), "AS-TEST")
 	if err != nil {
 		t.Fatalf("LookupPrefixes: %v", err)
@@ -237,7 +252,7 @@ func TestLookupPrefixesDistinguishesEmptyFromData(t *testing.T) {
 			addr, cleanup := fakeIRRServer(t, replyWith(tt.reply))
 			defer cleanup()
 
-			pl, err := NewIRR(addr).LookupPrefixes(context.Background(), "AS-SUBJECT")
+			pl, err := mustNewIRR(t, addr).LookupPrefixes(context.Background(), "AS-SUBJECT")
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("reply %q returned no error; a server that answered nothing usable must not read as an empty prefix list", tt.reply)
@@ -278,7 +293,7 @@ func TestLookupPrefixesDoesNotCacheEmptyAnswer(t *testing.T) {
 	})
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	first, err := c.LookupPrefixes(context.Background(), "AS-SUBJECT")
 	if err != nil {
 		t.Fatalf("first LookupPrefixes: %v", err)
@@ -320,7 +335,7 @@ func TestLookupPrefixesServesReadOnlyCallersFromCache(t *testing.T) {
 	})
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	if _, err := c.LookupPrefixes(context.Background(), "AS-SUBJECT"); err != nil {
 		t.Fatalf("first LookupPrefixes: %v", err)
 	}
@@ -363,7 +378,7 @@ func TestRefreshPrefixesAlwaysQueriesServer(t *testing.T) {
 	})
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	if _, err := c.LookupPrefixes(context.Background(), "AS-SUBJECT"); err != nil {
 		t.Fatalf("seeding LookupPrefixes: %v", err)
 	}
@@ -427,7 +442,7 @@ func TestResolveASSetServerError(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, replyWith("F database unavailable\n"))
 	defer cleanup()
 
-	if _, err := NewIRR(addr).ResolveASSet(context.Background(), "AS-SUBJECT"); err == nil {
+	if _, err := mustNewIRR(t, addr).ResolveASSet(context.Background(), "AS-SUBJECT"); err == nil {
 		t.Fatal("a server error must not read as an AS-SET with no members")
 	}
 }
@@ -449,7 +464,7 @@ func replyWith(reply string) func(net.Conn) {
 // VALIDATES: unreachable server returns error.
 // PREVENTS: silent failure on network error.
 func TestLookupPrefixesUnreachable(t *testing.T) {
-	c := NewIRR("127.0.0.1:1") // port 1 should refuse connections
+	c := mustNewIRR(t, "127.0.0.1:1") // port 1 should refuse connections
 	_, err := c.LookupPrefixes(context.Background(), "AS-TEST")
 	if err == nil {
 		t.Fatal("expected error for unreachable server")
@@ -472,7 +487,7 @@ func TestLookupPrefixesContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel immediately
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	_, err := c.LookupPrefixes(ctx, "AS-TEST")
 	if err == nil {
 		t.Fatal("expected error for canceled context")
@@ -565,22 +580,15 @@ func TestAggregateAndSort(t *testing.T) {
 	}
 }
 
-func TestNewIRRDefaultServer(t *testing.T) {
-	c := NewIRR("")
-	if c.server != "whois.radb.net:43" {
-		t.Errorf("default server = %q, want %q", c.server, "whois.radb.net:43")
-	}
-}
-
 func TestNewIRRCustomPort(t *testing.T) {
-	c := NewIRR("rr.ntt.net:4343")
+	c := mustNewIRR(t, "rr.ntt.net:4343")
 	if c.server != "rr.ntt.net:4343" {
 		t.Errorf("server = %q, want %q", c.server, "rr.ntt.net:4343")
 	}
 }
 
 func TestNewIRRAutoPort(t *testing.T) {
-	c := NewIRR("rr.ntt.net")
+	c := mustNewIRR(t, "rr.ntt.net")
 	if c.server != "rr.ntt.net:43" {
 		t.Errorf("server = %q, want %q", c.server, "rr.ntt.net:43")
 	}
@@ -651,7 +659,7 @@ func TestResolveASSetInjection(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	_, err := c.ResolveASSet(context.Background(), "AS-TEST\n!dVICTIM")
 	if err == nil {
 		t.Fatal("expected error for injected AS-SET name")
@@ -664,7 +672,7 @@ func TestLookupPrefixesInjection(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	_, err := c.LookupPrefixes(context.Background(), "AS-TEST\n!a4VICTIM")
 	if err == nil {
 		t.Fatal("expected error for injected AS-SET name")
@@ -706,7 +714,7 @@ func TestResolveASSetDepthLimit(t *testing.T) {
 	addr, cleanup := fakeIRRServer(t, depthHandler)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 	_, err := c.ResolveASSet(context.Background(), "AS-DEEP-0")
 	if err == nil {
 		t.Fatal("expected error for depth limit exceeded")
@@ -732,7 +740,7 @@ func TestResolveASSetCache(t *testing.T) {
 	addr, cleanup := countingIRRServer(t, &hits, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 
 	first, err := c.ResolveASSet(context.Background(), "AS-TEST")
 	if err != nil {
@@ -766,7 +774,7 @@ func TestLookupPrefixesCache(t *testing.T) {
 	addr, cleanup := countingIRRServer(t, &hits, handleASSetQuery)
 	defer cleanup()
 
-	c := NewIRR(addr)
+	c := mustNewIRR(t, addr)
 
 	first, err := c.LookupPrefixes(context.Background(), "AS-TEST")
 	if err != nil {

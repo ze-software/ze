@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -63,12 +64,20 @@ func monitorStdinEOF(sigCh chan<- os.Signal) {
 	}
 }
 
-// newResolvers creates the shared Resolvers with one DNS instance and a Cymru
-// resolver wired to it. The DNS instance asks the router's selection
-// (system.ProcessResolvers), every server in order, and follows it on every
-// lease change and reload until the returned unwatch is called. The caller
-// MUST call unwatch before closing the resolvers.
-func newResolvers(sc *system.SystemConfig) (resolvers *resolve.Resolvers, unwatch func()) {
+var (
+	activeResolversMu sync.RWMutex
+	activeResolvers   *resolve.Resolvers
+)
+
+// newResolvers creates the shared Resolvers with one DNS instance plus IRR,
+// PeeringDB, and Cymru clients derived from tree. The DNS instance asks the
+// router's selection (system.ProcessResolvers), every server in order, and
+// follows it on every lease change and reload until the returned unwatch is
+// called. IRR, PeeringDB, and Cymru clients follow accepted commits via
+// reloadResolvers without restarting the daemon; when a service is not
+// configured in tree, no client is built for it. The caller MUST call unwatch
+// before closing the resolvers.
+func newResolvers(tree *zeconfig.Tree, sc *system.SystemConfig) (resolvers *resolve.Resolvers, unwatch func()) {
 	cfg := resolveDNS.ResolverConfig{
 		Timeout:          sc.DNSTimeout,
 		CacheSize:        sc.DNSCacheSize,
@@ -78,7 +87,7 @@ func newResolvers(sc *system.SystemConfig) (resolvers *resolve.Resolvers, unwatc
 
 	dnsResolver := resolveDNS.NewResolver(cfg)
 	var applied atomic.Uint64
-	unwatch = system.ProcessResolvers().Watch(func(snapshot *dnssource.Snapshot) {
+	unwatchDNS := system.ProcessResolvers().Watch(func(snapshot *dnssource.Snapshot) {
 		// Watch delivers in order; the sequence check is the subscriber's
 		// half of the Snapshot contract all the same.
 		if snapshot.Sequence < applied.Load() {
@@ -104,28 +113,180 @@ func newResolvers(sc *system.SystemConfig) (resolvers *resolve.Resolvers, unwatc
 		dnsResolver.SetServerEntries(servers)
 	})
 
-	// Cymru asks through ResolveTXTWithin, so a caller's deadline (the
-	// looking glass's per-page budget, the origin pipe's timeout) ends the
-	// DNS exchange, and a server failure is an error rather than an AS with
-	// no name.
-	txtResolver := dnsResolver.ResolveTXTWithin
+	res := &resolve.Resolvers{
+		DNS: dnsResolver,
+	}
+	applyResolversFromTree(res, tree)
 
-	return &resolve.Resolvers{
-		DNS:       dnsResolver,
-		Cymru:     cymru.New(txtResolver, nil),
-		PeeringDB: peeringdb.NewPeeringDB(sc.PeeringDBURL),
-		IRR:       irr.NewIRR(""),
-	}, unwatch
+	activeResolversMu.Lock()
+	activeResolvers = res
+	activeResolversMu.Unlock()
+
+	unwatch = func() {
+		activeResolversMu.Lock()
+		if activeResolvers == res {
+			activeResolvers = nil
+		}
+		activeResolversMu.Unlock()
+		unwatchDNS()
+	}
+	return res, unwatch
 }
 
-// cymruOriginAdapter bridges cymru.CymruResolver to command.OriginResolver.
+// reloadResolvers updates the hub's IRR, PeeringDB, and Cymru clients from
+// parsedTree on an accepted config commit or reload so daemon commands and web
+// decorators follow the running configuration without restarting.
+func reloadResolvers(parsedTree *zeconfig.Tree) {
+	activeResolversMu.RLock()
+	res := activeResolvers
+	activeResolversMu.RUnlock()
+	if res == nil {
+		return
+	}
+	applyResolversFromTree(res, parsedTree)
+}
+
+func applyResolversFromTree(res *resolve.Resolvers, tree *zeconfig.Tree) {
+	var irrServer, irrSource, pdbURL, pdbSource, asnLookupZone string
+	if tree != nil {
+		if block := tree.GetContainerPath("system/irr"); block != nil {
+			irrServer, _ = block.Get("server")
+			irrSource, _ = block.Get("source-address")
+		}
+		if block := tree.GetContainerPath("system/peeringdb"); block != nil {
+			pdbURL, _ = block.Get("url")
+			pdbSource, _ = block.Get("source-address")
+		}
+		if block := tree.GetContainerPath("system/asn-lookup"); block != nil {
+			asnLookupZone, _ = block.Get("zone")
+		}
+	}
+
+	curIRR, curIRRServer, curIRRSource := res.IRRClient()
+	if irrServer != "" && usableResolverSource(irrSource, irrServer) {
+		if curIRR == nil || curIRRServer != irrServer || curIRRSource != irrSource {
+			if client, err := irr.NewIRR(irrServer); err == nil {
+				client.SetSourceAddress(irrSource)
+				res.SetIRR(client, irrServer, irrSource)
+			} else {
+				res.SetIRR(nil, irrServer, irrSource)
+			}
+		}
+	} else {
+		res.SetIRR(nil, irrServer, irrSource)
+	}
+
+	curPDB, curPDBURL, curPDBSource := res.PeeringDBClient()
+	if pdbURL != "" && usableResolverSource(pdbSource, resolverURLHost(pdbURL)) {
+		if curPDB == nil || curPDBURL != pdbURL || curPDBSource != pdbSource {
+			if client, err := peeringdb.NewPeeringDB(pdbURL); err == nil {
+				client.SetSourceAddress(pdbSource)
+				res.SetPeeringDB(client, pdbURL, pdbSource)
+			} else {
+				res.SetPeeringDB(nil, pdbURL, pdbSource)
+			}
+		}
+	} else {
+		res.SetPeeringDB(nil, pdbURL, pdbSource)
+	}
+
+	curCymru, curCymruZone := res.CymruClient()
+	if asnLookupZone != "" && res.DNS != nil {
+		if curCymru == nil || curCymruZone != asnLookupZone {
+			// Cymru asks through ResolveTXTWithin, so a caller's deadline (the
+			// looking glass's per-page budget, the origin pipe's timeout) ends the
+			// DNS exchange, and a server failure is an error rather than an AS with
+			// no name.
+			if client, err := cymru.New(asnLookupZone, res.DNS.ResolveTXTWithin, nil); err == nil {
+				res.SetCymru(client, asnLookupZone)
+			} else {
+				res.SetCymru(nil, "")
+			}
+		}
+	} else {
+		res.SetCymru(nil, "")
+	}
+}
+
+func usableResolverSource(rawSource, target string) bool {
+	if strings.TrimSpace(rawSource) == "" {
+		return false
+	}
+	src, err := network.ParseSourceAddress(rawSource)
+	if err != nil {
+		return false
+	}
+	if src.IsListener() {
+		return false
+	}
+	return network.CheckSourceFamily(src, target) == nil
+}
+
+const (
+	resolverSchemeHTTP  = "http"
+	resolverSchemeHTTPS = "https"
+)
+
+func resolverURLHost(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != resolverSchemeHTTP && scheme != resolverSchemeHTTPS {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// cymruOriginAdapter bridges live resolve.Resolvers to command.OriginResolver
+// and command.OriginAvailabilityChecker so | origin follows live commits of
+// system asn-lookup zone and refuses cleanly when no zone is configured.
 type cymruOriginAdapter struct {
-	r *cymru.CymruResolver
+	resolvers *resolve.Resolvers
+}
+
+func (a cymruOriginAdapter) CheckOrigin() error {
+	if a.resolvers != nil {
+		if client, _ := a.resolvers.CymruClient(); client != nil {
+			return nil
+		}
+	}
+	return opererr.New(
+		"origin: system asn-lookup zone is not set",
+		"Ze contacts no AS name lookup service that the configuration does not name",
+		"set system asn-lookup zone "+cymru.KnownZone,
+	)
 }
 
 func (a cymruOriginAdapter) LookupOrigin(ctx context.Context, ip string) (command.OriginResult, error) {
-	o, err := a.r.LookupOrigin(ctx, ip)
+	if a.resolvers == nil {
+		return command.OriginResult{}, a.CheckOrigin()
+	}
+	client, _ := a.resolvers.CymruClient()
+	if client == nil {
+		return command.OriginResult{}, a.CheckOrigin()
+	}
+	o, err := client.LookupOrigin(ctx, ip)
 	return command.OriginResult{ASN: o.ASN, Prefix: o.Prefix, Name: o.Name}, err
+}
+
+// liveCymruASNResolver delegates web ASN decoration to the hub's current
+// Cymru client so web pages follow live commits without restarting, and return
+// bare AS numbers with zero DNS queries when no zone is configured.
+type liveCymruASNResolver struct {
+	resolvers *resolve.Resolvers
+}
+
+func (r liveCymruASNResolver) LookupASNName(ctx context.Context, asn uint32) (string, error) {
+	if r.resolvers == nil {
+		return "", nil
+	}
+	client, _ := r.resolvers.CymruClient()
+	if client == nil {
+		return "", nil
+	}
+	return client.LookupASNName(ctx, asn)
 }
 
 // applyConsole configures serial console devices via termios.

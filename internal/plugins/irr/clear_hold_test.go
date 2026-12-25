@@ -23,7 +23,7 @@ import (
 // resolver.
 func TestClearAfterRefusedWriteStoresNothing(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	datasetPrefix := store.DatasetPrefix + "whois.radb.net/AS-TEST/"
 	state.failPutPrefix[datasetPrefix] = errors.New("store full")
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}

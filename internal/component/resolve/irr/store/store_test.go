@@ -99,7 +99,7 @@ func TestPrefixStoreRefresh(t *testing.T) {
 		map[string]string{"AS-TEST": "10.0.0.0/24"},
 		map[string]string{"AS-TEST": "2001:db8::/32"},
 	)
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 
 	entry, err := s.Refresh(context.Background(), "AS-TEST")
 	if err != nil {
@@ -116,7 +116,7 @@ func TestPrefixStoreRefresh(t *testing.T) {
 // VALIDATES: AC-4, AC-5 -- Get returns the cached entry, or nil when absent.
 func TestPrefixStoreGet(t *testing.T) {
 	addr := fakeIRR(t, map[string]string{"AS-TEST": "10.0.0.0/24"}, nil)
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 
 	if s.Get("AS-TEST") != nil {
 		t.Fatal("Get before Refresh should be nil")
@@ -144,14 +144,14 @@ func TestPrefixStoreGet(t *testing.T) {
 func TestPrefixStoreRefreshError(t *testing.T) {
 	addr := fakeIRR(t, map[string]string{"AS-TEST": "10.0.0.0/24"}, nil)
 
-	good := New(irr.NewIRR(addr), nil)
+	good := New(mustNewIRR(t, addr), nil)
 	seeded, err := good.Refresh(context.Background(), "AS-TEST")
 	if err != nil {
 		t.Fatalf("seed Refresh: %v", err)
 	}
 
 	// Fresh store, unreachable IRR, seeded with the good entry.
-	bad := seededStore(t, irr.NewIRR("127.0.0.1:1"), *seeded)
+	bad := seededStore(t, mustNewIRR(t, "127.0.0.1:1"), *seeded)
 	if _, err := bad.Refresh(context.Background(), "AS-TEST"); err == nil {
 		t.Fatal("Refresh against unreachable IRR should error")
 	}
@@ -168,7 +168,7 @@ func TestPrefixStoreColonKey(t *testing.T) {
 	const name = "AS-FOO:AS-BAR"
 	addr := fakeIRR(t, map[string]string{name: "203.0.113.0/24"}, nil)
 
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 	if _, err := s.Refresh(context.Background(), name); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestPrefixStoreColonKey(t *testing.T) {
 // no key constructor forms one is TestBadNamesFormNoKey.
 func TestPrefixStoreRejectsBadName(t *testing.T) {
 	addr := fakeIRR(t, map[string]string{"AS-OK": "10.0.0.0/24"}, nil)
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 
 	for _, bad := range []string{".", "..", "a..b"} {
 		if _, err := s.Refresh(context.Background(), bad); err == nil {
@@ -219,7 +219,7 @@ func fakeIRRReply(t *testing.T, replies map[string]string) string {
 func seedEntry(t *testing.T, name, v4Prefix string) CachedEntry {
 	t.Helper()
 	addr := fakeIRR(t, map[string]string{name: v4Prefix}, nil)
-	good := New(irr.NewIRR(addr), nil)
+	good := New(mustNewIRR(t, addr), nil)
 	entry, err := good.Refresh(context.Background(), name)
 	if err != nil {
 		t.Fatalf("seed Refresh: %v", err)
@@ -258,7 +258,7 @@ func TestRefreshKeepsLastGoodOnEmptyAnswer(t *testing.T) {
 				"!a6AS-TEST": tc.reply,
 			})
 
-			s := seededStore(t, irr.NewIRR(addr), seeded)
+			s := seededStore(t, mustNewIRR(t, addr), seeded)
 			if _, err := s.Refresh(context.Background(), "AS-TEST"); err == nil {
 				t.Fatal("an answer carrying no prefixes must not report success")
 			}
@@ -283,7 +283,7 @@ func seedBothFamilies(t *testing.T, name string) CachedEntry {
 		map[string]string{name: "10.0.0.0/24"},
 		map[string]string{name: "2001:db8::/32"},
 	)
-	seed := New(irr.NewIRR(addr), nil)
+	seed := New(mustNewIRR(t, addr), nil)
 	entry, err := seed.Refresh(context.Background(), name)
 	if err != nil {
 		t.Fatalf("seed Refresh: %v", err)
@@ -325,7 +325,7 @@ func TestRefreshKeepsLastGoodPerFamily(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := fakeIRRReply(t, tc.replies) // every unmapped query answers "D"
 
-			s := seededStore(t, irr.NewIRR(addr), seedBothFamilies(t, "AS-TEST"))
+			s := seededStore(t, mustNewIRR(t, addr), seedBothFamilies(t, "AS-TEST"))
 			seeded := s.Get("AS-TEST")
 			if seeded == nil {
 				t.Fatal("seeded entry not loaded")
@@ -362,7 +362,7 @@ func TestRefreshNeverMergesAnotherASSet(t *testing.T) {
 		map[string]string{"AS-NEW": "192.0.2.0/24"},
 		nil,
 	)
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 	if err := s.Seed(CachedEntry{
 		Name: "AS-NEW", ASSet: "AS-OLD",
 		IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
@@ -405,7 +405,7 @@ func TestRefreshNeverMergesAnotherASSet(t *testing.T) {
 // CachedEntry), refresh AS-TWO from a server holding nothing for it, then
 // refresh AS-TWO from a server holding its IPv4 only.
 func TestFailedRefreshNeverRelabelsTheEntry(t *testing.T) {
-	s := New(irr.NewIRR(fakeIRRReply(t, nil)), nil)
+	s := New(mustNewIRR(t, fakeIRRReply(t, nil)), nil)
 	if err := s.Seed(CachedEntry{
 		Name: "AS-TWO", ASSet: "AS-ONE",
 		IPv4: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
@@ -426,7 +426,7 @@ func TestFailedRefreshNeverRelabelsTheEntry(t *testing.T) {
 	}
 
 	addr := fakeIRR(t, map[string]string{"AS-TWO": "192.0.2.0/24"}, nil)
-	s.UseClients(irr.NewIRR(addr), nil)
+	s.UseClients(mustNewIRR(t, addr), nil)
 	entry, err := s.Refresh(context.Background(), "AS-TWO")
 	if err != nil {
 		t.Fatalf("Refresh AS-TWO: %v", err)
@@ -441,7 +441,7 @@ func TestFailedRefreshNeverRelabelsTheEntry(t *testing.T) {
 // PREVENTS: a zero-prefix entry reading as a valid answer (ai/rules/evidence.md).
 func TestRefreshStoresNothingOnFirstEmptyAnswer(t *testing.T) {
 	addr := fakeIRRReply(t, nil) // every query answers "D"
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 
 	if _, err := s.Refresh(context.Background(), "AS-TEST"); !errors.Is(err, ErrNoPrefixes) {
 		t.Fatalf("Refresh error = %v, want ErrNoPrefixes", err)
@@ -468,7 +468,7 @@ func TestRefreshQueriesServerWithinCacheTTL(t *testing.T) {
 		return "D\n" // the server now answers that it holds nothing
 	})
 
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 	learned, err := s.Refresh(context.Background(), "AS-TEST")
 	if err != nil {
 		t.Fatalf("first Refresh: %v", err)
@@ -498,7 +498,7 @@ func TestRefreshQueriesServerWithinCacheTTL(t *testing.T) {
 func TestRefreshClearsStaleness(t *testing.T) {
 	seeded := seedEntry(t, "AS-TEST", "10.0.0.0/24")
 
-	empty := seededStore(t, irr.NewIRR(fakeIRRReply(t, nil)), seeded)
+	empty := seededStore(t, mustNewIRR(t, fakeIRRReply(t, nil)), seeded)
 	if _, err := empty.Refresh(context.Background(), "AS-TEST"); err == nil {
 		t.Fatal("expected an error for an empty answer")
 	}
@@ -507,7 +507,7 @@ func TestRefreshClearsStaleness(t *testing.T) {
 		t.Fatalf("entry should be stale: %+v", stale)
 	}
 
-	good := seededStore(t, irr.NewIRR(fakeIRR(t, map[string]string{"AS-TEST": "10.0.0.0/24"}, nil)), *stale)
+	good := seededStore(t, mustNewIRR(t, fakeIRR(t, map[string]string{"AS-TEST": "10.0.0.0/24"}, nil)), *stale)
 	if got := good.Get("AS-TEST"); got == nil || !got.Stale() {
 		t.Fatalf("the seeded copy lost its staleness, so the test proves nothing: %+v", got)
 	}
@@ -525,7 +525,7 @@ func TestRefreshClearsStaleness(t *testing.T) {
 // PREVENTS: a deregistered AS-SET being enforced forever because empty answers
 // no longer clear it.
 func TestPurgeRemovesEntry(t *testing.T) {
-	s := seededStore(t, irr.NewIRR(fakeIRRReply(t, nil)), seedEntry(t, "AS-TEST", "10.0.0.0/24"))
+	s := seededStore(t, mustNewIRR(t, fakeIRRReply(t, nil)), seedEntry(t, "AS-TEST", "10.0.0.0/24"))
 	if s.Get("AS-TEST") == nil {
 		t.Fatal("seeded entry not loaded")
 	}
@@ -567,7 +567,7 @@ func TestRefreshCancelledBeforeCommitStoresNothing(t *testing.T) {
 		}
 		return "D\n"
 	})
-	s := New(irr.NewIRR(addr), nil)
+	s := New(mustNewIRR(t, addr), nil)
 	s.Put("AS-TEST", []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}, nil)
 	before := s.Get("AS-TEST")
 

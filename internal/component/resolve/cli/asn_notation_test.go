@@ -46,7 +46,7 @@ func TestResolveRIRReadsEveryNotation(t *testing.T) {
 // PREVENTS: "error: invalid ASN: 1.10" for an AS number an operator read on a
 // show output.
 func TestResolveCymruReadsADottedASNumber(t *testing.T) {
-	code, _, stderr := captureRun("cymru", "--dns-server", "127.0.0.1:1", "asn-name", "1.10")
+	code, _, stderr := captureRun("cymru", "--zone", "asn.cymru.com", "--dns-server", "127.0.0.1:1", "asn-name", "1.10")
 	if code != exitError {
 		t.Fatalf("exit %d, want %d: the closed port must fail the lookup", code, exitError)
 	}
@@ -55,7 +55,7 @@ func TestResolveCymruReadsADottedASNumber(t *testing.T) {
 	}
 
 	// A token that names no AS number is still refused at the parse.
-	_, _, stderr = captureRun("cymru", "--dns-server", "127.0.0.1:1", "asn-name", "peer")
+	_, _, stderr = captureRun("cymru", "--zone", "asn.cymru.com", "--dns-server", "127.0.0.1:1", "asn-name", "peer")
 	if !strings.Contains(stderr, "invalid ASN") {
 		t.Errorf("stderr for a malformed token = %q, want it to name the invalid ASN", stderr)
 	}

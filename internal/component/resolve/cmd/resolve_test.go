@@ -174,11 +174,11 @@ func allHandlers() []handlerEntry {
 		{name: "dns-aaaa", handler: handleDNSAAAA, args: []string{"example.com"}, errMsg: "DNS resolver not available"},
 		{name: "dns-txt", handler: handleDNSTXT, args: []string{"example.com"}, errMsg: "DNS resolver not available"},
 		{name: "dns-ptr", handler: handleDNSPTR, args: []string{"192.168.1.1"}, errMsg: "DNS resolver not available"},
-		{name: "cymru-asn-name", handler: handleCymruASNName, args: []string{"65001"}, errMsg: "Cymru resolver not available"},
-		{name: "peeringdb-max-prefix", handler: handlePeeringDBMaxPrefix, args: []string{"65001"}, errMsg: "PeeringDB client not available"},
-		{name: "peeringdb-as-set", handler: handlePeeringDBASSet, args: []string{"65001"}, errMsg: "PeeringDB client not available"},
-		{name: "irr-expand", handler: handleIRRExpand, args: []string{"AS-SET"}, errMsg: "IRR client not available"},
-		{name: "irr-prefix", handler: handleIRRPrefix, args: []string{"AS-SET"}, errMsg: "IRR client not available"},
+		{name: "cymru-asn-name", handler: handleCymruASNName, args: []string{"65001"}, errMsg: "system asn-lookup zone is not set"},
+		{name: "peeringdb-max-prefix", handler: handlePeeringDBMaxPrefix, args: []string{"65001"}, errMsg: "system peeringdb url and source-address are not set"},
+		{name: "peeringdb-as-set", handler: handlePeeringDBASSet, args: []string{"65001"}, errMsg: "system peeringdb url and source-address are not set"},
+		{name: "irr-expand", handler: handleIRRExpand, args: []string{"AS-SET"}, errMsg: "system irr server and source-address are not set"},
+		{name: "irr-prefix", handler: handleIRRPrefix, args: []string{"AS-SET"}, errMsg: "system irr server and source-address are not set"},
 	}
 }
 

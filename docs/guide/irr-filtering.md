@@ -9,16 +9,18 @@ Use this for a customer or peer that should only announce prefixes registered to
 
 ## Complete example
 
-This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and `AS-CUSTOMER` with values for your network.
+This example accepts registered routes from customer AS 65001. Replace the addresses, ASN, and `AS-CUSTOMER` with values for your network. Neither `system irr` nor `system peeringdb` has a built-in server default: write `server`/`url` and `source-address` explicitly (`system peeringdb` is only required when a filter resolves bare AS numbers without an explicit `as-set`).
 
 ```ze
 system {
     irr {
         server whois.radb.net
+        source-address auto
         refresh-interval 3600
     }
     peeringdb {
         url https://www.peeringdb.com
+        source-address auto
     }
 }
 
@@ -90,6 +92,7 @@ $ sudo systemctl stop ze.service
 $ ze config cat ze.conf |
 > ze config set - bus endpoint bgp-filter-irr internal bgp-filter-irr |
 > ze config set - system irr server whois.radb.net |
+> ze config set - system irr source-address auto |
 > ze config set - system irr refresh-interval 3600 |
 > ze config set - bgp peer customer-a session irr as-set AS-CUSTOMER |
 > ze config set - bgp peer customer-a filter import filters bgp-filter-irr |

@@ -28,11 +28,14 @@ files (AFRINIC, APNIC, ARIN, LACNIC, and RIPE NCC):
   `GB`). RIR records reflect the registration holder's legal country, not
   physical device geolocation.
 - **Shared RIR sources, mirrors, air-gapped files, and checksums:** The
-  `address-group` plugin reuses `system rir delegation-source` and defaults each
-  unconfigured registry to its published HTTPS URL. It adds optional `file` (a
-  clean filename under `<config-dir>/rir-import/`, opened through `os.Root` with
-  `O_NOFOLLOW`, mutually exclusive with `url`) and `verify-md5` (default `true`,
-  verifying `<url>.md5` or `<file>.md5`). Automatic refresh uses
+  `address-group` plugin reuses `system rir delegation-source` and contacts no
+  unconfigured registry: all five registries (`ripencc`, `arin`, `apnic`,
+  `afrinic`, and `lacnic`) must be configured explicitly with either `url` +
+  `source-address` or a local `file` (a clean filename under
+  `<config-dir>/rir-import/`, opened through `os.Root` with `O_NOFOLLOW`,
+  mutually exclusive with `url`; tab completion on `url` suggests the five
+  published registry HTTPS URLs) and `verify-md5` (default `true`, verifying
+  `<url>.md5` or `<file>.md5`). Automatic refresh uses
   `system address-group country-refresh-interval` (default `86400` seconds).
 - **Strict RIR parsing and fault-tolerant persistence:** Each registry file caps
   at 64 MiB decompressed and validates version `2` or `2.3` headers and

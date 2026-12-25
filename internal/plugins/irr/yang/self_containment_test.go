@@ -1,3 +1,4 @@
+// Design: docs/architecture/irr-owner.md -- IRR schema ownership and self-containment
 package yang
 
 import (
@@ -26,7 +27,8 @@ func TestIRRSchemaOwnsItsSurface(t *testing.T) {
 		"container irr",
 		`range "0 | 60..86400"`,
 		`default "3600"`,
-		`default "whois.radb.net"`,
+		`ze:validate "known-whois-servers"`,
+		`uses zt:source-address`,
 	} {
 		if !strings.Contains(ZeIrrConf.SourceText(), want) {
 			t.Errorf("ze-irr-conf.yang must declare %q", want)

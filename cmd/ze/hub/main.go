@@ -1242,7 +1242,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// Plugins can call resolve-dns from OnStarted. Defer cleanup before
 	// stopAPI so the plugin server stops before the watch and cache close.
 	sc := system.ExtractSystemConfig(loadResult.Tree)
-	resolvers, unwatchResolvers := newResolvers(&sc)
+	resolvers, unwatchResolvers := newResolvers(loadResult.Tree, &sc)
 	defer resolvers.Close()
 	defer unwatchResolvers()
 	resolvecmd.SetResolvers(resolvers)
@@ -1251,8 +1251,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if resolvers.DNS != nil {
 		command.SetPTRResolver(resolvers.DNS)
 	}
-	if resolvers.Cymru != nil {
-		command.SetOriginResolver(cymruOriginAdapter{resolvers.Cymru})
+	if resolvers != nil {
+		command.SetOriginResolver(cymruOriginAdapter{resolvers: resolvers})
 	}
 
 	// The SSH listeners of a named network instance follow its VRF device. The

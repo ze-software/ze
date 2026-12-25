@@ -20,7 +20,7 @@ import (
 // PREVENTS: a clear of an absent set reading as a removal, a null consumer
 // list in the answer, or a clear that fetches.
 func TestClearIRRAsSetAbsentAndMissing(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	stop := h.runWorker()
 	status, data, err := h.owner.handleCommand(cmdClearIRRAsSet, []string{"AS-NEVER"})
 	missingStatus, _, missingErr := h.owner.handleCommand(cmdClearIRRAsSet, nil)
@@ -130,7 +130,7 @@ var boundSets = map[uint32]string{65546: "AS-BIG", 100: "AS-SMALL"}
 // 100, each bound through PeeringDB to a set the boot stored.
 func boundASNHarness(t *testing.T) *ownerHarness {
 	t.Helper()
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	for asn, asSet := range boundSets {
 		h.resolver.sets[asn] = asSet
 		h.resolver.answers[asSet] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}

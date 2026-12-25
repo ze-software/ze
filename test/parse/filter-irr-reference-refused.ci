@@ -12,6 +12,10 @@
 # refused every IRR reference would fail here.
 
 stdin=as-number:terminator=EOF_AS_NUMBER
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bgp {
 	router-id 203.0.113.253
 	peer transit-a {
@@ -26,6 +30,10 @@ bgp {
 EOF_AS_NUMBER
 
 stdin=variable:terminator=EOF_VARIABLE
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bgp {
 	router-id 203.0.113.253
 	group ix {
@@ -46,6 +54,10 @@ bgp {
 EOF_VARIABLE
 
 stdin=not-a-set:terminator=EOF_NOT_A_SET
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bgp {
 	router-id 203.0.113.253
 	peer transit-a {
@@ -60,6 +72,10 @@ bgp {
 EOF_NOT_A_SET
 
 stdin=served:terminator=EOF_SERVED
+system {
+	irr { server whois.example.test; source-address auto; }
+	peeringdb { url "https://peeringdb.example.test"; source-address auto; }
+}
 bgp {
 	router-id 203.0.113.253
 	peer transit-a {

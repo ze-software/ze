@@ -32,31 +32,31 @@ func TestParseOwnerConfig(t *testing.T) {
 		{
 			name:     "explicit server and source address",
 			sections: system(`{"system":{"irr":{"server":"whois.example.net","source-address":"192.0.2.1"}}}`),
-			want:     ownerConfig{server: "whois.example.net", sourceAddress: "192.0.2.1", refreshInterval: defaultRefreshInterval, peeringDBURL: defaultPeeringDBURL},
+			want:     ownerConfig{server: "whois.example.net", sourceAddress: "192.0.2.1", refreshInterval: defaultRefreshInterval},
 			present:  true,
 		},
 		{
 			name:     "refresh interval as a string",
 			sections: system(`{"system":{"irr":{"refresh-interval":"1800"}}}`),
-			want:     ownerConfig{server: defaultServer, refreshInterval: 1800 * time.Second, peeringDBURL: defaultPeeringDBURL},
+			want:     ownerConfig{refreshInterval: 1800 * time.Second},
 			present:  true,
 		},
 		{
 			name:     "refresh interval as a JSON number",
 			sections: system(`{"system":{"irr":{"refresh-interval":7200}}}`),
-			want:     ownerConfig{server: defaultServer, refreshInterval: 7200 * time.Second, peeringDBURL: defaultPeeringDBURL},
+			want:     ownerConfig{refreshInterval: 7200 * time.Second},
 			present:  true,
 		},
 		{
 			name:     "refresh interval 0 is manual",
 			sections: system(`{"system":{"irr":{"refresh-interval":"0"}}}`),
-			want:     ownerConfig{server: defaultServer, refreshInterval: 0, peeringDBURL: defaultPeeringDBURL},
+			want:     ownerConfig{refreshInterval: 0},
 			present:  true,
 		},
 		{
-			name:     "explicit peeringdb url",
-			sections: system(`{"system":{"peeringdb":{"url":"https://pdb.example.net"}}}`),
-			want:     ownerConfig{server: defaultServer, refreshInterval: defaultRefreshInterval, peeringDBURL: "https://pdb.example.net"},
+			name:     "explicit peeringdb url and source",
+			sections: system(`{"system":{"peeringdb":{"url":"https://pdb.example.net","source-address":"auto"}}}`),
+			want:     ownerConfig{refreshInterval: defaultRefreshInterval, peeringDBURL: "https://pdb.example.net", peeringDBSource: "auto"},
 			present:  true,
 		},
 	}
@@ -74,9 +74,8 @@ func TestParseOwnerConfig(t *testing.T) {
 			}
 		})
 	}
-	// The defaults by value, not by name: a changed constant is a changed
-	// default every box without a system irr or peeringdb leaf runs.
-	literal := ownerConfig{server: "whois.radb.net", refreshInterval: 3600 * time.Second, peeringDBURL: "https://www.peeringdb.com"}
+	// No built-in server or PeeringDB URL exists in defaults.
+	literal := ownerConfig{refreshInterval: 3600 * time.Second}
 	if got := defaultOwnerConfig(); got != literal {
 		t.Errorf("defaults = %+v, want %+v", got, literal)
 	}

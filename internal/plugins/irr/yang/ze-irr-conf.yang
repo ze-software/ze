@@ -29,22 +29,23 @@ module ze-irr-conf {
                     length "1..255";
                     pattern '[A-Za-z0-9._:\[\]\-]+';
                 }
-                default "whois.radb.net";
+                ze:validate "known-whois-servers";
                 description "Ze speaks whois to the server and adds port 43 when the value
-                             carries no port. A dataset is stored per server, so changing
-                             the server fetches every referenced AS-SET from the new one,
-                             and the old server's list stays enforced until the new one is
-                             stored.";
+                             carries no port. Required when any BGP or firewall IRR filter
+                             names an AS-SET or AS number, or when source-address is set.
+                             A dataset is stored per server, so changing the server fetches
+                             every referenced AS-SET from the new one, and the old server's
+                             list stays enforced until the new one is stored.";
                 ze:help "IRR whois server hostname or host:port.";
             }
 
             uses zt:source-address {
                 refine source-address {
                     mandatory false;
-                    description "Ze binds the address on the whois connection only. When the
-                             leaf is absent, the kernel picks the source address of the
-                             route to the server.";
-                    ze:help "Source IP address for outbound IRR whois connections.";
+                    description "Ze binds the address on the whois connection only. Required
+                                 when server is set or any IRR filter names an AS-SET or AS
+                                 number. Write an address of this router or auto.";
+                    ze:help "Source IP address or auto for outbound IRR whois connections.";
                 }
             }
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -366,8 +367,23 @@ func formatScaledBytes(n, unit uint64, suffix string) string {
 	return tb.Uint(whole).Byte('.').Uint(tenths).Byte(' ').Str(suffix).String()
 }
 
+// imageAbsentFix returns the operator command to unblock a container in
+// StateWaitingImage: if the image's registry host has no usable configured
+// container registry entry, it gives the set command to configure that
+// registry; otherwise it gives the fetch command.
+func (s *supervisor) imageAbsentFix(imageRef string) string {
+	if checker, ok := s.store.(RegistryChecker); ok {
+		if ref, err := registry.ParseReference(imageRef); err == nil {
+			if !checker.RegistryConfigured(ref.Registry()) {
+				return "set container registry " + ref.Registry() + " source-address auto"
+			}
+		}
+	}
+	return FixFetch(imageRef)
+}
+
 // answerImageAbsent reports every configured container currently in
-// StateWaitingImage, sorted by name, naming its image reference and fetch fix.
+// StateWaitingImage, sorted by name, naming its image reference and fix.
 func (s *supervisor) answerImageAbsent() ([]rpc.DoctorCheckDiagnostic, error) {
 	type waitingEntry struct {
 		name      string
@@ -410,7 +426,7 @@ func (s *supervisor) answerImageAbsent() ([]rpc.DoctorCheckDiagnostic, error) {
 			Code:     codeImageAbsent,
 			Severity: severityWarning,
 			Message:  imageAbsentMessage(entry.name, imageRef),
-			Fix:      FixFetch(imageRef),
+			Fix:      s.imageAbsentFix(imageRef),
 		})
 	}
 	return findings, nil

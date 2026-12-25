@@ -17,6 +17,7 @@ option=timeout:value=60s
 tmpfs=bad.conf:terminator=EOF_BAD
 container {
 	registry registry.example {
+		source-address auto
 		trust-anchor missing-ca
 	}
 }
@@ -30,6 +31,7 @@ pki {
 }
 container {
 	registry registry.example {
+		source-address auto
 		trust-anchor missing-ca
 	}
 }

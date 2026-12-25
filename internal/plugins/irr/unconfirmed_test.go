@@ -75,7 +75,7 @@ func TestUnconfirmedBindingIsReported(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			silent := tc.pdbErr != nil
 			state := newFakeState()
-			h := newHarness(t, state, defaultOwnerConfig())
+			h := newHarness(t, state, testOwnerConfig())
 			h.resolver.pdbErr = tc.pdbErr
 			h.resolver.answers["AS65001"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 			h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
@@ -92,7 +92,7 @@ func TestUnconfirmedBindingIsReported(t *testing.T) {
 				t.Errorf("stored list of AS65001 %v, want the prefixes registered to the AS", got)
 			}
 
-			restarted := newHarness(t, state, defaultOwnerConfig())
+			restarted := newHarness(t, state, testOwnerConfig())
 			restarted.owner.absorb(context.Background())
 			restarted.owner.load(context.Background())
 			restarted.owner.publishView()
@@ -148,7 +148,7 @@ func TestLaterAnswerReplacesUnconfirmedBinding(t *testing.T) {
 		{name: "another set, refresh-interval 0", interval: 0, answer: "AS-ONE", queries: []string{"AS-ONE"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := defaultOwnerConfig()
+			cfg := testOwnerConfig()
 			cfg.refreshInterval = tc.interval
 			state := newFakeState()
 			h := newHarness(t, state, cfg)
@@ -212,7 +212,7 @@ func TestSilentPeeringDBKeepsBoundSet(t *testing.T) {
 		{name: "unconfirmed", bootSilent: true, want: "AS65001"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, newFakeState(), defaultOwnerConfig())
+			h := newHarness(t, newFakeState(), testOwnerConfig())
 			h.resolver.sets[65001] = "AS-X"
 			if tc.bootSilent {
 				h.resolver.pdbErr = errPeeringDBSilent
@@ -228,7 +228,7 @@ func TestSilentPeeringDBKeepsBoundSet(t *testing.T) {
 
 			h.resolver.pdbErr = errPeeringDBSilent
 			if tc.changeURL {
-				moved := defaultOwnerConfig()
+				moved := testOwnerConfig()
 				moved.peeringDBURL = "https://pdb.example.net"
 				if err := h.owner.configure(moved); err != nil {
 					t.Fatal(err)
@@ -266,7 +266,7 @@ func TestSilentPeeringDBKeepsBoundSet(t *testing.T) {
 // after PeeringDB came back.
 func TestSilentPeeringDBIsAskedOnceAMinute(t *testing.T) {
 	asns := []uint32{65001, 65002, 65003}
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.pdbErr = errPeeringDBSilent
 	for _, asn := range asns {
 		h.resolver.answers[literalASSet(asn)] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
@@ -314,7 +314,7 @@ func TestSilentPeeringDBIsAskedOnceAMinute(t *testing.T) {
 // it, run one pass, and read what a consumer of AS 65002 finds at the notice.
 func TestBindingToStoredSetIsAnnounced(t *testing.T) {
 	state := newFakeState()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	h.resolver.sets[65001], h.resolver.sets[65002] = "AS-X", "AS-X"
 	h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})

@@ -117,10 +117,12 @@ firewall {
 }
 container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port $PORT2
+			source-address auto
 		}
 	}
 }
@@ -178,10 +180,12 @@ firewall {
 }
 container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port $PORT2
+			source-address auto
 		}
 	}
 	network lan {
@@ -241,10 +245,12 @@ firewall {
 }
 container {
 	registry docker.io {
+		source-address auto
 		transport http
 		mirror {
 			address 127.0.0.1
 			port $PORT2
+			source-address auto
 		}
 	}
 	network lan {

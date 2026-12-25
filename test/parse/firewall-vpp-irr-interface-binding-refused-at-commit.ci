@@ -12,6 +12,9 @@
 # PREVENTS: an IRR interface binding committing silently on VPP when no IRR
 #           prefixes are cached yet.
 stdin=config:terminator=EOF_CONF
+system {
+	irr { server whois.example.test; source-address auto; }
+}
 interface {
 	backend vpp;
 }

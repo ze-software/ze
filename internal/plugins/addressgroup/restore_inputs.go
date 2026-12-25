@@ -31,6 +31,9 @@ func selectAddressGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigS
 	if !cfg.hasCountryGroups() {
 		return nil
 	}
+	if !cfg.allRIRSourcesUsable() {
+		return missingRegistriesError(cfg.firstCountryGroupName(), cfg.rirSources)
+	}
 
 	for _, reg := range irr.RegistryTokens() {
 		if err := ctx.Err(); err != nil {
@@ -108,7 +111,7 @@ func selectAddressGroupRestoreInputs(ctx context.Context, sections []rpc.ConfigS
 		if ptr.Group != g.Name {
 			continue
 		}
-		if !ptr.Source.Equal(g.Source) {
+		if !policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStrict) {
 			continue
 		}
 		dsKey := ptr.DatasetKey()
@@ -200,7 +203,7 @@ func prepareRestoreAddressGroupInputs(read func(string) ([]byte, error), values 
 				return nil, decErr
 			}
 			pointer.Generation = generation
-			encoded, encErr := policygroup.EncodePointer(pointer)
+			encoded, encErr := policygroup.EncodePointer(&pointer)
 			if encErr != nil {
 				return nil, encErr
 			}

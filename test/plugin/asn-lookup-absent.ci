@@ -1,0 +1,102 @@
+# Test: without system asn-lookup zone, AS numbers stand alone with no warning and commands refuse; 182-char zone is refused at parse
+# Question: Without `system asn-lookup zone`, does Ze start cleanly, show bare AS
+#           numbers on the looking glass with zero warnings and zero DNS queries,
+#           and refuse `resolve cymru` and `| origin` with the exact `set` fix?
+#           And is a 182-character zone refused at parse time (exit 1 with no
+#           earlier configuration) sending zero queries?
+# VALIDATES: spec-no-built-in-servers AC-22
+# PREVENTS: unconfigured AS lookup sending DNS queries or raising DNS warnings,
+#           and overlong zones bypassing parse refusal.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=no-asn-lookup.conf:terminator=EOF_ABSENT
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+	looking-glass {
+		enabled true;
+		auth-mode open;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+			tls false;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	peer peer1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_ABSENT
+
+# 182-character zone (60 + 1 + 60 + 1 + 60 = 182): exceeds 181-char max.
+tmpfs=zone-182.conf:terminator=EOF_182
+system {
+	asn-lookup {
+		zone aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+	}
+}
+EOF_182
+
+# 1. 182-character zone is refused at parse time by validate and by start (no earlier config -> exit 1).
+cmd=foreground:seq=1:exec=ze config validate zone-182.conf:exit=1
+expect=stdout:contains=zone
+
+cmd=foreground:seq=2:exec=sh -c "ze start zone-182.conf; rc=\$?; test \$rc -eq 1":exit=0:timeout=15s
+
+# 2. Absent zone: Ze starts, looking glass renders bare AS numbers with no warning and zero DNS queries.
+cmd=foreground:seq=3:exec=ze init --batch:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=background:seq=5:exec=ze start no-asn-lookup.conf:name=daemon:ready=Ze running.
+
+http=wait:seq=1:url=http://127.0.0.1:$PORT2/lg/peers:status=200:contains=65001:timeout=20s
+
+# No warning on report bus or doctor about AS lookup / DNS resolver.
+cmd=foreground:seq=6:exec=ze cli -p $PORT -u admin -c "show warnings"
+expect=exit:code=0
+reject=stdout:contains=doctor-dns-resolver
+reject=stdout:contains=as-names
+
+# 3. Daemon `resolve cymru asn-name` refuses with exact fix line.
+cmd=foreground:seq=7:exec=ze cli -p $PORT -u admin -c "resolve cymru asn-name 65001":exit=1
+expect=stderr:contains=set system asn-lookup zone asn.cymru.com
+
+# 4. `| origin` refuses with exact fix line.
+cmd=foreground:seq=8:exec=ze cli -p $PORT -u admin -c "show bgp peer | origin":exit=1
+expect=stderr:contains=set system asn-lookup zone asn.cymru.com
+
+# 5. Positive control: explicit lookup reaches mock DNS while zero asn.cymru.com queries were sent.
+cmd=foreground:seq=9:exec=le dns query --server 127.0.0.1:53 --name v4only.example.test --type A --rd
+expect=stdout:contains=rcode NOERROR
+expect=stderr:pattern=mock dns. query v4only\.example\.test\. A
+reject=stderr:contains=asn.cymru.com

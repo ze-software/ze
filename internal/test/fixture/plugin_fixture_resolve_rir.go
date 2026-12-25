@@ -78,7 +78,7 @@ func resolveRIRConfig(base string) string {
 		// (ai/rules/principles.md).
 		for _, token := range irr.RegistryTokens() {
 			config.Str("\t\tdelegation-source ").Str(token).Str(" { url \"").
-				Str(base).Str("/delegated-").Str(token).Str("-extended-latest\"; }\n")
+				Str(base).Str("/delegated-").Str(token).Str("-extended-latest\"; source-address auto; }\n")
 		}
 		config.Str("\t}\n")
 	}

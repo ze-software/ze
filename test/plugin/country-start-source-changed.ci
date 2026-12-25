@@ -1,0 +1,225 @@
+# Test: ze start does not enforce a stored country list when the country list or any written RIR registry URL changed
+# Question: When a country address-group list for NL is stored on disk, does
+#           `ze start` refuse to enforce that stored list (holding the firewall
+#           table back) when:
+#           (a) the configured country code changed to US (no registries written),
+#           (b) one written registry points to a different URL while four are absent, or
+#           (c) all five registries are written with one URL changed (and the new
+#               URL is unreachable so no replacement can be fetched)?
+#           A unit test cannot prove end-to-end startup mismatch detection and
+#           firewall hold-back across real restarts.
+# VALIDATES: spec-no-built-in-servers AC-29, R-5
+# PREVENTS: a changed country code or changed RIR registry URL silently reusing
+#           a stored list built from another source.
+
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|2|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=seed-nl.conf:terminator=EOF_SEED
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address auto; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address auto; verify-md5 false; }
+		delegation-source afrinic { url "http://127.0.0.1:$PORT2/afrinic"; source-address auto; verify-md5 false; }
+		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";  source-address auto; verify-md5 false; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_changed {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=changed-country.conf:terminator=EOF_COUNTRY
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+policy {
+	address-group blocked {
+		country [ US ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_changed {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_COUNTRY
+
+tmpfs=changed-one-written.conf:terminator=EOF_ONE_WRITTEN
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc-other"; source-address auto; verify-md5 false; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_changed {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_ONE_WRITTEN
+
+tmpfs=changed-all-five.conf:terminator=EOF_ALL_FIVE
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc-missing"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";            source-address auto; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";           source-address auto; verify-md5 false; }
+		delegation-source afrinic { url "http://127.0.0.1:$PORT2/afrinic";         source-address auto; verify-md5 false; }
+		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";          source-address auto; verify-md5 false; }
+	}
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_changed {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_ALL_FIVE
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir:ready=httpd: listening on
+
+# Seed stored NL list.
+cmd=background:seq=3:name=seed:exec=ze start seed-nl.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+cmd=stop:seq=5:name=seed:signal=term
+
+# Case (a): different country (US) with no registries -> stored NL list is NOT used.
+cmd=background:seq=6:name=case_a:exec=ze start changed-country.conf:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"members-ipv4":0':exit=0
+cmd=foreground:seq=8:exec=ze cli -c "show policy address-group | json compact":exit=0
+reject=stdout:contains=198.51.100.0/24
+cmd=stop:seq=9:name=case_a:signal=term
+
+# Case (b): 1 written registry URL changed, 4 absent -> stored NL list is NOT used.
+cmd=background:seq=10:name=case_b:exec=ze start changed-one-written.conf:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"members-ipv4":0':exit=0
+cmd=foreground:seq=12:exec=ze cli -c "show policy address-group | json compact":exit=0
+reject=stdout:contains=198.51.100.0/24
+cmd=stop:seq=13:name=case_b:signal=term
+
+# Case (c): all 5 written with 1 URL changed (404 so no new fetch succeeds) -> stored NL list is NOT used.
+cmd=background:seq=14:name=case_c:exec=ze start changed-all-five.conf:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"members-ipv4":0':exit=0
+cmd=foreground:seq=16:exec=ze cli -c "show policy address-group | json compact":exit=0
+reject=stdout:contains=198.51.100.0/24
+cmd=stop:seq=17:name=case_c:signal=term

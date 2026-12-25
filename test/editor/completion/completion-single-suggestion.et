@@ -1,0 +1,66 @@
+# Test: terminal editor shows a single commented suggestion before applying it
+# Question: In the real interactive editor, when a single commented server
+#           suggestion remains (leaf value or list key), does the first Tab show
+#           it with its comment on the message row and wait for the next Tab or
+#           Enter to apply it, while a single command word still completes at
+#           once? A unit test cannot decide this because it drives interactive
+#           editor keystrokes, dropdown state, and live candidate config together.
+# VALIDATES: spec-no-built-in-servers AC-18 (terminal editor surface)
+# PREVENTS: Tab auto-applying a single server suggestion before its comment is read.
+
+tmpfs=test.conf:terminator=EOF_CONF
+system {
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# 1. Single commented leaf suggestion (system peeringdb url): first Tab shows
+#    candidate + comment without applying; second Tab applies it; Enter runs it.
+input=type:text=set system peeringdb url
+input=space
+input=tab
+expect=dropdown:visible
+expect=hint:contains=PeeringDB. Free and public
+
+input=tab
+expect=dropdown:hidden
+input=enter
+expect=content:contains=https://www.peeringdb.com
+
+# 2. Single commented leaf suggestion narrowed by prefix (system irr server rr.nt):
+#    first Tab shows candidate + comment without modifying input; first Enter
+#    applies it without executing; second Enter executes it.
+input=type:text=set system irr server rr.nt
+input=tab
+expect=dropdown:visible
+expect=hint:contains=NTT's registry
+expect=input:value=set system irr server rr.nt
+
+input=enter
+expect=dropdown:hidden
+expect=content:not-contains=rr.ntt.net
+input=enter
+expect=content:contains=rr.ntt.net
+
+# 3. Single commented list-key suggestion narrowed by prefix (system name-server 8.8.8):
+#    first Tab shows candidate + comment instead of auto-applying ghost text;
+#    second Tab applies it.
+input=type:text=set system name-server 8.8.8
+input=tab
+expect=dropdown:visible
+expect=hint:contains=Google. No filtering, except rare legal or security blocks
+expect=input:value=set system name-server 8.8.8
+
+input=tab
+expect=dropdown:hidden
+input=type:text=source-address auto
+input=enter
+expect=content:contains=8.8.8.8
+
+# 4. Single command word still completes immediately on first Tab (no dropdown).
+input=type:text=sh
+input=tab
+expect=dropdown:hidden
+expect=completion:contains=system

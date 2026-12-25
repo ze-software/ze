@@ -55,7 +55,7 @@ func mirrorStatements(t *testing.T, server *ociregistry.Registry) string {
 	if err != nil {
 		t.Fatalf("the test registry's host %q: %v", server.Host(), err)
 	}
-	return `"mirror":{"address":"` + address + `","port":"` + port + `"}`
+	return `"mirror":{"address":"` + address + `","port":"` + port + `","source-address":"auto"}`
 }
 
 // TestRegistryEntryMirrorIsAskedFirstOverHTTP proves the configuration alone
@@ -80,7 +80,7 @@ func TestRegistryEntryMirrorIsAskedFirstOverHTTP(t *testing.T) {
 		t.Fatalf("the two mirrors serve the same digest %s", image.digest)
 	}
 
-	applyRegistries(t, `{"docker.io":{"transport":"http",`+mirrorStatements(t, first.registry)+`}}`)
+	applyRegistries(t, `{"docker.io":{"source-address":"auto","transport":"http",`+mirrorStatements(t, first.registry)+`}}`)
 	answer, err := first.store.FetchImage(first.ctx, "redis")
 	if err != nil {
 		t.Fatalf("fetch redis through the configured mirror: %v", err)
@@ -95,7 +95,7 @@ func TestRegistryEntryMirrorIsAskedFirstOverHTTP(t *testing.T) {
 		t.Fatalf("the registry of no entry was asked %d times", asked)
 	}
 
-	applyRegistries(t, `{"docker.io":{"transport":"http",`+mirrorStatements(t, second.registry)+`}}`)
+	applyRegistries(t, `{"docker.io":{"source-address":"auto","transport":"http",`+mirrorStatements(t, second.registry)+`}}`)
 	again, err := first.store.FetchImage(first.ctx, "redis")
 	if err != nil {
 		t.Fatalf("fetch redis after the mirror changed: %v", err)
@@ -124,7 +124,7 @@ func TestRegistryCredentialsReachTheRegistryNeverItsMirror(t *testing.T) {
 	image := guarded.put(t, "app", "1", "guarded\n")
 	mirror := newFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthNone})
 
-	applyRegistries(t, `{"`+guarded.registry.Host()+`":{"transport":"http",`+mirrorStatements(t, mirror.registry)+
+	applyRegistries(t, `{"`+guarded.registry.Host()+`":{"source-address":"auto","transport":"http",`+mirrorStatements(t, mirror.registry)+
 		`,"authentication":{"username":"`+username+`","password":"`+password+`"}}}`)
 	answer, err := guarded.store.FetchImage(guarded.ctx, image.reference)
 	if err != nil {
@@ -166,7 +166,8 @@ func TestRegistryTrustAnchorResolvedFromPKI(t *testing.T) {
 		t.Fatal("TLS registry returned nil certificate")
 	}
 
-	// Without trust-anchor, TLS verification fails with trust-anchor fix.
+	// Without trust-anchor (registry configured over HTTPS), TLS verification fails with trust-anchor fix.
+	applyRegistries(t, `{"`+f.registry.Host()+`":{"source-address":"auto","transport":"https"}}`)
 	_, err := f.store.FetchImage(f.ctx, image.reference)
 	f.requireFailure(t, image.reference, err, container.CodeRegistryUnreachable,
 		"set container registry "+f.registry.Host()+" trust-anchor CA")
@@ -174,7 +175,7 @@ func TestRegistryTrustAnchorResolvedFromPKI(t *testing.T) {
 	// With trust-anchor resolved from pki ca, TLS fetch succeeds.
 	b64Cert := base64.StdEncoding.EncodeToString(cert.Raw)
 	sections := []sdk.ConfigSection{
-		{Root: containerRoot, Data: registryBody(`{"` + f.registry.Host() + `":{"transport":"https","trust-anchor":"test-ca"}}`)},
+		{Root: containerRoot, Data: registryBody(`{"` + f.registry.Host() + `":{"source-address":"auto","transport":"https","trust-anchor":"test-ca"}}`)},
 		{Root: pkiRoot, Data: `{"pki":{"ca":{"test-ca":{"certificate":"` + b64Cert + `"}}}}`},
 	}
 	list, err := parseRegistrySections(sections)

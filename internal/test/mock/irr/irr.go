@@ -42,6 +42,9 @@ func Run(args []string) int {
 	var queryLogPath string
 	fs.StringVar(&queryLogPath, "query-log", "",
 		"append every query received to this file, one line each, so a test can count them")
+	var peerLogPath string
+	fs.StringVar(&peerLogPath, "peer-log", "",
+		"append '<remote-ip> <query>' for every query received to this file")
 
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: le mock irr [flags]
@@ -115,6 +118,17 @@ Flags:
 	}
 	defer queries.close()
 
+	var peers *queryLog
+	if peerLogPath != "" {
+		opened, err := openQueryLog(peerLogPath)
+		if err != nil {
+			_, _ = os.Stderr.WriteString("error: peer log: " + err.Error() + "\n")
+			return 1
+		}
+		peers = opened
+	}
+	defer peers.close()
+
 	lc := &net.ListenConfig{}
 	ln, err := lc.Listen(context.Background(), "tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
 	if err != nil {
@@ -142,7 +156,7 @@ Flags:
 		if acceptErr != nil {
 			return 0
 		}
-		go handleIRRConn(conn, answered, emptying, failing, slow, queries)
+		go handleIRRConn(conn, answered, emptying, failing, slow, queries, peers)
 	}
 }
 
@@ -256,7 +270,7 @@ func (s *slowFirst) wait() {
 	time.Sleep(s.delay)
 }
 
-func handleIRRConn(conn net.Conn, answered *servedQueries, emptying, failing *queryBudget, slow *slowFirst, queries *queryLog) {
+func handleIRRConn(conn net.Conn, answered *servedQueries, emptying, failing *queryBudget, slow *slowFirst, queries, peers *queryLog) {
 	defer func() { _ = conn.Close() }()
 
 	buf := make([]byte, 4096)
@@ -267,6 +281,13 @@ func handleIRRConn(conn net.Conn, answered *servedQueries, emptying, failing *qu
 
 	query := strings.TrimSpace(string(buf[:n]))
 	queries.record(query)
+	if peers != nil {
+		host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
+		if err != nil {
+			host = conn.RemoteAddr().String()
+		}
+		peers.record(host + " " + query)
+	}
 
 	response, ok := irrResponses[query]
 	if !ok || (answered != nil && !answered.firstTime(query)) {

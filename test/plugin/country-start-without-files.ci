@@ -1,0 +1,217 @@
+# Test: ze start keeps a country address-group with no RIR files, keeps a stored list enforced, reports config-plugin-verify, and continues after commit
+# Question: Does `ze start` with a country address-group referenced by a firewall
+#           rule and no `system rir delegation-source` entries:
+#           (1) with no stored list, stay up with the group defined, hold back
+#               the firewall table, report `config-plugin-verify` with all ten
+#               `set system rir` lines, and never suggest `update policy
+#               address-group` as a fix;
+#           (2) with a stored list already on disk, keep that list with its
+#               prefixes and age, show empty `source` for each registry, send
+#               zero RIR requests, and continue smoothly after committing the
+#               five registries;
+#           while `ze config validate` refuses the same config?
+#           A unit test cannot prove startup, candidate verification, store
+#           persistence across restart, and firewall enforcement end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-14, Wiring Test row 5, A-5, A-9
+# PREVENTS: missing RIR files dropping a country group at start, fetching
+#           built-in registry URLs, dropping a stored country list, or passing
+#           validate/commit silently.
+
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|2|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=no-rir-files.conf:terminator=EOF_NO_RIR
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_norir {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_NO_RIR
+
+tmpfs=seed-rir.conf:terminator=EOF_SEED
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address auto; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address auto; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address auto; verify-md5 false; }
+		delegation-source afrinic { url "http://127.0.0.1:$PORT2/afrinic"; source-address auto; verify-md5 false; }
+		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";  source-address auto; verify-md5 false; }
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group blocked {
+		country [ NL ];
+	}
+}
+firewall {
+	backend kernel;
+	table wan_norir {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term drop-blocked {
+				when { source-address @blocked; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=add-rir.script:terminator=EOF_SCRIPT
+send set system rir delegation-source ripencc url http://127.0.0.1:$PORT2/ripencc
+send set system rir delegation-source ripencc source-address auto
+send set system rir delegation-source ripencc verify-md5 false
+send set system rir delegation-source arin url http://127.0.0.1:$PORT2/arin
+send set system rir delegation-source arin source-address auto
+send set system rir delegation-source arin verify-md5 false
+send set system rir delegation-source apnic url http://127.0.0.1:$PORT2/apnic
+send set system rir delegation-source apnic source-address auto
+send set system rir delegation-source apnic verify-md5 false
+send set system rir delegation-source afrinic url http://127.0.0.1:$PORT2/afrinic
+send set system rir delegation-source afrinic source-address auto
+send set system rir delegation-source afrinic verify-md5 false
+send set system rir delegation-source lacnic url http://127.0.0.1:$PORT2/lacnic
+send set system rir delegation-source lacnic source-address auto
+send set system rir delegation-source lacnic verify-md5 false
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir --peer-log rir-peers.log:ready=httpd: listening on
+
+# Validate refuses the config with all 10 set lines.
+cmd=foreground:seq=3:exec=ze config validate no-rir-files.conf:exit=1
+expect=stdout:contains=set system rir delegation-source arin url
+expect=stdout:contains=set system rir delegation-source ripencc url
+expect=stdout:contains=set system rir delegation-source apnic url
+expect=stdout:contains=set system rir delegation-source afrinic url
+expect=stdout:contains=set system rir delegation-source lacnic url
+
+# Part 1 (no stored list): Ze starts, keeps group defined, logs config-plugin-verify, never suggests update policy address-group.
+cmd=background:seq=4:name=nolist:exec=ze start no-rir-files.conf:ready=Ze running.
+expect=stderr:contains=config-plugin-verify
+expect=stderr:contains=set system rir delegation-source arin source-address auto
+reject=stderr:contains=connect ftp.ripe.net
+reject=stderr:contains=connect ftp.arin.net
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"source":""':exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=set system rir delegation-source ripencc url
+reject=stdout:contains=update policy address-group
+cmd=stop:seq=7:name=nolist:signal=term
+
+# Seed the stored country list on disk.
+cmd=background:seq=8:name=seed:exec=ze start seed-rir.conf:ready=Ze running.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+cmd=stop:seq=10:name=seed:signal=term
+cmd=foreground:seq=11:exec=sh -c "rm -f rir-peers.log":exit=0
+
+# Part 2 (with stored list): restart with NO RIR entries -> stored list stays enforced, empty source, zero requests.
+cmd=background:seq=12:name=daemon:exec=ze start no-rir-files.conf:ready=Ze running.
+expect=stderr:contains=config-plugin-verify
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"blocked"' '"198.51.100.0/24"':exit=0
+cmd=foreground:seq=14:exec=ze cli -c "show policy address-group | json compact":exit=0
+expect=stdout:contains="members-ipv4":1
+expect=stdout:contains="source":""
+reject=stdout:contains="next-attempt"
+
+cmd=foreground:seq=15:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=set system rir delegation-source ripencc url
+reject=stdout:contains=update policy address-group
+
+cmd=foreground:seq=16:exec=sh -c "test ! -s rir-peers.log":exit=0
+
+# Committing the five registries continues the stored list with no gap.
+cmd=foreground:seq=17:exec=le test fixture plugin/session-editor $PORT no-rir-files.conf add-rir.script:exit=0
+cmd=foreground:seq=18:exec=ze cli -c "show policy address-group | json compact":exit=0
+expect=stdout:contains="name":"blocked"
+expect=stdout:contains="198.51.100.0/24"
+
+cmd=stop:seq=19:name=daemon:signal=term

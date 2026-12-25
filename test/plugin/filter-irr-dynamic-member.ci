@@ -47,8 +47,8 @@ bus {
 	}
 }
 system {
-	irr { server 127.0.0.1:$PORT2; refresh-interval 3600; }
-	peeringdb { url http://127.0.0.1:$PORT3; }
+	irr { server 127.0.0.1:$PORT2; refresh-interval 3600; source-address auto; }
+	peeringdb { url http://127.0.0.1:$PORT3; source-address auto; }
 }
 bgp {
 	group ix {

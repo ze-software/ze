@@ -1,0 +1,126 @@
+# Test: system rir delegation-source source-address binds outbound HTTP fetches for country groups and update resolve rir
+# Question: When `system rir delegation-source <registry>` configures `url` and
+#           `source-address`, do both the country address-group owner and
+#           `update resolve rir` bind their outbound HTTP requests to that
+#           source address, and after a live commit changes `source-address` to
+#           127.0.0.2 do subsequent fetches bind 127.0.0.2 while keeping the
+#           stored country list? A unit test cannot prove real TCP socket
+#           local-address binding across live commits in the daemon.
+# VALIDATES: spec-no-built-in-servers AC-6, AC-10, AC-24, AC-25
+# PREVENTS: system rir delegation-source ignoring source-address on HTTP fetch
+#           or dropping stored country lists when source-address changes.
+
+option=needs-linux
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=rir/ripencc:terminator=EOF_RIPE
+2|ripencc|20261214|3|19830101|20261214|+0000
+ripencc|*|asn|*|1|summary
+ripencc|*|ipv4|*|1|summary
+ripencc|*|ipv6|*|1|summary
+ripencc|NL|asn|65001|1|20200101|allocated
+ripencc|NL|ipv4|198.51.100.0|256|20200101|allocated
+ripencc|NL|ipv6|2001:db8:1::|48|20200101|allocated
+EOF_RIPE
+
+tmpfs=rir/arin:terminator=EOF_ARIN
+2|arin|20261214|3|19830101|20261214|+0000
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|1|summary
+arin|*|ipv6|*|1|summary
+arin|US|asn|65002|1|20200101|allocated
+arin|US|ipv4|203.0.113.0|256|20200101|allocated
+arin|US|ipv6|2001:db8:2::|48|20200101|allocated
+EOF_ARIN
+
+tmpfs=rir/apnic:terminator=EOF_APNIC
+2|apnic|20261214|2|19830101|20261214|+0000
+apnic|*|asn|*|1|summary
+apnic|*|ipv4|*|1|summary
+apnic|JP|asn|65003|1|20200101|allocated
+apnic|JP|ipv4|192.0.2.0|256|20200101|allocated
+EOF_APNIC
+
+tmpfs=rir/afrinic:terminator=EOF_AFRINIC
+2|afrinic|20261214|2|19830101|20261214|+0000
+afrinic|*|asn|*|1|summary
+afrinic|*|ipv4|*|1|summary
+afrinic|ZA|asn|65004|1|20200101|allocated
+afrinic|ZA|ipv4|198.18.0.0|256|20200101|allocated
+EOF_AFRINIC
+
+tmpfs=rir/lacnic:terminator=EOF_LACNIC
+2|lacnic|20261214|2|19830101|20261214|+0000
+lacnic|*|asn|*|1|summary
+lacnic|*|ipv4|*|1|summary
+lacnic|BR|asn|65005|1|20200101|allocated
+lacnic|BR|ipv4|198.19.0.0|256|20200101|allocated
+EOF_LACNIC
+
+tmpfs=ze-rir.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	rir {
+		delegation-source ripencc { url "http://127.0.0.1:$PORT2/ripencc"; source-address 127.0.0.1; verify-md5 false; }
+		delegation-source arin    { url "http://127.0.0.1:$PORT2/arin";    source-address 127.0.0.1; verify-md5 false; }
+		delegation-source apnic   { url "http://127.0.0.1:$PORT2/apnic";   source-address 127.0.0.1; verify-md5 false; }
+		delegation-source afrinic { url "http://127.0.0.1:$PORT2/afrinic"; source-address 127.0.0.1; verify-md5 false; }
+		delegation-source lacnic  { url "http://127.0.0.1:$PORT2/lacnic";  source-address 127.0.0.1; verify-md5 false; }
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+policy {
+	address-group home {
+		country [ NL ];
+	}
+}
+EOF_CONF
+
+tmpfs=change-source.script:terminator=EOF_SCRIPT
+send set system rir delegation-source ripencc source-address 127.0.0.2
+send set system rir delegation-source arin source-address 127.0.0.2
+send set system rir delegation-source apnic source-address 127.0.0.2
+send set system rir delegation-source afrinic source-address 127.0.0.2
+send set system rir delegation-source lacnic source-address 127.0.0.2
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=le mock httpd --bind 127.0.0.1:$PORT2 --directory rir --peer-log rir-peers.log:ready=httpd: listening on
+cmd=background:seq=3:name=daemon:exec=ze start ze-rir.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"home"' '"198.51.100.0/24"':exit=0
+cmd=foreground:seq=5:exec=cat rir-peers.log:exit=0
+expect=stdout:contains=127.0.0.1 /ripencc
+expect=stdout:contains=127.0.0.1 /arin
+
+# Switch source-address to 127.0.0.2; stored list stays intact, next fetch and update resolve rir bind 127.0.0.2.
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT ze-rir.conf change-source.script:exit=0
+cmd=foreground:seq=7:exec=ze cli -c "show policy address-group | json compact":exit=0
+expect=stdout:contains="name":"home"
+expect=stdout:contains="198.51.100.0/24"
+
+cmd=foreground:seq=8:exec=sh -c "rm -f rir-peers.log":exit=0
+cmd=foreground:seq=9:exec=ze cli -c "update resolve rir":exit=0
+cmd=foreground:seq=10:exec=cat rir-peers.log:exit=0
+expect=stdout:contains=127.0.0.2 /ripencc
+expect=stdout:contains=127.0.0.2 /arin
+expect=stdout:contains=127.0.0.2 /apnic
+expect=stdout:contains=127.0.0.2 /afrinic
+expect=stdout:contains=127.0.0.2 /lacnic
+
+cmd=stop:seq=11:name=daemon:signal=term

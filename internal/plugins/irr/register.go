@@ -3,6 +3,7 @@
 package irr
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
@@ -48,6 +49,29 @@ func init() {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: irr: diagnostic code " + meta.Code + " registration failed: " + err.Error())
 		}
+	}
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "system-irr-source-address",
+		Path:    configPathIRR,
+		Service: "system irr",
+		Feature: "the IRR client",
+		Effect:  "keeps stored IRR lists enforced without contacting any whois server",
+		Target: func(node *config.Tree, _ string) string {
+			srv, _ := node.Get("server")
+			return srv
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			srv, _ := node.Get("server")
+			return srv != ""
+		},
+	}); err != nil {
+		panic("BUG: irr: source-address registration failed: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock(configPathIRR+"/server", "system irr", "keeps stored IRR lists enforced without contacting any whois server"); err != nil {
+		panic("BUG: irr: server closed block registration failed: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("system-irr-server", configPathIRR+"/server", validateIRRServerTree); err != nil {
+		panic("BUG: irr: server validator registration failed: " + err.Error())
 	}
 
 	reg := registry.Registration{

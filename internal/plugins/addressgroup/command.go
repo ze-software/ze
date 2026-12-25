@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -320,7 +321,7 @@ func (o *owner) buildShowRow(ctx context.Context, g groupConfig, now time.Time) 
 
 	ptr, hasPtr := o.pointers[g.Name]
 	ds, hasDS := o.datasets[g.Name]
-	active := hasPtr && !ptr.Removed && ptr.Source.Equal(g.Source)
+	active := hasPtr && policygroup.PointerMatchesSource(g.Name, &ptr, g.Source, policygroup.MatchModeStart)
 
 	if active && hasDS {
 		v4 := ds.IPv4()

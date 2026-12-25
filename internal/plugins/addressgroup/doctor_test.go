@@ -130,7 +130,7 @@ func seedStoredGroup(
 		StaleSince:  staleSince.UTC().Truncate(time.Second),
 		LastOutcome: outcomeUpdated,
 	}
-	rawPtr, err := policygroup.EncodePointer(ptr)
+	rawPtr, err := policygroup.EncodePointer(&ptr)
 	if err != nil {
 		t.Fatalf("EncodePointer: %v", err)
 	}

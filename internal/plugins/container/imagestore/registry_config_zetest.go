@@ -9,16 +9,17 @@ package imagestore
 
 import (
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 )
 
 // testRegistryPortKey exists only in a zetest build, the functional-test
-// daemon, so no shipped ze registers or reads it. When it is set, every
-// registry is reached through a mirror on that loopback port over plain
-// HTTP: the compiled registry fixture serves the image there, and the test
-// names the image as an operator would, a short name of the public hub
-// included. A registry with an entry in the registry list is reached as its
-// entry says, whatever the key holds: the configuration wins.
+// daemon, so no shipped ze registers or reads it. When it is set, an unlisted
+// registry is reached through a mirror on that loopback port over plain HTTP
+// so legacy fixture tests reach the compiled registry fixture. A registry with
+// an entry in the registry list is reached as its entry says, whatever the key
+// holds: the configuration wins. When the key is unset, unlisted registries
+// are refused identically to a shipped build.
 const testRegistryPortKey = "ze.test.container.registry.port"
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -29,22 +30,25 @@ var _ = env.MustRegister(env.EnvEntry{
 })
 
 // engineClientConfig answers how the registry list of the running config
-// says the registry is reached, as the shipped variant does. For a registry
-// with no entry it answers the default with the test registry as the mirror,
-// when the key names its port.
+// says the registry is reached, as the shipped variant does. When
+// testRegistryPortKey is unset, unlisted registries are refused identically to
+// a shipped build.
 func engineClientConfig(reference registry.Reference) (registry.Config, error) {
 	config, listed, err := listedClientConfig(appliedRegistries.current(), reference)
-	if err != nil {
-		return registry.Config{}, err
-	}
 	if listed {
-		return config, nil
+		return config, err
 	}
 	port := env.Get(testRegistryPortKey)
 	if port == "" {
-		return config, nil
+		return registry.Config{}, err
 	}
-	config.Mirror = "127.0.0.1:" + port
-	config.Transport = registry.TransportHTTP
-	return config, nil
+	base, baseErr := defaultClientConfig(reference)
+	if baseErr != nil {
+		return registry.Config{}, baseErr
+	}
+	base.Transport = registry.TransportHTTP
+	base.SourceAddress = network.SourceAddressAuto()
+	base.Mirror = "127.0.0.1:" + port
+	base.MirrorSourceAddress = network.SourceAddressAuto()
+	return base, nil
 }

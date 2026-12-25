@@ -1390,6 +1390,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		applyUpdateCheckerFromMap(newTree)
 		startArchiveGeneration(parsedTree, configPath, store, s, nil, nil)
 		applyResolvConf(parsedTree)
+		reloadResolvers(parsedTree)
 		reloadSmartManager(parsedTree)
 		publishNameServers(parsedTree)
 		if bngReloadAccepted != nil {

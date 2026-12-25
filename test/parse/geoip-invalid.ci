@@ -87,6 +87,15 @@ stdin=vpp-country:terminator=EOF_VPP_COUNTRY
 interface {
 	backend vpp;
 }
+system {
+	rir {
+		delegation-source afrinic { file "delegated-afrinic-extended-latest"; }
+		delegation-source apnic { file "delegated-apnic-extended-latest"; }
+		delegation-source arin { file "delegated-arin-extended-latest"; }
+		delegation-source lacnic { file "delegated-lacnic-extended-latest"; }
+		delegation-source ripencc { file "delegated-ripencc-extended-latest"; }
+	}
+}
 policy {
 	address-group home {
 		country [ NL ];
@@ -119,6 +128,7 @@ system {
 	rir {
 		delegation-source ripencc {
 			url "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest";
+			source-address auto;
 			file "delegated-ripencc-extended-latest";
 		}
 	}
@@ -144,7 +154,17 @@ system {
 		}
 		delegation-source apnic {
 			url "https://mirror.example.net/delegated-apnic-extended-latest";
+			source-address auto;
 			verify-md5 false;
+		}
+		delegation-source arin {
+			file "delegated-arin-extended-latest";
+		}
+		delegation-source lacnic {
+			file "delegated-lacnic-extended-latest";
+		}
+		delegation-source ripencc {
+			file "delegated-ripencc-extended-latest";
 		}
 	}
 }

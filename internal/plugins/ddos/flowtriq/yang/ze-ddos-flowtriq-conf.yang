@@ -4,6 +4,7 @@ module ze-ddos-flowtriq-conf {
 
   import ze-ddos-detect-conf { prefix dd; }
   import ze-extensions { prefix ze; }
+  import ze-types { prefix zt; }
 
   description "Flowtriq cloud reporting configuration. Augments the shared `ddos`
                container (owned by ze-ddos-detect-conf) with the `flowtriq` subtree.";
@@ -18,9 +19,10 @@ module ze-ddos-flowtriq-conf {
       leaf enabled {
         type boolean;
         default false;
-        description "false is the default, and the reporter then posts nothing. true makes api-key and
-                     node-uuid required, and Ze refuses the config when either one is empty. The reporter
-                     answers an attack with one HTTP POST, and it stops no traffic.";
+        description "false is the default, and the reporter then posts nothing. true makes api-key,
+                     node-uuid, api-base, and source-address required, and Ze refuses the config
+                     when any one is empty. The reporter answers an attack with one HTTP POST, and
+                     it stops no traffic.";
         ze:help "Enable reporting DDoS incidents to the Flowtriq cloud API.";
       }
       leaf api-key {
@@ -43,16 +45,27 @@ module ze-ddos-flowtriq-conf {
       }
       leaf api-base {
         type string;
-        default "https://flowtriq.com/api/v1";
-        description "Ze appends a path to this value, so a trailing slash gives a double slash in the
-                     request. /agent/incidents opens and closes an incident, and /agent/heartbeat reports
-                     the baseline. The value must be an https URL that names a host, because each request
-                     carries api-key as a bearer token. Ze refuses an http URL, a loopback one included,
-                     when enabled is true. Ze follows no redirect: a 3xx answer is a failure, and its error
-                     names the Location the server answered with, so configure the final URL here. Only a
-                     2xx answer is success. Each request has a timeout of 10 seconds. After 5 failures,
-                     redirects included, Ze stops posting for 60 seconds, then tries again.";
+        ze:validate "known-flowtriq-urls";
+        description "Ze posts incidents only to the address configured here; there is no built-in
+                     default. Ze appends a path to this value, so a trailing slash gives a double
+                     slash in the request. /agent/incidents opens and closes an incident, and
+                     /agent/heartbeat reports the baseline. The value must be an https URL that
+                     names a host, because each request carries api-key as a bearer token. Ze
+                     refuses an http URL, a loopback one included, when enabled is true. Ze
+                     follows no redirect: a 3xx answer is a failure, and its error names the
+                     Location the server answered with, so configure the final URL here. Only a
+                     2xx answer is success. Each request has a timeout of 10 seconds. After 5
+                     failures, redirects included, Ze stops posting for 60 seconds, then tries
+                     again.";
         ze:help "Flowtriq API base URL.";
+      }
+      uses zt:source-address {
+        refine source-address {
+          mandatory false;
+          description "Source IP address or auto for outbound HTTPS requests to the Flowtriq API.
+                       Required whenever enabled is true or api-base is set.";
+          ze:help "Source IP address or auto for outbound Flowtriq API requests.";
+        }
       }
     }
   }

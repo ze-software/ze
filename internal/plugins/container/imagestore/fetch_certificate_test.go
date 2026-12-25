@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/certpath/certpathtest"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
 	"github.com/ze-software/ze/internal/test/ociregistry"
@@ -42,6 +43,7 @@ func TestFetchSaysTheRegistryCertificateWasRefused(t *testing.T) {
 			f := newFetchFixture(t, ociregistry.Options{Auth: ociregistry.AuthNone})
 			f.store.clientConfig = func(reference registry.Reference) (registry.Config, error) {
 				config, err := defaultClientConfig(reference)
+				config.SourceAddress = network.SourceAddressAuto()
 				config.TrustAnchor = anchor.Roots()
 				return config, err
 			}

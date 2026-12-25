@@ -1,0 +1,124 @@
+# Test: starting with system irr and no system peeringdb keeps existing bindings and falls back to AS<n> unconfirmed
+# Question: When Ze restarts with `system irr` configured and `system peeringdb`
+#           absent, does it keep the stored binding for AS 65003 (AS-TEST),
+#           fall back to literal AS65004 (marked unconfirmed) for newly
+#           referenced AS 65004 without contacting PeeringDB, and report both
+#           `set system peeringdb` fix lines in `show doctor`? A unit test
+#           cannot prove persistence across real daemon restarts and closed-block
+#           doctor output.
+# VALIDATES: spec-no-built-in-servers AC-13
+# PREVENTS: missing PeeringDB wiping stored AS-SET bindings or silently
+#           contacting www.peeringdb.com.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.host:value=127.0.0.1
+option=env:var=ze.ssh.port:value=$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.insecure:value=true
+
+tmpfs=seed.conf:terminator=EOF_SEED
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address auto;
+	}
+	peeringdb {
+		url "http://127.0.0.1:$PORT3";
+		source-address auto;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=no-pdb.conf:terminator=EOF_NO_PDB
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+	irr {
+		server 127.0.0.1:$PORT2;
+		source-address auto;
+	}
+}
+environment {
+	ssh { enabled true; server main { ip 127.0.0.1; port $PORT; } }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+	peer isp2 {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65004; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_NO_PDB
+
+cmd=background:seq=1:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT3 --peer-log pdb-peers.log:ready=le mock peeringdb: listening on port
+
+# Run 1: discover 65003 -> AS-TEST via mock PeeringDB and store it.
+cmd=background:seq=3:name=seed:exec=ze start seed.conf:ready=Ze running.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"status":"stored"':exit=0
+cmd=stop:seq=5:name=seed:signal=term
+cmd=foreground:seq=6:exec=sh -c "rm -f pdb-peers.log":exit=0
+
+# Run 2: restart WITHOUT system peeringdb, adding new bare ASN 65004.
+cmd=background:seq=7:name=daemon:exec=ze start no-pdb.conf:ready=Ze running.
+expect=stderr:contains=doctor-service-not-started
+expect=stderr:contains=set system peeringdb url https://www.peeringdb.com
+expect=stderr:contains=set system peeringdb source-address auto
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show irr | json compact" '"as-set":"AS-TEST"' '"as-set":"AS65004"' '"status":"stored"':exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-service-not-started
+expect=stdout:contains=set system peeringdb url https://www.peeringdb.com
+expect=stdout:contains=set system peeringdb source-address auto
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=foreground:seq=11:exec=sh -c "test ! -s pdb-peers.log":exit=0

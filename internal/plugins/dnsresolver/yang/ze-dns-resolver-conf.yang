@@ -102,6 +102,7 @@ module ze-dns-resolver-conf {
 
                     leaf ip {
                         type zt:ip-address;
+                        ze:validate "known-dns-servers";
                         description "The upstream resolver's address.";
                         ze:help "Upstream resolver address";
                     }

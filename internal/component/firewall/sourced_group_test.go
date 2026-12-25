@@ -132,7 +132,7 @@ func (s *memStateStore) putDataset(t *testing.T, group string, id policygroup.So
 		ValidatedAt: time.Unix(1700000000, 0).UTC(),
 		LastOutcome: "ok",
 	}
-	ptrBytes, err := policygroup.EncodePointer(ptr)
+	ptrBytes, err := policygroup.EncodePointer(&ptr)
 	require.NoError(t, err)
 
 	s.putRaw(ptr.DatasetKey(), buf)
@@ -150,7 +150,7 @@ func (s *memStateStore) putRemoved(t *testing.T, group string, id policygroup.So
 		Generation: gen,
 		Removed:    true,
 	}
-	ptrBytes, err := policygroup.EncodePointer(ptr)
+	ptrBytes, err := policygroup.EncodePointer(&ptr)
 	require.NoError(t, err)
 	s.putRaw(policygroup.PointerKey(group), ptrBytes)
 	s.putGeneration(gen)

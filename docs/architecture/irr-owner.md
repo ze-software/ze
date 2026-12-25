@@ -38,6 +38,7 @@ family) and one dataset value bound (`zefs.DatasetValueMax`, 12,000,000 bytes).
 
 <!-- source: internal/plugins/irr/irr.go -- runIRR -->
 <!-- source: internal/plugins/irr/register.go -- init -->
+<!-- source: internal/plugins/irr/yang/ -->
 
 ## Where it sits
 
@@ -54,24 +55,53 @@ the dataset codec joins them there.
 ## Configuration
 
 `system irr { server; source-address; refresh-interval; }`, augmented into the
-system root by `yang/ze-irr-conf.yang`. `server` defaults to `whois.radb.net`;
+system root by `yang/ze-irr-conf.yang`. Neither `server` nor `source-address`
+carries a built-in default: Ze contacts no whois server that the configuration
+does not explicitly name. `server` suggests known IRRd hosts (`whois.radb.net`,
+`rr.ntt.net`, `rr.arin.net`) through `known-whois-servers` completion without
+refusing other servers; `source-address` is `auto` or an explicit local IP.
 `refresh-interval` is `0 | 60..86400` seconds, default 3600, and 0 means manual
 only: no automatic refresh, while an AS-SET with nothing stored is still
-fetched once, and `update irr` fetches on demand. The PeeringDB endpoint is
-`system peeringdb url`. A consumer names only the AS-SET or ASN it enforces:
+fetched once (when `server` and `source-address` are set), and `update irr`
+fetches on demand. The PeeringDB endpoint is
+`system peeringdb { url; source-address; }`, which likewise carries no built-in
+default and suggests `https://www.peeringdb.com` through
+`known-peeringdb-urls`. A consumer names only the AS-SET or ASN it enforces:
 neither consumer's YANG carries a server, URL or interval leaf, because no
 consumer fetches.
+
+Each consumer registers its need into `internal/component/resolve/irr`
+(`RegisterConsumer` / `NeededBy`) from `init()`, so the owner validates
+`system irr` without naming any consumer package. Validation and commit refuse
+any configuration where a consumer needs IRR and `server` or `source-address`
+is missing, where one of the two leaves is written without the other, or where
+a consumer names a bare AS number without `system peeringdb url` and
+`source-address`. Writing `refresh-interval` alone when no consumer needs IRR
+is accepted. At `ze start`, missing or unusable `system irr` or
+`system peeringdb` leaves stay closed under `doctor-service-not-started` with
+their `set` fix lines: Ze starts cleanly, contacts nobody, and keeps every
+stored IRR list and AS-SET binding enforced untouched until a correcting commit
+supplies them. When `system irr` is configured without `system peeringdb`,
+existing AS-SET bindings keep their AS-SET and a newly referenced bare AS
+number falls back to literal `AS<number>` marked unconfirmed while `doctor`
+reports the missing PeeringDB lines.
 
 The config reaches the owner through the SDK's config transaction
 (`sdk.NewConfigTx` over `parseOwnerConfig`): at boot and on every commit. A
 commit that leaves the owner's config unchanged installs nothing, so no
 schedule moves (AC-4). Verify refuses a server no dataset key can name and an
-interval outside `0 | 60..86400`. A new server is asked for every referenced
-set at once; a new source address or PeeringDB URL keeps every stored copy,
-and the AS number of a binding learned from another URL is asked again. That
-binding stays enforced until the new URL answers.
+interval outside `0 | 60..86400`. When `server` or `source-address` is absent,
+the owner runs without a whois client, schedules no refresh (`show irr` prints
+an empty `server` and `next-refresh` `none`), and leaves every stored list
+untouched. A new server is asked for every referenced set at once; a new source
+address keeps every stored copy and sends the next query from the new source;
+a new PeeringDB URL keeps every stored copy, and the AS number of a binding
+learned from another URL is asked again while keeping the old binding enforced
+until the new URL answers.
 
 <!-- source: internal/plugins/irr/config.go -- parseOwnerConfig, applyIRRBlock, readSeconds -->
+<!-- source: internal/plugins/irr/validate.go -- validateIRRServerTree -->
+<!-- source: internal/component/resolve/irr/consumers.go -- RegisterConsumer, NeededBy -->
 
 ## The worker
 
@@ -284,15 +314,26 @@ only its own names, and is logged the same way.
 ## Converting the firewall's stored lists
 
 Before the owner, `firewall-irr` stored each list as JSON under
-`meta/irr/{name}`. At its first pass the owner converts each one under the
-configured server, with `checked-at` set to the entry's `refreshed-at` so the
-set is due no later than it was, writes the pointer and, for an `AS<asn>`
-name, the binding, then removes the old key. A set that already has a pointer
+`meta/irr/{name}`. At its first pass the owner converts each one with
+`checked-at` set to the entry's `refreshed-at` so the set is due no later than
+it was, writes the pointer and, for an `AS<asn>` name, the binding, then
+removes the old key. When `system irr server` and `source-address` are
+configured, the converted dataset records that server. When no IRR server is
+configured, conversion invents no server name and sends no query: `NewDataset`
+writes the reserved provider `(unknown)` through its explicit unknown-provider
+case (`DatasetServer` continues to reject parentheses for operator-supplied
+servers), the stored prefixes and age stay intact and enforced by the firewall,
+and both the startup log and `show doctor` report that the list's provider is
+unknown with the `set system irr server` and `set system irr source-address`
+fix lines. Once a server and source address are written, the owner calls every
+`(unknown)` list due at once and fetches it from that server while keeping the
+old list enforced until the server answers. A set that already has a pointer
 keeps it, and a key the owner cannot convert stays in place. The owner holds a
 write grant on `meta/irr/{name}` for this. `meta/bgp/irr-cache` is not
 converted.
 
 <!-- source: internal/plugins/irr/legacy.go -- convertLegacy, convertLegacyKey -->
+<!-- source: internal/component/resolve/irr/store/dataset.go -- UnknownProvider, DatasetInput -->
 
 ## Doctor
 
@@ -528,6 +569,6 @@ IRRd program, `!a` for the prefixes of an AS-SET among them.
 | The IRRd query `!a<as-set-name>` "recursively resolves an *as-set*, then resolves all combined unique prefixes", IPv4 and IPv6 both, and `!a4` and `!a6` limit it to one family. | https://irrd.readthedocs.io/en/stable/users/queries/whois/ 2026-12-22 whois queries | verified: the page read on 2026-12-22 through an extract of the fetched text | 2026-12-22 |
 | `whois.radb.net` runs IRRd: RADb's help page calls it "the IRRd WHOIS server" and lists the commands `!g`, `!6`, `!i`, `!j`, `!m`, `!n`, `!o`, `!q`, `!r`, `!s` and `!v`. | https://radb.atlassian.net/wiki/spaces/RADb/pages/46105167/Querying+RADb+via+WHOIS 2026-12-22 IRRd Specific Commands | verified: the page read on 2026-12-22 through an extract of the fetched text | 2026-12-22 |
 | Merit runs RADb ("Merit's RADb"). It "Mirrors the data of prominent, global IRR databases". The page does not say that it mirrors every registry. | https://www.merit.edu/solutions/networking-security/radb/ 2026-12-22 RADb | verified: the page read on 2026-12-22 through an extract of the fetched text | 2026-12-22 |
-| `whois.radb.net` answers `!a`. | https://radb.atlassian.net/wiki/spaces/RADb/pages/46105167/Querying+RADb+via+WHOIS 2026-12-22 IRRd Specific Commands | unverified: the page does not list `!a`; one `!a` query typed to the server settles it | 2026-12-22 |
+| `whois.radb.net` answers `!a`. | https://radb.atlassian.net/wiki/spaces/RADb/pages/46105167/Querying+RADb+via+WHOIS 2026-12-22 IRRd Specific Commands | verified: live TCP queries to `whois.radb.net:43` (`!iAS-CLOUDFLARE,1`, `!a4AS-CLOUDFLARE`, `!a6AS-CLOUDFLARE`), `rr.ntt.net:43`, and `rr.arin.net:43` on 2026-12-25 returned `A<bytes>` prefix sets on all three servers | 2026-12-25 |
 | `rr.ntt.net` runs IRRd version 4. NTT's page calls it the primary server, "authoritative for the NTTCOM Registry database". | https://www.gin.ntt.net/support-center/policies-procedures/routing-registry/ 2026-12-22 routing registry | verified: the page read on 2026-12-22 through an extract of the fetched text; no query was sent | 2026-12-22 |
 | `rr.arin.net` runs IRRd version 4 and answers IRRd-style and RIPE-style queries: ARIN's page gives `whois -h rr.arin.net \!iAS-EXAMPLE`. | https://www.arin.net/resources/manage/irr/ 2026-12-22 ARIN IRR | verified: the page read on 2026-12-22 through an extract of the fetched text; no query was sent | 2026-12-22 |

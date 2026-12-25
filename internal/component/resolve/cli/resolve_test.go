@@ -106,7 +106,7 @@ func TestCmdPeeringDBASSet(t *testing.T) {
 func TestCmdCymruASNName(t *testing.T) {
 	addr := startFakeCymruDNS(t)
 
-	code, stdout, _ := captureRun("cymru", "--dns-server", addr, "asn-name", "13335")
+	code, stdout, _ := captureRun("cymru", "--zone", "asn.cymru.com", "--dns-server", addr, "asn-name", "13335")
 	if code != exitOK {
 		t.Fatalf("exit %d", code)
 	}

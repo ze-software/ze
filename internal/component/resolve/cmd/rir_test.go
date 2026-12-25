@@ -18,6 +18,7 @@ import (
 	// through the composition root; this test binary registers it here.
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/config/system"
 	_ "github.com/ze-software/ze/internal/component/config/system/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -41,6 +42,41 @@ func useDelegationFetch(t *testing.T, fetch irr.DelegationFetch) {
 	previous := delegationFetch
 	delegationFetch = fetch
 	t.Cleanup(func() { delegationFetch = previous })
+}
+
+func useDelegationEntries(t *testing.T, entries map[string]system.RIRDelegationEntry) {
+	t.Helper()
+
+	previous := readDelegationEntries
+	readDelegationEntries = func(_ *pluginserver.CommandContext) (map[string]system.RIRDelegationEntry, error) {
+		return entries, nil
+	}
+	t.Cleanup(func() { readDelegationEntries = previous })
+}
+
+func allFiveTestEntries() map[string]system.RIRDelegationEntry {
+	out := make(map[string]system.RIRDelegationEntry, 5)
+	for _, token := range irr.RegistryTokens() {
+		out[token] = system.RIRDelegationEntry{
+			URL:           "http://127.0.0.1:8080/" + token + "/delegated-" + token + "-extended-latest",
+			SourceAddress: "auto",
+		}
+	}
+	return out
+}
+
+func allFiveConfigWithOverride(overrideReg, overrideURL string) string {
+	var b strings.Builder
+	b.WriteString("system {\n\thost router1;\n\trir {\n")
+	for _, token := range irr.RegistryTokens() {
+		u := "http://127.0.0.1:8080/" + token + "/delegated-" + token + "-extended-latest"
+		if token == overrideReg {
+			u = overrideURL
+		}
+		b.WriteString("\t\tdelegation-source " + token + " {\n\t\t\turl \"" + u + "\";\n\t\t\tsource-address auto;\n\t\t}\n")
+	}
+	b.WriteString("\t}\n}\n")
+	return b.String()
 }
 
 // serveDelegation answers body for every registry, so a whole refresh
@@ -137,6 +173,7 @@ func TestShowResolveRIRSeparatesNoRangeFromNoTable(t *testing.T) {
 // registry holds for the wire method, and read the key back.
 func TestUpdateResolveRIRWritesTheStoredCopy(t *testing.T) {
 	registerTempStore(t)
+	useDelegationEntries(t, allFiveTestEntries())
 	useDelegationFetch(t, serveDelegation(fixtureDelegation))
 
 	resp, err := handlerFor(t, "ze-resolve:update-rir")(nil, commandtest.Args())
@@ -174,6 +211,7 @@ func TestUpdateResolveRIRWritesTheStoredCopy(t *testing.T) {
 // nothing else can fail, and require the handler to report the failure.
 func TestRefreshReportsAnUnstoredWrite(t *testing.T) {
 	statestore.SetStore(nil)
+	useDelegationEntries(t, allFiveTestEntries())
 	useDelegationFetch(t, serveDelegation(fixtureDelegation))
 
 	resp, err := handlerFor(t, "ze-resolve:update-rir")(nil, commandtest.Args())
@@ -196,6 +234,7 @@ func TestRefreshReportsAnUnstoredWrite(t *testing.T) {
 // back.
 func TestRefreshStoresNothingWhenAFetchFails(t *testing.T) {
 	registerTempStore(t)
+	useDelegationEntries(t, allFiveTestEntries())
 
 	previous := []byte("# Generated: 2026-01-01\n1 10 arin\n")
 	if _, err := statestore.Put(zefs.KeyRIRDelegation.Pattern, previous); err != nil {
@@ -244,6 +283,7 @@ func TestRefreshStoresNothingWhenAFetchFails(t *testing.T) {
 // then require the error to say no record was read and the key to be absent.
 func TestRefreshStoresNothingWhenNoRecordIsParsed(t *testing.T) {
 	registerTempStore(t)
+	useDelegationEntries(t, allFiveTestEntries())
 	useDelegationFetch(t, serveDelegation("2|ripencc|20260826|0|0|20260826|+0000\n"))
 
 	resp, err := handlerFor(t, "ze-resolve:update-rir")(nil, commandtest.Args())
@@ -293,7 +333,7 @@ func TestRefreshReadsTheSourcesCommittedAfterStartup(t *testing.T) {
 	}
 
 	// The commit lands AFTER the server started, which is the case A-1 names.
-	writeDelegationConfig(t, configPath, "system {\n\thost router1;\n\trir {\n\t\tdelegation-source ripencc {\n\t\t\turl \""+mirror+"\";\n\t\t}\n\t}\n}\n")
+	writeDelegationConfig(t, configPath, allFiveConfigWithOverride("ripencc", mirror))
 
 	var asked []string
 	useDelegationFetch(t, func(_ context.Context, delegationURL string) (io.ReadCloser, error) {
@@ -340,7 +380,7 @@ func TestRefreshNamesAConfiguredSourceItCannotRead(t *testing.T) {
 	storeDir := registerTempStore(t)
 
 	configPath := filepath.Join(storeDir, "ze.conf")
-	writeDelegationConfig(t, configPath, "system {\n\thost router1;\n\trir {\n\t\tdelegation-source arin {\n\t\t\turl \""+mirror+"\";\n\t\t}\n\t}\n}\n")
+	writeDelegationConfig(t, configPath, allFiveConfigWithOverride("arin", mirror))
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: configPath}, nil)
 	if err != nil {
@@ -404,8 +444,7 @@ func TestRefreshRefusesASourceTheFetchRuleRefuses(t *testing.T) {
 	storeDir := registerTempStore(t)
 
 	configPath := filepath.Join(storeDir, "ze.conf")
-	writeDelegationConfig(t, configPath,
-		"system {\n\thost router1;\n\trir {\n\t\tdelegation-source lacnic {\n\t\t\turl \""+mirror+"\";\n\t\t}\n\t}\n}\n")
+	writeDelegationConfig(t, configPath, allFiveConfigWithOverride("lacnic", mirror))
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: configPath}, nil)
 	if err != nil {

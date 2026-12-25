@@ -44,7 +44,7 @@ func (r *familyResolver) refresh(ctx context.Context, asSet string) (*store.Cach
 // of resolvers built.
 func newFamilyHarness(t *testing.T, state *fakeState) (*ownerHarness, map[string][]netip.Prefix, *int) {
 	t.Helper()
-	h := newHarness(t, state, defaultOwnerConfig())
+	h := newHarness(t, state, testOwnerConfig())
 	ipv6 := make(map[string][]netip.Prefix)
 	built := 0
 	h.owner = newOwner(state, h.notices, func(ownerConfig) resolver {
@@ -55,7 +55,7 @@ func newFamilyHarness(t *testing.T, state *fakeState) (*ownerHarness, map[string
 		return &familyResolver{fakeResolver: fresh, ipv6: ipv6}
 	})
 	h.owner.clock = h.clock.now
-	if err := h.owner.configure(defaultOwnerConfig()); err != nil {
+	if err := h.owner.configure(testOwnerConfig()); err != nil {
 		t.Fatal(err)
 	}
 	return h, ipv6, &built
@@ -137,7 +137,7 @@ func TestRefusedClearKeepsMergeBase(t *testing.T) {
 // later, then lift the refusal and clear again; read the answer, the hold,
 // the findings, the queries and the notices.
 func TestUnannouncedClearHoldsAndTells(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 	h.boot()
@@ -208,7 +208,7 @@ func TestServerRevertKeepsMergeBase(t *testing.T) {
 	h, ipv6, built := newFamilyHarness(t, state)
 	bootBothFamilies(t, h, ipv6)
 
-	other := defaultOwnerConfig()
+	other := testOwnerConfig()
 	other.server = "rr.ntt.net"
 	h.resolver.answers["AS-TEST"] = fakeAnswer{err: errors.New("connection refused")}
 	if err := h.owner.configure(other); err != nil {
@@ -218,7 +218,7 @@ func TestServerRevertKeepsMergeBase(t *testing.T) {
 	if pointer, _ := h.pointer("AS-TEST"); pointer.Server != "whois.radb.net" {
 		t.Fatalf("pointer names %q while rr.ntt.net fails, want whois.radb.net", pointer.Server)
 	}
-	if err := h.owner.configure(defaultOwnerConfig()); err != nil {
+	if err := h.owner.configure(testOwnerConfig()); err != nil {
 		t.Fatal(err)
 	}
 	h.pass()
@@ -246,7 +246,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 	for _, row := range []string{"dataset", "pointer"} {
 		t.Run("unreadable "+row+" fetched again", func(t *testing.T) {
 			state := newFakeState()
-			first := newHarness(t, state, defaultOwnerConfig())
+			first := newHarness(t, state, testOwnerConfig())
 			first.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 			first.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 			first.boot()
@@ -259,7 +259,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 			corrupt[len(corrupt)-1] ^= 0xff
 			state.values[key] = corrupt
 
-			second := newHarness(t, state, defaultOwnerConfig())
+			second := newHarness(t, state, testOwnerConfig())
 			second.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("198.51.100.0/24")}
 			second.owner.absorb(context.Background())
 			second.owner.load(context.Background())
@@ -277,7 +277,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 	}
 
 	t.Run("set no consumer names", func(t *testing.T) {
-		h := newHarness(t, newFakeState(), defaultOwnerConfig())
+		h := newHarness(t, newFakeState(), testOwnerConfig())
 		h.resolver.answers["AS-TEST"] = fakeAnswer{err: errors.New("connection refused")}
 		h.resolver.answers["AS-OTHER"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 		h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
@@ -295,7 +295,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 
 	t.Run("unreadable binding written again", func(t *testing.T) {
 		state := newFakeState()
-		first := newHarness(t, state, defaultOwnerConfig())
+		first := newHarness(t, state, testOwnerConfig())
 		first.resolver.sets[65001] = "AS-X"
 		first.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 		first.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
@@ -306,7 +306,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 		}
 		state.values[key] = []byte("not a binding")
 
-		second := newHarness(t, state, defaultOwnerConfig())
+		second := newHarness(t, state, testOwnerConfig())
 		second.resolver.sets[65001] = "AS-X"
 		second.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 		second.owner.absorb(context.Background())
@@ -327,7 +327,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 	})
 
 	t.Run("cleared AS number", func(t *testing.T) {
-		h := newHarness(t, newFakeState(), defaultOwnerConfig())
+		h := newHarness(t, newFakeState(), testOwnerConfig())
 		h.resolver.sets[65001] = "AS-X"
 		h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 		h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
@@ -349,7 +349,7 @@ func TestFindingsClearWithTheirCause(t *testing.T) {
 	})
 
 	t.Run("cleared set", func(t *testing.T) {
-		h := newHarness(t, newFakeState(), defaultOwnerConfig())
+		h := newHarness(t, newFakeState(), testOwnerConfig())
 		h.resolver.answers["AS-TEST"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 		h.writeInterest(consumerBGP, store.Interest{ASSets: []string{"AS-TEST"}})
 		h.boot()
@@ -384,7 +384,7 @@ func TestPeeringDBFailureIsAFinding(t *testing.T) {
 			name = "panic"
 		}
 		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, newFakeState(), defaultOwnerConfig())
+			h := newHarness(t, newFakeState(), testOwnerConfig())
 			h.resolver.answers["AS65001"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 			h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
 			if panics {
@@ -427,7 +427,7 @@ func TestPeeringDBFailureIsAFinding(t *testing.T) {
 // order.
 func TestMovedBindingFlipsAfterNewSetStored(t *testing.T) {
 	ctx := context.Background()
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.sets[65001] = "AS-X"
 	h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
@@ -495,7 +495,7 @@ func TestMovedBindingFlipsAfterNewSetStored(t *testing.T) {
 // PeeringDB questions and the stored AS-X.
 func TestStuckMoveKeepsEnforcedSetRefreshed(t *testing.T) {
 	ctx := context.Background()
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.sets[65001] = "AS-X"
 	h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})
@@ -504,7 +504,7 @@ func TestStuckMoveKeepsEnforcedSetRefreshed(t *testing.T) {
 		t.Fatalf("boot bound %+v, want AS-X", binding)
 	}
 
-	moved := defaultOwnerConfig()
+	moved := testOwnerConfig()
 	moved.peeringDBURL = "https://pdb.example.net"
 	if err := h.owner.configure(moved); err != nil {
 		t.Fatal(err)
@@ -555,7 +555,7 @@ func TestStuckMoveKeepsEnforcedSetRefreshed(t *testing.T) {
 // METHOD: bind AS 65001 to the stored AS-X, refuse the pointer removal, clear
 // the AS number, then read the store, the owner's state and the answer.
 func TestRefusedClearASNKeepsBinding(t *testing.T) {
-	h := newHarness(t, newFakeState(), defaultOwnerConfig())
+	h := newHarness(t, newFakeState(), testOwnerConfig())
 	h.resolver.sets[65001] = "AS-X"
 	h.resolver.answers["AS-X"] = fakeAnswer{ipv4: prefixes("192.0.2.0/24")}
 	h.writeInterest(consumerBGP, store.Interest{ASNs: []uint32{65001}})

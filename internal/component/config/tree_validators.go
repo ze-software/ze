@@ -92,6 +92,45 @@ func RegisterEntryTreeValidator(name, blockPath string, validate func(*Tree, str
 	})
 }
 
+// RegisterEntryLeafTreeValidator checks one fixed leaf beneath each entry of a
+// list path of the form "prefix[*]/<leaf>". Failures report at
+// "prefix[key]/<leaf>" so LoadConfigForStart matches a closed leaf registered
+// via RegisterClosedBlock("prefix[*]/<leaf>", ...). Callers MUST register
+// during init. Safe for concurrent use.
+func RegisterEntryLeafTreeValidator(name, blockPath string, validate func(*Tree, string) error) error {
+	if validate == nil {
+		return fmt.Errorf("tree validator %q has no validation function", name)
+	}
+	normalized := strings.TrimLeft(blockPath, PathSep)
+	prefix, _, leaf, wildcard, err := parseClosedBlockPath(normalized)
+	if err != nil {
+		return err
+	}
+	if !wildcard {
+		return fmt.Errorf("entry leaf tree validator %q requires a path of the form prefix[*]/<leaf>, got %q", name, blockPath)
+	}
+	if leaf == "" {
+		return fmt.Errorf("entry leaf tree validator %q requires a leaf name in %q", name, blockPath)
+	}
+	return registerTreeCheck(name, func(tree *Tree) []treeValidatorFailure {
+		parent, list := entryBlockList(tree, prefix)
+		if parent == nil {
+			return nil
+		}
+		var failures []treeValidatorFailure
+		for _, entry := range parent.GetListOrdered(list) {
+			if err := validate(entry.Value, parent.ListEntryKey(list, entry.Key)); err != nil {
+				failures = append(failures, treeValidatorFailure{
+					name:      name,
+					blockPath: prefix + "[" + entry.Key + "]" + PathSep + leaf,
+					err:       err,
+				})
+			}
+		}
+		return failures
+	})
+}
+
 func registerTreeCheck(name string, validate func(*Tree) []treeValidatorFailure) error {
 	if name == "" {
 		return fmt.Errorf("tree validator registration requires a name")

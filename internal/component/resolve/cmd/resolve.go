@@ -13,9 +13,14 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve"
+	"github.com/ze-software/ze/internal/component/resolve/cymru"
+	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/component/resolve/peeringdb"
 	_ "github.com/ze-software/ze/internal/component/resolve/yang"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // argType is the CLI argument keyword that introduces a DNS record type.
@@ -42,6 +47,12 @@ const actionDeleteEntry = "delete-entry"
 // glass reads this word as "no name" (internal/component/lg ASNameUnknown),
 // and the hub's looking glass test compares the two.
 const ASNameUnknown = "(unknown)"
+
+// ASNameNotConfigured is the refusal detail `resolve cymru asn-name` emits
+// when no `system asn-lookup zone` is configured. The looking glass treats
+// this refusal like RBAC permission denial (bare AS numbers, no warning), and
+// the hub's looking glass test compares the two copies.
+const ASNameNotConfigured = "system asn-lookup zone is not set"
 
 // msgCacheUnavailable is what every handler reports when the DNS cache is absent.
 const msgCacheUnavailable = "DNS cache not available"
@@ -201,16 +212,28 @@ func handleDNSPTR(_ *pluginserver.CommandContext, validated command.ValidatedArg
 
 // Cymru handler.
 
+func cymruNotConfiguredResponse(command string) (*plugin.Response, error) {
+	return plugin.OperatorErrorResponse(opererr.New(
+		command+": "+ASNameNotConfigured,
+		"Ze contacts no AS name lookup service that the configuration does not name",
+		"set system asn-lookup zone "+cymru.KnownZone,
+	)), nil
+}
+
 func handleCymruASNName(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
-	if resolvers == nil || resolvers.Cymru == nil {
-		return errResponse("Cymru resolver not available")
+	var client *cymru.CymruResolver
+	if resolvers != nil {
+		client, _ = resolvers.CymruClient()
+	}
+	if client == nil {
+		return cymruNotConfiguredResponse("resolve cymru asn-name")
 	}
 	asn, errResp := requireASN(args)
 	if errResp != nil {
 		return errResp, nil
 	}
-	name, err := resolvers.Cymru.LookupASNName(ctx.Context(), asn)
+	name, err := client.LookupASNName(ctx.Context(), asn)
 	if err != nil {
 		return errResponse(err.Error())
 	}
@@ -222,16 +245,71 @@ func handleCymruASNName(ctx *pluginserver.CommandContext, validated command.Vali
 
 // PeeringDB handlers.
 
+func peeringDBNotConfiguredResponse(command, rawURL, rawSource string) (*plugin.Response, error) {
+	const (
+		fixURL    = "set system peeringdb url " + peeringdb.KnownURL
+		fixSource = "set system peeringdb source-address auto"
+	)
+	var what, fix textbuf.Buffer
+	what.Str(command).Str(": ")
+	switch {
+	case rawURL == "" && rawSource == "":
+		what.Str("system peeringdb url and source-address are not set")
+		fix.Str(fixURL).Str("\n     ").Str(fixSource)
+	case rawURL == "":
+		what.Str("system peeringdb url is not set")
+		fix.Str(fixURL)
+	default:
+		what.Str("system peeringdb source-address is not set or cannot be used")
+		fix.Str(fixSource)
+	}
+	return plugin.OperatorErrorResponse(opererr.New(
+		what.String(),
+		"Ze contacts no PeeringDB server that the configuration does not name",
+		fix.String(),
+	)), nil
+}
+
+func irrNotConfiguredResponse(command, server, source string) (*plugin.Response, error) {
+	const (
+		fixServer = "set system irr server " + irr.SuggestedWhoisServer
+		fixSource = "set system irr source-address auto"
+	)
+	var what, fix textbuf.Buffer
+	what.Str(command).Str(": ")
+	switch {
+	case server == "" && source == "":
+		what.Str("system irr server and source-address are not set")
+		fix.Str(fixServer).Str("\n     ").Str(fixSource)
+	case server == "":
+		what.Str("system irr server is not set")
+		fix.Str(fixServer)
+	default:
+		what.Str("system irr source-address is not set or cannot be used")
+		fix.Str(fixSource)
+	}
+	return plugin.OperatorErrorResponse(opererr.New(
+		what.String(),
+		"Ze contacts no whois server that the configuration does not name",
+		fix.String(),
+	)), nil
+}
+
 func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
-	if resolvers == nil || resolvers.PeeringDB == nil {
-		return errResponse("PeeringDB client not available")
+	var client *peeringdb.PeeringDB
+	var rawURL, rawSource string
+	if resolvers != nil {
+		client, rawURL, rawSource = resolvers.PeeringDBClient()
+	}
+	if client == nil {
+		return peeringDBNotConfiguredResponse("resolve peeringdb max-prefix", rawURL, rawSource)
 	}
 	asn, errResp := requireASN(args)
 	if errResp != nil {
 		return errResp, nil
 	}
-	counts, err := resolvers.PeeringDB.LookupASN(ctx.Context(), asn)
+	counts, err := client.LookupASN(ctx.Context(), asn)
 	if err != nil {
 		return errResponse(err.Error())
 	}
@@ -247,14 +325,19 @@ func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated comman
 
 func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
-	if resolvers == nil || resolvers.PeeringDB == nil {
-		return errResponse("PeeringDB client not available")
+	var client *peeringdb.PeeringDB
+	var rawURL, rawSource string
+	if resolvers != nil {
+		client, rawURL, rawSource = resolvers.PeeringDBClient()
+	}
+	if client == nil {
+		return peeringDBNotConfiguredResponse("resolve peeringdb as-set", rawURL, rawSource)
 	}
 	asn, errResp := requireASN(args)
 	if errResp != nil {
 		return errResp, nil
 	}
-	sets, err := resolvers.PeeringDB.LookupASSet(ctx.Context(), asn)
+	sets, err := client.LookupASSet(ctx.Context(), asn)
 	if err != nil {
 		return errResponse(err.Error())
 	}
@@ -268,14 +351,19 @@ func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.Va
 
 func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
-	if resolvers == nil || resolvers.IRR == nil {
-		return errResponse("IRR client not available")
+	var client *irr.IRR
+	var server, source string
+	if resolvers != nil {
+		client, server, source = resolvers.IRRClient()
+	}
+	if client == nil {
+		return irrNotConfiguredResponse("resolve irr as-set", server, source)
 	}
 	asSet, errResp := requireArg(args, "as-set")
 	if errResp != nil {
 		return errResp, nil
 	}
-	asns, err := resolvers.IRR.ResolveASSet(ctx.Context(), asSet)
+	asns, err := client.ResolveASSet(ctx.Context(), asSet)
 	if err != nil {
 		return errResponse(err.Error())
 	}
@@ -291,14 +379,19 @@ func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.Validat
 
 func handleIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
-	if resolvers == nil || resolvers.IRR == nil {
-		return errResponse("IRR client not available")
+	var client *irr.IRR
+	var server, source string
+	if resolvers != nil {
+		client, server, source = resolvers.IRRClient()
+	}
+	if client == nil {
+		return irrNotConfiguredResponse("resolve irr prefix", server, source)
 	}
 	asSet, errResp := requireArg(args, "as-set")
 	if errResp != nil {
 		return errResp, nil
 	}
-	prefixes, err := resolvers.IRR.LookupPrefixes(ctx.Context(), asSet)
+	prefixes, err := client.LookupPrefixes(ctx.Context(), asSet)
 	if err != nil {
 		return errResponse(err.Error())
 	}

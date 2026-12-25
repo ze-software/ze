@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -20,6 +21,10 @@ const (
 	// augments the shared `ddos` container, so the section is wrapped as
 	// {"ddos":{"flowtriq":{...}}}.
 	configRoot = "ddos/flowtriq"
+
+	flowtriqFixAPIBase = "set ddos flowtriq api-base " + knownFlowtriqAPIBase
+	flowtriqFixSource  = "set ddos flowtriq source-address auto"
+	flowtriqNoBuiltIn  = "Ze posts incidents only to the address the configuration names"
 )
 
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -38,24 +43,20 @@ func logger() *slog.Logger {
 }
 
 type Config struct {
-	Enabled  bool   `json:"enabled"`
-	APIKey   string `json:"api-key"` //nolint:gosec // config value, not hardcoded
-	NodeUUID string `json:"node-uuid"`
-	APIBase  string `json:"api-base"`
+	Enabled       bool   `json:"enabled"`
+	APIKey        string `json:"api-key"` //nolint:gosec // config value, not hardcoded
+	NodeUUID      string `json:"node-uuid"`
+	APIBase       string `json:"api-base"`
+	SourceAddress string `json:"source-address"`
+	parsedSource  network.SourceAddress
 }
-
-// defaultAPIBase is the Flowtriq API the reporter posts to when api-base is
-// not set. The YANG default of the api-base leaf states the same URL.
-const defaultAPIBase = "https://flowtriq.com/api/v1"
 
 // schemeHTTPS is the only URL scheme an api-base may use: the api-key and the
 // incident data travel in every request.
 const schemeHTTPS = "https"
 
 func DefaultConfig() *Config {
-	return &Config{
-		APIBase: defaultAPIBase,
-	}
+	return &Config{}
 }
 
 func ParseConfig(data string) (*Config, error) {
@@ -88,7 +89,57 @@ func ParseConfig(data string) (*Config, error) {
 	if v, ok := m["api-base"].(string); ok {
 		cfg.APIBase = v
 	}
+	if v, ok := m["source-address"].(string); ok {
+		cfg.SourceAddress = v
+		if src, err := network.ParseSourceAddress(v); err == nil {
+			if !src.IsListener() {
+				if network.CheckSourceFamily(src, apiBaseTargetHost(cfg.APIBase)) == nil {
+					cfg.parsedSource = src
+				}
+			}
+		}
+	}
 	return cfg, nil
+}
+
+// readyForReporting reports whether c carries all required settings (including
+// a valid HTTPS api-base and a usable source-address) to build a Flowtriq
+// client at startup. A missing or unusable api-base/source-address at start
+// leaves the plugin running without posting incidents (closed leaves).
+func (c *Config) readyForReporting() bool {
+	if !c.Enabled {
+		return false
+	}
+	if c.APIKey == "" {
+		return false
+	}
+	if c.NodeUUID == "" {
+		return false
+	}
+	if c.APIBase == "" {
+		return false
+	}
+	if validateAPIBase(c.APIBase) != nil {
+		return false
+	}
+	if !c.parsedSource.IsStated() {
+		return false
+	}
+	return !c.parsedSource.IsListener()
+}
+
+func apiBaseTargetHost(rawURL string) string {
+	if rawURL == "" {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	if host := u.Hostname(); host != "" {
+		return host
+	}
+	return rawURL
 }
 
 // cfgBool coerces a config value to bool. The config framework delivers YANG leaf
@@ -118,11 +169,65 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("node-uuid is required when enabled")
 		}
 		if c.APIBase == "" {
-			return fmt.Errorf("api-base must not be empty")
+			if c.SourceAddress == "" {
+				return opererr.New(
+					"ddos flowtriq: api-base and source-address are not set",
+					flowtriqNoBuiltIn,
+					flowtriqFixAPIBase+"\n     "+flowtriqFixSource,
+				)
+			}
+			return opererr.New("ddos flowtriq: api-base is not set", flowtriqNoBuiltIn, flowtriqFixAPIBase)
 		}
 		if err := validateAPIBase(c.APIBase); err != nil {
 			return err
 		}
+		if c.SourceAddress == "" {
+			return opererr.New(
+				"ddos flowtriq: source-address is not set",
+				"Ze opens this connection, so the configuration states the address it sends from",
+				flowtriqFixSource,
+			)
+		}
+		return validateFlowtriqSource(c.SourceAddress, c.APIBase)
+	}
+	if c.APIBase != "" && c.SourceAddress == "" {
+		return opererr.New(
+			"ddos flowtriq: source-address is not set",
+			"Ze opens this connection, so the configuration states the address it sends from",
+			flowtriqFixSource,
+		)
+	}
+	if c.SourceAddress != "" && c.APIBase == "" {
+		return opererr.New("ddos flowtriq: api-base is not set", flowtriqNoBuiltIn, flowtriqFixAPIBase)
+	}
+	if c.SourceAddress != "" {
+		return validateFlowtriqSource(c.SourceAddress, c.APIBase)
+	}
+	return nil
+}
+
+func validateFlowtriqSource(rawSource, rawBase string) error {
+	src, err := network.ParseSourceAddress(rawSource)
+	if err != nil {
+		return opererr.Wrap(err,
+			"ddos flowtriq: source-address "+rawSource+" is not a valid source address",
+			"Ze opens this connection, so the configuration states an IP address or auto",
+			flowtriqFixSource,
+		)
+	}
+	if src.IsListener() {
+		return opererr.New(
+			"ddos flowtriq: source-address listener is not supported on this service",
+			"Flowtriq binds no listener of its own to reuse as an outbound source address",
+			flowtriqFixSource,
+		)
+	}
+	if err := network.CheckSourceFamily(src, apiBaseTargetHost(rawBase)); err != nil {
+		return opererr.Wrap(err,
+			"ddos flowtriq: "+err.Error(),
+			"source-address and api-base must use the same IP address family",
+			flowtriqFixSource,
+		)
 	}
 	return nil
 }
@@ -143,7 +248,7 @@ func validateAPIBase(base string) error {
 		// The parse error quotes the raw value, which may carry a password, so
 		// the refusal does not show it.
 		return opererr.New("ddos flowtriq api-base is not a valid URL", apiBaseWhy,
-			"set ddos flowtriq api-base "+defaultAPIBase)
+			flowtriqFixAPIBase)
 	}
 	if parsed.Scheme != schemeHTTPS {
 		return opererr.New("ddos flowtriq api-base "+parsed.Redacted()+" does not use https", apiBaseWhy,
@@ -151,17 +256,17 @@ func validateAPIBase(base string) error {
 	}
 	if parsed.Host == "" {
 		return opererr.New("ddos flowtriq api-base "+parsed.Redacted()+" names no host", apiBaseWhy,
-			"set ddos flowtriq api-base "+defaultAPIBase)
+			flowtriqFixAPIBase)
 	}
 	return nil
 }
 
 // httpsAPIBase answers the https form of an api-base that names a host, and
-// the default api-base for one that names none, such as a value typed without
-// a scheme, which url.Parse reads as a path.
+// the suggested Flowtriq API base for one that names none, such as a value
+// typed without a scheme, which url.Parse reads as a path.
 func httpsAPIBase(parsed *url.URL) string {
 	if parsed.Host == "" {
-		return defaultAPIBase
+		return knownFlowtriqAPIBase
 	}
 	secure := *parsed
 	secure.Scheme = schemeHTTPS

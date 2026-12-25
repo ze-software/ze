@@ -1,0 +1,145 @@
+# Test: ze config validate refuses an IRR filter without system irr server and source-address
+# Question: Does `ze config validate` refuse BGP and firewall IRR filters when
+#           `system irr` is absent, partial (server without source, source
+#           without server), or carries an unspecified source (0.0.0.0/::),
+#           while accepting refresh-interval alone (no consumer) and accepting
+#           the config once both server and source-address are written?
+#           A unit test cannot prove the schema, consumer registration, and
+#           CLI validator door agree end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-3, AC-4, Wiring Test row 2
+# PREVENTS: committing or validating an IRR filter that relies on a built-in
+#           whois server or omits source-address.
+
+stdin=missing-irr:terminator=EOF_CONF
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 192.0.2.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-EXAMPLE; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+stdin=missing-fw-irr:terminator=EOF_FW
+firewall {
+	backend kernel;
+	table wan {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term from-as-example {
+				when { source-as-set AS-EXAMPLE; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_FW
+
+stdin=server-only:terminator=EOF_SERVER_ONLY
+system {
+	irr { server whois.example.test; }
+}
+EOF_SERVER_ONLY
+
+stdin=source-only:terminator=EOF_SOURCE_ONLY
+system {
+	irr { source-address auto; }
+}
+EOF_SOURCE_ONLY
+
+stdin=unspec-v4:terminator=EOF_UNSPEC_V4
+system {
+	irr { server 192.0.2.43; source-address 0.0.0.0; }
+}
+EOF_UNSPEC_V4
+
+stdin=unspec-v6:terminator=EOF_UNSPEC_V6
+system {
+	irr { server 2001:db8::43; source-address ::; }
+}
+EOF_UNSPEC_V6
+
+stdin=interval-only:terminator=EOF_INTERVAL_ONLY
+system {
+	irr { refresh-interval 7200; }
+}
+EOF_INTERVAL_ONLY
+
+stdin=valid-both:terminator=EOF_VALID
+system {
+	irr { server 192.0.2.43; source-address auto; }
+}
+bgp {
+	router-id 192.0.2.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local { ip 192.0.2.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 192.0.2.1;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			irr { as-set AS-EXAMPLE; }
+		}
+		filter {
+			import { filters [ bgp-filter-irr ]; final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing-irr
+expect=exit:code=1
+expect=stdout:contains=system irr
+expect=stdout:contains=AS-EXAMPLE
+expect=stdout:contains=set system irr server whois.radb.net
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=missing-fw-irr
+expect=exit:code=1
+expect=stdout:contains=system irr
+expect=stdout:contains=AS-EXAMPLE
+expect=stdout:contains=set system irr server whois.radb.net
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=server-only
+expect=exit:code=1
+expect=stdout:contains=set system irr source-address auto
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=source-only
+expect=exit:code=1
+expect=stdout:contains=set system irr server whois.radb.net
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=unspec-v4
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=unspec-v6
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=interval-only
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=valid-both
+expect=exit:code=0
+expect=stdout:contains=configuration valid

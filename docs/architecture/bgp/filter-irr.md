@@ -101,12 +101,18 @@ own, so a prefix passes only when the list of every reference holds it.
 
 **The filter has no IRR settings of its own.** Where and when a list is
 fetched is the `irr` plugin's `system irr { server; source-address;
-refresh-interval }` and `system peeringdb url`. `ze-filter-irr.yang` no longer
+refresh-interval }` and `system peeringdb { url; source-address }`. Neither
+carries a built-in default server. `bgp-filter-irr` registers a consumer-need
+callback (`needs.go`, `bgpIRRNeeds`) into `internal/component/resolve/irr` from
+`init()`, so validation refuses a configuration with active BGP IRR filters
+when `system irr` (or `system peeringdb`, for bare-ASN discovery) is missing
+without coupling the `irr` owner to BGP. `ze-filter-irr.yang` no longer
 augments the policy root, and `parseIRRConfig` reads the bgp root alone: a peer
 names only its `irr { as-set; enabled }` and its import chain. A static member
 inherits the group's remote ASN and IRR settings for leaves the peer omits. A
 peer that states an `as-set` and names no IRR filter has its list fetched and
 enforced nowhere, so `show bgp irr check` is a dry run.
+<!-- source: internal/component/bgp/plugins/filter_irr/needs.go -- bgpIRRNeeds -->
 
 A listen range has policies and no peer. The set its group states, or its chain
 names, is fetched at configure. With neither, a member's set follows the AS

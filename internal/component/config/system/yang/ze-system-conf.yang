@@ -79,6 +79,7 @@ module ze-system-conf {
 
             leaf address {
                 type zt:ip-address;
+                ze:validate "known-dns-servers";
                 description "IPv4 or IPv6 address of the DNS name server.";
                 ze:help "Name server IP address.";
             }
@@ -181,16 +182,27 @@ module ze-system-conf {
 
         // PeeringDB integration settings
         container peeringdb {
-            description "The container holds the API base URL and the prefix-limit
-                         margin. Ze asks PeeringDB for the prefix counts of a peer.";
-            ze:help "PeeringDB API configuration for prefix data lookups.";
+            description "The container holds the API base URL, outbound source address,
+                         and the prefix-limit margin. Ze asks PeeringDB for the prefix
+                         counts of a peer and for the AS-SET of a bare AS number.";
+            ze:help "PeeringDB API configuration for prefix data and AS-SET lookups.";
             leaf url {
                 type string;
-                default "https://www.peeringdb.com";
-                description "Ze sends each query to this base URL. The default is
-                             https://www.peeringdb.com. Set another URL to reach a mirror
+                ze:validate "known-peeringdb-urls";
+                description "Ze sends each query to this base URL. Required when an IRR
+                             filter names a bare AS number without an explicit AS-SET, or
+                             when source-address is set. Set another URL to reach a mirror
                              or a test server.";
                 ze:help "PeeringDB-compatible API base URL.";
+            }
+            uses zt:source-address {
+                refine source-address {
+                    mandatory false;
+                    description "Source IP address or auto for outbound PeeringDB API
+                                 requests. Required whenever url is set or an IRR filter
+                                 resolves a bare AS number.";
+                    ze:help "Source IP address or auto for outbound PeeringDB connections.";
+                }
             }
             leaf margin {
                 type uint8 {
@@ -207,17 +219,16 @@ module ze-system-conf {
         // Where the RIR delegation table is read from
         container rir {
             description "The container holds one delegation-source block per registry.
-                         `update resolve rir` reads the delegation file of every
-                         registry, and a block names where one of the five is read
-                         from.";
+                         `update resolve rir` and `country` policy address groups
+                         read each registry only from the source configured here.";
             ze:help "Regional Internet Registry delegation table settings.";
 
             list delegation-source {
                 key "registry";
-                description "One block names one registry and the URL its delegation
-                             file is read from. A registry with no block is read from
-                             the file that registry publishes, so mirroring one
-                             registry takes one block.";
+                description "One block names one registry and where its delegation
+                             file is read from (a remote url with source-address, or
+                             a local file). Ze contacts no registry that the
+                             configuration does not name.";
                 ze:help "Per-registry source of the delegation file.";
 
                 leaf registry {
@@ -241,10 +252,46 @@ module ze-system-conf {
                     }
                     ze:validate "delegation-source-url";
                     description "Ze reads the file with one GET, and the URL carries the
-                                 scheme, the host and the path of that one file. A
-                                 mirror publishes five files, so it takes five blocks.";
+                                 scheme, the host and the path of that one file. Requires
+                                 source-address when set.";
                     ze:help "URL Ze reads this registry's delegation file from.";
                 }
+
+                uses zt:source-address {
+                    refine source-address {
+                        mandatory false;
+                        description "Source IP address or auto for outbound HTTP/HTTPS
+                                     requests to this registry's delegation file url.
+                                     Required whenever url is set; unused for local file
+                                     imports.";
+                        ze:help "Source IP address or auto for downloading this registry's delegation file.";
+                    }
+                }
+            }
+        }
+
+        // AS name and origin lookup settings
+        container asn-lookup {
+            description "The container holds the DNS zone Ze queries for AS
+                         organization names and IP-to-ASN origins. Queries leave
+                         through the router's DNS servers, so this container has
+                         no source-address leaf. Without a configured zone, Ze
+                         sends no AS lookup queries and displays bare AS numbers.";
+            ze:help "DNS-based AS name and origin lookup settings.";
+
+            leaf zone {
+                type string {
+                    length "1..181";
+                    pattern '[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?';
+                }
+                ze:validate "known-asn-lookup-zones";
+                description "DNS zone queried for AS organization names
+                             (AS<asn>.<zone>) and IP-to-ASN origins
+                             (<reversed-ip>.origin.<zone> and
+                             <reversed-ip>.origin6.<zone>). At most 181
+                             characters so IPv6 origin queries stay within the
+                             253-character DNS name limit.";
+                ze:help "DNS zone for AS name and origin lookups.";
             }
         }
 

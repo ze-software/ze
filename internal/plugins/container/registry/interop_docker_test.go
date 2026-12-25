@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	"github.com/ze-software/ze/internal/le/interoplab/labtest"
 	"github.com/ze-software/ze/internal/test/ociregistry"
@@ -366,10 +367,11 @@ func newInteropClient(t *testing.T, host string, creds Credentials) *Client {
 		t.Fatalf("running architecture: %v", err)
 	}
 	c, err := New(Config{
-		Registry:     host,
-		Transport:    TransportHTTP,
-		Credentials:  creds,
-		Architecture: arch,
+		Registry:      host,
+		Transport:     TransportHTTP,
+		Credentials:   creds,
+		Architecture:  arch,
+		SourceAddress: network.SourceAddressAuto(),
 	})
 	if err != nil {
 		t.Fatalf("registry.New: %v", err)

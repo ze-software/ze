@@ -122,25 +122,28 @@ func fetchManifestStatus(t *testing.T, server *ociregistry.Registry, repository 
 func TestContainerRegistryServesMultipleSeedsAndKeepsRedisCompat(t *testing.T) {
 	t.Run("argument parsing", func(t *testing.T) {
 		cases := []struct {
-			name      string
-			args      []string
-			wantSeeds []string
-			wantV2    bool
-			wantErr   bool
+			name        string
+			args        []string
+			wantSeeds   []string
+			wantV2      bool
+			wantPeerLog string
+			wantErr     bool
 		}{
 			{name: "port only", args: []string{"5000"}, wantSeeds: nil, wantV2: false},
 			{name: "redis compat", args: []string{"5000", "redis"}, wantSeeds: []string{"redis"}},
 			{name: "v2 compat", args: []string{"5000", "v2"}, wantV2: true},
 			{name: "multiple seeds and v2", args: []string{"5000", "seed:alpha", "v2", "seed:beta-2", "seed:alpha"}, wantSeeds: []string{"alpha", "beta-2"}, wantV2: true},
+			{name: "peer log", args: []string{"5000", "peer-log:reg-peers.log"}, wantPeerLog: "reg-peers.log"},
 			{name: "missing port", args: nil, wantErr: true},
 			{name: "unknown word", args: []string{"5000", "bogus"}, wantErr: true},
 			{name: "empty seed name", args: []string{"5000", "seed:"}, wantErr: true},
+			{name: "empty peer log path", args: []string{"5000", "peer-log:"}, wantErr: true},
 			{name: "traversal seed name", args: []string{"5000", "seed:../escape"}, wantErr: true},
 			{name: "uppercase seed name", args: []string{"5000", "seed:Alpha"}, wantErr: true},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				seeds, v2, err := containerRegistryWords(tc.args)
+				seeds, v2, peerLog, err := containerRegistryWords(tc.args)
 				if tc.wantErr {
 					if err == nil {
 						t.Fatalf("containerRegistryWords(%v) succeeded, want error", tc.args)
@@ -155,6 +158,9 @@ func TestContainerRegistryServesMultipleSeedsAndKeepsRedisCompat(t *testing.T) {
 				}
 				if v2 != tc.wantV2 {
 					t.Fatalf("probeV2 = %v, want %v", v2, tc.wantV2)
+				}
+				if peerLog != tc.wantPeerLog {
+					t.Fatalf("peerLog = %q, want %q", peerLog, tc.wantPeerLog)
 				}
 			})
 		}

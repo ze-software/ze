@@ -59,6 +59,9 @@ func (o *owner) registerRestore(p *sdk.Plugin, cfgTx *sdk.ConfigTx[ownerConfig])
 			prepared.id = id
 			prepared.cfg = cfg
 			if cfg.hasCountryGroups() {
+				if !cfg.allRIRSourcesUsable() {
+					return missingRegistriesError(cfg.firstCountryGroupName(), cfg.rirSources)
+				}
 				for _, reg := range irr.RegistryTokens() {
 					manifest, ok := prepared.savedRIR[reg]
 					if !ok {
@@ -155,7 +158,7 @@ func (r *ownerRestore) readCapturedKey(ctx context.Context, key string, read tra
 			r.tombstones[group] = ptr
 			return nil
 		}
-		stored, err := policygroup.ReadDataset(ctx, read, group, ptr)
+		stored, err := policygroup.ReadDataset(ctx, read, group, &ptr)
 		if err != nil {
 			return err
 		}

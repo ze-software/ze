@@ -21,7 +21,7 @@ Ze includes an HTTPS web interface for configuration viewing, editing, and runti
 | PKI certificate | `environment.web.certificate` names a `pki {}` store entry to serve instead, sending the leaf and every stored intermediate. A configured name that does not resolve makes ze exit at start. ze never falls back to self-signed for it. Rotates on reload without rebinding, so open SSE streams survive. See [TLS Certificates From the PKI Store](../guide/configuration.md#tls-certificates-from-the-pki-store) |
 | Security headers | HSTS, CSP, X-Frame-Options DENY, no-store cache on all authenticated responses |
 | Version banner | `X-Ze-Version` carries the build fingerprint. `environment { hide-version true; }` keeps it off the web interface and the looking glass together; the default sends it |
-| YANG decorators | Leaves with `ze:decorate` extension show enriched display text (e.g., ASN numbers annotated with organization name via Team Cymru DNS) |
+| YANG decorators | Leaves with `ze:decorate` extension show enriched display text (e.g., ASN numbers annotated with organization name when `system asn-lookup zone` is configured; bare AS numbers without warning otherwise) |
 | Graphical YANG editor (default) | Schema-driven configuration navigation and editing; CLI remains directly available at `/cli`, and the experimental Workbench remains available by explicit selection |
 | templ rendering | Every page, panel, fragment and out-of-band swap is written in a `.templ` source and compiled to Go. No Go file in the package builds markup, so a renamed view-model field is a compile error instead of a blank panel |
 | htmx 4 | htmx 4.0.0 is embedded, with `hx-sse.min.js` for the streams. Each page loads only the assets its component graph reaches |
@@ -38,7 +38,7 @@ the active value. The daemon and browser run locally during generation.
 <!-- source: internal/component/web/server.go -- WebServer, TLS config, cert generation, UpdateTLSCertificate -->
 <!-- source: cmd/ze/hub/service_tls.go -- listenerTLSMaterial: PKI store or self-signed, fail closed -->
 <!-- source: internal/component/web/decorator.go -- Decorator registry and interface -->
-<!-- source: internal/component/web/decorator_asn.go -- ASN name decorator via Team Cymru DNS -->
+<!-- source: internal/component/web/decorator_asn.go -- NewASNNameDecoratorFromCymru -->
 <!-- source: internal/component/web/auth.go -- SessionStore, SessionStore.checkLogin, authMiddleware, loginHandler -->
 <!-- source: internal/component/web/handler.go -- URL routing, content negotiation, three-tier scheme -->
 <!-- source: internal/component/web/handler_config.go -- Config view and edit handlers -->

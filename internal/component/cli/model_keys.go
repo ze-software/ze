@@ -433,11 +433,47 @@ func (m *Model) endQuestion() {
 	m.confirmRestart = false
 }
 
+// isCommentedSuggestion reports whether comp is a schema suggestion carrying a
+// per-value comment that must be shown on the first Tab before being applied.
+func isCommentedSuggestion(comp Completion) bool {
+	return comp.Suggested && comp.ShortHelp != ""
+}
+
 // handleTab handles Tab key press.
 func (m Model) handleTab() (tea.Model, tea.Cmd) {
 	// Ensure completions are populated
 	if len(m.completions) == 0 {
 		m.updateCompletions()
+	}
+
+	if m.showDropdown && len(m.completions) > 0 {
+		if len(m.completions) == 1 {
+			// Single candidate already shown in dropdown (e.g., a commented
+			// suggestion): second Tab applies it and advances.
+			m.applyCompletion(m.completions[0])
+			m.showDropdown = false
+			m.dismissReveal()
+			m.selected = -1
+			m.updateCompletions()
+			if len(m.completions) > 1 {
+				m.showDropdown = true
+				m.selected = 0
+				m.syncGhostSuggestions()
+			}
+			return m, nil
+		}
+		// Cycle through dropdown
+		m.selected = (m.selected + 1) % len(m.completions)
+		return m, nil
+	}
+
+	if len(m.completions) == 1 && isCommentedSuggestion(m.completions[0]) {
+		// Show a single suggestion with its comment before applying it so the
+		// operator reads the comment; the next Tab or Enter writes it.
+		m.showDropdown = true
+		m.selected = 0
+		m.syncGhostSuggestions()
+		return m, nil
 	}
 
 	if m.ghostText != "" && !m.showDropdown {
@@ -447,9 +483,10 @@ func (m Model) handleTab() (tea.Model, tea.Cmd) {
 			m.textInput.SetValue(m.textInput.Value() + m.ghostText)
 			m.textInput.CursorEnd()
 			m.updateCompletions()
-			if len(m.completions) > 1 {
+			if len(m.completions) > 1 || (len(m.completions) == 1 && isCommentedSuggestion(m.completions[0])) {
 				m.showDropdown = true
 				m.selected = 0
+				m.syncGhostSuggestions()
 			}
 		} else {
 			// Single match: apply full completion with trailing space
@@ -458,12 +495,6 @@ func (m Model) handleTab() (tea.Model, tea.Cmd) {
 			m.textInput.CursorEnd()
 			m.updateCompletions()
 		}
-		return m, nil
-	}
-
-	if m.showDropdown && len(m.completions) > 0 {
-		// Cycle through dropdown
-		m.selected = (m.selected + 1) % len(m.completions)
 		return m, nil
 	}
 

@@ -1,0 +1,127 @@
+# Test: ze config validate requires api-base and source-address on ddos flowtriq
+# Question: Does `ze config validate` refuse `ddos flowtriq enabled true` with
+#           one combined error when both `api-base` and `source-address` are
+#           missing, refuse when only one of them is set (even while disabled),
+#           refuse unspecified `0.0.0.0`/`::`, accept `enabled false` with
+#           neither set, and accept `enabled true` once both are written?
+#           A unit test cannot prove the YANG schema, closed-block validator,
+#           `RegisterSourceAddress`, and plugin verifier agree end-to-end.
+# VALIDATES: spec-no-built-in-servers AC-7
+# PREVENTS: Flowtriq silently defaulting to https://flowtriq.com/api/v1 or
+#           accepting partial endpoint/source configuration.
+
+stdin=missing-both:terminator=EOF_BOTH
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-key";
+		node-uuid "node-1";
+	}
+}
+EOF_BOTH
+
+stdin=missing-source:terminator=EOF_NO_SRC
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-key";
+		node-uuid "node-1";
+		api-base "https://flowtriq.example.net/api/v1";
+	}
+}
+EOF_NO_SRC
+
+stdin=missing-base:terminator=EOF_NO_BASE
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-key";
+		node-uuid "node-1";
+		source-address auto;
+	}
+}
+EOF_NO_BASE
+
+stdin=disabled-neither:terminator=EOF_DISABLED
+ddos {
+	flowtriq {
+		enabled false;
+	}
+}
+EOF_DISABLED
+
+stdin=disabled-base-only:terminator=EOF_DIS_BASE
+ddos {
+	flowtriq {
+		enabled false;
+		api-base "https://flowtriq.example.net/api/v1";
+	}
+}
+EOF_DIS_BASE
+
+stdin=disabled-source-only:terminator=EOF_DIS_SRC
+ddos {
+	flowtriq {
+		enabled false;
+		source-address auto;
+	}
+}
+EOF_DIS_SRC
+
+stdin=unspec-v4:terminator=EOF_UNSPEC_V4
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-key";
+		node-uuid "node-1";
+		api-base "https://flowtriq.example.net/api/v1";
+		source-address 0.0.0.0;
+	}
+}
+EOF_UNSPEC_V4
+
+stdin=valid-enabled:terminator=EOF_VALID
+ddos {
+	flowtriq {
+		enabled true;
+		api-key "test-key";
+		node-uuid "node-1";
+		api-base "https://flowtriq.example.net/api/v1";
+		source-address auto;
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing-both
+expect=exit:code=1
+expect=stdout:contains=ddos flowtriq
+expect=stdout:contains=set ddos flowtriq api-base https://flowtriq.com/api/v1
+expect=stdout:contains=set ddos flowtriq source-address auto
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=missing-source
+expect=exit:code=1
+expect=stdout:contains=set ddos flowtriq source-address auto
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=missing-base
+expect=exit:code=1
+expect=stdout:contains=set ddos flowtriq api-base https://flowtriq.com/api/v1
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=disabled-neither
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=disabled-base-only
+expect=exit:code=1
+expect=stdout:contains=set ddos flowtriq source-address auto
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=disabled-source-only
+expect=exit:code=1
+expect=stdout:contains=set ddos flowtriq api-base https://flowtriq.com/api/v1
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=unspec-v4
+expect=exit:code=1
+expect=stdout:contains=source-address
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=valid-enabled
+expect=exit:code=0
+expect=stdout:contains=configuration valid

@@ -31,6 +31,7 @@ ddos {
 		api-key "smoke-test-token";
 		node-uuid "00000000-0000-4000-8000-000000000001";
 		api-base "https://flowtriq.invalid/api/v1";
+		source-address auto;
 	}
 }
 EOF_CONF

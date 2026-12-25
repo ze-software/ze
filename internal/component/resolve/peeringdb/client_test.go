@@ -11,6 +11,18 @@ import (
 	"testing"
 )
 
+// mustNewPeeringDB builds a PeeringDB client with source-address "auto" for
+// tests that exercise HTTP lookups against local httptest servers.
+func mustNewPeeringDB(t *testing.T, baseURL string) *PeeringDB {
+	t.Helper()
+	c, err := NewPeeringDB(baseURL)
+	if err != nil {
+		t.Fatalf("NewPeeringDB(%q): %v", baseURL, err)
+	}
+	c.SetSourceAddress("auto")
+	return c
+}
+
 // fakeHandler serves PeeringDB-compatible responses using the same
 // deterministic formula as ze-test peeringdb: ipv4 = ASN, ipv6 = ASN/5.
 func fakeHandler(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +70,7 @@ func TestLookupASN(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	tests := []struct {
 		name    string
@@ -117,7 +129,7 @@ func TestLookupASN(t *testing.T) {
 // VALIDATES: AC-2 -- unreachable PeeringDB returns error.
 // PREVENTS: client panicking or returning zero on network failure.
 func TestLookupASNUnreachable(t *testing.T) {
-	c := NewPeeringDB("http://127.0.0.1:1") // nothing listening
+	c := mustNewPeeringDB(t, "http://127.0.0.1:1") // nothing listening
 
 	_, err := c.LookupASN(context.Background(), 65001)
 	if err == nil {
@@ -131,7 +143,7 @@ func TestLookupASNDeterministic(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	first, err := c.LookupASN(context.Background(), 65001)
 	if err != nil {
@@ -189,7 +201,7 @@ func TestLookupASNZeroPrefixes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	counts, err := c.LookupASN(context.Background(), 65999)
 	if err != nil {
@@ -243,7 +255,7 @@ func TestLookupASNMalformedJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	_, err := c.LookupASN(context.Background(), 65001)
 	if err == nil {
@@ -261,7 +273,7 @@ func TestLookupASNHTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	_, err := c.LookupASN(context.Background(), 65001)
 	if err == nil {
@@ -283,7 +295,7 @@ func TestLookupASNNegativeValues(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	counts, err := c.LookupASN(context.Background(), 65001)
 	if err != nil {
@@ -308,7 +320,7 @@ func TestLookupASNContextCancel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // cancel immediately
@@ -335,7 +347,7 @@ func TestLookupASNMissingFields(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	counts, err := c.LookupASN(context.Background(), 65001)
 	if err != nil {
@@ -356,7 +368,7 @@ func TestLookupASSet(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 	sets, err := c.LookupASSet(context.Background(), 65001)
 	if err != nil {
 		t.Fatalf("LookupASSet: %v", err)
@@ -373,7 +385,7 @@ func TestLookupASSetMultiple(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 	sets, err := c.LookupASSet(context.Background(), 65002)
 	if err != nil {
 		t.Fatalf("LookupASSet: %v", err)
@@ -390,7 +402,7 @@ func TestLookupASSetEmpty(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 	sets, err := c.LookupASSet(context.Background(), 65003)
 	if err != nil {
 		t.Fatalf("LookupASSet: %v", err)
@@ -407,7 +419,7 @@ func TestLookupASSetNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 	_, err := c.LookupASSet(context.Background(), 0)
 	if err == nil {
 		t.Fatal("expected error for unknown ASN, got nil")
@@ -445,7 +457,7 @@ func TestLookupASSetTellsUnregisteredFromFailure(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			sets, err := NewPeeringDB(srv.URL).LookupASSet(context.Background(), 64496)
+			sets, err := mustNewPeeringDB(t, srv.URL).LookupASSet(context.Background(), 64496)
 			if err == nil {
 				t.Fatalf("LookupASSet = %v with no error", sets)
 			}
@@ -517,7 +529,7 @@ func TestLookupASNCache(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	first, err := c.LookupASN(context.Background(), 65001)
 	if err != nil {
@@ -551,7 +563,7 @@ func TestLookupASSetCache(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	first, err := c.LookupASSet(context.Background(), 65001)
 	if err != nil {
@@ -585,7 +597,7 @@ func TestLookupASSetEmptyCache(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(handler))
 	defer srv.Close()
 
-	c := NewPeeringDB(srv.URL)
+	c := mustNewPeeringDB(t, srv.URL)
 
 	// ASN 65003 has no AS-SET in fakeHandler.
 	sets1, err := c.LookupASSet(context.Background(), 65003)

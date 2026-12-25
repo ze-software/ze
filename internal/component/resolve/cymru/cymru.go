@@ -1,12 +1,11 @@
 // Design: docs/architecture/resolve.md -- Team Cymru ASN name resolution
 // Related: ../dns/resolver.go -- DNS resolver used for TXT queries
+// Related: known_servers.go -- single declaration of the suggested Team Cymru zone
 //
-// Package cymru resolves AS numbers to organization names via Team Cymru DNS.
-// Query format: TXT AS<asn>.asn.cymru.com.
+// Package cymru resolves AS numbers to organization names and IP addresses to
+// origin ASNs via DNS TXT queries under an explicitly configured DNS zone.
+// Query format: TXT AS<asn>.<zone>., <rev4>.origin.<zone>., <rev6>.origin6.<zone>.
 // Response format: "ASN | CC | RIR | Date | LABEL - Org Name, CC"
-//
-// All errors return empty string (graceful degradation). Callers never see
-// resolution failures -- this is intentional for display-time decoration.
 //
 // Uses the shared resolve/cache for 1h TTL caching. DNS keeps its own
 // TTL-from-response cache underneath.
@@ -14,6 +13,7 @@ package cymru
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -29,29 +29,98 @@ import (
 // defaultCacheTTL is the cache duration for Cymru results.
 const defaultCacheTTL = time.Hour
 
+// MaxZoneLength is the maximum permitted length of an AS-lookup DNS zone.
+// A DNS name has at most 253 characters, and a reversed IPv6 address with
+// ".origin6." consumes 72 characters (63 + 9), leaving 181 characters.
+const MaxZoneLength = 181
+
+// maxDNSLabelLength is the RFC 1035 per-label length limit (63 octets).
+const maxDNSLabelLength = 63
+
+// ErrEmptyZone is returned when New receives an empty or
+// whitespace-only DNS zone.
+var ErrEmptyZone = errors.New("cymru: AS lookup zone is required")
+
+// validateZone checks that zone is a valid DNS domain name of 1 to
+// MaxZoneLength characters (matching the system/asn-lookup/zone YANG type).
+func validateZone(zone string) error {
+	if strings.TrimSpace(zone) == "" {
+		return ErrEmptyZone
+	}
+	if len(zone) > MaxZoneLength {
+		return fmt.Errorf("cymru: AS lookup zone length %d exceeds maximum %d", len(zone), MaxZoneLength)
+	}
+	trimmed := strings.TrimSuffix(zone, ".")
+	if trimmed == "" {
+		return fmt.Errorf("cymru: invalid AS lookup zone %q: empty domain name", zone)
+	}
+	for label := range strings.SplitSeq(trimmed, ".") {
+		if label == "" {
+			return fmt.Errorf("cymru: invalid AS lookup zone %q: label length must be 1..%d", zone, maxDNSLabelLength)
+		}
+		if len(label) > maxDNSLabelLength {
+			return fmt.Errorf("cymru: invalid AS lookup zone %q: label length must be 1..%d", zone, maxDNSLabelLength)
+		}
+		if !isZoneLabelAlnum(label[0]) {
+			return fmt.Errorf("cymru: invalid AS lookup zone %q: labels must start and end with an ASCII letter or digit", zone)
+		}
+		if !isZoneLabelAlnum(label[len(label)-1]) {
+			return fmt.Errorf("cymru: invalid AS lookup zone %q: labels must start and end with an ASCII letter or digit", zone)
+		}
+		for i := range len(label) {
+			b := label[i]
+			if !isZoneLabelAlnum(b) && b != '-' {
+				return fmt.Errorf("cymru: invalid AS lookup zone %q: invalid character %q", zone, b)
+			}
+		}
+	}
+	return nil
+}
+
+func isZoneLabelAlnum(b byte) bool {
+	if b >= 'a' && b <= 'z' {
+		return true
+	}
+	if b >= 'A' && b <= 'Z' {
+		return true
+	}
+	return b >= '0' && b <= '9'
+}
+
 // TXTResolver is a function that resolves TXT records for a DNS name. It
 // MUST answer a name that does not exist as no records and no error, and a
 // query it could not complete as an error: dns.Resolver.ResolveTXTWithin is
 // that function, and it ends the query at ctx's deadline.
 type TXTResolver func(ctx context.Context, name string) ([]string, error)
 
-// CymruResolver resolves AS numbers to organization names via Team Cymru DNS.
-// Safe for concurrent use.
+// CymruResolver resolves AS numbers to organization names via DNS TXT queries
+// under its configured zone. Safe for concurrent use.
 type CymruResolver struct {
+	zone       string
 	resolveTXT TXTResolver
 	cache      *cache.Cache[string]
 }
 
-// New creates a Cymru resolver. The resolveTXT function performs the actual
-// DNS TXT query. If c is nil, a default 1h TTL cache is created.
-func New(resolveTXT TXTResolver, c *cache.Cache[string]) *CymruResolver {
+// New creates a Cymru resolver querying under zone. An empty, overlong, or
+// malformed zone is refused with an error without issuing any DNS query.
+// If c is nil, a default 1h TTL cache is created.
+func New(zone string, resolveTXT TXTResolver, c *cache.Cache[string]) (*CymruResolver, error) {
+	if err := validateZone(zone); err != nil {
+		return nil, err
+	}
 	if c == nil {
 		c = cache.New[string](defaultCacheTTL)
 	}
 	return &CymruResolver{
+		zone:       strings.TrimSuffix(zone, "."),
 		resolveTXT: resolveTXT,
 		cache:      c,
-	}
+	}, nil
+}
+
+// Zone returns the normalized DNS zone this resolver queries (without trailing dot).
+func (r *CymruResolver) Zone() string {
+	return r.zone
 }
 
 // ClearCache empties the resolver's cache, address origins and AS names alike,
@@ -104,7 +173,8 @@ func (r *CymruResolver) LookupASNName(ctx context.Context, asn uint32) (string, 
 		return name, nil
 	}
 
-	query := "AS" + textbuf.StringUint32(asn) + ".asn.cymru.com."
+	var qb textbuf.Buffer
+	query := qb.Str("AS").Uint32(asn).Byte('.').Str(r.zone).Byte('.').String()
 
 	records, err := r.resolveTXT(ctx, query)
 	if err != nil {
@@ -133,7 +203,8 @@ type Origin struct {
 }
 
 // LookupOrigin returns the origin ASN, prefix, and name for an IP address.
-// Uses Team Cymru DNS: <reversed-IP>.origin.asn.cymru.com (TXT).
+// Uses DNS TXT queries: <reversed-IP>.origin.<zone>. (IPv4) or
+// <reversed-IP>.origin6.<zone>. (IPv6).
 // Response format: "ASN | prefix | CC | RIR | Date"
 // Returns (zero Origin, nil) on any failure -- graceful degradation.
 func (r *CymruResolver) LookupOrigin(ctx context.Context, ip string) (Origin, error) {
@@ -143,7 +214,7 @@ func (r *CymruResolver) LookupOrigin(ctx context.Context, ip string) (Origin, er
 		return parseOriginCached(name), nil
 	}
 
-	query := buildOriginQuery(ip)
+	query := buildOriginQuery(ip, r.zone)
 	if query == "" {
 		return Origin{}, nil
 	}
@@ -177,25 +248,28 @@ func (r *CymruResolver) LookupOrigin(ctx context.Context, ip string) (Origin, er
 	return o, nil
 }
 
-func buildOriginQuery(ip string) string {
-	if strings.Contains(ip, ":") {
-		return buildOrigin6Query(ip)
+func buildOriginQuery(ip, zone string) string {
+	if zone == "" {
+		return ""
 	}
-	return buildOrigin4Query(ip)
+	if strings.Contains(ip, ":") {
+		return buildOrigin6Query(ip, zone)
+	}
+	return buildOrigin4Query(ip, zone)
 }
 
-func buildOrigin4Query(ip string) string {
+func buildOrigin4Query(ip, zone string) string {
 	parts := strings.Split(ip, ".")
 	if len(parts) != 4 {
 		return ""
 	}
 	var b textbuf.Buffer
 	b.Str(parts[3]).Byte('.').Str(parts[2]).Byte('.').Str(parts[1]).Byte('.').Str(parts[0])
-	b.Str(".origin.asn.cymru.com.")
+	b.Str(".origin.").Str(zone).Byte('.')
 	return b.String()
 }
 
-func buildOrigin6Query(ip string) string {
+func buildOrigin6Query(ip, zone string) string {
 	// Expand IPv6 to full form, then reverse nibbles.
 	addr := net.ParseIP(ip)
 	if addr == nil {
@@ -216,7 +290,7 @@ func buildOrigin6Query(ip string) string {
 			b.Byte('.')
 		}
 	}
-	b.Str(".origin6.asn.cymru.com.")
+	b.Str(".origin6.").Str(zone).Byte('.')
 	return b.String()
 }
 

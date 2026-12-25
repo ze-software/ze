@@ -56,13 +56,24 @@ func newStoreResolver(cfg ownerConfig) resolver {
 }
 
 // newClients builds the whois client of cfg's server and source address and
-// the PeeringDB client of its URL.
+// the PeeringDB client of its URL and source address. An unconfigured or
+// unusable client is left nil so nothing is contacted.
 func newClients(cfg ownerConfig) (*irr.IRR, *peeringdb.PeeringDB) {
-	whois := irr.NewIRR(cfg.server)
-	if cfg.sourceAddress != "" {
-		whois.SetSourceAddress(cfg.sourceAddress)
+	var whois *irr.IRR
+	if cfg.irrReady() {
+		if c, err := irr.NewIRR(cfg.server); err == nil {
+			c.SetSourceAddress(cfg.sourceAddress)
+			whois = c
+		}
 	}
-	return whois, peeringdb.NewPeeringDB(cfg.peeringDBURL)
+	var pdb *peeringdb.PeeringDB
+	if cfg.peeringDBReady() {
+		if p, err := peeringdb.NewPeeringDB(cfg.peeringDBURL); err == nil {
+			p.SetSourceAddress(cfg.peeringDBSource)
+			pdb = p
+		}
+	}
+	return whois, pdb
 }
 
 func (r *storeResolver) refresh(ctx context.Context, asSet string) (*store.CachedEntry, error) {
@@ -78,6 +89,9 @@ func (r *storeResolver) forget(asSet string) {
 }
 
 func (r *storeResolver) discover(ctx context.Context, asn uint32) (string, error) {
+	if r.pdb == nil {
+		return "", peeringdb.ErrEmptyURL
+	}
 	sets, err := r.pdb.LookupASSet(ctx, asn)
 	if errors.Is(err, peeringdb.ErrASNNotRegistered) {
 		return literalASSet(asn), nil

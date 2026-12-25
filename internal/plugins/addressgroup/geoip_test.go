@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -404,9 +405,11 @@ func (m *rirMockServer) sources(verifyMD5 bool) map[string]rirSourceSpec { //nol
 	out := make(map[string]rirSourceSpec, 5)
 	for _, reg := range irr.RegistryTokens() {
 		out[reg] = rirSourceSpec{
-			Registry:  reg,
-			URL:       m.srv.URL + "/" + reg,
-			VerifyMD5: verifyMD5,
+			Registry:      reg,
+			URL:           m.srv.URL + "/" + reg,
+			VerifyMD5:     verifyMD5,
+			SourceAddress: network.SourceAddressAuto(),
+			SourceRaw:     "auto",
 		}
 	}
 	return out
@@ -444,6 +447,15 @@ func makeCountryOwnerConfig(t *testing.T, sources map[string]rirSourceSpec, grou
 		}
 		if spec.File == "" {
 			entry[sourceKindURL] = spec.URL
+			srcRaw := spec.SourceRaw
+			if srcRaw == "" && spec.SourceAddress.IsAuto() {
+				srcRaw = "auto"
+			} else if srcRaw == "" && spec.SourceAddress.IsAddr() {
+				srcRaw = spec.SourceAddress.Addr().String()
+			}
+			if srcRaw != "" {
+				entry[leafSourceAddress] = srcRaw
+			}
 		} else {
 			entry[leafFile] = spec.File
 		}
@@ -613,13 +625,13 @@ func TestGeoIPMirrorWithoutMD5AndLocalRootNoFollow(t *testing.T) {
 	fetcher := newURLFetcher(nil, nil)
 
 	// 1. verify-md5 true with missing .md5 fails.
-	specStrict := rirSourceSpec{Registry: "ripencc", URL: mock.srv.URL + "/ripencc", VerifyMD5: true}
+	specStrict := rirSourceSpec{Registry: "ripencc", URL: mock.srv.URL + "/ripencc", VerifyMD5: true, SourceAddress: network.SourceAddressAuto()}
 	if _, outcome, err := fetchRIRSource(ctx, fetcher, "", specStrict); err == nil || outcome != outcomeFailedChecksum {
 		t.Fatalf("verify-md5 true without .md5 = (%s, %v), want failed-checksum error", outcome, err)
 	}
 
 	// 2. verify-md5 false without .md5 succeeds.
-	specNoMD5 := rirSourceSpec{Registry: "ripencc", URL: mock.srv.URL + "/ripencc", VerifyMD5: false}
+	specNoMD5 := rirSourceSpec{Registry: "ripencc", URL: mock.srv.URL + "/ripencc", VerifyMD5: false, SourceAddress: network.SourceAddressAuto()}
 	body, _, err := fetchRIRSource(ctx, fetcher, "", specNoMD5)
 	if err != nil {
 		t.Fatalf("verify-md5 false without .md5 failed: %v", err)
@@ -1131,7 +1143,7 @@ func TestGeoIPCredentialRedaction(t *testing.T) {
 	ctx := context.Background()
 	const secret = "s3cr3t-rir-tok"
 	rawURL := "https://mirroruser:" + secret + "@127.0.0.1:4443/ripencc"
-	spec := rirSourceSpec{Registry: "ripencc", URL: rawURL, VerifyMD5: true}
+	spec := rirSourceSpec{Registry: "ripencc", URL: rawURL, VerifyMD5: true, SourceAddress: network.SourceAddressAuto()}
 
 	rawErr := &url.Error{Op: "Get", URL: rawURL, Err: errors.New("connection refused")}
 	wrapped := redactRIRFetchError(spec, rawErr)
@@ -1197,7 +1209,7 @@ func TestGeoIPAmbiguousRefusesDownloadAndRecoversFromCorruptManifest(t *testing.
 
 	sources := make(map[string]rirSourceSpec, 5)
 	for _, reg := range irr.RegistryTokens() {
-		sources[reg] = rirSourceSpec{Registry: reg, URL: srv.URL + "/" + reg, VerifyMD5: true}
+		sources[reg] = rirSourceSpec{Registry: reg, URL: srv.URL + "/" + reg, VerifyMD5: true, SourceAddress: network.SourceAddressAuto(), SourceRaw: "auto"}
 	}
 
 	store := newFaultStateStore()

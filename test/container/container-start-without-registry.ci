@@ -1,0 +1,106 @@
+# Test: ze start without a container registry entry runs stored images and waits on absent images with the registry fix
+# Question: When Ze starts with no `container registry` entry over a store
+#           holding `probe` (and not `hello`), does the container using `probe`
+#           start and run normally, does the container using `hello` stay in
+#           `waiting-image` while contacting no registry, and does `show doctor`
+#           report `doctor-container-image-absent` with
+#           `set container registry docker.io source-address auto`?
+#           A unit test cannot prove persisted image store recovery across
+#           daemon restarts, live container startup, and doctor reporting together.
+# VALIDATES: spec-no-built-in-servers AC-16
+# PREVENTS: missing registry config blocking already-stored containers, silently
+#           fetching from Docker Hub, or giving a fetch fix before a registry exists.
+
+option=needs-linux:caps=sys-admin
+option=exclusive:group=container
+option=timeout:value=120s
+option=env:var=ze.data.dir:value=/run/ze-container-noreg-start-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=seed.conf:terminator=EOF_SEED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	registry docker.io {
+		source-address auto
+		transport http
+		mirror {
+			address 127.0.0.1
+			port $PORT2
+			source-address auto
+		}
+	}
+}
+EOF_SEED
+
+tmpfs=no-registry.conf:terminator=EOF_NOREG
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+container {
+	instance stored {
+		image probe
+	}
+	instance unstored {
+		image hello
+	}
+}
+EOF_NOREG
+
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-noreg-start-$PORT:exit=0
+cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:reg-peers.log:name=registry:timeout=115s:ready=REGISTRY: listening on
+
+# Run 1: fetch probe into the store while docker.io is configured.
+cmd=background:seq=3:exec=ze start seed.conf:name=seed:ready=Ze running.
+cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe":timeout=45s:exit=0
+cmd=stop:seq=5:name=seed:signal=term
+cmd=foreground:seq=6:exec=sh -c "rm -f reg-peers.log":exit=0
+
+# Run 2: restart with NO container registry entry.
+cmd=background:seq=7:exec=ze start no-registry.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=8:exec=ze-containerprobe listed stored docker.io/library/probe:latest:timeout=45s:exit=0
+expect=stdout:contains=is listed running
+
+cmd=foreground:seq=9:exec=ze-containerprobe state-check unstored waiting-image docker.io/library/hello:latest 30:timeout=45s:exit=0
+expect=stdout:contains=unstored holds state waiting-image
+
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-container-image-absent"
+expect=stdout:contains="fix": "set container registry docker.io source-address auto"
+
+cmd=foreground:seq=11:exec=sh -c "test ! -s reg-peers.log":exit=0
+
+cmd=stop:seq=12:name=daemon:signal=term

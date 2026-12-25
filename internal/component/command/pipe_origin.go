@@ -24,6 +24,12 @@ type OriginResolver interface {
 	LookupOrigin(ctx context.Context, ip string) (OriginResult, error)
 }
 
+// OriginAvailabilityChecker is optionally implemented by an OriginResolver to
+// refuse `| origin` before running lookups when no AS-lookup zone is configured.
+type OriginAvailabilityChecker interface {
+	CheckOrigin() error
+}
+
 var (
 	originResolver   OriginResolver
 	originResolverMu sync.Mutex
@@ -37,6 +43,28 @@ func SetOriginResolver(r OriginResolver) {
 	originResolverMu.Unlock()
 }
 
+// originUnavailableRefusal returns the operator refusal text when the installed
+// OriginResolver implements OriginAvailabilityChecker and reports that AS
+// origin lookup is not configured.
+func originUnavailableRefusal() string {
+	originResolverMu.Lock()
+	r := originResolver
+	originResolverMu.Unlock()
+	// refuse-by-default: guards applyPipesWithOptions -- standalone callers without an installed resolver keep their existing behavior
+	if r == nil {
+		return ""
+	}
+	checker, ok := r.(OriginAvailabilityChecker)
+	// refuse-by-default: guards applyPipesWithOptions -- test resolvers implementing only OriginResolver remain available
+	if !ok {
+		return ""
+	}
+	if err := checker.CheckOrigin(); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 const originTimeout = 2 * time.Second
 
 // LookupOrigin returns the ASN origin for an IP, or empty result on failure.
@@ -45,6 +73,7 @@ func LookupOrigin(ip string) OriginResult {
 	r := originResolver
 	originResolverMu.Unlock()
 
+	// refuse-by-default: guards originJSON -- an unset origin resolver leaves rows undecorated
 	if r == nil {
 		return OriginResult{}
 	}

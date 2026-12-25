@@ -16,10 +16,98 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/resolve/irr/store"
+	"github.com/ze-software/ze/internal/component/resolve/peeringdb"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+const (
+	peeringDBFixURL    = "set system peeringdb url " + peeringdb.KnownURL
+	peeringDBFixSource = "set system peeringdb source-address auto"
+)
+
+func peeringDBFixBoth() string {
+	return peeringDBFixURL + "\n     " + peeringDBFixSource
+}
+
+func irrFixForConfig(cfg ownerConfig) string {
+	if cfg.server == "" && cfg.sourceAddress == "" {
+		return irrFixBoth()
+	}
+	if cfg.server == "" {
+		return irrFixServer
+	}
+	return irrFixSource
+}
+
+func peeringDBFixForConfig(cfg ownerConfig) string {
+	if cfg.peeringDBURL == "" && cfg.peeringDBSource == "" {
+		return peeringDBFixBoth()
+	}
+	if cfg.peeringDBURL == "" {
+		return peeringDBFixURL
+	}
+	return peeringDBFixSource
+}
+
+// irrMissingError returns a refusal when system irr cannot contact a whois
+// server, before any hold, binding, or stored dataset is modified.
+func irrMissingError(cfg ownerConfig, command string) error {
+	if cfg.irrReady() {
+		return nil
+	}
+	var what textbuf.Buffer
+	what.Str(command).Str(": ")
+	switch {
+	case cfg.server == "" && cfg.sourceAddress == "":
+		what.Str("system irr server and source-address are not set")
+	case cfg.server == "":
+		what.Str("system irr server is not set")
+	default:
+		what.Str("system irr source-address is not set or cannot be used")
+	}
+	return opererr.New(
+		what.String(),
+		"Ze contacts no whois server that the configuration does not name; stored lists and holds did not change",
+		irrFixForConfig(cfg),
+	)
+}
+
+// irrAndPeeringDBMissingError checks both IRR and (when needPeeringDB is true)
+// PeeringDB configuration before mutating any state or holds.
+func irrAndPeeringDBMissingError(cfg ownerConfig, command string, needPeeringDB bool) error {
+	irrMissing := !cfg.irrReady()
+	pdbMissing := needPeeringDB && !cfg.peeringDBReady()
+	if !irrMissing && !pdbMissing {
+		return nil
+	}
+	if irrMissing && !pdbMissing {
+		return irrMissingError(cfg, command)
+	}
+	if !irrMissing && pdbMissing {
+		var what textbuf.Buffer
+		what.Str(command).Str(": ")
+		switch {
+		case cfg.peeringDBURL == "" && cfg.peeringDBSource == "":
+			what.Str("system peeringdb url and source-address are not set")
+		case cfg.peeringDBURL == "":
+			what.Str("system peeringdb url is not set")
+		default:
+			what.Str("system peeringdb source-address is not set or cannot be used")
+		}
+		return opererr.New(
+			what.String(),
+			"Ze contacts no PeeringDB server that the configuration does not name; stored lists, bindings and holds did not change",
+			peeringDBFixForConfig(cfg),
+		)
+	}
+	return opererr.New(
+		command+": system irr and system peeringdb are not configured",
+		"Ze contacts no whois or PeeringDB server that the configuration does not name; stored lists, bindings and holds did not change",
+		irrFixForConfig(cfg)+"\n     "+peeringDBFixForConfig(cfg),
+	)
+}
 
 const statusDone = "done"
 
@@ -84,8 +172,12 @@ func errArgument(command, operand string) error {
 }
 
 // updateASSet fetches asSet now, whether or not a consumer names it, and
-// releases a `clear irr` hold (AC-15).
+// releases a `clear irr` hold (AC-15). Refused before touching any hold or
+// stored list when system irr is not configured (AC-10).
 func (o *owner) updateASSet(ctx context.Context, asSet string) commandAnswer {
+	if err := irrMissingError(o.cfg, "update irr as-set "+asSet); err != nil {
+		return commandAnswer{err: err}
+	}
 	delete(o.heldSets, asSet)
 	err := o.refreshSet(ctx, asSet)
 	o.plan()
@@ -93,8 +185,12 @@ func (o *owner) updateASSet(ctx context.Context, asSet string) commandAnswer {
 }
 
 // updateASN asks PeeringDB for the set of number, stores the binding, then
-// fetches that set now.
+// fetches that set now. Refused before touching any hold, binding, or stored
+// list when system irr or system peeringdb is not configured (AC-10).
 func (o *owner) updateASN(ctx context.Context, number uint32) commandAnswer {
+	if err := irrAndPeeringDBMissingError(o.cfg, "update irr asn "+asnText(number), true); err != nil {
+		return commandAnswer{err: err}
+	}
 	delete(o.heldASNs, number)
 	o.discoverASN(ctx, number)
 	// The set to fetch is the one the binding moves to, which writeDataset
@@ -120,8 +216,13 @@ func (o *owner) updateASN(ctx context.Context, number uint32) commandAnswer {
 
 // updateAll asks PeeringDB again for every referenced AS number and fetches
 // every referenced set now, releasing every hold. It answers every row, and
-// an error naming each set that failed.
+// an error naming each set that failed. Refused before touching any hold,
+// binding, or stored list when system irr (or system peeringdb when a filter
+// names a bare AS number) is not configured (AC-10).
 func (o *owner) updateAll(ctx context.Context) commandAnswer {
+	if err := irrAndPeeringDBMissingError(o.cfg, "update irr all", len(o.wantedASNs()) > 0); err != nil {
+		return commandAnswer{err: err}
+	}
 	clear(o.heldSets)
 	clear(o.heldASNs)
 	for number := range o.wantedASNs() {

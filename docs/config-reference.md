@@ -681,24 +681,74 @@ editing text files and sending SIGHUP (though SIGHUP reload is also supported).
 
 ## System Configuration
 
+Ze contacts no outside server unless the configuration explicitly names it.
+There are no built-in default servers for DNS, IRR whois, PeeringDB, RIR
+delegation files, Flowtriq, container registries, NTP, or AS name lookup; each
+outbound server entry also requires an explicit `source-address` (`<ip>` or
+`auto`), and tab completion suggests known public servers with comments.
+
 ```
 system {
-    name-server 8.8.8.8;
+    name-server 8.8.8.8 {
+        source-address auto;
+    }
     dns {
         timeout 5;
         cache-size 1000;
     }
+    irr {
+        server whois.radb.net;
+        source-address auto;
+    }
     peeringdb {
         url "https://www.peeringdb.com";
+        source-address auto;
         margin 10;
+    }
+    rir {
+        delegation-source ripencc {
+            url "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest";
+            source-address auto;
+        }
+        delegation-source arin {
+            url "https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest";
+            source-address auto;
+        }
+        delegation-source apnic {
+            url "https://ftp.apnic.net/pub/stats/apnic/delegated-apnic-extended-latest";
+            source-address auto;
+        }
+        delegation-source afrinic {
+            url "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest";
+            source-address auto;
+        }
+        delegation-source lacnic {
+            url "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest";
+            source-address auto;
+        }
+    }
+    asn-lookup {
+        zone asn.cymru.com;
     }
     update-check {
         url "https://archive.example.com/ze/version.json";
+        source-address auto;
         interval 3600;
     }
 }
 ```
-<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system config -->
+
+| Block / leaf | Default | Description |
+|--------------|---------|-------------|
+| `system name-server <addr> source-address` | (none) | Static router DNS server and outbound `source-address` (`<ip>` or `auto`). Tab completion offers 40 known public DNS servers with comments. |
+| `system irr server`, `source-address` | (none) | Whois server and outbound `source-address` required when any BGP or firewall IRR filter is configured. Tab completion offers `whois.radb.net`, `rr.ntt.net`, and `rr.arin.net`. |
+| `system peeringdb url`, `source-address` | (none) | PeeringDB API base URL and outbound `source-address` required when an IRR filter resolves a bare AS number or when running `resolve peeringdb` / `update bgp peer <sel> prefix`. Tab completion offers `https://www.peeringdb.com`. |
+| `system rir delegation-source <reg>` | (none) | Per-registry `url` + `source-address` or local `file` (`ripencc`, `arin`, `apnic`, `afrinic`, `lacnic`). All five registries are required for `country` address groups (and all five `url` + `source-address` entries for `update resolve rir`). Tab completion on `url` offers each registry's published HTTPS URL. |
+| `system asn-lookup zone` | (none) | DNS zone (1-181 chars) for AS names (`AS<n>.<zone>`) and IP origin lookups (`origin.<zone>`, `origin6.<zone>`) through the router's DNS servers (no `source-address` needed). Tab completion offers `asn.cymru.com`. When unset, web and looking glass pages show bare AS numbers with no warning and send no DNS queries. |
+
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system config, name-server, peeringdb, rir, asn-lookup -->
+<!-- source: internal/plugins/irr/yang/ze-irr-conf.yang -- system irr server, source-address -->
+<!-- source: internal/component/config/system/register_known_servers.go -- knownDNSServerValues, knownASNLookupZoneValues -->
 
 ### Firmware Update Check
 

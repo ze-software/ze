@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/ddosevent"
@@ -22,6 +23,29 @@ import (
 var newReporterClient = newClient
 
 func init() {
+	if err := config.RegisterSourceAddress(config.SourceAddressRegistration{
+		Name:    "ddos-flowtriq-source-address",
+		Path:    configRoot,
+		Service: "ddos flowtriq",
+		Feature: "the Flowtriq reporter",
+		Effect:  flowtriqClosedEffect,
+		Target: func(node *config.Tree, _ string) string {
+			base, _ := node.Get("api-base")
+			return apiBaseTargetHost(base)
+		},
+		Required: func(node *config.Tree, _ string) bool {
+			base, _ := node.Get("api-base")
+			return base != ""
+		},
+	}); err != nil {
+		panic("BUG: ddos-flowtriq: source-address registration failed: " + err.Error())
+	}
+	if err := config.RegisterClosedBlock(configRoot+"/api-base", "ddos flowtriq", flowtriqClosedEffect); err != nil {
+		panic("BUG: ddos-flowtriq: api-base closed block registration failed: " + err.Error())
+	}
+	if err := config.RegisterScopedTreeValidator("ddos-flowtriq-api-base", configRoot+"/api-base", validateFlowtriqAPIBaseTree); err != nil {
+		panic("BUG: ddos-flowtriq: api-base validator registration failed: " + err.Error())
+	}
 	reg := registry.Registration{
 		Name:        Name,
 		Description: "DDoS incident reporter for Flowtriq cloud API",
@@ -72,7 +96,7 @@ func runEngine(conn net.Conn) int {
 	// unable to start.
 	bus := ddosevent.NewLocalBus()
 
-	parseSections := func(sections []sdk.ConfigSection) (*Config, error) {
+	parseSectionsRaw := func(sections []sdk.ConfigSection) (*Config, error) {
 		for _, s := range sections {
 			if s.Root != configRoot {
 				continue
@@ -81,12 +105,20 @@ func runEngine(conn net.Conn) int {
 			if err != nil {
 				return nil, fmt.Errorf("ddos-flowtriq config: %w", err)
 			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fmt.Errorf("ddos-flowtriq config: %w", err)
-			}
 			return cfg, nil
 		}
 		return DefaultConfig(), nil
+	}
+
+	parseSectionsStrict := func(sections []sdk.ConfigSection) (*Config, error) {
+		cfg, err := parseSectionsRaw(sections)
+		if err != nil {
+			return nil, err
+		}
+		if err := cfg.Validate(); err != nil {
+			return nil, fmt.Errorf("ddos-flowtriq config: %w", err)
+		}
+		return cfg, nil
 	}
 
 	// The four handles are written here and read by unsubscribe, and both run
@@ -118,20 +150,32 @@ func runEngine(conn net.Conn) int {
 	var pendingCfg *Config
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
+		cfg, err := parseSectionsRaw(sections)
 		if err != nil {
 			return err
 		}
-		if cfg.Enabled {
-			rep.swapClient(newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
-			subscribe()
-			log.Info("ddos-flowtriq: enabled, reporting to Flowtriq API")
+		if !cfg.Enabled {
+			return nil
 		}
+		if !cfg.readyForReporting() {
+			// Startup keeps closed api-base and source-address leaves in the
+			// tree and reports them under doctor-service-not-started. Run
+			// without posting incidents until a commit supplies both.
+			log.Info("ddos-flowtriq: enabled without usable api-base or source-address; running without posting incidents")
+			return nil
+		}
+		cl, err := newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID, cfg.parsedSource)
+		if err != nil {
+			return fmt.Errorf("ddos-flowtriq config: %w", err)
+		}
+		rep.swapClient(cl)
+		subscribe()
+		log.Info("ddos-flowtriq: enabled, reporting to Flowtriq API")
 		return nil
 	})
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := parseSections(sections)
+		cfg, err := parseSectionsStrict(sections)
 		if err != nil {
 			return err
 		}
@@ -154,7 +198,11 @@ func runEngine(conn net.Conn) int {
 			rep.swapClient(nil)
 			return nil
 		}
-		rep.swapClient(newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID))
+		cl, err := newReporterClient(cfg.APIBase, cfg.APIKey, cfg.NodeUUID, cfg.parsedSource)
+		if err != nil {
+			return fmt.Errorf("ddos-flowtriq config: %w", err)
+		}
+		rep.swapClient(cl)
 		subscribe()
 		return nil
 	})

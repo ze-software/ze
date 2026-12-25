@@ -491,11 +491,11 @@ func (r *storeRoot) removeStaged(staged string) error {
 	return nil
 }
 
-// defaultClientConfig answers how the registry reference names is reached
-// when the registry list holds no entry for it: over verified TLS through
-// the system roots, anonymously, with no mirror. The public hub needs no
-// more. An entry of the list changes the transport, the trust anchor, the
-// mirror and the credentials (registry_list.go).
+// defaultClientConfig constructs the base registry client configuration
+// (registry host, HTTPS transport, running architecture) before an entry's
+// source-address, transport, trust anchor, mirror, and credentials are applied
+// by registry_list.go. registry.New refuses this config without a usable
+// SourceAddress.
 func defaultClientConfig(reference registry.Reference) (registry.Config, error) {
 	architecture, err := registry.RunningArchitecture()
 	if err != nil {

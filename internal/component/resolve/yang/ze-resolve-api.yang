@@ -45,11 +45,12 @@ with 'reverse addr <value>'.";
         }
     }
     rpc cymru-asn-name {
-        description "Ze asks AS<n>.asn.cymru.com for a TXT record and takes the
-organization name from it. A DNS failure, an empty answer and a record it
-cannot parse all answer '(unknown)' rather than an error. Ze caches the name
-it found.";
-        ze:help "Look up organization name for an ASN via Team Cymru DNS.";
+        description "Ze asks AS<n>.<zone> for a TXT record using the DNS zone
+configured under system asn-lookup zone and takes the organization name from it.
+When no zone is configured, the command refuses with the fix to set
+system asn-lookup zone. An empty answer (NXDOMAIN) returns '(unknown)'; a DNS
+failure or unreadable record returns an error. Ze caches the name it found.";
+        ze:help "Look up organization name for an ASN via configured DNS zone.";
         input {
             uses zt:asn-argument;
         }
@@ -73,10 +74,10 @@ and newlines. A network that declares none answers with an empty sets list.";
         }
     }
     rpc irr-expand {
-        description "Ze queries an RPSL whois server, whois.radb.net port 43
-without other config. It follows a nested AS-SET, visits each name once so a
-cycle stops, and refuses more than 32 levels. The members list is sorted
-and holds each ASN once.";
+        description "Ze queries the RPSL whois server configured under system irr
+server (port 43 when no port is stated). It follows a nested AS-SET, visits each
+name once so a cycle stops, and refuses more than 32 levels. The members list is
+sorted and holds each ASN once.";
         ze:help "Recursively expand AS-SET to member ASNs.";
         input {
             uses zt:irr-set-argument;

@@ -377,15 +377,21 @@ func (o *owner) absorb(ctx context.Context) {
 // (writeDataset removes the old dataset then). The new resolver is seeded
 // with every stored dataset of the new server, as load seeds the first: a
 // server changed and changed back still merges the next answer per family
-// into the copy it stored (AC-7).
+// into the copy it stored (AC-7). When system irr has no server or usable
+// source address, the worker accepts the state, contacts nobody, and keeps
+// every stored dataset untouched.
 func (o *owner) installConfig(ctx context.Context, cfg ownerConfig) {
-	serverKey, err := store.DatasetServer(cfg.server)
-	if err != nil {
-		// parseOwnerConfig refused this server at verify, so only a defect
-		// reaches here; keep the config that is running.
-		logger().Error("irr: a verified server cannot name a dataset, keeping the running config",
-			"server", cfg.server, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
-		return
+	serverKey := ""
+	if cfg.irrReady() {
+		var err error
+		serverKey, err = store.DatasetServer(cfg.server)
+		if err != nil {
+			// parseOwnerConfig refused this server at verify, so only a defect
+			// reaches here; keep the config that is running.
+			logger().Error("irr: a verified server cannot name a dataset, keeping the running config",
+				"server", cfg.server, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+			return
+		}
 	}
 	previous := o.serverKey
 	o.cfg, o.serverKey = cfg, serverKey
@@ -393,8 +399,10 @@ func (o *owner) installConfig(ctx context.Context, cfg ownerConfig) {
 		o.res = o.newResolver(cfg)
 		clear(o.answeredAt)
 		clear(o.retryAt)
-		for asSet := range o.pointers {
-			o.seedStored(ctx, asSet)
+		if serverKey != "" {
+			for asSet := range o.pointers {
+				o.seedStored(ctx, asSet)
+			}
 		}
 		return
 	}
@@ -407,12 +415,14 @@ func (o *owner) plan() {
 	now := o.clock()
 	o.schedule = newSchedule()
 	wantedSets := o.wantedSets()
-	for asSet := range wantedSets {
-		if _, held := o.heldSets[asSet]; held {
-			continue
-		}
-		if due, ok := dueOf(o.stateOf(asSet), o.cfg, now); ok {
-			o.schedule.set(asSet, due)
+	if o.cfg.irrReady() {
+		for asSet := range wantedSets {
+			if _, held := o.heldSets[asSet]; held {
+				continue
+			}
+			if due, ok := dueOf(o.stateOf(asSet), o.cfg, now); ok {
+				o.schedule.set(asSet, due)
+			}
 		}
 	}
 	wanted := o.wantedASNs()
@@ -425,6 +435,11 @@ func (o *owner) plan() {
 		if _, ok := wanted[asn]; !ok {
 			delete(o.movingTo, asn)
 		}
+	}
+	if !o.cfg.peeringDBReady() {
+		clear(o.discoverDue)
+		o.dropUnnamedFindings(wantedSets, wanted)
+		return
 	}
 	for asn := range wanted {
 		if _, held := o.heldASNs[asn]; held {
@@ -527,6 +542,9 @@ func (o *owner) wantedASNs() map[uint32]struct{} {
 // asked for it. A binding from another URL is asked again (plan), and stays
 // enforced until that URL answers (enforcedBinding).
 func (o *owner) validBinding(asn uint32) (store.Binding, bool) {
+	if !o.cfg.peeringDBReady() {
+		return store.Binding{}, false
+	}
 	binding, ok := o.bindings[asn]
 	if !ok || binding.PeeringDBURL != o.cfg.peeringDBURL {
 		return store.Binding{}, false
@@ -580,32 +598,42 @@ func (o *owner) bindsTo(asns []uint32, asSet string) bool {
 }
 
 // fetchDue asks PeeringDB for every AS number due a discovery, then fetches
-// every set due by now, one at a time.
+// every set due by now, one at a time. When PeeringDB is not configured while
+// system irr is, an unbound AS number falls back to AS<number> marked
+// unconfirmed (AC-13) without contacting PeeringDB.
 func (o *owner) fetchDue(ctx context.Context) {
+	if o.cfg.irrReady() && !o.cfg.peeringDBReady() {
+		o.bindUnboundWithoutPeeringDB(ctx)
+	}
 	now := o.clock()
 	// silent is true once PeeringDB left a question of this pass unanswered. An
 	// AS number that is bound already then waits another minute: asking for each
 	// one would hold the worker for one timeout per AS number, every minute.
 	silent := false
-	for asn, at := range o.discoverDue {
-		if ctx.Err() != nil {
-			return
-		}
-		if o.restoreHeld() {
-			return
-		}
-		if at.After(now) {
-			continue
-		}
-		if _, bound := o.bindings[asn]; bound && silent {
-			o.discoverDue[asn] = now.Add(retryInterval)
-			continue
-		}
-		if !o.discoverASN(ctx, asn) {
-			silent = true
+	if o.cfg.peeringDBReady() {
+		for asn, at := range o.discoverDue {
+			if ctx.Err() != nil {
+				return
+			}
+			if o.restoreHeld() {
+				return
+			}
+			if at.After(now) {
+				continue
+			}
+			if _, bound := o.bindings[asn]; bound && silent {
+				o.discoverDue[asn] = now.Add(retryInterval)
+				continue
+			}
+			if !o.discoverASN(ctx, asn) {
+				silent = true
+			}
 		}
 	}
 	o.plan()
+	if !o.cfg.irrReady() {
+		return
+	}
 	now = o.clock()
 	wanted := o.wantedSets()
 	// fetched is a guard: a set a moving binding made the worker fetch early
@@ -647,6 +675,37 @@ func (o *owner) fetchDue(ctx context.Context) {
 	o.plan()
 }
 
+// bindUnboundWithoutPeeringDB binds every referenced, unheld AS number that
+// has no stored binding to the literal AS<asn> marked unconfirmed when system
+// irr is configured without system peeringdb (AC-13). Existing bindings stay
+// untouched and PeeringDB is never contacted.
+func (o *owner) bindUnboundWithoutPeeringDB(ctx context.Context) {
+	wanted := o.wantedASNs()
+	asns := make([]uint32, 0, len(wanted))
+	for asn := range wanted {
+		if _, held := o.heldASNs[asn]; held {
+			continue
+		}
+		if _, bound := o.bindings[asn]; bound {
+			continue
+		}
+		asns = append(asns, asn)
+	}
+	slices.Sort(asns)
+	for _, asn := range asns {
+		if ctx.Err() != nil {
+			return
+		}
+		if o.restoreHeld() {
+			return
+		}
+		o.raiseFix(store.BindingKey(asn), codeIRRRefreshOverdue, errUnconfirmed, peeringDBFixForConfig(o.cfg))
+		logger().Warn("irr: system peeringdb is not configured and nothing is bound, querying the AS number itself",
+			"asn", asn, "code", codeIRRRefreshOverdue, "fix", peeringDBFixForConfig(o.cfg))
+		o.publishBinding(ctx, asn, literalASSet(asn), true)
+	}
+}
+
 // movesOff answers, sorted and once each, the sets the bindings of asSet are
 // moving to.
 func (o *owner) movesOff(asSet string) []string {
@@ -669,6 +728,9 @@ func (o *owner) movesOff(asSet string) []string {
 // question is armed in discoverDue is asked from there and not here. It reports
 // whether a binding moved, or is moving, to another set.
 func (o *owner) rediscoverBoundTo(ctx context.Context, asSet string, dueAt time.Time) bool {
+	if !o.cfg.peeringDBReady() {
+		return false
+	}
 	moved := false
 	for asn := range o.wantedASNs() {
 		binding, ok := o.enforcedBinding(asn)

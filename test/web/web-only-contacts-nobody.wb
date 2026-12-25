@@ -1,0 +1,39 @@
+# Test: web-only mode builds no outside clients, shows bare AS numbers, and refuses resolve irr/cymru
+# Question: In a real browser against `ze start --web-only`, does a config view
+#           showing an AS number display the bare number without querying Team
+#           Cymru, and do `resolve irr expand AS-EXAMPLE` and
+#           `resolve cymru asn-name 65001` refuse with their `set` fix lines?
+# VALIDATES: spec-no-built-in-servers AC-31
+# PREVENTS: runWebOnly building built-in IRR or Team Cymru clients from code constants.
+
+option=timeout:value=60s
+
+# 1. Open web CLI terminal, configure a BGP peer carrying AS 65001, and open its view.
+action=open:path=/cli
+expect=element:id=terminal-input
+
+action=fill:id=terminal-input:value=set bgp router-id 192.0.2.1
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=set bgp peer p1 connection remote ip 192.0.2.2
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=set bgp peer p1 session asn local 65000
+action=press:id=terminal-input:key=Enter
+action=fill:id=terminal-input:value=set bgp peer p1 session asn remote 65001
+action=press:id=terminal-input:key=Enter
+
+action=open:path=/show/bgp/peer/p1/session/asn
+expect=element:text=65001
+expect=element:not-text=panic
+
+# 2. `resolve irr expand AS-EXAMPLE` is refused with the system irr fix lines.
+action=open:path=/cli
+expect=element:id=terminal-input
+action=fill:id=terminal-input:value=run resolve irr expand AS-EXAMPLE
+action=press:id=terminal-input:key=Enter
+expect=element:text=set system irr server whois.radb.net
+expect=element:text=set system irr source-address auto
+
+# 3. `resolve cymru asn-name 65001` is refused with the system asn-lookup fix line.
+action=fill:id=terminal-input:value=run resolve cymru asn-name 65001
+action=press:id=terminal-input:key=Enter
+expect=element:text=set system asn-lookup zone asn.cymru.com

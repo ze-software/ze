@@ -76,17 +76,24 @@ func TestPrefixUpdateValidatePeeringDBURL(t *testing.T) {
 		"https://www.peeringdb.com",
 		"http://localhost:8080",
 	} {
-		if err := validatePeeringDBURL(u); err != nil {
+		if err := validatePeeringDBConfig(u, "auto"); err != nil {
 			t.Errorf("valid URL %q rejected: %v", u, err)
 		}
 	}
 	for _, u := range []string{
+		"",
 		"ftp://peeringdb.com",
 		"://bad",
 	} {
-		if err := validatePeeringDBURL(u); err == nil {
+		if err := validatePeeringDBConfig(u, "auto"); err == nil {
 			t.Errorf("invalid URL %q accepted", u)
 		}
+	}
+	if err := validatePeeringDBConfig("https://www.peeringdb.com", ""); err == nil {
+		t.Error("missing source-address accepted")
+	}
+	if err := validatePeeringDBConfig("", ""); err == nil {
+		t.Error("missing url and source-address accepted")
 	}
 }
 

@@ -10,6 +10,9 @@
 # PREVENTS: a regression in IRR term expansion or firewall verifier wiring
 #           allowing `source-as-set` terms through under VPP.
 stdin=config:terminator=EOF_CONF
+system {
+	irr { server whois.example.test; source-address auto; }
+}
 interface {
 	backend vpp;
 }

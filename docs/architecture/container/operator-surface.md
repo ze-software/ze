@@ -72,9 +72,10 @@ Key `name`: registry host (with optional port) matching image reference grammar.
 
 | Node | Type and constraints | Default | Owner / Status |
 |------|----------------------|---------|----------------|
+| `registry source-address` | `uses zt:source-address`, mandatory (closed leaf on `container/registry[*]`) | none | image store |
 | `registry transport` | enum `https`, `http` | `https` | image store |
 | `registry trust-anchor` | `ze:reference "pki-ca"`, string 1..255 | system roots | image store |
-| `registry mirror` | presence container: mandatory `address`, `port` (`zt:port`), `path` (`/...`) | `port 443`, `path /` | image store |
+| `registry mirror` | presence container: mandatory `address`, `port` (`zt:port`), `path` (`/...`), mandatory `source-address` (`uses zt:source-address`, closed leaf on `container/registry[*]/mirror`) | `port 443`, `path /` | image store |
 | `registry authentication` | presence container: mandatory `username`, mandatory `password` (`ze:sensitive`) | none | image store |
 | `registry description` | string 1..255 | none | operator surface |
 | `store largest-image` | uint32 1..65536 mebibytes | `1024` | image store |
@@ -84,7 +85,7 @@ Key `name`: registry host (with optional port) matching image reference grammar.
 
 ### S-4. Deliberately omitted concepts
 
-- Multi-registry search lists for short names (single default `docker.io`).
+- Multi-registry search lists for short names (short names complete to `docker.io`, which still requires an explicit `container registry docker.io` entry with `source-address` to fetch).
 - Container labels (no Ze consumer reads them).
 - Unconfined "all privileges" flags (grants use closed keyword lists only).
 - Kernel module loading capability (`CAP_SYS_MODULE`).
@@ -172,7 +173,7 @@ declare their codes in `registerContainerDiagnosticCodes`.
 
 | Check | Order | Code | Severity | Message template | Fix |
 |-------|-------|------|----------|------------------|-----|
-| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | `container NAME is not running: its image REFERENCE is not in the image store, and Ze fetches an image only on request` | `ze create container image reference REFERENCE` |
+| `container-image-absent` | 806 | `doctor-container-image-absent` | warning | `container NAME is not running: its image REFERENCE is not in the image store, and Ze fetches an image only on request` | `ze create container image reference REFERENCE` when a usable `container registry <host>` entry is configured, or `set container registry <host> source-address auto` when none is configured |
 | `container-restarting` | 807 | `doctor-container-restarting` | warning | `container NAME keeps exiting: COUNT restarts, last exit status STATUS` | `ze show container log \| limit name NAME` |
 | `container-stopped` | 797 | `doctor-container-stopped` | warning | `container NAME ended on its own and stays stopped until it is started again: ...` | `ze request container restart name NAME` |
 | `container-failed` | 795 | `doctor-container-failed` | error | `container NAME cannot run: ...` | Cause-specific fix or `ze request container restart name NAME` |
@@ -187,7 +188,10 @@ event codes registered by `registerSpanningEventCodes` so report-bus issues
 stay visible and clear cleanly when the condition resolves (`syncOrphanIssues`,
 `queueIssueClearLocked`, and `clearHealthIssueLocked`).
 
-<!-- source: internal/plugins/container/doctor.go -- spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderUnhealthy, codeUnhealthy, restartingDoctorThreshold, supervisor.answerImageAbsent, supervisor.answerRestarting, supervisor.answerStoreOrphan, supervisor.answerUnhealthy, supervisor.syncOrphanIssues, registerSpanningEventCodes -->
+<!-- source: internal/plugins/container/doctor.go -- spanningDoctorChecks, orderImageAbsent, orderRestarting, orderStoreOrphan, orderUnhealthy, codeUnhealthy, restartingDoctorThreshold, supervisor.answerImageAbsent, supervisor.imageAbsentFix, supervisor.answerRestarting, supervisor.answerStoreOrphan, supervisor.answerUnhealthy, supervisor.syncOrphanIssues, registerSpanningEventCodes -->
+<!-- source: test/container/container-waiting-image.ci -- waiting-image state, doctor-container-image-absent fix, and wake-up after fetch -->
+<!-- source: test/container/container-secrets.ci -- sensitive masking on environment secret and registry password -->
+<!-- source: test/container/container-metrics.ci -- container state and health Prometheus metrics -->
 
 ## Operator errors (Table E-1)
 

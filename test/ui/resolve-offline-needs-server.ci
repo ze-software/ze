@@ -1,0 +1,33 @@
+# Test: offline ze resolve irr, peeringdb, and cymru require explicit server/url/zone flags
+# Question: Do offline `ze resolve irr`, `ze resolve peeringdb`, and `ze resolve cymru`
+#           refuse when `--server`, `--url`, or `--zone` is omitted, printing the exact
+#           runnable fix commands, and succeed once the flag names a mock server/zone?
+#           A unit test cannot prove the compiled CLI dispatch and flag handling in `ze`.
+# VALIDATES: spec-no-built-in-servers AC-11 (IRR, PeeringDB, and Team Cymru cases)
+# PREVENTS: offline resolve commands silently querying whois.radb.net,
+#           www.peeringdb.com, or asn.cymru.com.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+
+cmd=background:seq=1:exec=le mock irr --port $PORT:ready=le mock irr: listening on port
+cmd=background:seq=2:exec=le mock peeringdb --port $PORT2 --served-count:ready=le mock peeringdb: listening on port
+cmd=background:seq=3:exec=le mock cymru --port $PORT3 --zone asn.example.test:ready=le mock cymru: listening on port
+
+cmd=foreground:seq=4:exec=ze resolve irr as-set AS-EXAMPLE:exit=1
+expect=stderr:contains=ze resolve irr --server whois.radb.net as-set AS-EXAMPLE
+
+cmd=foreground:seq=5:exec=ze resolve peeringdb as-set 65001:exit=1
+expect=stderr:contains=ze resolve peeringdb --url https://www.peeringdb.com as-set 65001
+
+cmd=foreground:seq=6:exec=ze resolve cymru --dns-server 192.0.2.53 asn-name 65001:exit=1
+expect=stderr:contains=ze resolve cymru --zone asn.cymru.com --dns-server 192.0.2.53 asn-name 65001
+
+cmd=foreground:seq=7:exec=ze resolve irr --server 127.0.0.1:$PORT as-set AS-TEST:exit=0
+expect=stdout:contains=65001
+
+cmd=foreground:seq=8:exec=ze resolve peeringdb --url http://127.0.0.1:$PORT2 as-set 65001:exit=0
+expect=stdout:contains=AS-SERVED-1
+
+cmd=foreground:seq=9:exec=ze resolve cymru --zone asn.example.test --dns-server 127.0.0.1:$PORT3 asn-name 65001:exit=0
+expect=stdout:contains=Test AS65001

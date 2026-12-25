@@ -77,6 +77,7 @@ the address Ze queries, which the address leaf holds.";
 
                 leaf address {
                     type string;
+                    ze:validate "known-ntp-servers";
                     description "The value is an IPv4 address, an IPv6 address, or a
 hostname.";
                     ze:help "Hostname or IP address of the NTP server.";

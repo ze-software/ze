@@ -54,7 +54,8 @@ bus {
 	}
 }
 system {
-	irr { server 127.0.0.1:$PORT2; }
+	irr { server 127.0.0.1:$PORT2; source-address auto; }
+	peeringdb { url "http://127.0.0.1:1"; source-address auto; }
 }
 firewall {
 	backend kernel;
@@ -101,7 +102,7 @@ bus {
 	}
 }
 system {
-	irr { server 127.0.0.1:$PORT2; }
+	irr { server 127.0.0.1:$PORT2; source-address auto; }
 }
 firewall {
 	backend kernel;

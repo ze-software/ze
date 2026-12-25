@@ -28,7 +28,12 @@ func TestClientsUnderTheEnforcedDefaultTransport(t *testing.T) {
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(fakeHandler))
 	defer srv.Close()
-	counts, err := NewPeeringDB(srv.URL).LookupASN(context.Background(), 65001)
+	localClient, err := NewPeeringDB(srv.URL)
+	if err != nil {
+		t.Fatalf("NewPeeringDB(%q): %v", srv.URL, err)
+	}
+	localClient.SetSourceAddress("auto")
+	counts, err := localClient.LookupASN(context.Background(), 65001)
 	if err != nil {
 		t.Fatalf("lookup from a loopback HTTPS server: %v", err)
 	}
@@ -36,7 +41,11 @@ func TestClientsUnderTheEnforcedDefaultTransport(t *testing.T) {
 		t.Errorf("IPv4 = %d, want 65001", counts.IPv4)
 	}
 
-	remote, ok := NewPeeringDB("https://www.peeringdb.com").http.Transport.(*http.Transport)
+	remoteClient, err := NewPeeringDB("https://www.peeringdb.com")
+	if err != nil {
+		t.Fatalf("NewPeeringDB remote: %v", err)
+	}
+	remote, ok := remoteClient.http.Transport.(*http.Transport)
 	if !ok {
 		t.Fatal("the client for a remote server has no *http.Transport")
 	}

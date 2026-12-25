@@ -203,7 +203,13 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 			})
 			continue
 		}
-		stored, err := policygroup.ReadGroup(ctx, reader, g.Name, g.Source)
+		stored, err := policygroup.ReadGroupMode(ctx, reader, g.Name, g.Source, policygroup.MatchModeStart)
+		fix := updateFix(g.Name)
+		help := updateHelp(g.Name)
+		if g.Source.Kind == sourceKindCountry && cfg.hasMissingRIRSources() {
+			fix = missingRegistriesFix(cfg.rirSources)
+			help = "configure system rir delegation-source for every missing registry"
+		}
 		if errors.Is(err, policygroup.ErrNotStored) {
 			var tb textbuf.Buffer
 			tb.Str("policy address-group ").Str(g.Name).Str(" has no stored members for its configured ").Str(g.Source.Kind).Str(" source")
@@ -211,8 +217,8 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 				Code:     codeAddressGroupNoData,
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
-				Help:     updateHelp(g.Name),
-				Fix:      updateFix(g.Name),
+				Help:     help,
+				Fix:      fix,
 			})
 			continue
 		}
@@ -223,8 +229,8 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 				Code:     codeAddressGroupUnreadable,
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
-				Help:     updateHelp(g.Name),
-				Fix:      updateFix(g.Name),
+				Help:     help,
+				Fix:      fix,
 			})
 			continue
 		}
@@ -242,8 +248,8 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
 				Actual:   int(now.Sub(staleSince).Seconds()),
-				Help:     updateHelp(g.Name),
-				Fix:      updateFix(g.Name),
+				Help:     help,
+				Fix:      fix,
 			})
 			pointerStaleReported = true
 		}
@@ -260,7 +266,15 @@ func evaluateStoredGroupDiagnostics(ctx context.Context, cfg ownerConfig, reader
 func evaluateStoredRIRDiagnostics(ctx context.Context, cfg ownerConfig, reader policygroup.StateReader) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 	firstGroup := cfg.firstCountryGroupName()
+	fix := updateFix(firstGroup)
+	help := updateHelp(firstGroup)
+	missingRIR := cfg.hasMissingRIRSources()
+	if missingRIR {
+		fix = missingRegistriesFix(cfg.rirSources)
+		help = "configure system rir delegation-source for every missing registry"
+	}
 	for _, reg := range irr.RegistryTokens() {
+		spec := cfg.rirSources[reg]
 		key := zefs.KeyAddressGroupRIRManifest.Key(reg)
 		raw, found, err := reader.StateGet(ctx, key)
 		if err != nil {
@@ -270,21 +284,23 @@ func evaluateStoredRIRDiagnostics(ctx context.Context, cfg ownerConfig, reader p
 				Code:     codeAddressGroupUnreadable,
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
-				Help:     updateHelp(firstGroup),
-				Fix:      updateFix(firstGroup),
+				Help:     help,
+				Fix:      fix,
 			})
 			continue
 		}
 		if !found {
-			spec := cfg.rirSources[reg]
+			if !spec.usable() {
+				continue
+			}
 			var tb textbuf.Buffer
 			tb.Str("address-group RIR ").Str(reg).Str(" (").Str(spec.redactedLocation()).Str(") has no stored delegation file")
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeAddressGroupNoData,
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
-				Help:     updateHelp(firstGroup),
-				Fix:      updateFix(firstGroup),
+				Help:     help,
+				Fix:      fix,
 			})
 			continue
 		}
@@ -295,8 +311,8 @@ func evaluateStoredRIRDiagnostics(ctx context.Context, cfg ownerConfig, reader p
 				Code:     codeAddressGroupUnreadable,
 				Severity: diagnostic.SeverityWarning,
 				Message:  tb.String(),
-				Help:     updateHelp(firstGroup),
-				Fix:      updateFix(firstGroup),
+				Help:     help,
+				Fix:      fix,
 			})
 		}
 	}
@@ -410,7 +426,11 @@ func (o *owner) buildRuntimeFindings() []sdk.DoctorCheckDiagnostic {
 		tb.Str(prob.since.UTC().Format(time.RFC3339))
 		fix := prob.fix
 		if fix == "" {
-			fix = updateFix(subject)
+			fix = o.fixForGroupName(subject)
+		} else if o.cfg.hasMissingRIRSources() {
+			if g, ok := o.cfg.groupByName(subject); ok && g.Source.Kind == sourceKindCountry && strings.HasPrefix(fix, "update policy address-group") {
+				fix = missingRegistriesFix(o.cfg.rirSources)
+			}
 		}
 		out = append(out, sdk.DoctorCheckDiagnostic{
 			Code:     prob.code,
