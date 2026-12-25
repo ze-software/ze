@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | bgp |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

@@ -57,7 +57,7 @@ func init() {
 			codeDoctorBGPRouteNotSent, codeDoctorBGPSendRefused, codeDoctorBGPForwardSuppressed,
 			codeDoctorBGPMalformedFromPeer, codeDoctorBGPASSetWithdrawn, codeDoctorBGPASPathEditSkipped,
 			codeDoctorBGPReceivedRouteRefused,
-			codeDoctorBGPPrefixHold, codeDoctorBGPPeerAwaitsFilterData,
+			codeDoctorBGPPrefixHold, codeDoctorBGPPeerAwaitsFilterData, codeDoctorBGPPeerAwaitsAddress,
 			CodeDoctorBGPPrefixStale,
 			CodeDoctorBGPDynamicPeerRefused,
 			CodeDoctorBGPDefaultOriginateNotSent,

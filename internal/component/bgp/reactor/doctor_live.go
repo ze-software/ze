@@ -128,6 +128,9 @@ func (p *Peer) livePeerFindings(settings *PeerSettings, state PeerState) []diagn
 		rows = append(rows, p.prefixHoldFinding(settings, hold))
 	}
 	if state != PeerStateEstablished {
+		if row, waits := p.addressWaitFinding(settings); waits {
+			rows = append(rows, row)
+		}
 		if row, waits := p.filterWaitFinding(settings); waits {
 			rows = append(rows, row)
 		}

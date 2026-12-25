@@ -133,6 +133,7 @@ func lateNeighborConnect(t *testing.T, peer *Peer, identifier uint32) *lowLivePe
 
 func lateNeighborLive(t *testing.T, fast bool, table *lateNeighborTable) (*lowLivePeer, *lowLivePeer) {
 	t.Helper()
+	HaveEveryLocalAddress(t)
 	addresses := &fakeAddressTable{prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::1/64")}}
 	addresses.install(t)
 	table.install(t)

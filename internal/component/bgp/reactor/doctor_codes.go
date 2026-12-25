@@ -73,6 +73,7 @@ const (
 	codeDoctorBGPContextExhausted     = "doctor-bgp-context-exhausted"
 	codeDoctorBGPCaptureStopped       = "doctor-bgp-capture-stopped"
 	codeDoctorBGPPeerAwaitsFilterData = "doctor-bgp-peer-awaits-filter-data"
+	codeDoctorBGPPeerAwaitsAddress    = "doctor-bgp-peer-awaits-address"
 
 	codeDoctorBGPAddressReadFailed   = "doctor-bgp-address-read-failed"
 	codeDoctorBGPLinkLocalOmitted    = "doctor-bgp-link-local-omitted"
@@ -166,6 +167,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The warning appears when the peer has waited more than one minute. The peer starts by itself once the data is there, and the warning clears when it starts, stops or is removed. " +
 			"Remedy: run the command the finding gives, which fetches the data or restarts the plugin. ze show bgp peer gives the same reason in reason-detail.",
 		Examples: []string{exampleShowDoctor, exampleShowBGPPeerList, "ze show diagnostic " + codeDoctorBGPPeerAwaitsFilterData},
+	},
+	{
+		Code:  codeDoctorBGPPeerAwaitsAddress,
+		Title: "A BGP peer waits for its local address",
+		Description: "No interface of this router has the address that the configuration gives as the local address of the peer, so Ze starts no session with it. " +
+			"The warning appears when the peer has waited more than one minute. The peer starts by itself once an interface has the address, and the warning clears when it starts, stops, is disabled or is removed. " +
+			"Remedy: put the address on an interface, or change it with the set command the finding gives, then commit. ze show interface | summary lists the addresses of this router. ze show bgp peer gives the same reason in reason-detail.",
+		Examples: []string{exampleShowDoctor, exampleShowBGPPeerList, "ze show diagnostic " + codeDoctorBGPPeerAwaitsAddress},
 	},
 	{
 		Code:        CodeDoctorBGPGRMarker,

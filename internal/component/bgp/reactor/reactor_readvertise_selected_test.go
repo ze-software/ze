@@ -119,6 +119,7 @@ type capturedBracket struct {
 func selectedFlipStart(t *testing.T, opts selectedFlipLiveOpts) *selectedFlipFixture {
 	t.Helper()
 
+	HaveEveryLocalAddress(t)
 	addresses := &fakeAddressTable{prefixes: []netip.Prefix{netip.MustParsePrefix(selectedFlipSubnet)}}
 	addresses.install(t)
 	neighbors := &lateNeighborTable{}

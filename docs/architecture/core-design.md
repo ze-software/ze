@@ -3004,6 +3004,11 @@ A connection to a peer held down, by the operator or after a prefix-limit
 teardown, is refused with Cease / Connection Rejected too. When a Session already
 owns that connection, as the winner of a collision does, the refusal goes through
 that Session, so the socket keeps one writer (`refuseHeldInbound`).
+A connection that no peer answers, or that its peer refuses before a Session
+takes it, gets the same message, except the ones that
+`docs/architecture/behavior/peer-lifecycle.md`, "What a refused connection tells
+the neighbor", lists (`refuseInbound`).
+<!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go -- refuseInbound, inboundOutcome.tellsNeighbor -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- rejectConnectionAdmissionWithSettings, rejectPendingConnection, rejectConnectionCollision -->
 <!-- source: internal/component/bgp/reactor/peer_admin.go -- refuseHeldInbound, rejectInboundConnection -->
 
@@ -3079,9 +3084,11 @@ a pluggable backend architecture. It is cross-cutting infrastructure, not BGP-sp
 | **Plugin-owned address registry** | `RegisterOwnedAddresses`/`UnregisterOwnedAddresses` in `address_owner.go`: an in-process plugin (e.g. as112) declares addresses it owns on an interface; `desiredState()` merges them with YANG-declared addresses so reconciliation adds/removes them without duplicated operator config. Mutations fire a reconcile-trigger so the change lands in the same operation, not a later commit |
 | **Plugin-owned bridges and links** | `MustGrantOwnedDeviceNames` in `device_owner.go` grants an in-tree plugin device-name prefixes from `init()`, and `ReplaceOwnedBridges`, `CreateOwnedLink`, `RemoveOwnedLink`, and `WithdrawOwnedDevices` in `owned_bridge_link.go` serve both internal and forked plugins through engine operations using the `ze:owned:<owner>` link alias (`docs/architecture/api/process-protocol.md`, "Owned interface devices and firewall table contribution") |
 
-BGP subscribes to `interface/` events and reacts: starting listeners when addresses appear,
-draining sessions when addresses disappear. The component never imports BGP code and BGP never
-imports the component -- all communication flows through the Bus.
+BGP reads no `interface/` event. It watches the kernel address table itself
+(`docs/architecture/bgp/interface-event-reactions.md`): it opens a listener when a peer's local
+address appears, closes it when the address goes away, and starts no session for a peer whose
+address is absent. An Established session is not stopped by the loss of its address. The
+component never imports BGP code and BGP never imports the component.
 
 <!-- source: internal/component/iface/backend.go -- Backend interface, RegisterBackend, LoadBackend -->
 <!-- source: internal/component/iface/iface.go -- topic constants and payload types -->

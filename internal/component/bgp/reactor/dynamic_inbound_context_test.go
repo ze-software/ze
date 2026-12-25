@@ -435,6 +435,7 @@ func (c *dynamicInboundConn) Close() error {
 func dynamicInboundConnection(t *testing.T, local, remote string) *dynamicInboundConn {
 	t.Helper()
 	near, far := net.Pipe()
+	drainNeighbor(t, far)
 	t.Cleanup(func() {
 		assert.NoError(t, near.Close())
 		assert.NoError(t, far.Close())

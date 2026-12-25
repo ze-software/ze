@@ -64,7 +64,7 @@ report `state: idle` and `peer-state: connecting` at the same time.
 | `PeerStateConnecting` | `connecting` | The peer is attempting an outbound session or waiting to retry. |
 | `PeerStatePassive` | `passive` | The peer waits for an inbound connection. The session FSM reports `active` while listening. |
 | `PeerStateEstablished` | `established` | The session is Established and Ze has published its encoding and forwarding information. |
-| `PeerStateIdleHold` | `idle-hold` | The operator has held the peer down, a prefix limit stopped the session with no reconnect configured, or an import filter waits for its data. |
+| `PeerStateIdleHold` | `idle-hold` | The operator has held the peer down, a prefix limit stopped the session with no reconnect configured, no interface has the peer's local address, or an import filter waits for its data. |
 
 <!-- source: internal/component/bgp/reactor/peer.go — PeerState enum (PeerStateStopped, PeerStateConnecting, PeerStatePassive, PeerStateEstablished, PeerStateIdleHold) -->
 
@@ -80,8 +80,9 @@ The peer state transitions are driven from `peer_run.go`:
   a session error.
 - Set to `PeerStateIdleHold` in `holdDownAfterPrefixTeardown` when a prefix
   limit stopped the session and the offending family asks for no reconnect, in
-  `holdAdminDown`, and in `awaitFilterData` and `awaitRetry` while an import
-  filter waits for its data.
+  `holdAdminDown`, in `awaitLocalAddress` while no interface has the peer's local
+  address, and in `awaitFilterData` and `awaitRetry` while an import filter waits
+  for its data.
 - Set to `PeerStateStopped` in `cleanup()` on context cancellation.
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — setState calls -->
@@ -98,6 +99,7 @@ dial error; an Established session reports `none`.
 |--------|-----------------|-----------------|
 | `operator-shutdown` | An administrative hold is active. | The exact message supplied with the hold, if one was supplied. |
 | `prefix-limit` | A family has exceeded its maximum and the peer is held or waiting on that family's reconnect timer. | The family, such as `ipv4/unicast`. |
+| `address-wait` | No interface has the peer's local address, so the peer does not start ([the wait for the local address](#the-wait-for-the-local-address)). | `no interface has the local address <address>; the peer starts when it is there`. |
 | `filter-data-wait` | An import filter holds the peer back until its plugin has the data to judge the peer's routes ([the wait for a filter's data](#the-wait-for-a-filters-data)). | The plugin's reason, then `; fix: ` and the command to run. |
 | `bfd-wait` | A session in Connect, Active or OpenSent is waiting on a BFD sub-state, or a session in OpenConfirm serves the BFD `hold-down` interval ([BFD Hold-Down Timer](fsm.md#bfd-hold-down-timer)). | The BFD sub-state name, or `hold-down`. |
 | `notification-received` or `notification-sent` | The peer has a NOTIFICATION record at least as recent as its last dial failure. | The recorded code and subcode names, with ` (not sent)` if the write failed. |
@@ -141,15 +143,67 @@ steps in order:
 
 | # | Step | What happens |
 |---|------|--------------|
-| 1 | Stop checks | Return when the peer is stopping or its context ended. A peer held administratively down parks in `holdAdminDown`, then `delay` is reset to `reconnectMin`. A peer whose import filters lack their data then parks in `awaitFilterData` ([below](#the-wait-for-a-filters-data)) |
+| 1 | Stop checks | Return when the peer is stopping or its context ended. A peer held administratively down parks in `holdAdminDown`, then `delay` is reset to `reconnectMin`. A peer whose local address is on no interface then parks in `awaitLocalAddress` ([below](#the-wait-for-the-local-address)), before any plugin is asked. A peer whose import filters lack their data then parks in `awaitFilterData` ([below](#the-wait-for-a-filters-data)) |
 | 2 | One cycle | `err := safeRunOnce()`, one session lifecycle. The context is checked again after it |
 | 3 | Stable session | When `err` is not nil and `cycleStayedEstablished` holds (the cycle reached Established and stayed there at least `reconnectMax`), `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0 |
 | 4 | Local teardown | `ErrTeardown`: `delay` is reset to `reconnectMin` and the loop redials at once, with no wait |
 | 5 | Prefix teardown | The mode of the family that overflowed decides. `never` (the default) holds the peer down until it stops. `timer` increments `prefixTeardownCount` and waits `idle-timeout * 2^(count-1)`, capped at one hour; an administrative hold ends the wait early and parks in `holdAdminDown`, while a no-op `Enable` leaves the wait running. `backoff` goes on to step 6 |
-| 6 | Any other error | A transport failure in Active, or in Connect while DelayOpen holds its socket, waits only the remainder of its actual restarted FSM retry deadline. Other errors wait `fsm.Jitter(delay)` and double `delay` after a full wait, capped at `reconnectMax`. Administrative wake or inbound connection ends either wait early and resets `delay` to `reconnectMin`. So does the data of an import filter, for a peer that filter holds back ([below](#the-wait-for-a-filters-data)) |
+| 6 | Any other error | A transport failure in Active, or in Connect while DelayOpen holds its socket, waits only the remainder of its actual restarted FSM retry deadline. Other errors wait `fsm.Jitter(delay)` and double `delay` after a full wait, capped at `reconnectMax`. Administrative wake or inbound connection ends either wait early and resets `delay` to `reconnectMin`. So does the data of an import filter, for a peer that filter holds back ([below](#the-wait-for-a-filters-data)). The loss of the local address ends either wait too, and the peer parks at step 1 ([below](#the-wait-for-the-local-address)) |
 | 7 | No error | `runOnce` returns nil only when the peer is stopping or held administratively down when it would publish the session. `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0, and step 1 ends or parks the loop |
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, cycleStayedEstablished -->
+
+### The wait for the local address
+
+Before each start, a retry included, the loop asks whether an interface has the
+peer's local address. While the answer is no, the peer dials nothing, opens no
+BFD session and asks no plugin. It enters `PeerStateIdleHold` with the reason
+`address-wait`. `askLocalAddress` asks the kernel, by binding a socket to the
+address (`network.ProbeLocalAddress`).
+
+A peer that waits asks again on `Peer.wakeAddress`, when a neighbor connects, and
+after 10 seconds. A teardown wakes it, and so does each read of the kernel address
+table ([the watch](../bgp/interface-event-reactions.md)). The first yes starts it
+at once, with `delay` back at `reconnectMin`. A question that fails lets the peer
+start, because the dial then gives the kernel's own answer. The failure is logged
+once under `doctor-bgp-address-read-failed` until a question is answered again.
+
+A peer can also lose its address after it started. The same wake reaches a peer
+with no Established session, and what it does depends on where the peer is:
+
+| The peer is | On a wake |
+|-------------|-----------|
+| In the wait of step 6 (`awaitRetry`) | It asks. When the address is gone the wait ends and the loop parks it as above. When it is there the same wait goes on |
+| Passive, with a session that has no connection yet | The session asks. When the address is gone it ends with FSM Event 8 and no NOTIFICATION (`Session.endUnconnected`), and the loop parks the peer |
+| In the wait for a filter's data | It asks when that wait ends, before it dials |
+| Dialing, or in a prefix-limit wait | It asks at the next of these points, or before the next start |
+| On a connection, Established or not | Nothing. The peer asks once that session ended, at the latest before the next start |
+
+A connection can arrive while a passive session ends. `endUnconnected` decides
+under the lock in which a session takes its connection. When the connection was
+first, the session keeps it and goes on. Otherwise the session refuses it and leaves
+it open in the inbound slot, and the waiting peer answers it as the next table says.
+
+Two kinds of peer are not asked about. One has the local address `auto` or an
+unspecified one, which names no address. The other is a member of a listen range,
+which exists because its neighbor connected.
+
+| Event during the wait | What happens |
+|-----------------------|--------------|
+| A connection arrives | The peer asks. It starts on the connection when the address is there, and answers Cease, Connection Rejected when it is not |
+| `Peer.Teardown` | The command succeeds and queues nothing, because a queued teardown would end the session the peer starts later. The peer asks again |
+| A disable, a stop or a removal | The wait ends. An enabled peer asks again |
+
+`Peer.addressWait` holds the address and the time the wait began, and the gauge
+`ze_peer_address_wait` follows it. After one minute `ze show doctor` reports the
+peer as `doctor-bgp-peer-awaits-address`.
+
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress, localAddressAllowsStart, askLocalAddress, setAddressWaitLocked, addressWaitFinding -->
+<!-- source: internal/component/bgp/reactor/peer.go -- teardownOfResult -->
+<!-- source: internal/component/bgp/reactor/peer_readiness.go -- awaitRetry -->
+<!-- source: internal/component/bgp/reactor/session_connection.go -- endUnconnected -->
+<!-- test: internal/component/bgp/reactor/peer_address_lost_test.go TestIdlePeerLosesAddress, TestPeerAsksTheKernel, TestConnectionMeetsLostAddress, TestConnectionRacesLostAddress -->
+<!-- test: internal/component/bgp/reactor/peer_address_wait_test.go TestPeerAddressWaitBeforeStart, TestPeerAddressWaitWakes, TestDormantPeerAsksWithoutWatch, TestDormantPeerAdmin, TestDormantPeerReported, TestDynamicGroupHasNoDormantPeer, TestDormantPeerTakesConnectionOnItsAddress, TestAddressUnansweredLoggedOnce -->
 
 ### The wait for a filter's data
 
@@ -303,8 +357,9 @@ The run loop records timing metrics per attempt:
 The `timing: backoff starting` debug message records the ordinary backoff
 base in `delay` and the jittered duration passed to the timer in `wait`.
 When the FSM has already restarted ConnectRetry, both fields show the time
-remaining on that deadline. An inbound connection, an administrative wake or the
-data of an import filter that holds the peer can end the wait early.
+remaining on that deadline. An inbound connection, an administrative wake, the
+data of an import filter that holds the peer or the loss of the local address can
+end the wait early.
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, runOnce metric calls -->
 
@@ -1216,12 +1271,46 @@ These windows stay. In each, the neighbor has to connect again:
 
 | Window | What happens to the connection |
 |--------|--------------------------------|
-| A commit stops a peer and starts it again through separate remove-peer and add-peer operations (`decomposeBGPOperations`). It does so when the peer's local address changes, when the commit moves or removes the address the peer is bound to, when a peer moves to the remote address another peer had, when a peer is renamed, because peers are known by their name, and when router IDs move between peers | It finds no peer and is closed. A dynamic group that covers the address can create a member, and the addition is then refused. A connection that meets the instant of the addition of a peer with a password is refused, although the password is the same |
+| A commit stops a peer and starts it again through separate remove-peer and add-peer operations (`decomposeBGPOperations`). It does so when the peer's local address changes, when the commit moves or removes the address the peer is bound to, when a peer moves to the remote address another peer had, when a peer is renamed, because peers are known by their name, and when router IDs move between peers | It finds no peer: the neighbor is told Cease, Connection Rejected, and the connection is closed. A dynamic group that covers the address can create a member, and the addition is then refused. A connection that meets the instant of the addition of a peer with a password is refused, although the password is the same |
 | A commit closes the last listener of an address | The kernel resets what it had queued on that listener, and refuses each new connection until a peer opens the listener again |
 | A listener is opened again for a password | The kernel resets what it had queued on it, for every peer of that listener |
 | A commit removes a peer with a password for good, and other peers keep its listener | The socket keeps the password until it is opened again, and the kernel drops an unsigned connection from that address, also when a dynamic group covers it (AC-6 of the spec above) |
 | The replaced peer had started, and held a connection in its inbound slot for its next session | `cleanup` closes it with no NOTIFICATION |
-| A peer with no password is the only one on a listener with its own port, and the connection comes from another address than the configured one (`listenerPeerKey`) | It finds no peer and is closed |
+| A peer with no password is the only one on a listener with its own port, and the connection comes from another address than the configured one (`listenerPeerKey`) | It finds no peer: the neighbor is told Cease, Connection Rejected, and the connection is closed |
+
+### What a refused connection tells the neighbor
+
+A neighbor whose connection Ze accepts and then refuses reads one NOTIFICATION,
+Cease, Connection Rejected (6/5), before the close. RFC 4486 Section 4 asks for
+it, and gives a peer that is not configured locally as its example.
+`refuseInbound` sends it:
+
+| The connection | What the neighbor reads |
+|----------------|-------------------------|
+| From an address that no configured peer or dynamic group accepts | Cease, Connection Rejected |
+| On another local address or port than the one the peer names | Cease, Connection Rejected |
+| On a port whose socket does not hold the peer's TCP-MD5 password (`passwordOnAnotherPort`) | Cease, Connection Rejected |
+| To a peer configured with `accept false` | Cease, Connection Rejected |
+| To a peer that did not start, because its OPEN is too large | Cease, Connection Rejected |
+| Accepted before the peer's TCP-MD5 settings took effect, or replaced by a later one | Cease, Connection Rejected |
+| To a peer whose next session already has the winner of a collision | Cease, Connection Rejected |
+| To a peer that is held down, or that waits for its local address (`refuseHeldInbound`) | Cease, Connection Rejected |
+| That a session refused | The close alone: the session can have written to it already |
+| While Ze stops | The close alone |
+
+For a configured peer, Ze applies the peer's transport settings before it writes
+(`tuneRefusedConnection`), so a neighbor with GTSM accepts the message. An
+unknown sender has no settings. The write is one message with a deadline of 30
+seconds. It runs on the goroutine that the listener gave this one connection, and
+it holds no lock, so a neighbor that reads nothing holds up nothing else.
+
+A message that cannot be written is not reported, because the neighbor can have
+closed its end first. A refusal for the TCP-MD5 password is the exception: Ze
+reports it under `doctor-bgp-pending-refusal-undelivered`.
+<!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go — refuseInbound, inboundOutcome.tellsNeighbor -->
+<!-- source: internal/component/bgp/reactor/reactor_connection.go — tuneRefusedConnection, rejectConnectionAdmissionWithSettings -->
+<!-- source: internal/component/bgp/reactor/peer_admin.go — rejectInboundConnection -->
+<!-- test: internal/component/bgp/reactor/rfc4486_refused_connection_test.go TestOtherLocalAddressIsRejected, TestPasswordOnAnotherPortIsRejected, TestUnknownSenderIsRejected, TestAcceptFalseIsRejected, TestPeerWithATooLargeOpenRejectsConnection, TestRefusalsThatStaySilent, TestRefusalOfANeighborThatLeftIsNoFault, TestRefusalCarriesTheTTLOfThePeer -->
 
 ### What a refused connection tells the operator
 
@@ -1235,6 +1324,7 @@ a configured peer refuses before a session takes it.
 | Refused by a configured peer | At most one a minute for each peer | One with each warning |
 | Refused by a peer configured with `accept false` | At most one a minute for each peer | None: the configuration asks for it |
 | Refused by a peer the operator shut down (`shutdown`, `request peer <selector> disable`) | At most one a minute for each peer | None: the operator asks for it |
+| Refused by a peer that waits for its local address | At most one a minute for each peer. The reason names the absent address as the cause | None: the peer shows `address-wait`, and `ze show doctor` reports it after one minute |
 | Accepted before the peer's TCP-MD5 settings took effect | One for each such connection. The kernel drops the next attempts of a neighbor with a wrong password and tells Ze nothing, so this line is the one sign. The fix names the change the neighbor needs, and no password is printed. When the replaced peer had the same password and only the local address or port moved, the fix is where to connect now (`inboundMovedFix`). When the peer has `accept false` now, the fix is to look at the peer | One with each warning |
 | Closed because the neighbor opened a later one while its peer was replaced | At most one a minute for each peer | None: the neighbor replaced it |
 | From an address that no configured peer or dynamic group accepts | At most one a minute for all such addresses, so a scan of the BGP port cannot fill the log | None |
@@ -1346,7 +1436,8 @@ The admitted-connection controls check its OPEN exchange and failure isolation.
 An excess arrival while the pending exchange or its joined retirement owns
 capacity receives Cease / Connection Rejected (6/5), then closes, before OPEN.
 This admission refusal is distinct from the OPEN-based collision loser below.
-Reserved-handoff and shutdown closures remain silent.
+An arrival during a reserved handoff receives the same Cease. A shutdown closes
+in silence.
 <!-- source: internal/component/bgp/reactor/peer_connection.go -- setPendingConnection -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- acceptOrReject -->
 
@@ -1487,9 +1578,9 @@ bridge, timers, identifier claim and capture have been retired. A blocked
 refusal cannot admit further candidate Sessions. Only then is the gate released
 for the next arrival. `collisionHandoff`, guarded by the Peer
 mutex, reserves the selected Session from selection through installation.
-Taking the slot does not release that reservation. A third arrival closes
-silently before OPEN and cannot occupy it, including while the selected
-candidate is already OpenSent. A handoff whose recheck rejects the candidate
+Taking the slot does not release that reservation. A third arrival is told
+Cease / Connection Rejected before any OPEN and cannot occupy it, including
+while the selected candidate is already OpenSent. A handoff whose recheck rejects the candidate
 takes back only its own still-owned receipt. Shutdown seals incoming admission, closes owned
 sockets and joins the incoming reader, cancellation bridge and handoff workers
 before clearing peer statistics or releasing remaining identifier claims.
@@ -1842,8 +1933,9 @@ Ze schedules reconnects at the Peer level, with two policies:
   without another jitter sample or another full interval after cleanup. No
   destination-clock sample can add time to the original deadline. A canceled
   timer has no transferable budget; an expired but uncanceled arm transfers a
-  due retry. Inbound connections, administrative wake and the data of an import
-  filter that holds the peer end the Peer's wait early.
+  due retry. Inbound connections, administrative wake, the data of an import
+  filter that holds the peer and the loss of the local address end the Peer's
+  wait early.
 - The `EventConnectRetryTimerExpires` FSM handlers in `handleConnect` and
   `handleActive` are tested, but the timer's expiry callback is not wired to
   that event in a production Session. Its arm can expire during cleanup; the

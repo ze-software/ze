@@ -47,6 +47,19 @@ refusal names the peer, the address, the interface or the VRRP group that had it
 the fix.
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 
+A peer whose configured local address is on no interface waits and makes no connection.
+`show bgp peer` gives the reason `address-wait`, and the peer starts by itself when the
+address is there. An Established session that loses its address without a commit
+continues until TCP fails or the hold time ends. Peers with `connection local ip auto`
+and members of a dynamic group do not wait.
+[A peer whose local address is absent](../docs/guide/bgp-peering.md#a-peer-whose-local-address-is-absent)
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress, localAddressAllowsStart -->
+
+Ze answers a connection that it refuses with the NOTIFICATION Cease / Connection
+Rejected before the close.
+[What a refused neighbor reads](../docs/guide/bgp-peering.md#what-a-refused-neighbor-reads)
+<!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go -- refuseInbound -->
+
 `bgp aggregate <prefix>` makes `bgp-rib` synthesize one IPv4 or IPv6
 aggregate route while selected routes more specific than the prefix exist,
 following RFC 4271 Section 9.2.2.2, install it in the Loc-RIB as a discard route, and announce

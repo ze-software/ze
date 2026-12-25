@@ -2012,7 +2012,8 @@ func (a *reactorAPIAdapter) TeardownPeer(addr netip.Addr, code, subcode uint8, d
 
 	// Signal teardown with subcode - peer will send NOTIFICATION and close.
 	// If session exists, teardown happens immediately.
-	// If not connected, teardown is queued to maintain operation order.
+	// If not connected, teardown is queued to maintain operation order. A peer
+	// that waits for its local address queues nothing and asks for it again.
 	// RFC 4271 Section 4.5
 	return peer.TeardownNotification(code, subcode, data)
 }

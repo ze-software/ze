@@ -34,6 +34,7 @@ import (
 // worker exists; it MUST NOT replace the handler after startup.
 func transitionNeighborLive(t *testing.T, fast bool, table *lateNeighborTable, beforeStart func(*Reactor)) (*fakeAddressTable, *lowLivePeer, *lowLivePeer) {
 	t.Helper()
+	HaveEveryLocalAddress(t)
 	addresses := &fakeAddressTable{prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::1/64")}}
 	addresses.install(t)
 	table.install(t)

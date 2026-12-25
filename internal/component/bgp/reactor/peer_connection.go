@@ -141,14 +141,18 @@ func (p *Peer) clearPendingConnection() {
 // setInboundConnection stores a connection that arrived between sessions.
 // An already-selected collision winner takes precedence over a later arrival.
 //
-// It answers inboundKept when the slot owns conn, and a refusal when it closed
-// conn. A peer that is stopping stores nothing, because no run loop will take
-// the connection and no cleanup will close it. It answers inboundPeerLeft then
-// and leaves conn open with the caller. That is the accept that looked the
-// peer up just before it was removed or the daemon stopped (Peer.Stop,
-// takeUnstartedInbound). The neighbor can still be configured, because a
-// reconcile replaces a peer by removing it first, so the caller looks the
-// peer up again (routeInbound).
+// It answers inboundKept when the slot owns conn. With any other answer conn is
+// open and still the caller's.
+//
+// The caller MUST close a refused conn (refuseInbound). It is not refused here,
+// because the neighbor is told why, and that write MUST NOT hold p.mu.
+//
+// A peer that is stopping stores nothing, because no run loop will take the
+// connection and no cleanup will close it. It answers inboundPeerLeft then. That
+// is the accept that looked the peer up just before it was removed or the daemon
+// stopped (Peer.Stop, takeUnstartedInbound). The neighbor can still be
+// configured, because a reconcile replaces a peer by removing it first, so the
+// caller looks the peer up again (routeInbound).
 func (p *Peer) setInboundConnection(conn net.Conn) inboundOutcome {
 	p.mu.Lock()
 	if p.stopping.Load() {
@@ -157,13 +161,11 @@ func (p *Peer) setInboundConnection(conn net.Conn) inboundOutcome {
 	}
 	if p.collisionHandoff {
 		p.mu.Unlock()
-		closeConnQuietly(conn)
 		return inboundRefusedHandoff
 	}
 	if p.cancel == nil {
 		if p.openTooLarge.Load() != nil {
 			p.mu.Unlock()
-			closeConnQuietly(conn)
 			return inboundRefusedOpenTooLarge
 		}
 	}

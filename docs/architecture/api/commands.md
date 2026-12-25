@@ -2480,7 +2480,7 @@ peer:
 |-----|---------|
 | `state` | BGP session state: `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. A peer without a session reports `idle`. |
 | `peer-state` | Ze peer lifecycle: `stopped`, `connecting`, `passive`, `established` or `idle-hold`. A passive peer waiting for an inbound session can report `state` as `active` and `peer-state` as `passive`. |
-| `state-reason` | Reason code for the current state, or `none` when no reason applies. The codes are in `docs/architecture/behavior/peer-lifecycle.md`, "Current state reason". `filter-data-wait` is a peer that an import filter holds back until it has its data: `reason-detail` then gives the reason and the fix. |
+| `state-reason` | Reason code for the current state, or `none` when no reason applies. The codes are in `docs/architecture/behavior/peer-lifecycle.md`, "Current state reason". `address-wait` is a peer whose local address no interface has: `reason-detail` then names the address, and the peer starts when it is there. `filter-data-wait` is a peer that an import filter holds back until it has its data: `reason-detail` then gives the reason and the fix. |
 | `reason-detail` | Additional reason text, when available. |
 | `next-retry` | The next retry deadline as an RFC 3339 timestamp, when available. |
 

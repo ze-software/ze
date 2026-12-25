@@ -32,11 +32,22 @@ const replacementTestWait = 5 * time.Second
 // records Close, so a test reads whether the reactor reset the neighbor, and
 // every octet the reactor writes, which a net.Pipe would hold until a reader
 // takes it.
+//
+// local is the address of Ze that the neighbor connected to. A test that does
+// not set it gets the address of the pipe, which is no TCP address.
 type replacementTestConn struct {
 	net.Conn
+	local  netip.AddrPort
 	remote netip.AddrPort
 	closed atomic.Bool
 	wrote  syncBuffer
+}
+
+func (c *replacementTestConn) LocalAddr() net.Addr {
+	if c.local.IsValid() {
+		return net.TCPAddrFromAddrPort(c.local)
+	}
+	return c.Conn.LocalAddr()
 }
 
 func (c *replacementTestConn) RemoteAddr() net.Addr { return net.TCPAddrFromAddrPort(c.remote) }

@@ -129,6 +129,29 @@ func TestStateCellFilterDataWait(t *testing.T) {
 	assert.Contains(t, renderBGPLine(t, cmdBgp+" | summary | table", string(answer)), "idle (filter-data-wait)")
 }
 
+// TestStateCellAddressWait renders a peer whose local address is on no interface.
+//
+// VALIDATES: the summary cell reads idle (address-wait).
+// PREVENTS: a peer that waits for its address showing as a bare idle.
+//
+// MUTATION: answer another word for PeerStateReasonAddressWait in
+// PeerStateReason.String, and the cell shows that word.
+func TestStateCellAddressWait(t *testing.T) {
+	require.NoError(t, command.RegisterCommandPath(cmdBgp))
+	row := projectSummaryPeerRow(buildPeerRow(&plugin.PeerInfo{
+		Name: "wait1", Address: netip.MustParseAddr("192.0.2.9"), PeerAS: rpc.RemoteASOf(65009),
+		State: plugin.PeerStateIdleHold, FSMState: fsmstate.Idle,
+		StateReason:  plugin.PeerStateReasonAddressWait,
+		ReasonDetail: "no interface has the local address 192.0.2.1; the peer starts when it is there",
+	}, &ribSummary{}, family.Family{}))
+	data := speakerFigures(plugin.ReactorStats{RouterID: 0xc00002fe, LocalAS: 65000})
+	data[fieldPeersConfigured] = 1
+	data[fieldPeers] = plugin.Slice[plugin.Map]{plugin.Map(row)}
+	answer, err := json.Marshal(data)
+	require.NoError(t, err)
+	assert.Contains(t, renderBGPLine(t, cmdBgp+" | summary | table", string(answer)), "idle (address-wait)")
+}
+
 func peerHeading(key string) string {
 	return key
 }

@@ -356,11 +356,14 @@ func TestDashboardRenderPeerTable(t *testing.T) {
 
 // TestDashboardUnknownStateReason renders reasons the dashboard has no code for.
 //
-// VALIDATES: filter-data-wait, and a reason no Ze version has, are shown as
-// written.
+// VALIDATES: filter-data-wait, address-wait, and a reason no Ze version has, are
+// shown as written.
 // PREVENTS: a new reason emptying the column or failing the dashboard.
+//
+// MUTATION: rename the state-reason key that parseDashboardSnapshot reads, and
+// no reason is shown.
 func TestDashboardUnknownStateReason(t *testing.T) {
-	for _, reason := range []string{"filter-data-wait", "reason-of-tomorrow"} {
+	for _, reason := range []string{"filter-data-wait", "address-wait", "reason-of-tomorrow"} {
 		snapshot, err := parseDashboardSnapshot(`{"peers":[{"address":"192.0.2.1","remote-as":65001,` +
 			`"state":"idle","peer-state":"idle-hold","uptime":"0s","state-reason":"` + reason + `"}]}`)
 		if err != nil {

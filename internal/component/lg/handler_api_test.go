@@ -311,6 +311,42 @@ func TestLookingGlassFilterDataWait(t *testing.T) {
 	}
 }
 
+// TestLookingGlassAddressWait publishes a peer whose local address is on no
+// interface.
+//
+// VALIDATES: both adapters answer the reason code in info.
+// PREVENTS: the reason detail, which names an address of this router, reaching
+// the public API.
+//
+// MUTATION: write reason-detail into info beside state-reason, and the detail is
+// published.
+func TestLookingGlassAddressWait(t *testing.T) {
+	const private = "no interface has the local address 192.0.2.1"
+	summary := map[string]any{"peers": []any{map[string]any{
+		"name": "wait1", "address": "192.0.2.9", "remote-as": float64(65001),
+		"state": "idle", "peer-state": "idle-hold", "state-reason": "address-wait",
+		"reason-detail": private + "; the peer starts when it is there",
+	}}}
+	for name, answer := range map[string]map[string]any{
+		"full": transformProtocols(summary), "short": transformProtocolsShort(summary),
+	} {
+		protocols, ok := answer["protocols"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: missing protocols object in %#v", name, answer)
+		}
+		if got := lgProtocol(t, protocols, "wait1")["info"]; got != "idle address-wait" {
+			t.Errorf("%s: info = %#v", name, got)
+		}
+		body, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), private) {
+			t.Errorf("%s: the reason detail is published: %s", name, body)
+		}
+	}
+}
+
 func bgpSummaryReasonInput(t *testing.T) map[string]any {
 	t.Helper()
 	var summary map[string]any

@@ -278,8 +278,8 @@ func (s *Session) installConnection(conn net.Conn, dial bool) error {
 	// runs first, in which case its store happened-before this lock and the load
 	// below returns true.
 	//
-	// The seal is one-way: seal is the only writer of s.tearingDown and only
-	// ever writes true. Nothing clears it, and Session.Accept must not -- it did
+	// The seal is one-way: seal and endUnconnected are the only writers of
+	// s.tearingDown and only ever write true. Nothing clears it, and Session.Accept must not -- it did
 	// until 2026-08-11, between its own entry check and this one, which made
 	// this gate read a flag the accept rail had just erased.
 	//
@@ -442,8 +442,9 @@ func (s *Session) teardownAutomatic(subcode uint8, shutdownMsg string) error {
 	return s.teardown(subcode, shutdownMsg, fsm.EventAutomaticStop)
 }
 
-// seal is the ONLY writer of s.tearingDown, and it only ever writes true, so a
-// sealed session stays sealed for the rest of its life. That is what lets
+// seal writes s.tearingDown, as endUnconnected does before it comes here, and
+// neither ever writes anything but true, so a sealed session stays sealed for
+// the rest of its life. That is what lets
 // connectionEstablished answer "no conn is published on this session" once,
 // instead of once per rail that can reach it.
 //
@@ -458,6 +459,35 @@ func (s *Session) seal() {
 	// Every teardown path seals, so every one of them stops the recovery
 	// worker; stop never waits. runOnce's defer joins it.
 	s.stopRecovery()
+}
+
+// endUnconnected ends a session that has no connection, with no NOTIFICATION,
+// because nobody is there to read one. It reports false and changes nothing when
+// a connection is up, or when another teardown came first.
+//
+// It decides under the s.mu hold that installConnection publishes a connection
+// in. So a connection that arrives meanwhile either is up first, and the session
+// keeps it, or meets the seal: installConnection then answers
+// ErrSessionTearingDown and leaves it open for the peer's next cycle.
+//
+// Run's own goroutine calls it, and MUST hold no session lock.
+func (s *Session) endUnconnected() bool {
+	s.mu.Lock()
+	if s.conn != nil {
+		s.mu.Unlock()
+		return false
+	}
+	if s.tearingDown.Load() {
+		s.mu.Unlock()
+		return false
+	}
+	s.tearingDown.Store(true)
+	s.mu.Unlock()
+
+	// RFC 4271 Section 8.1.2, Event 8: "Local system automatically stops the BGP
+	// connection." teardownSession always answers nil.
+	_ = s.teardownSession(nil, fsm.EventAutomaticStop)
+	return true
 }
 
 // cancelSession cancels the session's lifecycle context, if initialized.

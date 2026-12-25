@@ -250,7 +250,9 @@ func TestDelayOpenPendingDeadlineOnlyDropsPending(t *testing.T) {
 }
 
 // TestDelayOpenActiveOnlyRefusesPending keeps the existing ConnectionActive
-// admission policy even while an outbound socket is held without an OPEN.
+// admission policy even while an outbound socket is held without an OPEN. The
+// neighbor reads one Cease, Connection Rejected, and then the close
+// (RFC 4486 Section 4). Any other octet, an OPEN included, fails the test.
 func TestDelayOpenActiveOnlyRefusesPending(t *testing.T) {
 	peer, session, far, _ := startDelayOpenPeer(t, false, 240*time.Second, func(peer *Peer) {
 		peer.settings.Connection = ConnectionActive
@@ -258,14 +260,13 @@ func TestDelayOpenActiveOnlyRefusesPending(t *testing.T) {
 	local, pending := net.Pipe()
 	t.Cleanup(func() { closeConnQuietly(pending) })
 	r := &Reactor{clock: clock.RealClock{}}
-	// Arm the read deadline before rejection closes the pipe.
-	if err := pending.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	r.acceptOrReject(local, peer, nil)
-	var octet [1]byte
-	if n, err := pending.Read(octet[:]); n != 0 || !errors.Is(err, io.EOF) {
-		t.Fatalf("active-only accepted pending socket: bytes=%d error=%v", n, err)
+	refused := make(chan struct{})
+	go func() { r.acceptOrReject(local, peer, nil); close(refused) }()
+	incomingReadCapacityRefusalClose(t, pending)
+	select {
+	case <-refused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("active-only refusal did not finish")
 	}
 	if peer.hasPendingConnection() || !session.holdsOpen() {
 		t.Fatal("active-only changed the held session")

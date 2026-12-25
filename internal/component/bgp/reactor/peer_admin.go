@@ -42,6 +42,7 @@ func (p *Peer) Disable(shutdownMsg string) error {
 	p.adminDown.Store(true)
 	p.interruptReadinessLocked()
 	p.filterHeld = filterHeld{}
+	p.endAddressWaitLocked()
 	session := p.session
 	second, _ := p.pending.(*incomingCandidate)
 	p.mu.Unlock()
@@ -155,6 +156,7 @@ func (p *Peer) refuseHeldInbound(inbound inboundConnection, outcome inboundOutco
 		candidate.retire()
 	} else {
 		// RFC 4486 Section 4
+		tuneRefusedConnection(conn, p.Settings())
 		rejectInboundConnection(conn, p.clock)
 	}
 	p.mu.Lock()
@@ -163,9 +165,10 @@ func (p *Peer) refuseHeldInbound(inbound inboundConnection, outcome inboundOutco
 }
 
 // rejectInboundConnection answers a connection that reached a held peer
-// (refuseHeldInbound), or one that its neighbor replaced by a later one
-// (refuseInbound). In neither case is a NOTIFICATION that cannot be written a
-// fault to report. No Session may own conn: a Session's timers write to it too.
+// (refuseHeldInbound), or one that Ze refuses before a Session takes it
+// (refuseInbound). The neighbor can have gone already, so a NOTIFICATION that
+// cannot be written is no fault to report. No Session may own conn: a Session's
+// timers write to it too. The caller MUST NOT hold a lock.
 //
 // RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP connection
 // (e.g., the peer is not configured locally) after the speaker accepts a

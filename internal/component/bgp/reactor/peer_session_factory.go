@@ -50,6 +50,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.filterAwait = func(ctx context.Context, remoteAS uint32) bool {
 		return p.awaitSessionFilterData(ctx, session, remoteAS)
 	}
+	session.addressLost = p.addressLostSinceWake
 	session.setBFDStateReader(p.bfdSessionState)
 	session.adjOut = &p.adjOut
 	session.asMigrationFallback = &p.asMigrationFallback

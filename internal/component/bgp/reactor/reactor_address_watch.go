@@ -152,6 +152,11 @@ type addressSync struct {
 // without r.mu held.
 //
 // The first read acts on nothing else: it only records the table.
+//
+// Last, each peer without an Established session is woken, so it asks about its
+// local address (awaitLocalAddress). The listeners are open by then, so a passive
+// peer that starts can take a connection at once. A failed read wakes nobody: a
+// waiting peer asks on its own after localAddressAskInterval.
 func (s *addressSync) apply() {
 	awaited := s.r.awaitedAddresses()
 	prefixes, read := s.read()
@@ -195,6 +200,20 @@ func (s *addressSync) apply() {
 		}
 		if _, present := current[addr.WithZone("")]; present {
 			s.r.handleAddressAdded(addr)
+		}
+	}
+	s.r.wakeAddressWaits()
+}
+
+// wakeAddressWaits makes every peer without an Established session ask about its
+// local address. An Established session is left alone: the loss of its address
+// ends it through its own timers. MUST be called without r.mu held.
+func (r *Reactor) wakeAddressWaits() {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, peer := range r.peers {
+		if peer.State() != PeerStateEstablished {
+			peer.wakeAddress()
 		}
 	}
 }

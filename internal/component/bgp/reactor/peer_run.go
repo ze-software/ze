@@ -101,6 +101,13 @@ func (p *Peer) run() {
 		if !mayStart {
 			continue
 		}
+		// The wait for a filter can last long, and nothing in it asks about the
+		// address. A peer that lost it goes back to the wait above.
+		if waited {
+			if _, allows := p.localAddressAllowsStart(); !allows {
+				continue
+			}
+		}
 
 		attempt++
 		attemptStart := p.clock.Now()
@@ -246,6 +253,10 @@ func (p *Peer) run() {
 					p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
 				}
 				delay = p.reconnectMin
+				continue
+			case retryAddressLost:
+				// awaitLocalAddress parks the peer, and a peer that waited there
+				// starts with no backoff.
 				continue
 			case retryUnspecified, retryElapsed:
 				// The wait ran its whole length.
@@ -914,6 +925,7 @@ func (p *Peer) cleanup() {
 	clearPrefixHold(p.peerAddrLabel())
 	p.clearOpQueueFull()
 	p.setFilterWait("")
+	p.endAddressWait()
 	p.stopReplayFenceTimer()
 	// RFC 6286 Section 2.1: a stopped peer holds no BGP Identifier. Safe under any caller's
 	// locks -- the claim registry never takes r.mu or p.mu.

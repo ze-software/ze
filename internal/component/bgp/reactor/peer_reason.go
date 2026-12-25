@@ -1,5 +1,6 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md — current state reasons.
 // Related: peer_run.go — owns the session cycles and retry waits.
+// Related: peer_local_address.go -- the wait behind address-wait, and its detail
 
 package reactor
 
@@ -46,6 +47,9 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 	}
 	if hold := p.prefixHold.Load(); hold != nil {
 		return plugin.PeerStateReasonPrefixLimit, hold.Family, time.Time{}
+	}
+	if local := p.addressWait.local; local.IsValid() {
+		return plugin.PeerStateReasonAddressWait, addressWaitDetail(local), time.Time{}
 	}
 	if p.filterWait != "" {
 		return plugin.PeerStateReasonFilterDataWait, p.filterWait, time.Time{}

@@ -546,6 +546,12 @@ type Peer struct {
 	// filterHeld is the wait show doctor reports. Guarded by p.mu.
 	filterHeld filterHeld
 
+	// addressWait is the wait for the local address (peer_local_address.go).
+	// Guarded by p.mu.
+	addressWait addressWait
+	// addressWake makes a peer in that wait ask again. Only wakeAddress sends.
+	addressWake chan struct{}
+
 	// prefixHold is the limit decision that still holds the peer down. The peer
 	// publishes it for doctor during the wait in holdDownAfterPrefixTeardown.
 	// The report bus serves prefix warnings to show warnings and the login banner.
@@ -974,6 +980,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		inboundNotify:   make(chan struct{}, 1),
 		adminWake:       make(chan struct{}, 1),
 		readinessWake:   make(chan struct{}, 1),
+		addressWake:     make(chan struct{}, 1),
 		recheckWake:     make(chan struct{}, 1),
 		readvertiseWake: make(chan struct{}, 1),
 		refreshWake:     make(chan struct{}, 1),
@@ -2875,7 +2882,8 @@ var errQueueGateOpen = errors.New("queueing gate open: send directly")
 // The session will send NOTIFICATION before closing the connection.
 // RFC 4486 defines Cease subcodes; RFC 8203 defines the shutdown message.
 // If called when sendInitialRoutes is running, queues the teardown so that
-// EOR can be sent before NOTIFICATION. If not connected, also queues.
+// EOR can be sent before NOTIFICATION. If not connected, also queues, except
+// for a peer that waits for its local address: it asks for the address again.
 // Returns ErrOpQueueFull if the teardown could not be queued.
 func (p *Peer) Teardown(subcode uint8, shutdownMsg string) error {
 	return p.teardown(subcode, shutdownMsg, false)
@@ -2974,6 +2982,14 @@ func (p *Peer) teardownOfResult(target *Session, notice teardownNotice, automati
 		// The FSM's leave arm publishes Connecting for the session it ended.
 		// A scoped reset does not update the Peer after that Session closes.
 		return session, plugin.BGPSessionResetRequested, nil
+	}
+
+	// A peer that waits for its local address has no session to end, and a queued
+	// teardown would end the one it starts later. The request makes it ask again.
+	if p.addressWait.local.IsValid() {
+		p.mu.Unlock()
+		p.wakeAddress()
+		return nil, plugin.BGPSessionResetSkipped, nil
 	}
 
 	// No active session - queue teardown to maintain operation order

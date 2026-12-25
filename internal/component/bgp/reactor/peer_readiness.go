@@ -54,6 +54,7 @@ const (
 	retryAdminChanged // Disable or Enable
 	retryConnected    // the neighbor connected
 	retryFilterReady  // the filters that held the peer have their data
+	retryAddressLost  // no interface has the local address any more
 )
 
 // peerReadinessSource answers whether a peer may start as far as its import
@@ -468,6 +469,9 @@ func (p *Peer) setFilterWaitLocked(why string) {
 // wait ends once its filters have their data. elapsed keeps running meanwhile:
 // it can be what is left of the RFC 4271 ConnectRetryTimer. Any other peer reads
 // no notice here.
+//
+// Every peer asks about its local address when it is woken (wakeAddress), and
+// the wait ends when the address is gone. The caller MUST hold no lock.
 func (p *Peer) awaitRetry(elapsed <-chan time.Time) retryEnd {
 	var wake <-chan struct{}
 	var again <-chan time.Time
@@ -487,6 +491,12 @@ func (p *Peer) awaitRetry(elapsed <-chan time.Time) retryEnd {
 			return retryAdminChanged
 		case <-p.inboundNotify:
 			return retryConnected
+		case <-p.addressWake:
+			if _, allows := p.localAddressAllowsStart(); !allows {
+				return retryAddressLost
+			}
+			// The address is there, so the wait goes on: elapsed and again run on.
+			continue
 		case <-wake:
 			noticed = true
 		case <-again:

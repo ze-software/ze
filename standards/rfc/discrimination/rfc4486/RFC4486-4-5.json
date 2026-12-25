@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC4486-4-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4486_refused_connection_test.go::TestOtherLocalAddressIsRejected",
+    "unit-sha": "291fb0d83da2f34c",
+    "claim-sha": "9efce4816c02f5dd",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/peer_admin.go::rejectInboundConnection",
+    "producer-sha": "38aa423bf9687b1d",
+    "break": "body of rejectInboundConnection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4486-4-5",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4486_refused_connection_test.go::TestOtherLocalAddressIsRejected",
+    "unit-sha": "291fb0d83da2f34c",
+    "claim-sha": "1e2900aa3355eadb",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_connection.go::Reactor.peerForListener",
+    "producer-sha": "684e1bb53dfb298f",
+    "break": "body of Reactor.peerForListener replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4486-4-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4486_refused_connection_test.go::TestPasswordOnAnotherPortIsRejected",
+    "unit-sha": "869629ec840fcbcc",
+    "claim-sha": "3e576acd1604a65e",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/peer_admin.go::rejectInboundConnection",
+    "producer-sha": "38aa423bf9687b1d",
+    "break": "body of rejectInboundConnection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4486-4-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4486_refused_connection_test.go::TestUnknownSenderIsRejected",
+    "unit-sha": "1f82e4b0bcffe3e8",
+    "claim-sha": "b886d14d786c556c",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/peer_admin.go::rejectInboundConnection",
+    "producer-sha": "38aa423bf9687b1d",
+    "break": "body of rejectInboundConnection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

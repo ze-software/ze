@@ -45,6 +45,15 @@ func scriptLocalAddress(t *testing.T, presence network.AddressPresence, err erro
 	return script
 }
 
+// HaveEveryLocalAddress answers yes to each question about a local address, for
+// a test whose peers run on an address that this host does not have. Its caller
+// is bound as that of scriptLocalAddress is. It is exported for the tests of
+// package reactor_test.
+func HaveEveryLocalAddress(t *testing.T) {
+	t.Helper()
+	scriptLocalAddress(t, network.AddressPresent, nil)
+}
+
 func (s *scriptedAddress) ask(addr netip.Addr, device string) (network.AddressPresence, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

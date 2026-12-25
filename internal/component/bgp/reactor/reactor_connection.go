@@ -477,7 +477,7 @@ func (r *Reactor) acceptOrReject(conn net.Conn, peer *Peer, cb connectionCallbac
 			return false
 		}
 		if outcome != inboundKept {
-			peer.reportInboundRefused(conn, outcome, nil)
+			r.refuseInbound(conn, peer, outcome, nil)
 			return true
 		}
 		if !peer.reclaimInbound(conn, tried) {
@@ -531,12 +531,25 @@ func closeConnQuietly(conn net.Conn) {
 	}
 }
 
-func (r *Reactor) rejectConnectionAdmissionWithSettings(conn net.Conn, settings *PeerSettings) {
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		if err := tuneTCPConnectionForSettings(tcp, settings); err != nil {
-			reportPendingRefusalFailure(conn, "tune TCP admission-refusal settings", err)
-		}
+// tuneRefusedConnection applies the transport settings of the peer to a
+// connection that Ze refuses. It MUST run before the NOTIFICATION is written: a
+// neighbor with GTSM drops a message that carries the default TTL. A setting
+// that the kernel refuses is reported, and the message is still worth sending.
+func tuneRefusedConnection(conn net.Conn, settings *PeerSettings) {
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		return
 	}
+	if err := tuneTCPConnectionForSettings(tcp, settings); err != nil {
+		reportPendingRefusalFailure(conn, "tune TCP admission-refusal settings", err)
+	}
+}
+
+// rejectConnectionAdmissionWithSettings tells the neighbor of a configured peer
+// Cease, Connection Rejected, and closes conn. It reports a message that could
+// not be sent (rejectPendingConnection).
+func (r *Reactor) rejectConnectionAdmissionWithSettings(conn net.Conn, settings *PeerSettings) {
+	tuneRefusedConnection(conn, settings)
 	// RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP
 	// connection (e.g., the peer is not configured locally) after the speaker
 	// accepts a transport protocol connection, then the BGP speaker SHOULD send

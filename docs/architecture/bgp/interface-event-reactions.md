@@ -166,6 +166,17 @@ Ze's own namespace. See "The Linux side of a data-plane interface" in
 <!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesFollowTheApply, TestAddressIsOwedWhileItsApplyRuns, TestAddressIsOwedFromTheStartOfItsCommit, TestOwedAddressesOfAConfig -->
 <!-- test: internal/core/network/addresses_test.go TestOwedAddressRegistry -->
 
+**Each read wakes the peers that have no Established session.** It does so last
+(`wakeAddressWaits`), when the listeners of the new addresses are open. A peer that
+waits for its local address then asks the kernel and starts, and an idle peer whose
+address went away stops dialing or listening and waits
+([the wait](../behavior/peer-lifecycle.md#the-wait-for-the-local-address)). An
+Established session is not woken: losing the address does not stop it. A read that
+fails wakes nobody, and a waiting peer still asks every 10 seconds.
+
+<!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- wakeAddressWaits, addressSync.apply -->
+<!-- test: internal/component/bgp/reactor/peer_address_lost_test.go TestAddressWatchWakesIdlePeers -->
+
 **Listener map keys come from `net.JoinHostPort(addr, port)`, never from string
 concatenation.** Concatenation produces `::1:179` for IPv6 instead of
 `[::1]:179`, and every lookup then misses. An earlier hand-written helper had

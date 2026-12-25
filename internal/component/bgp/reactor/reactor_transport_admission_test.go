@@ -128,6 +128,7 @@ func TestReactorScopedInboundLookupRetainsZone(t *testing.T) {
 				// separately tested local-address admission.
 				r.peers[settings.PeerKey()] = NewPeer(settings)
 				local, remote := net.Pipe()
+				drainNeighbor(t, remote)
 				t.Cleanup(func() {
 					assert.NoError(t, local.Close())
 					assert.NoError(t, remote.Close())

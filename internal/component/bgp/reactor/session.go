@@ -307,6 +307,10 @@ type Session struct {
 	// nothing.
 	filterHolds func(dial bool) bool
 	filterAwait func(ctx context.Context, remoteAS uint32) bool
+	// addressLost reports that the peer's local address went away. Run calls it
+	// only while the session has no connection. The Peer's factory sets it; it is
+	// nil for a Session with no Peer.
+	addressLost func() bool
 	// filterMustAnswer says, under openMu, that an import filter has to say ready
 	// before the session enters Established. It asks no plugin. filterAsk then
 	// wakes Peer.filterRecheckWorker, which asks, and never blocks. The Peer's
@@ -738,9 +742,10 @@ type Session struct {
 	errChan chan error
 
 	// tearingDown says this session is finished and will publish no further
-	// connection. Written only by seal, and only ever to true, so it is one-way:
-	// teardown seals on its way to the wire, and Reactor.stop seals every live
-	// session as part of its own seal (session_connection.go, reactor.go).
+	// connection. Written only by seal and endUnconnected, and only ever to true,
+	// so it is one-way: teardown seals on its way to the wire, and Reactor.stop
+	// seals every live session as part of its own seal (session_connection.go,
+	// reactor.go).
 	//
 	// Read by Accept, as the cheap early answer, and by connectionEstablished
 	// inside the s.mu hold that publishes s.conn, which is the authoritative
@@ -1806,6 +1811,12 @@ func (s *Session) Run(ctx context.Context) (runErr error) {
 			// No connection yet (waiting for Accept). Check for shutdown.
 			if reason := s.closeReason.Load(); reason != nil {
 				return *reason
+			}
+			// The next turn returns the close reason, or reads the connection
+			// that arrived first (endUnconnected).
+			if s.addressLost != nil && s.addressLost() {
+				s.endUnconnected()
+				continue
 			}
 			s.clock.Sleep(10 * time.Millisecond)
 			continue

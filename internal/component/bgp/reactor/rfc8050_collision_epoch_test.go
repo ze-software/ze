@@ -263,11 +263,8 @@ func testMRTWinningCollision(t *testing.T, handoffPhase string, overlap bool) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("third arrival entered the reserved Session accept path")
 		}
-		var octet [1]byte
-		n, err := third.Read(octet[:])
-		if n != 0 || !errors.Is(err, io.EOF) {
-			t.Fatalf("third arrival was not refused before OPEN: read=%d error=%v byte=%x", n, err, octet)
-		}
+		// Refused before OPEN: one Cease, Connection Rejected, then the close.
+		incomingReadCapacityRefusalClose(t, third)
 		releaseHandoff()
 	}
 	// This must be the same surviving TCP connection, not a retry. A lost

@@ -654,17 +654,21 @@ suppression counts as a completed batch because its old output was retired.
 | `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
 | `ze_peer_fsm_state` | gauge | `peer` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
 | `ze_peer_filter_data_wait` | gauge | `peer` | 1 while an import filter without its data keeps the peer from starting, before Ze dials or before it sends its OPEN; 0 otherwise |
+| `ze_peer_address_wait` | gauge | `peer` | 1 while the peer does not start because no interface has its local address; 0 otherwise |
 | `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
 | `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
 
-The label of `ze_peer_fsm_state` and `ze_peer_filter_data_wait` identifies the
-remote endpoint, including the BGP port (`192.0.2.7:179` or
-`[2001:db8::7]:179`). A configured or learned peer without an attached session
-reports Idle. Ze removes both series when the peer leaves the reactor.
+The label of `ze_peer_fsm_state`, `ze_peer_filter_data_wait` and
+`ze_peer_address_wait` identifies the remote endpoint, including the BGP port
+(`192.0.2.7:179` or `[2001:db8::7]:179`). A configured or learned peer without an
+attached session reports Idle. Ze removes the three series when the peer leaves
+the reactor.
 
 A new peer can wait for a short time while its lists are fetched. After one
 minute `ze show doctor` also reports it as `doctor-bgp-peer-awaits-filter-data`, with
-the reason and the command that repairs it.
+the reason and the command that repairs it. A peer that waits one minute for its
+local address is reported as `doctor-bgp-peer-awaits-address`.
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- setAddressWaitLocked, addressWaitFinding -->
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerGauges, deletePeerGauges -->
 <!-- source: internal/component/bgp/reactor/peer_readiness.go -- setFilterWaitLocked, filterWaitFinding -->
 <!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->

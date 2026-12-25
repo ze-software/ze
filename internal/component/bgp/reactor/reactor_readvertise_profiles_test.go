@@ -167,6 +167,7 @@ func startProfileFlipLive(t *testing.T, opts profileFlipOpts) *profileFlipFixtur
 	initPrefixes := make([]netip.Prefix, 0, 1+len(opts.extraPrefixes))
 	initPrefixes = append(initPrefixes, netip.MustParsePrefix(selectedFlipSubnet))
 	initPrefixes = append(initPrefixes, opts.extraPrefixes...)
+	HaveEveryLocalAddress(t)
 	addresses := &fakeAddressTable{prefixes: initPrefixes}
 	addresses.install(t)
 	neighbors := &lateNeighborTable{entries: lateNeighborEntries(thirdPartyLinkLocal)}
@@ -992,6 +993,7 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 			name = "ordinary"
 		}
 		t.Run(name, func(t *testing.T) {
+			HaveEveryLocalAddress(t)
 			addresses := &fakeAddressTable{prefixes: []netip.Prefix{netip.MustParsePrefix(selectedFlipSubnet)}}
 			addresses.install(t)
 			neighbors := &lateNeighborTable{}

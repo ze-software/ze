@@ -63,7 +63,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_connection.go::takeInboundConnection",
     "producer-sha": "6ff6ed5b92e2e3e2",
-    "break": "line 124: \"return inbound\" -\u003e \"if inbound != nil { return nil }; return inbound // MUTATION-APPLIED: drop only a nonempty inbound receipt\""
+    "break": "line 228: \"return inbound\" -\u003e \"_ = inbound; return nil\""
   },
   {
     "rid": "RFC8050-x-4",

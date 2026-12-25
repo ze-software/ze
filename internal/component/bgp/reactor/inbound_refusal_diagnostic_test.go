@@ -102,6 +102,7 @@ func TestInboundRefusalThatIsNoFaultRaisesNoEvent(t *testing.T) {
 		{name: "accept false", outcome: inboundRefusedNotAccepted, known: true},
 		{name: "shut down", outcome: inboundRefusedShutdown, known: true},
 		{name: "superseded", outcome: inboundRefusedSuperseded, known: true},
+		{name: "address absent", outcome: inboundRefusedAddressAbsent, known: true},
 		{name: "unknown address", outcome: inboundRefusedNoPeer},
 	}
 	for _, test := range tests {

@@ -58,6 +58,7 @@ type reactorMetrics struct {
 	peerState     metrics.GaugeVec
 	peerFSMState  metrics.GaugeVec   // The peer label is the full remote endpoint.
 	filterWait    metrics.GaugeVec   // The peer label is the full remote endpoint.
+	addressWait   metrics.GaugeVec   // The peer label is the full remote endpoint.
 	peerMsgRecv   metrics.CounterVec // labels: peer, type
 	peerMsgSent   metrics.CounterVec // labels: peer, type
 	overflowItems metrics.GaugeVec   // AC-17: per-destination overflow depth
@@ -215,6 +216,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		peerState:     reg.GaugeVec("ze_peer_state", "Peer lifecycle state (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold).", []string{metricLabelPeer}),
 		peerFSMState:  reg.GaugeVec("ze_peer_fsm_state", "BGP session FSM state (RFC 4273 bgpPeerState).", []string{metricLabelPeer}),
 		filterWait:    reg.GaugeVec("ze_peer_filter_data_wait", "1 while an import filter without its data keeps the peer from starting.", []string{metricLabelPeer}),
+		addressWait:   reg.GaugeVec("ze_peer_address_wait", "1 while the peer waits for its local address to be on an interface.", []string{metricLabelPeer}),
 		peerMsgRecv:   reg.CounterVec("ze_peer_messages_received_total", "BGP messages received from peer.", []string{metricLabelPeer, metricLabelType}),
 		peerMsgSent:   reg.CounterVec("ze_peer_messages_sent_total", "BGP messages sent to peer.", []string{metricLabelPeer, metricLabelType}),
 		overflowItems: reg.GaugeVec("ze_bgp_overflow_items", "Items in per-destination overflow buffer.", []string{metricLabelPeer}),
@@ -328,6 +330,7 @@ func (m *reactorMetrics) bindPeerGauges(key netip.AddrPort, peer *Peer) {
 	defer peer.mu.Unlock()
 	peer.fsmStateGauge = metrics.SeedGaugeSeries(m.peerFSMState, peer.fsmStateGaugeValueLocked(), key.String())
 	peer.filterWaitGauge = metrics.SeedGaugeSeries(m.filterWait, peer.filterWaitGaugeValueLocked(), key.String())
+	peer.addressWait.gauge = metrics.SeedGaugeSeries(m.addressWait, peer.addressWaitGaugeValueLocked(), key.String())
 }
 
 // deletePeerGauges revokes writes before deleting the series bindPeerGauges
@@ -340,6 +343,8 @@ func (m *reactorMetrics) deletePeerGauges(key netip.AddrPort, peer *Peer) {
 	m.peerFSMState.Delete(key.String())
 	peer.filterWaitGauge = nil
 	m.filterWait.Delete(key.String())
+	peer.addressWait.gauge = nil
+	m.addressWait.Delete(key.String())
 }
 
 // filterWaitGaugeValueLocked returns 1 while an import filter keeps the peer

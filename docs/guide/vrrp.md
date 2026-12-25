@@ -562,12 +562,34 @@ Change or delete the peer in the same commit
 <!-- source: internal/plugins/vrrp/register_interface_use.go -- virtualAddressValues -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
 
+**A BGP peer on a virtual address runs on the master only.** When a BGP peer has the
+`virtual-address` as its `connection local ip`, it waits on the backup router, and
+`show bgp peer` gives the reason `address-wait`. The peer starts when this router
+becomes master and has the address. When the router becomes backup again, Ze does not end
+the session at once. The session ends when TCP fails or the hold time ends, and the peer
+then waits.
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress -->
+<!-- source: internal/plugins/vrrp/instance.go -- doInstallVIPs, doRemoveVIPs -->
+
+Such a peer needs two settings on both routers:
+
+- `connection local accept false` on the peer. Without it Ze must listen on the address,
+  so on a backup router BGP does not start and a commit that adds the peer is refused.
+- `accept-mode true` on the group, unless this router owns the address. Without it the
+  drop rule for the virtual address also drops the packets of the BGP neighbor.
+  `accept-mode` needs version 3.
+
+[A peer whose local address is absent](bgp-peering.md#a-peer-whose-local-address-is-absent)
+has an example and the output.
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor -->
+<!-- source: internal/plugins/vrrp/acceptfilter.go -- acceptFilterTables -->
+
 **Moving a virtual address between groups does not restart a BGP session.** Ze
 accepts a commit that moves a `virtual-address` from one group to another, because the
 router can still have it. For an address of an interface, Ze stops the BGP sessions on
 it before the move and starts them after. For a virtual address it does not, so
 a session can lose its address during the commit and end by its hold timer. To avoid
-that, run `clear bgp peer <name>` after the commit, or delete the peer in one commit
+that, run `request peer <name> teardown 4` after the commit, or delete the peer in one commit
 and add it again in the next.
 <!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations -->
 

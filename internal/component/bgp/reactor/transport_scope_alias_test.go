@@ -343,6 +343,7 @@ func scopeAliasSettings(remoteZone, localZone string, port uint16) *PeerSettings
 func scopeAliasConnection(t *testing.T, address, zone string) *reactorTransportConn {
 	t.Helper()
 	local, remote := net.Pipe()
+	drainNeighbor(t, remote)
 	t.Cleanup(func() {
 		assert.NoError(t, local.Close())
 		assert.NoError(t, remote.Close())

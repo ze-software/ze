@@ -862,6 +862,27 @@ func TestBridgeNeighborFilterDataWait(t *testing.T) {
 	}
 }
 
+// TestBridgeNeighborAddressWait answers show neighbor for a peer whose local
+// address is on no interface.
+//
+// VALIDATES: the peer reads IDLE on both API versions.
+// PREVENTS: an ExaBGP script reading DISABLED, which means the operator shut the
+// peer down.
+//
+// MUTATION: answer showValDisabledFSM for every idle peer, and the row reads
+// DISABLED.
+func TestBridgeNeighborAddressWait(t *testing.T) {
+	for _, version := range []APIVersion{APIV4, APIV6} {
+		peers := sampleRichPeers(t)
+		peers[2].StateReason = "address-wait"
+		reply, err := ShowNeighborReply(version, &ShowNeighborQuery{API6: version == APIV6, JSON: true}, peers)
+		require.NoError(t, err)
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(reply, &rows))
+		assert.Equal(t, "IDLE", rows[2]["fsm"], "API version %v", version)
+	}
+}
+
 // sampleRichPeers exercises all 4 peer kinds:
 // 0: Established with distinct OPENs, ADD-PATH, prefixes, SAFI translation.
 // 1: Ordinary Idle after prior establishment (downtime 42s) with configured ADD-PATH pre-OPEN.

@@ -60,8 +60,8 @@ const (
 	PeerStateConnecting
 	PeerStatePassive
 	PeerStateEstablished
-	// PeerStateIdleHold means administrative shutdown or a prefix limit
-	// configured to never reconnect is holding the peer down.
+	// PeerStateIdleHold is a peer that starts no session until what holds it
+	// ends. PeerStateReason says what does.
 	PeerStateIdleHold
 )
 
@@ -102,6 +102,9 @@ const (
 	// PeerStateReasonFilterDataWait is a peer that an import filter holds back
 	// until the filter's plugin has the data to judge its routes.
 	PeerStateReasonFilterDataWait
+	// PeerStateReasonAddressWait is a peer that does not start because its local
+	// address is on no interface of this router.
+	PeerStateReasonAddressWait
 )
 
 // String returns the stable code used by peer inspection commands.
@@ -131,6 +134,8 @@ func (r PeerStateReason) String() string {
 		return "passive-wait"
 	case PeerStateReasonFilterDataWait:
 		return "filter-data-wait"
+	case PeerStateReasonAddressWait:
+		return "address-wait"
 	case PeerStateReasonUnspecified:
 		panic("BUG: unspecified BGP peer state reason")
 	default:

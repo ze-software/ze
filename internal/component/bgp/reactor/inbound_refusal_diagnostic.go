@@ -57,6 +57,9 @@ const (
 	// (recordPasswordChangeLocked). The password itself can be the same: the
 	// peer moved to another port, or was removed and added by two operations.
 	inboundRefusedPassword
+	// inboundRefusedAddressAbsent: the peer waits for its local address
+	// (awaitLocalAddress).
+	inboundRefusedAddressAbsent
 	inboundRefusedAcceptFailed
 )
 
@@ -81,6 +84,8 @@ func (o inboundOutcome) why() string {
 		return "this peer is held down"
 	case inboundRefusedPassword:
 		return "Ze accepted the connection before the TCP-MD5 settings of this peer took effect"
+	case inboundRefusedAddressAbsent:
+		return "no interface of this router has the local address configured for this peer"
 	case inboundRefusedAcceptFailed:
 		return "the session could not take the connection"
 	case inboundPeerLeft:
@@ -91,14 +96,32 @@ func (o inboundOutcome) why() string {
 }
 
 // isFault reports whether a refusal by a configured peer is a fault, which
-// `show errors` then names. Three are not: the operator asked for a peer that
-// only connects and for a peer that is shut down, and the neighbor itself
-// replaced the superseded connection.
+// `show errors` then names. Four are not: the operator asked for a peer that
+// only connects and for a peer that is shut down, the neighbor itself replaced
+// the superseded connection, and a peer without its local address already shows
+// address-wait and gets its own doctor finding (addressWaitFinding).
 func (o inboundOutcome) isFault() bool {
 	// Only the refusals that are no fault are named.
 	//exhaustive:ignore
 	switch o {
-	case inboundRefusedNotAccepted, inboundRefusedShutdown, inboundRefusedSuperseded:
+	case inboundRefusedNotAccepted, inboundRefusedShutdown, inboundRefusedSuperseded, inboundRefusedAddressAbsent:
+		return false
+	}
+	return true
+}
+
+// tellsNeighbor reports whether the neighbor is told Cease, Connection Rejected
+// before a connection with this outcome closes. Two outcomes close it with no
+// message:
+//   - inboundRefusedAcceptFailed: a Session had the connection and can have
+//     written to it, so a message could follow half of another one.
+//   - inboundPeerLeft: the peer is still on its way out after every new lookup,
+//     so the daemon is stopping, and a stop can owe silence (StopForRestart).
+func (o inboundOutcome) tellsNeighbor() bool {
+	// Only the refusals that stay silent are named.
+	//exhaustive:ignore
+	switch o {
+	case inboundRefusedAcceptFailed, inboundPeerLeft:
 		return false
 	}
 	return true
@@ -189,16 +212,21 @@ func (r *Reactor) reportUnknownInbound(conn net.Conn, outcome inboundOutcome) {
 		"code", codeInboundRefused, "fix", inboundRefusalShowFix)
 }
 
-// refuseInbound closes conn, which the caller owns, and says why. peer is nil
-// when no configured peer answers the address. A reactor that is stopping says
-// nothing: its stop is already logged, and every connection it still holds
-// ends the same way. The caller MUST NOT hold r.mu.
+// refuseInbound closes conn, which the caller owns, and says why: to the
+// operator, and to the neighbor (tellsNeighbor). peer is nil when no configured
+// peer answers the address. A reactor that is stopping says nothing: its stop is
+// already logged, and every connection it still holds ends the same way. The
+// caller MUST NOT hold r.mu, nor the lock of a peer.
 //
-// A connection that is refused for the password, or that a later one replaced,
-// is told Cease, Connection Rejected first. Writing there is safe: no OPEN was
-// sent on it, so its send buffer is empty and it has no other writer. It also
-// has this goroutine to itself, so a neighbor that reads nothing holds up no
-// commit and no other connection.
+// The neighbor is told Cease, Connection Rejected. Writing there is safe: no OPEN
+// was sent on the connection, so its send buffer is empty and it has no other
+// writer. It also has this goroutine to itself, so a neighbor that reads nothing
+// holds up no commit and no other connection.
+//
+// The neighbor can have gone already, so a message that cannot be written is no
+// fault. A refusal for the password is the exception and is reported: the kernel
+// drops the neighbor's next attempts, so this message was its one chance to read
+// the reason.
 func (r *Reactor) refuseInbound(conn net.Conn, peer *Peer, outcome inboundOutcome, cause error) {
 	r.mu.RLock()
 	stopping := r.stopping
@@ -207,25 +235,26 @@ func (r *Reactor) refuseInbound(conn net.Conn, peer *Peer, outcome inboundOutcom
 		closeConnQuietly(conn)
 		return
 	}
-	if peer == nil {
-		r.reportUnknownInbound(conn, outcome)
-		closeConnQuietly(conn)
-		return
-	}
-	peer.reportInboundRefused(conn, outcome, cause)
 	// RFC 4486 Section 4: "If a BGP speaker decides to disallow a BGP
 	// connection (e.g., the peer is not configured locally) after the speaker
 	// accepts a transport protocol connection, then the BGP speaker SHOULD send
 	// a NOTIFICATION message with the Error Code Cease and the Error Subcode
 	// "Connection Rejected"."
+	if peer == nil {
+		// No peer, so no transport settings to apply.
+		r.reportUnknownInbound(conn, outcome)
+		rejectInboundConnection(conn, r.clock)
+		return
+	}
+	peer.reportInboundRefused(conn, outcome, cause)
+	if !outcome.tellsNeighbor() {
+		closeConnQuietly(conn)
+		return
+	}
 	if outcome == inboundRefusedPassword {
 		r.rejectConnectionAdmissionWithSettings(conn, peer.Settings())
 		return
 	}
-	if outcome == inboundRefusedSuperseded {
-		// The neighbor can have gone already, so a failed write is no fault.
-		rejectInboundConnection(conn, r.clock)
-		return
-	}
-	closeConnQuietly(conn)
+	tuneRefusedConnection(conn, peer.Settings())
+	rejectInboundConnection(conn, r.clock)
 }

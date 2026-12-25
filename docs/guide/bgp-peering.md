@@ -394,6 +394,137 @@ When a member's session has ended and its address connects again with another AS
 A member with no session is removed one `connect-retry` of its group (120 seconds by default) after its last session ended, and its place under `max-peers` is free again. While Graceful Restart still retains its routes it stays, and keeps that place, until the retention is over. See [graceful-restart.md](graceful-restart.md), "When the engine ends a retention".
 <!-- source: internal/component/bgp/reactor/dynamic_peer_idle.go -- removeIdleDynamicPeer -->
 
+## A peer whose local address is absent
+
+A peer starts only when an interface of this router has its `connection local ip`.
+While the address is absent, the peer waits. It makes no connection, and it opens no
+BFD session. The peer starts by itself when the address is there.
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress, localAddressAllowsStart -->
+
+Use this for an address that comes later or that moves between routers, such as an
+address from DHCP or a [VRRP virtual address](vrrp.md#requirements-and-limits). Give
+such a peer `connection local accept false`:
+
+```ze
+bgp {
+    router-id 192.0.2.1
+    peer edge1 {
+        connection {
+            local {
+                ip 192.0.2.1
+                accept false
+            }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { local 65000; remote 65001; }
+            family { ipv4/unicast { prefix { maximum 1000 } } }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+```
+
+With `accept false`, Ze connects to the neighbor and does not listen for it, so the
+neighbor must accept connections. The default is `accept true`, and Ze must then
+open a listener on the address. If no interface has the address and the
+configuration gives it to none, that listener cannot open:
+
+- At startup, BGP does not start.
+- A commit that adds the peer is refused.
+
+The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. A peer that
+already runs and then loses its address waits, whatever `accept` says.
+<!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor -->
+
+`show bgp peer | limit name edge1` gives these fields for a peer that waits:
+
+| Field | Value |
+|-------|-------|
+| `state` | `idle` |
+| `peer-state` | `idle-hold` |
+| `state-reason` | `address-wait` |
+| `reason-detail` | `no interface has the local address 192.0.2.1; the peer starts when it is there` |
+
+`show bgp | summary` shows the same peer as `idle (address-wait)`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/fields.go -- addPeerStateFields -->
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- addressWaitDetail -->
+
+If you did not expect the wait, do one of these:
+
+1. Look for the address with `ze show interface | summary`, and put it on an interface.
+2. Change the address of the peer with
+   `set bgp peer edge1 connection local ip <address>`, then commit.
+
+Ze looks again at once when an address appears on an interface, and every 10 seconds
+otherwise. You do not have to restart the peer. An IPv6 address counts as absent until
+duplicate address detection ends.
+<!-- source: internal/component/bgp/reactor/reactor_address_watch.go -- wakeAddressWaits -->
+
+After more than one minute, `ze show doctor` reports the warning
+`doctor-bgp-peer-awaits-address`. It names the peer, the address and the time when the
+wait started. The gauge `ze_peer_address_wait` is 1 for as long as the peer waits.
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- addressWaitFinding -->
+
+Two kinds of peers never wait for an address:
+
+- a peer with `connection local ip auto`
+- a member of a [dynamic peer group](#dynamic-peer-groups)
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- localAddressAllowsStart -->
+
+### An established session that loses its address
+
+When the address goes away without a commit, Ze does not end an Established session.
+The session ends when TCP fails or when the hold time ends, and the peer then waits. If
+the address returns before that, the session can continue.
+
+Ze refuses a commit that removes the address while the peer still uses it. See
+[An Address That BGP Still Uses](config-reload.md#an-address-that-bgp-still-uses).
+<!-- source: internal/component/bgp/reactor/peer_local_address.go -- awaitLocalAddress -->
+<!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->
+
+### If you know FRR or BIRD
+
+Four things are different in Ze:
+
+- Ze refuses a commit that removes an address a peer uses. FRR accepts it, and BIRD
+  does not configure addresses.
+- A peer whose local address is absent shows `idle` with the reason `address-wait`.
+  FRR, and BIRD in multihop mode, show Active and try again and again. Ze tries nothing
+  until the address is there.
+- An Established session does not end when its local address is lost. It ends when TCP
+  fails or the hold time ends. BIRD in direct mode ends it at once when the neighbor is
+  in no connected subnet any more.
+- A commit that moves an address to another interface, or changes its prefix length,
+  restarts the sessions that use it. FRR, and BIRD in multihop mode, do not. See
+  [Which Changes Interrupt a Session](config-reload.md#which-changes-interrupt-a-session).
+<!-- source: docs/architecture/bgp/interface-event-reactions.md -- FRR 10.7.1 and BIRD 3.4.1 facts of 2026-12-24 -->
+
+## What a refused neighbor reads
+
+When Ze refuses a BGP connection, it sends the NOTIFICATION Cease / Connection Rejected
+(code 6, subcode 5) and then closes the connection. The neighbor reads it when:
+
+- no peer and no dynamic group accepts its address
+- it connected to another local address or port than the peer names
+- the peer has `connection local accept false`
+- the peer waits for its local address
+- an operator shut the peer down, or a prefix limit holds it down
+- another connection of the same peer replaced this one
+
+Ze closes without a NOTIFICATION while it stops, and when a session took the connection
+and could not use it. A neighbor with a wrong TCP MD5 password usually reads nothing,
+because the kernel drops its packets before Ze sees a connection.
+
+On this router, the log has a warning with the code `doctor-bgp-inbound-refused` and the
+reason. Ze logs at most one a minute for each peer, and one a minute for all unknown
+addresses together. A refusal over the TCP MD5 password is always logged.
+<!-- source: internal/component/bgp/reactor/inbound_refusal_diagnostic.go -- refuseInbound, inboundOutcome.tellsNeighbor, reportInboundRefused, reportUnknownInbound -->
+
 ## TTL security and the path to a peer
 
 For each peer to which Ze sends with TTL 255 (`ttl max`, or `ttl set 255`), Ze
@@ -825,6 +956,8 @@ If the session is down, run `show bgp peer | limit name transit-a | json` and re
 `state-reason`. For example, `connect-refused` includes the socket error and
 the deadline while Ze waits to retry. `operator-shutdown` includes the
 message supplied when the hold began, when one was supplied.
+`address-wait` means that [no interface has the peer's local address](#a-peer-whose-local-address-is-absent),
+and `reason-detail` names the address.
 `filter-data-wait` means that an import filter does not have the data to judge
 the peer's routes yet, so Ze brings up no session. `reason-detail` says what is
 missing and the command that fetches it. The peer starts by itself once the
