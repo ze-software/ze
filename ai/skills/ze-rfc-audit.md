@@ -71,8 +71,9 @@ in the findings/worklist and contributes zero whole-requirement credit.
 
 Then the polarity pair:
 
-- **positive** must be a genuinely conforming input, not merely "a different error".
-- **negative** must violate *this* requirement, not a neighbouring one.
+- **positive** must show Ze doing what the clause requires, in the case the clause describes. For a clause about malformed input, that case is the malformed input.
+- **negative** must be the case just outside *this* clause, where the correct answer is the opposite one, not a case of a neighbouring clause.
+- Many older tags on clauses about malformed input use the two words the other way round. That alone is not a failed pair: note it, and judge what the tests check.
 - If both tags point at the same assertion wearing two hats, that is one test, not a pair.
 
 A `{lower-layer}` row owes no pair and no recorded break, because the kernel or a library
