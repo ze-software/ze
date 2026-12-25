@@ -68,6 +68,7 @@ func TestRFC4659ConfiguredIPv6TransportNextHopWire(t *testing.T) {
 	for _, grouped := range []bool{false, true} {
 		for _, selection := range []string{"self", "explicit"} {
 			t.Run("grouped="+strconv.FormatBool(grouped)+"/"+selection, func(t *testing.T) {
+				reactor.HaveEveryLocalAddress(t)
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				senderNS, listener := rfc4659TransportFixture(t, speaker, recipient, selected)
