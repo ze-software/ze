@@ -33,13 +33,15 @@ func (*unidentifiedConnector) RetainProcessForGeneration(uint64) (*vppcomp.Proce
 
 func newRestoredTestBackend(t *testing.T) *vppBackendImpl {
 	t.Helper()
-	made, err := newVPPBackend()
+	saved := liveBackend.Load()
+	t.Cleanup(func() { liveBackend.Store(saved) })
+	made, err := openLiveVPPBackend()
 	if err != nil {
-		t.Fatalf("newVPPBackend: %v", err)
+		t.Fatalf("openLiveVPPBackend: %v", err)
 	}
 	b, ok := made.(*vppBackendImpl)
 	if !ok {
-		t.Fatalf("newVPPBackend made %T, want *vppBackendImpl", made)
+		t.Fatalf("openLiveVPPBackend made %T, want *vppBackendImpl", made)
 	}
 	return b
 }

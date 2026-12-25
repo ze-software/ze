@@ -24,7 +24,7 @@ func replyLimit() time.Duration {
 // init registers compile-time values only, so a refusal (a duplicate backend
 // or check name, a malformed check) is a Ze defect no config can reach.
 func init() {
-	if err := iface.RegisterBackend(backendVPP, newVPPBackend); err != nil {
+	if err := iface.RegisterBackend(backendVPP, openLiveVPPBackend); err != nil {
 		panic("BUG: iface-vpp: backend registration failed: " + err.Error())
 	}
 	if err := iface.RegisterBackendReplyLimit(backendVPP, replyLimit); err != nil {

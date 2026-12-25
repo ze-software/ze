@@ -11,11 +11,11 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// activeVPPBackend answers the running interface backend, and false when it is
-// not this one. A var so the unit tests give it a backend of their own.
+// activeVPPBackend answers the running VPP interface backend, and false when
+// none is open. A var so the unit tests give it a backend of their own.
 var activeVPPBackend = func() (*vppBackendImpl, bool) {
-	backend, ok := iface.GetBackend().(*vppBackendImpl)
-	return backend, ok
+	backend := liveBackend.Load()
+	return backend, backend != nil
 }
 
 // checkVPPLCPNetnsObserved warns when vpp.lcp.netns is empty and VPP holds a pair

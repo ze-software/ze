@@ -213,6 +213,7 @@ annotation are not restricted by this walk.
 | `/interface/veth/unit/ipv6/vrrp` | `interface backend` | `kernel` |
 | `/interface/veth/unit/mirror` | `interface backend` | `kernel`, `vpp` |
 | `/interface/wireguard` | `interface backend` | `kernel`, `vpp` |
+| `/interface/wireguard/source-address` | `interface backend` | `vpp` |
 | `/interface/wireguard/unit/ipv4/dhcp` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/accept-ra` | `interface backend` | `kernel` |
 | `/interface/wireguard/unit/ipv6/autoconf` | `interface backend` | `kernel` |
@@ -239,6 +240,6 @@ annotation are not restricted by this walk.
 Per-rule and per-qdisc compatibility limits are enforced in code by each VPP
 backend verifier and stay hand-written beside their source anchors:
 
-- [Firewall VPP compatibility and limits](firewall.md#vpp-backend-compatibility-and-limits): ACL and NAT44 filter/action limits, SNAT/masquerade source-match refusal, and commit-time verification of producer tables (`firewall-producer-tables`).
+- [Firewall VPP compatibility and limits](firewall.md#vpp-backend-compatibility-and-limits): ACL filter and action limits, NAT, which VPP does not translate yet, and commit-time verification of producer tables (`firewall-producer-tables`).
 - [Traffic control VPP compatibility matrix](traffic-control.md#vpp-backend-compatibility-matrix): supported qdisc types, multi-class steering filters, root rate, mark filter, and ingress policer refusals.
 - [VPP deployment guide](vpp.md): VPP daemon lifecycle, LCP pairing, WireGuard plugin requirement (`doctor-vpp-wireguard`), and dual-FIB host-side routing.

@@ -257,3 +257,52 @@ func TestDoctorLCPNetnsObservedRegistered(t *testing.T) {
 	}
 	t.Fatal("vpp-lcp-netns-observed is not registered in the runtime phase")
 }
+
+// TestActiveVPPBackendTracksLiveLifecycle verifies that the package-local live
+// backend pointer follows openLiveVPPBackend and Close without calling
+// iface.GetBackend across the plugin boundary.
+// VALIDATES: runtime doctor checks see the active VPP backend while open and
+// stop seeing it once retired, without clobbering a replacement backend.
+// PREVENTS: stale doctor pointers after Close or a race where closing an older
+// backend clears its replacement.
+func TestActiveVPPBackendTracksLiveLifecycle(t *testing.T) {
+	saved := liveBackend.Swap(nil)
+	t.Cleanup(func() { liveBackend.Store(saved) })
+
+	if got, active := activeVPPBackend(); active || got != nil {
+		t.Fatalf("activeVPPBackend before open = (%v, %v), want (nil, false)", got, active)
+	}
+
+	firstRaw, err := openLiveVPPBackend()
+	if err != nil {
+		t.Fatalf("openLiveVPPBackend first: %v", err)
+	}
+	first, ok := firstRaw.(*vppBackendImpl)
+	if !ok {
+		t.Fatalf("openLiveVPPBackend made %T, want *vppBackendImpl", firstRaw)
+	}
+	if got, active := activeVPPBackend(); !active || got != first {
+		t.Fatalf("activeVPPBackend after first open = (%p, %v), want (%p, true)", got, active, first)
+	}
+
+	secondRaw, err := openLiveVPPBackend()
+	if err != nil {
+		t.Fatalf("openLiveVPPBackend second: %v", err)
+	}
+	second, ok := secondRaw.(*vppBackendImpl)
+	if !ok {
+		t.Fatalf("openLiveVPPBackend second made %T, want *vppBackendImpl", secondRaw)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("first.Close: %v", err)
+	}
+	if got, active := activeVPPBackend(); !active || got != second {
+		t.Fatalf("activeVPPBackend after closing superseded first = (%p, %v), want (%p, true)", got, active, second)
+	}
+	if err := second.Close(); err != nil {
+		t.Fatalf("second.Close: %v", err)
+	}
+	if got, active := activeVPPBackend(); active || got != nil {
+		t.Fatalf("activeVPPBackend after closing second = (%p, %v), want (nil, false)", got, active)
+	}
+}

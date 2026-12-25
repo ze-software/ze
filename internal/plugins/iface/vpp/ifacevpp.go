@@ -46,6 +46,11 @@ const allSwIfIndex = interface_types.InterfaceIndex(^uint32(0))
 // nextBridgeDomainID is an auto-incrementing bridge domain ID counter.
 var nextBridgeDomainID atomic.Uint32
 
+// liveBackend tracks the open *vppBackendImpl created through the registered
+// backend factory, cleared when Close runs. Runtime doctor checks read this
+// directly instead of calling iface.GetBackend() across the plugin boundary.
+var liveBackend atomic.Pointer[vppBackendImpl]
+
 // logger returns the package logger. This package is a backend, not a plugin
 // with its own registration, so no ConfigureEngineLogger callback reaches it
 // and it names its own subsystem, as internal/plugins/iface/netlink does.
@@ -203,14 +208,23 @@ type vppConnector interface {
 	NewChannel() (api.Channel, error)
 }
 
-func newVPPBackend() (iface.Backend, error) {
+// openLiveVPPBackend is the factory registered with iface.RegisterBackend. It
+// records the opened backend in liveBackend so package-local doctor checks can
+// inspect it without calling iface.GetBackend().
+func openLiveVPPBackend() (iface.Backend, error) {
+	impl := newVPPBackend()
+	liveBackend.Store(impl)
+	return impl, nil
+}
+
+func newVPPBackend() *vppBackendImpl {
 	// Do NOT acquire the GoVPP channel yet -- see the comment on
 	// vppBackendImpl. ensureChannel handles first-use acquisition.
 	return &vppBackendImpl{backendState: &backendState{
 		names:         newNameMap(),
 		bridgeDomains: make(map[string]uint32),
 		deleters:      make(map[string]deleter),
-	}}, nil
+	}}
 }
 
 // ensureChannel acquires the GoVPP channel on first use and reads the names VPP
@@ -796,6 +810,7 @@ func (b *vppBackendImpl) BridgeSetSTP(_ string, _ bool) error {
 // (no method call ever succeeded) is safe to close: there is nothing to
 // release on the VPP side.
 func (b *vppBackendImpl) Close() error {
+	liveBackend.CompareAndSwap(b, nil)
 	b.StopMonitor()
 	b.chMu.Lock()
 	ch := b.ch
