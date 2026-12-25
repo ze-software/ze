@@ -1163,7 +1163,7 @@
         },
         {
           "feature": "VRF / routing instances",
-          "notes": "Ze calls a VRF a network instance. It works on Linux with the kernel data plane. It holds connected and static routes, policy routing and BFD sessions. Routing protocols and the services of the router run in the default instance only.",
+          "notes": "Ze calls a VRF a network instance. It works on Linux with the kernel data plane. It holds connected and static routes, policy routing and BFD sessions, and SSH can listen in it. Routing protocols and the other services of the router run in the default instance only.",
           "cells": {
             "ze": {"status": "Partial", "source": "ze-ze-network-instance-conf-yang-l43-l90", "reviewed": "2026-12-24", "version": "698ed2bd7c", "qualification": "(Linux only, no routing protocol)"},
             "vyos": {"status": "Yes", "source": "vyos-vrf-xml-in-l3", "reviewed": "2026-12-21"},

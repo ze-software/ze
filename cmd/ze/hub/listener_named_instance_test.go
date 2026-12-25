@@ -21,13 +21,16 @@ import (
 )
 
 // TestServersRefuseANamedInstanceListener asks each of the six running servers
-// for a listener in the instance mgmt, beside the one it serves.
+// for a listener in the instance mgmt, beside the one it serves. The SSH server
+// here has no Follower, so it cannot know the VRF device of an instance. With one
+// it opens that listener (internal/component/ssh/listener_instance_test.go).
 //
 // VALIDATES: the server refuses the list with an error that names the address
 // and the instance, keeps its listener, and leaves the address free.
 // PREVENTS: a server that drops the instance and serves the address in the
 // default one, where the operator did not want it.
-// MUTATION: remove the IsDefault condition of network.DefaultInstanceAddresses.
+// MUTATION: remove the IsDefault condition of network.DefaultInstanceAddresses. For
+// SSH, open the address with no device when the server has no Follower.
 func TestServersRefuseANamedInstanceListener(t *testing.T) {
 	const loopback = "127.0.0.1:0"
 	authentication := func() api.Authentication { return buildAPIAuthentication(nil, "fixture-token", nil) }
@@ -35,7 +38,7 @@ func TestServersRefuseANamedInstanceListener(t *testing.T) {
 	for name, start := range map[string]func(t *testing.T) Reconfigurable{
 		svcSSH: func(t *testing.T) Reconfigurable {
 			server, err := zessh.NewServer(zessh.Config{
-				Listen: loopback, ListenAddrs: []string{loopback},
+				Listen:      loopback,
 				HostKeyPath: filepath.Join(t.TempDir(), "host-key"),
 			})
 			require.NoError(t, err)

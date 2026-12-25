@@ -1255,6 +1255,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		command.SetOriginResolver(cymruOriginAdapter{resolvers.Cymru})
 	}
 
+	// The SSH listeners of a named network instance follow its VRF device. The
+	// deferred stop runs after stopAPI, so no server has a listener by then.
+	listenerFollower, stopListenerFollower := startListenerFollower(apiServer)
+	defer stopListenerFollower()
+
 	// Every exit owns built transports and the server's stop hooks, including
 	// infrastructure acquired before a later startup failure. OnceFunc joins
 	// concurrent stops; stopHooks.run alone can return during another drain.
@@ -1294,6 +1299,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		LiveUsers:  liveAcceptedLocalUsers,
 		LiveVerify: func() liveVerifyFunc { return liveVerify },
 		LM:         lm,
+		Follower:   listenerFollower,
 	})
 	apiServer.SetProcessSpawner(pm)
 	apiServer.Dispatcher().SetAuditRecorder(auditLog)

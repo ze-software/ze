@@ -4623,7 +4623,8 @@ network {
 
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
 this configuration, and can be in one instance only. An interface that no instance lists is in
-the instance `default`, where BGP, the other protocols and the services of the router run.
+the instance `default`, where BGP, the other protocols and the services of the router run. SSH
+can also [listen in another instance](#network-instance-of-a-listener).
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
@@ -5450,7 +5451,7 @@ Binder lifetime rules are uniform across every service:
 |------|--------|
 | Minimum | At least one entry is required when a service is enabled. An enabled block with no `server {}` uses the YANG `refine` default (e.g. `0.0.0.0:3443` for web). |
 | Bind order | Entries are bound in config declaration order for live trees; in `map[string]any` roundtrips (after `ToMap()`) the ordering falls back to alphabetical key order. |
-| Failure mode | Bind is all-or-nothing: if any listener fails to bind, the already-bound listeners are closed and the service fails to start. Partial binding is never accepted. |
+| Failure mode | Bind is all-or-nothing: if any listener fails to bind, the already-bound listeners are closed and the service fails to start. Partial binding is never accepted. An SSH listener in a named network instance whose device does not exist is no failure: it [waits](#network-instance-of-a-listener). |
 | Shutdown | Every listener closes when the service is stopped; there is no "primary plus extras" asymmetry. |
 | Insecure web | `insecure true` forces every entry's ip to `127.0.0.1` with a warning logged per rewrite. |
 | MCP | Without `bind-remote true`, Ze rewrites every entry's ip to `127.0.0.1` and logs an error per rewrite. With it, Ze binds the configured address, and a non-loopback one requires TLS. Every entry requires authentication. <!-- source: internal/component/config/loader_extract.go -- extractMCPBlock, MCPExposure --> |
@@ -5469,12 +5470,62 @@ Each listener entry has the setting `network-instance`. It names the
 [network instance](network-instances.md) in which the listener accepts connections. The
 default value is `default`, the main router.
 
-No service can listen in a named instance yet. Ze refuses each entry that names one, also
+SSH can listen in a named instance. This example has one listener in the main router and one
+in the instance `mgmt`, on the same port:
+
+```ze
+interface {
+    backend kernel
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+}
+network {
+    instance mgmt {
+        table 1000
+        interface [ eth0 ]
+    }
+}
+environment {
+    ssh {
+        enabled true;
+        server main {
+            ip 0.0.0.0;
+            port 22;
+        }
+        server oob {
+            ip 0.0.0.0;
+            port 22;
+            network-instance mgmt;
+        }
+    }
+}
+```
+
+The listener `oob` accepts connections through the interfaces of `mgmt` only, and never moves
+to another instance. It needs the Linux VRF device of `mgmt`:
+
+| When the device does not exist | What Ze does |
+|--------------------------------|--------------|
+| At a start, or when Ze returns to the earlier configuration | The listener waits, and the other listeners serve. It opens when the device is there |
+| At a commit that adds the listener or moves it into the instance | Ze refuses the commit and keeps the listeners it had. The refusal names the entry, the address, the instance and the device |
+| While Ze runs, because somebody deleted the device | The listener waits, and opens again when the device is back |
+
+A listener that waits gives a warning in the log.
+<!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice, noteWaiting -->
+<!-- source: internal/core/vrffollow/listener.go -- Listen, WithWait -->
+
+No other service can listen in a named instance yet: not the web interface, the looking glass,
+MCP, REST, gRPC, gNMI or Prometheus. Ze refuses each of their entries that names one, also
 when the service is disabled. The refusal names the entry and says why the service cannot
 listen there. To correct the entry, delete the setting:
 
 ```
-delete environment ssh server oob network-instance
+delete environment web server oob network-instance
 ```
 
 If no instance has the name that you wrote, the refusal lists the instances of the
@@ -5487,7 +5538,7 @@ addresses of the interfaces in the instance of that entry:
 |----------------------|--------------|
 | `0.0.0.0` or `::` | Ze accepts it. The listener answers in its own instance only |
 | An interface of the same instance has the address | Ze accepts it |
-| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For a service that listens in the main router only, the fix takes the interface out of the named instance |
+| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For SSH, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
 | No interface in the configuration has the address | Ze accepts it, because the address can come from DHCP |
 
 For example, `eth0` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is
@@ -5497,9 +5548,10 @@ in the main router and listens on `192.0.2.1`. Ze refuses it:
 environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance mgmt
 ```
 
+To correct it, enter `set environment ssh server oob network-instance mgmt`.
+
 Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
-because a named instance has none, and it cannot exist with `interface backend vpp`. No
-service can reach these rules yet.
+because a named instance has none, and it cannot exist with `interface backend vpp`.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
 <!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, ListenerEntries -->
 <!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->

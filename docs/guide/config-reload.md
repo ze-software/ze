@@ -151,11 +151,13 @@ environment {
 | New address | Ze binds the new address and serves on it before it closes the old one |
 | Old address | It stops accepting new connections. A connection it already accepted stays open and is served to its end |
 | An address that is already in use | The bind fails, the reload fails, and the service keeps every listener it had |
+| Another `network-instance` for an SSH entry | The listener moves to that [network instance](configuration.md#network-instance-of-a-listener), also when the address and the port stay the same. If the VRF device of the instance does not exist, the reload fails and SSH keeps every listener it had |
 | One service fails after another moved | Ze moves the services that already moved back to their old addresses, and the whole reload fails |
 | One service takes an address another gives up | Ze moves those two services last and logs `sequenced listener migration (brief gap expected)`. An address cannot be bound before it is released, so a bind that fails here fails the reload as above |
 | The reload leaves a running MCP, REST or gRPC server without a credential to check | The reload is refused on any address, loopback included |
 | A web server in insecure mode | The reload is refused if it would move that server to a non-loopback address |
 | A looking glass | An unchanged `auth-mode open` looking glass can move to public listen addresses. A `secret` or `user` looking glass requires TLS on every non-loopback address |
+<!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice -->
 <!-- source: internal/component/web/server.go -- WebServer.Reconfigure -->
 <!-- source: internal/component/lg/server.go -- LGServer.Reconfigure -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->

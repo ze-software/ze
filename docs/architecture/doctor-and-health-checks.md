@@ -1577,6 +1577,14 @@ single device, is reported under `doctor-tftp-listen`.
 <!-- source: internal/component/doctor/probe_device_other.go -- bindDeviceProbe -->
 <!-- test: internal/component/doctor/checks_listener_tftp_test.go TestTFTPServerProbesEachNamedInterface -->
 
+A TCP listener whose entry names a network instance is probed on the VRF device of
+that instance, through `vrfnet.Listen`, the function its service uses. The same address
+and port in another instance is then no conflict, and an absent device is a failed
+probe. The finding names the instance after the service.
+<!-- source: internal/component/doctor/probe_instance.go -- bindInstanceProbe -->
+<!-- source: internal/component/doctor/checks_listener.go -- probeListener, listenerProbeFinding -->
+<!-- test: internal/component/doctor/checks_listener_instance_test.go TestListenerProbedInItsInstance, TestInstanceProbeOpensATCPSocket, TestInstanceProbeFindingNamesTheInstance -->
+
 A probe that fails reports the refusal the daemon reports for the same bind,
 built by the same producer (`network.ListenError`, the one the BGP listener
 answers at start, at reload and when an address appears;

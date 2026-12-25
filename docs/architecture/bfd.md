@@ -187,15 +187,24 @@ the transport raises the error event `doctor-bfd-port-shared`.
 ### A listener follows the VRF device of its instance
 
 `vrffollow.Listener` is a second user of the follower, for a TCP server that listens in a
-named network instance. No server uses it yet. To the server it is one `net.Listener` that
-stays: `Accept` waits while the VRF device is absent, and the socket is replaced under it
-when the device has another index. A replaced socket leaves the connections it accepted
-alone.
+named network instance. SSH is the one server that uses it. To the server it is one
+`net.Listener` that stays: `Accept` waits while the VRF device is absent, and the socket is
+replaced under it when the device has another index. A replaced socket leaves the connections
+it accepted alone.
 
 | Way to open | The device does not exist | Another error |
 |---|---|---|
 | `ListenNow`, for a commit | refused, and nothing stays open or registered | refused |
 | `ListenNowOrLater`, for a start and for a return to the old configuration | the listener waits | refused |
+
+A server does not know which of the two it is asked for, because a commit and a return both
+call its `Reconfigure`. The caller says it in the context: `Listen` waits for the device when
+the context comes from `WithWait`, and refuses an absent device when it does not. SSH marks
+the context of its start. The hub marks that of a return to the old configuration and that of
+an undo after a failed move (`listenContext`). The hub has one follower for all its listeners.
+<!-- source: internal/core/vrffollow/listener.go -- WithWait, Listen -->
+<!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice, noteWaiting -->
+<!-- source: cmd/ze/hub/listener_follow.go -- startListenerFollower, listenContext -->
 
 - `ListenNow` and `ListenNowOrLater` read the index of the device before they open the
   socket. The first look finds the same index and opens nothing. When the device was made

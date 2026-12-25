@@ -161,7 +161,7 @@ func TestSSHStartStopImmediatelyJoinsEveryListener(t *testing.T) {
 				addresses[i] = "127.0.0.1:0"
 			}
 			server, err := NewServer(Config{
-				Listen: addresses[0], ListenAddrs: addresses,
+				Listeners:   defaultListeners(addresses...),
 				HostKeyPath: filepath.Join(t.TempDir(), "host-key"),
 			})
 			if err != nil {

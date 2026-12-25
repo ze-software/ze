@@ -1,5 +1,6 @@
 // Design: docs/guide/configuration.md -- SSH binds every listener or none, at start and on reload
-// Related: ssh.go -- Start, Reconfigure, bindListeners
+// Related: ssh.go -- Start, Reconfigure
+// Related: listener_open.go -- openListeners
 
 package ssh
 
@@ -74,7 +75,7 @@ func startListenerServer(t *testing.T, addrs ...string) *Server {
 func newListenerServer(t *testing.T, addrs ...string) *Server {
 	t.Helper()
 	srv, err := NewServer(Config{
-		Listen: addrs[0], ListenAddrs: addrs,
+		Listeners:   corenetwork.DefaultInstanceEndpoints(addrs),
 		HostKeyPath: filepath.Join(t.TempDir(), "host-key"),
 	})
 	if err != nil {

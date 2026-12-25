@@ -24,6 +24,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 )
 
 // sshServer is the always-on view of a built SSH server: its address and the
@@ -106,7 +107,10 @@ func (c *hubReactorCallbacks) FormatResponseData(data any) string {
 // only -- no zessh.
 type sshBuildInputs struct {
 	Config infra.SSHExtractedConfig
-	Users  []aaa.UserCredential
+	// Follower tells the listeners of a named network instance of their VRF
+	// device. It MUST outlive the server.
+	Follower *vrffollow.Follower
+	Users    []aaa.UserCredential
 	// UsersFunc is the running-config credential source (liveAcceptedLocalUsers
 	// in aaa_lifecycle.go). Public-key authentication answers from it, so a user
 	// a reload removed loses their key access without a daemon restart. It

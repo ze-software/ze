@@ -24,14 +24,18 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // SSHExtractedConfig holds SSH server configuration extracted from the config
 // tree as plain data. The caller converts this to ssh.Config and creates the
 // server. This avoids the extractor importing the ssh package.
 type SSHExtractedConfig struct {
-	Listen       string
-	ListenAddrs  []string
+	// Listen is the address of the first of Listeners, with no instance in it. A
+	// config that names no listener leaves both empty.
+	Listen string
+	// Listeners is each entry of the server list, in the network instance it names.
+	Listeners    []vrfnet.Endpoint
 	HostKeyPath  string
 	HostCertPath string
 	IdleTimeout  uint32

@@ -160,7 +160,8 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 
 	cfg := zessh.Config{
 		Listen:        in.Config.Listen,
-		ListenAddrs:   in.Config.ListenAddrs,
+		Listeners:     in.Config.Listeners,
+		Follower:      in.Follower,
 		HostKeyPath:   in.Config.HostKeyPath,
 		HostCertPath:  in.Config.HostCertPath,
 		IdleTimeout:   in.Config.IdleTimeout,
@@ -209,7 +210,11 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		log.Warn("SSH server failed to start", "error", startErr)
 		return nil
 	}
-	log.Info("SSH server listening", "address", srv.Address())
+	// The server logs each listener. This line is the one of the hub, and names
+	// the first that answers. A listener that waits for its VRF device does not.
+	if place, answers := srv.ListeningOn(); answers {
+		log.Info("SSH server listening", "address", place)
+	}
 	if in.EphemeralFile != "" {
 		if writeErr := os.WriteFile(in.EphemeralFile, []byte(srv.Address()), 0o600); writeErr != nil {
 			log.Warn("failed to write ephemeral SSH address", "error", writeErr)

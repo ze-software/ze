@@ -223,8 +223,8 @@ expect=stdout:contains=fix: delete network instance red interface eth0
 cmd=foreground:seq=5:exec=ze config validate -:stdin=listen
 expect=exit:code=1
 expect=stdout:contains=environment ssh server main ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance red
-expect=stdout:contains=a listen address works in the default network instance only
-expect=stdout:contains=fix: delete network instance red interface eth0
+expect=stdout:contains=a listener in network instance default answers only on the addresses of that instance
+expect=stdout:contains=fix: set environment ssh server main network-instance red
 
 cmd=foreground:seq=6:exec=ze config validate -:stdin=device
 expect=exit:code=1

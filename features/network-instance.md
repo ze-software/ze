@@ -9,7 +9,7 @@
 | Kind | daemon |
 | Subsystem | config-cli |
 | Scope | partial |
-| Scope gaps | routing protocols, BFD for static routes and services in a named instance, DHCP client in a named instance, firewall rules on an interface of a named instance, VPP data plane |
+| Scope gaps | routing protocols, BFD for static routes and services other than SSH in a named instance, DHCP client in a named instance, firewall rules on an interface of a named instance, VPP data plane |
 | Level | experimental |
 | Components | internal/core/networkinstance, internal/plugins/networkinstance |
 | Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci |
@@ -20,7 +20,8 @@
 
 A network instance (VRF) gives a set of interfaces a routing table of its own. Every router runs `default`, in the kernel main table. On Linux with the kernel data plane, `network { instance <name> { table <id>; interface [ ... ]; } }` adds a named one, so two networks on one router stay apart and can use the same addresses. Ze refuses a named instance on VPP, on another system and on a kernel without VRF support.
 
-An instance holds connected networks, static routes, a default route learned from an IPv6 router or a PPPoE session, policy routing, BFD sessions, and links to other instances (`interface cross-connect`). Routing protocols, firewall rules and the services of the router work in the default instance only, and Ze refuses one that uses an interface of a named instance.
+An instance holds connected networks, static routes, a default route learned from an IPv6 router or a PPPoE session, policy routing, BFD sessions, and links to other instances (`interface cross-connect`). SSH can listen in an instance, with `network-instance` in its `server` entry. Routing protocols, firewall rules and the other services of the router work in the default instance only, and Ze refuses one that uses an interface of a named instance.
+<!-- source: internal/component/ssh/listener_open.go -- openListener -->
 <!-- source: internal/plugins/networkinstance/validate.go -- validateNetworkInstanceTree -->
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName, DefaultTableID -->
 

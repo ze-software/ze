@@ -44,11 +44,11 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
-	corenetwork "github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
@@ -194,8 +194,15 @@ type PluginProtocolFunc func(ctx context.Context, reader io.ReadCloser, writer i
 
 // Config holds SSH server configuration parsed from the config file.
 type Config struct {
-	Listen       string
-	ListenAddrs  []string // all listen addresses (first == Listen)
+	// Listen is the one address of a server with no Listeners, in the default network
+	// instance.
+	Listen string
+	// Listeners is every listener of the config, each in its network instance, in config
+	// order. Listen is not read when there is one.
+	Listeners []vrfnet.Endpoint
+	// Follower tells each listener of a named network instance of its VRF device. Without
+	// it the server refuses such a listener. It MUST NOT be stopped before the server.
+	Follower     *vrffollow.Follower
 	HostKeyPath  string
 	HostCertPath string          // optional: path to SSH host certificate (signed by CA)
 	ConfigDir    string          // directory of the config file; used for host-key default
@@ -241,7 +248,9 @@ type Server struct {
 	modelDrainLimit            time.Duration               // how long Stop joins model cleanup
 	listener                   net.Listener                // bound listener (for address resolution)
 	extraListeners             []net.Listener              // additional listeners for multi-address binding
-	addresses                  []string                    // configured address of listener, then of each extra listener, in order
+	endpoints                  []vrfnet.Endpoint           // where the config puts listener, then each extra listener, in order
+	openSocket                 socketOpener                // vrfnet.Listen, outside a test
+	waiting                    waitingListeners            // the listeners of endpoints that have no socket now
 	sourceAccess               atomic.Pointer[sourceaccess.Policy]
 	accessCounts               sourceaccess.Counters
 	passwordLimiter            *authlimit.Limiter // refused password logins per remote client; public keys are never counted
@@ -316,6 +325,7 @@ func NewServer(cfg Config) (*Server, error) {
 		defaultedHostKey: defaultedHostKey,
 		logger:           logger,
 		modelDrainLimit:  modelDrainLimitDefault,
+		openSocket:       vrfnet.Listen,
 		passwordLimiter:  authlimit.NewRemoteOnly(),
 	}
 	srv.accessCounts.Report = countSSHSourceRefusal
@@ -620,33 +630,27 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 
 	// Bind every configured address before serving any, so Start answers all
 	// or none: a set the kernel only half accepts is an error, never a server
-	// that runs on part of its config.
+	// that runs on part of its config. A listener whose VRF device does not exist
+	// is no such error: it waits, and the others serve.
 	if s.accessCounts.Report == nil {
 		s.accessCounts.Report = countSSHSourceRefusal
 	}
-	addrs := s.configuredAddresses()
-	bound, err := s.bindListeners(ctx, addrs)
+	endpoints, err := s.configuredEndpoints()
+	if err != nil {
+		return fmt.Errorf("the listeners of the SSH server: %w", err)
+	}
+	opened, err := s.openListeners(vrffollow.WithWait(ctx), endpoints)
 	if err != nil {
 		return err
 	}
 
 	s.wish = srv
-	if err := s.serveListeners(srv, bound); err != nil {
+	if err := s.serveOpened(srv, endpoints, opened); err != nil {
 		s.wish = nil
 		return fmt.Errorf("serve SSH server: %w", err)
 	}
-	s.setListeners(addrs, bound)
+	s.setServed(endpoints, opened)
 	return nil
-}
-
-// configuredAddresses answers the addresses the config names, the primary
-// first. ListenAddrs carries the whole list when the config has one; Listen
-// alone is the single-address form.
-func (s *Server) configuredAddresses() []string {
-	if len(s.config.ListenAddrs) > 0 {
-		return slices.Clone(s.config.ListenAddrs)
-	}
-	return []string{s.config.Listen}
 }
 
 // currentSourceAccess returns the active source-address policy, defaulting to
@@ -678,39 +682,6 @@ func (s *Server) SetSourceAccess(p *sourceaccess.Policy) {
 	}
 }
 
-// bindListeners binds every address, or none. On the first failure it closes
-// the listeners already bound and answers an error naming the address, so a
-// caller never holds a partial set. Each raw TCP listener is wrapped in a
-// sourceaccess.Listener so refused sources are closed before the SSH banner.
-func (s *Server) bindListeners(ctx context.Context, addrs []string) ([]net.Listener, error) {
-	var lc net.ListenConfig
-	policy := s.currentSourceAccess()
-	bound := make([]net.Listener, 0, len(addrs))
-	for _, addr := range addrs {
-		raw, err := lc.Listen(ctx, "tcp", addr)
-		if err != nil {
-			closeListeners(bound)
-			return nil, fmt.Errorf("bind SSH server on %s: %w", addr, err)
-		}
-		bound = append(bound, sourceaccess.NewListener(raw, policy, &s.accessCounts))
-	}
-	return bound, nil
-}
-
-// serveListeners hands every bound listener to the running SSH server. On a
-// failure it closes every listener of the set, served or not: Serve already
-// closed the one it refused, and closing a served listener ends its Serve.
-func (s *Server) serveListeners(network *ssh.Server, bound []net.Listener) error {
-	for i, ln := range bound {
-		if err := s.serveListener(network, ln); err != nil {
-			closeListeners(bound[:i])
-			closeListeners(bound[i+1:])
-			return err
-		}
-	}
-	return nil
-}
-
 // closeListeners closes each listener. A close error has no caller that could
 // act on it: the socket is being dropped, and the descriptor is gone either way.
 func closeListeners(listeners []net.Listener) {
@@ -719,22 +690,14 @@ func closeListeners(listeners []net.Listener) {
 	}
 }
 
-// setListeners records the serving set: the first listener answers Address,
-// and addrs answers Addresses. The caller MUST hold s.mu.
-func (s *Server) setListeners(addrs []string, listeners []net.Listener) {
-	s.addresses = addrs
-	s.listener = listeners[0]
-	s.extraListeners = slices.Clone(listeners[1:])
-}
-
 // Addresses answers the configured listeners the server is serving, in
-// config order, or nil when it is not running. Each one is in the default
-// network instance. The reload listener migration compares them with the
-// reloaded config (cmd/ze/hub/listener_migrate.go). Safe for concurrent use.
+// config order, or nil when it is not running. A listener that waits for its
+// VRF device is one of them. The reload listener migration compares them with
+// the reloaded config (cmd/ze/hub/listener_migrate.go). Safe for concurrent use.
 func (s *Server) Addresses() []vrfnet.Endpoint {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return corenetwork.DefaultInstanceEndpoints(s.addresses)
+	return slices.Clone(s.endpoints)
 }
 
 // Reconfigure moves the running server to endpoints, all or none. It binds
@@ -746,18 +709,15 @@ func (s *Server) Addresses() []vrfnet.Endpoint {
 // cmd/ze/hub/listener_migrate.go), and rolls back the services it already
 // moved when this one fails.
 //
-// It opens listeners in the default network instance only, and refuses an
-// endpoint of a named one.
+// One address in two network instances is two listeners. An endpoint that the
+// server has already is left alone, also while it waits for its VRF device. A
+// new one in an instance whose device does not exist is refused, unless ctx is
+// one of vrffollow.WithWait: the listener then waits.
 //
 // An address that moves between families on one port (127.0.0.1:22 to
 // 0.0.0.0:22) cannot bind while the old listener holds the port, so that
 // change is refused and the old set keeps serving.
 func (s *Server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	newAddrs, err := corenetwork.DefaultInstanceAddresses("environment ssh", endpoints)
-	if err != nil {
-		return err
-	}
-
 	s.lifecycle.Lock()
 	defer s.lifecycle.Unlock()
 	s.mu.Lock()
@@ -766,76 +726,81 @@ func (s *Server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) e
 	if s.wish == nil {
 		return errSSHServerNotRunning
 	}
-	if len(newAddrs) == 0 {
-		newAddrs = []string{defaultListen}
+	target := slices.Clone(endpoints)
+	if len(target) == 0 {
+		fallback, err := defaultInstanceEndpoints(defaultListen)
+		if err != nil {
+			return err
+		}
+		target = fallback
 	}
-	if dup, ok := firstDuplicate(newAddrs); ok {
+	if dup, ok := firstDuplicate(target); ok {
 		return fmt.Errorf("SSH listener %s is listed twice: remove one of the two entries", dup)
 	}
 
-	current := make(map[string]net.Listener, len(s.addresses))
-	for i, addr := range s.addresses {
-		current[addr] = s.listenerAt(i)
+	current := make(map[vrfnet.Endpoint]net.Listener, len(s.endpoints))
+	for i, endpoint := range s.endpoints {
+		current[endpoint] = s.listenerAt(i)
 	}
-	var added []string
-	for _, addr := range newAddrs {
-		if _, kept := current[addr]; !kept {
-			added = append(added, addr)
+	var added []vrfnet.Endpoint
+	for _, endpoint := range target {
+		if _, kept := current[endpoint]; !kept {
+			added = append(added, endpoint)
 		}
 	}
 
-	bound, err := s.bindListeners(ctx, added)
+	opened, err := s.openListeners(ctx, added)
 	if err != nil {
 		return err
 	}
-	if err := s.serveListeners(s.wish, bound); err != nil {
+	if err := s.serveOpened(s.wish, added, opened); err != nil {
 		return fmt.Errorf("serve SSH listener: %w", err)
 	}
 
-	fresh := make(map[string]net.Listener, len(added))
-	for i, addr := range added {
-		fresh[addr] = bound[i]
+	fresh := make(map[vrfnet.Endpoint]net.Listener, len(added))
+	for i, endpoint := range added {
+		fresh[endpoint] = opened[i]
 	}
-	next := make([]net.Listener, 0, len(newAddrs))
-	for _, addr := range newAddrs {
-		if ln, kept := current[addr]; kept {
+	next := make([]net.Listener, 0, len(target))
+	for _, endpoint := range target {
+		if ln, kept := current[endpoint]; kept {
 			next = append(next, ln)
-			delete(current, addr)
+			delete(current, endpoint)
 			continue
 		}
-		next = append(next, fresh[addr])
+		next = append(next, fresh[endpoint])
 	}
 
 	// What remains in current is the removed set, closed only now that every
 	// new address serves.
-	for addr, ln := range current {
+	for endpoint, ln := range current {
 		if err := ln.Close(); err != nil {
-			s.logger.Warn("SSH listener removed by a reload did not close cleanly", "address", addr, "error", err)
+			s.logger.Warn("SSH listener removed by a reload did not close cleanly", "address", endpoint.String(), "error", err)
 		}
 	}
-	s.setListeners(slices.Clone(newAddrs), next)
+	s.setServed(target, next)
 	return nil
 }
 
-// listenerAt answers the listener serving s.addresses[i]. The caller MUST
+// firstDuplicate answers the first endpoint that appears twice.
+func firstDuplicate(endpoints []vrfnet.Endpoint) (vrfnet.Endpoint, bool) {
+	seen := make(map[vrfnet.Endpoint]struct{}, len(endpoints))
+	for _, endpoint := range endpoints {
+		if _, ok := seen[endpoint]; ok {
+			return endpoint, true
+		}
+		seen[endpoint] = struct{}{}
+	}
+	return vrfnet.Endpoint{}, false
+}
+
+// listenerAt answers the listener serving s.endpoints[i]. The caller MUST
 // hold s.mu.
 func (s *Server) listenerAt(i int) net.Listener {
 	if i == 0 {
 		return s.listener
 	}
 	return s.extraListeners[i-1]
-}
-
-// firstDuplicate answers the first address that appears twice.
-func firstDuplicate(addrs []string) (string, bool) {
-	seen := make(map[string]struct{}, len(addrs))
-	for _, addr := range addrs {
-		if _, ok := seen[addr]; ok {
-			return addr, true
-		}
-		seen[addr] = struct{}{}
-	}
-	return "", false
 }
 
 // Stop seals model admission, shuts down the network, and joins all admitted
@@ -890,7 +855,7 @@ func (s *Server) Stop(ctx context.Context) error {
 	s.wish = nil
 	s.listener = nil
 	s.extraListeners = nil
-	s.addresses = nil
+	s.endpoints = nil
 	s.mu.Unlock()
 	return err
 }

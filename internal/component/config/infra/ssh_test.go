@@ -163,8 +163,8 @@ func TestExtractSSHConfigEmptyLeafKeepsDefault(t *testing.T) {
 
 	cfg := infra.ExtractSSHConfig(tree)
 	require.True(t, cfg.HasConfig, "the ssh container is present, so extraction must report it")
-	require.Len(t, cfg.ListenAddrs, 1)
-	assert.Equal(t, "0.0.0.0:2222", cfg.ListenAddrs[0],
+	require.Len(t, cfg.Listeners, 1)
+	assert.Equal(t, "0.0.0.0:2222", cfg.Listeners[0].String(),
 		"an empty leaf must keep the default; a bare host:port with no port binds an ephemeral one")
 	assert.Equal(t, "0.0.0.0:2222", cfg.Listen, "Listen is the first address and must agree with it")
 }
@@ -182,7 +182,7 @@ func TestExtractSSHConfigEnabledGate(t *testing.T) {
 		cfg := infra.ExtractSSHConfig(nil)
 		assert.False(t, cfg.HasConfig)
 		assert.Empty(t, cfg.Listen)
-		assert.Empty(t, cfg.ListenAddrs)
+		assert.Empty(t, cfg.Listeners)
 		_, ok := infra.ExtractSSHSettings(nil)
 		assert.False(t, ok)
 	})
@@ -297,7 +297,7 @@ func TestExtractSSHConfigEnabledGate(t *testing.T) {
 			cfg := infra.ExtractSSHConfig(tree)
 			assert.Equal(t, tc.wantConfig, cfg.HasConfig, "ExtractSSHConfig.HasConfig mismatch")
 			assert.Equal(t, tc.wantListen, cfg.Listen)
-			assert.Equal(t, tc.wantAddrs, cfg.ListenAddrs)
+			assert.Equal(t, tc.wantAddrs, endpointTexts(cfg.Listeners))
 
 			settings, ok := infra.ExtractSSHSettings(tree)
 			assert.Equal(t, tc.wantPresent, ok, "ExtractSSHSettings presence mismatch")

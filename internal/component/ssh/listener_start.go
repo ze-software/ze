@@ -10,6 +10,8 @@ import (
 	"net"
 
 	"charm.land/ssh"
+
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // registeredListener completes startup only after Serve has registered its
@@ -35,6 +37,29 @@ func (l *registeredListener) Accept() (net.Conn, error) {
 	return l.Listener.Accept()
 }
 
+// serveOpened hands every opened listener to the running SSH server, and logs
+// where each one listens. endpoints holds the endpoint of each listener. On a
+// failure it closes every listener of the set, served or not: Serve already
+// closed the one it refused, and closing a served listener ends its Serve.
+//
+// The log has no line for a listener that waits for its VRF device: noteWaiting
+// said why it does not answer.
+func (s *Server) serveOpened(network *ssh.Server, endpoints []vrfnet.Endpoint, opened []net.Listener) error {
+	for i, listener := range opened {
+		if err := s.serveListener(network, placedListener{Listener: listener, scope: endpoints[i].Scope()}); err != nil {
+			closeListeners(opened[:i])
+			closeListeners(opened[i+1:])
+			return err
+		}
+	}
+	for i, listener := range opened {
+		if !s.waiting.has(endpoints[i]) {
+			s.logger.Info("SSH server listening", "address", listenerText(placedListener{Listener: listener, scope: endpoints[i].Scope()}))
+		}
+	}
+	return nil
+}
+
 // serveListener starts one lifecycle goroutine and waits for actual listener
 // admission or Serve's actual early error. Start holds lifecycle until every
 // successfully bound primary/extra listener has completed this handshake.
@@ -42,7 +67,6 @@ func (s *Server) serveListener(network *ssh.Server, listener net.Listener) error
 	started := make(chan error, 1)
 	registered := &registeredListener{Listener: listener, started: started}
 	go func() {
-		s.logger.Info("SSH server listening", "address", listener.Addr().String())
 		err := network.Serve(registered)
 		registered.finishStart(err)
 		if err == nil {
@@ -57,7 +81,7 @@ func (s *Server) serveListener(network *ssh.Server, listener net.Listener) error
 		if errors.Is(err, net.ErrClosed) {
 			return
 		}
-		s.logger.Error("SSH server error", "address", listener.Addr().String(), "error", err)
+		s.logger.Error("SSH server error", "address", listenerText(listener), "error", err)
 	}()
 	return <-started
 }

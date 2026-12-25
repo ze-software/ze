@@ -15,7 +15,18 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // Link all compiled-in schemas and registrations.
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
+
+// endpointTexts is the operator text of each listener, nil for none. The text of a
+// listener in the default network instance is its address alone.
+func endpointTexts(listeners []vrfnet.Endpoint) []string {
+	var texts []string
+	for _, listener := range listeners {
+		texts = append(texts, listener.String())
+	}
+	return texts
+}
 
 // listenerInstanceDoors are the loads that judge a whole config.
 var listenerInstanceDoors = map[string]func(string, string, []string) (*config.LoadConfigResult, error){
@@ -117,51 +128,86 @@ func TestListenerRegistrationsNameAService(t *testing.T) {
 // validateNetworkInstanceTree, and the start accepts the text. Call it after the
 // return for an absent `network` block, and "no network block" is accepted at a
 // start. Drop the test of declaresInstance in refuseListenerInstances, and the
-// refusal is the one of the service.
+// refusal of the web entry is the one of the service.
 func TestMissingInstanceNamedNotConflict(t *testing.T) {
-	const ssh = `environment { ssh { enabled true;
-    server main { ip 0.0.0.0; port 22; }
-    server oob { ip 0.0.0.0; port 22; network-instance mgnt; }
+	const network = "network { instance mgmt { table 1000; } }\n"
+	// SSH can listen in an instance, and the web server cannot.
+	for _, service := range []string{"ssh", "web"} {
+		block := "environment { " + service + ` { enabled true;
+    server main { ip 0.0.0.0; port 3443; }
+    server oob { ip 0.0.0.0; port 3443; network-instance mgnt; }
 } }`
-	for _, tc := range []struct {
-		name, text, held string
-	}{
-		{"another instance", "network { instance mgmt { table 1000; } }\n" + ssh, "default, mgmt"},
-		{"no network block", ssh, "default"},
-	} {
-		for door, load := range listenerInstanceDoors {
-			t.Run(tc.name+"/"+door, func(t *testing.T) {
-				acceptInstances(t)
-				_, err := load(tc.text, "test.conf", nil)
-				require.ErrorIs(t, err, config.ErrCustomValidation)
-				coded, ok := errors.AsType[*config.CodedError](err)
-				require.True(t, ok, "want a refusal with a code, got %v", err)
-				assert.Equal(t, config.CodeConfigNetworkInstance, coded.Code)
-				refusal, ok := errors.AsType[*opererr.Error](err)
-				require.True(t, ok, "want an operator refusal, got %v", err)
-				assert.Equal(t, `environment ssh server oob: no network instance is named "mgnt"`, refusal.Problem())
-				assert.Equal(t, "the network instances of this config are "+tc.held, refusal.Why())
-			})
+		for _, tc := range []struct {
+			name, text, held string
+		}{
+			{"another instance", network + block, "default, mgmt"},
+			{"no network block", block, "default"},
+		} {
+			for door, load := range listenerInstanceDoors {
+				t.Run(service+"/"+tc.name+"/"+door, func(t *testing.T) {
+					acceptInstances(t)
+					_, err := load(tc.text, "test.conf", nil)
+					require.ErrorIs(t, err, config.ErrCustomValidation)
+					coded, ok := errors.AsType[*config.CodedError](err)
+					require.True(t, ok, "want a refusal with a code, got %v", err)
+					assert.Equal(t, config.CodeConfigNetworkInstance, coded.Code)
+					refusal, ok := errors.AsType[*opererr.Error](err)
+					require.True(t, ok, "want an operator refusal, got %v", err)
+					assert.Equal(t, "environment "+service+` server oob: no network instance is named "mgnt"`, refusal.Problem())
+					assert.Equal(t, "the network instances of this config are "+tc.held, refusal.Why())
+				})
+			}
 		}
+	}
+}
+
+// VALIDATES: AC-1 for SSH: every load accepts an SSH entry in a declared instance,
+// and what the server gets names the instance of each entry, in the order written.
+// An entry that names no instance is in the default one.
+// PREVENTS: an SSH listener of the management instance that opens in the main
+// router, and a refusal of the one service that can listen there.
+//
+// MUTATION: take the call of RegisterListenerInstances out of
+// internal/component/ssh/register.go, and no load gives the entry to the server.
+// Drop the assignment of ep.Instance in completeServerEntry, and both listeners are
+// in the default instance.
+func TestSSHListensInItsInstance(t *testing.T) {
+	const text = `network { instance mgmt { table 1000; } }
+environment { ssh { enabled true;
+    server main { ip 0.0.0.0; port 22; }
+    server oob { ip 0.0.0.0; port 22; network-instance mgmt; }
+} }`
+	for door, load := range listenerInstanceDoors {
+		t.Run(door, func(t *testing.T) {
+			acceptInstances(t)
+			result, err := load(text, "test.conf", nil)
+			require.NoError(t, err)
+			assert.Empty(t, result.ExcludedBlocks)
+
+			ssh := infra.ExtractSSHConfig(result.Tree)
+			assert.True(t, ssh.HasConfig)
+			assert.Equal(t, "0.0.0.0:22", ssh.Listen)
+			assert.Equal(t, []string{"0.0.0.0:22", "0.0.0.0:22 in network instance mgmt"}, endpointTexts(ssh.Listeners))
+		})
 	}
 }
 
 // VALIDATES: AC-11 at a start: an entry in an instance its service cannot listen
 // in stays down, and its good neighbor serves. The only entry takes the service
-// with it, so SSH does not open the address of an empty list. The strict loads
-// refuse both texts.
-// PREVENTS: a listener for the management VRF opened in the main router, and SSH
-// on 127.0.0.1:2222 that nobody wrote.
+// with it, so the web server does not open the address of an empty list. The
+// strict loads refuse both texts.
+// PREVENTS: a listener for the management VRF opened in the main router, and a web
+// server on a default address that nobody wrote.
 //
 // MUTATION: remove register_listener_instance.go, and nothing is left out: the
 // entry would open in the main router. Remove the block
-// environment/ssh/server[*], and "beside a good entry" loses the whole server.
-// Remove settleListenerEntries, and "only entry" keeps environment/ssh with an
+// environment/web/server[*], and "beside a good entry" loses the whole server.
+// Remove settleListenerEntries, and "only entry" keeps environment/web with an
 // empty list.
 func TestStartKeepsRefusedListenerDown(t *testing.T) {
 	const (
 		network = "network { instance mgmt { table 1000; } }\n"
-		block   = "environment/ssh"
+		block   = "environment/web"
 	)
 	for _, tc := range []struct {
 		name, servers string
@@ -170,19 +216,19 @@ func TestStartKeepsRefusedListenerDown(t *testing.T) {
 	}{
 		{
 			name:    "beside a good entry",
-			servers: "server main { ip 127.0.0.1; port 2222; } server oob { ip 0.0.0.0; port 22; network-instance mgmt; }",
-			path:    block + "/server[oob]", service: "SSH server listener oob",
-			listens: []string{"127.0.0.1:2222"},
+			servers: "server main { ip 127.0.0.1; port 3443; } server oob { ip 0.0.0.0; port 443; network-instance mgmt; }",
+			path:    block + "/server[oob]", service: "web server listener oob",
+			listens: []string{"127.0.0.1:3443"},
 		},
 		{
 			name:    "only entry",
-			servers: "server oob { ip 0.0.0.0; port 22; network-instance mgmt; }",
-			path:    block, service: "SSH server",
+			servers: "server oob { ip 0.0.0.0; port 443; network-instance mgmt; }",
+			path:    block, service: "web server",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acceptInstances(t)
-			text := network + "environment { ssh { enabled true; " + tc.servers + " } }"
+			text := network + "environment { web { enabled true; " + tc.servers + " } }"
 
 			result, err := config.LoadConfigForStart(text, "test.conf", nil)
 			require.NoError(t, err)
@@ -191,12 +237,16 @@ func TestStartKeepsRefusedListenerDown(t *testing.T) {
 			assert.Equal(t, tc.service, result.ExcludedBlocks[0].Service)
 			refusal, ok := errors.AsType[*opererr.Error](result.ExcludedBlocks[0].Cause)
 			require.True(t, ok, "want an operator refusal, got %v", result.ExcludedBlocks[0].Cause)
-			assert.Equal(t, "environment ssh server oob: this service cannot listen in network instance mgmt", refusal.Problem())
-			assert.Equal(t, "delete environment ssh server oob network-instance", refusal.Fix())
+			assert.Equal(t, "environment web server oob: this service cannot listen in network instance mgmt", refusal.Problem())
+			assert.Equal(t, "delete environment web server oob network-instance", refusal.Fix())
 
-			ssh := infra.ExtractSSHConfig(result.Tree)
-			assert.Equal(t, len(tc.listens) > 0, ssh.HasConfig)
-			assert.Equal(t, tc.listens, ssh.ListenAddrs)
+			web, serves := config.ExtractWebConfig(result.Tree)
+			assert.Equal(t, len(tc.listens) > 0, serves)
+			var listens []string
+			for _, server := range web.Servers {
+				listens = append(listens, server.Listen())
+			}
+			assert.Equal(t, tc.listens, listens)
 
 			for _, door := range []string{"LoadConfig", "ReadConfig"} {
 				_, err = listenerInstanceDoors[door](text, "test.conf", nil)

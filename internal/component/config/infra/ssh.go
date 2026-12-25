@@ -8,11 +8,34 @@ import (
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // configTrue is the canonical string representation of a true boolean leaf in
 // the parsed config tree.
 const configTrue = "true"
+
+// sshServerList is the listener list of the SSH server in the config.
+const sshServerList = "environment/ssh/server"
+
+// sshListeners answers where each entry of the server list listens, in the order
+// written. An entry that no endpoint can be made of is logged and left out, so it
+// is never opened in the default network instance in place of its own.
+func sshListeners(block *config.Tree) []vrfnet.Endpoint {
+	var listeners []vrfnet.Endpoint
+	for _, entry := range config.ExtractServerEntries(block, sshServerList) {
+		endpoint, err := entry.Endpoint()
+		if err != nil {
+			slogutil.Logger("config.ssh").Error("SSH listener has no usable network instance; not started",
+				"code", "doctor-service-not-started", "list", sshServerList, "address", entry.Listen(), "error", err,
+				"fix", "ze config validate")
+			continue
+		}
+		listeners = append(listeners, endpoint)
+	}
+	return listeners
+}
 
 // ExtractSSHSettings extracts SSH server configuration from the parsed config
 // tree whenever environment/ssh is present, regardless of its enabled leaf.
@@ -69,18 +92,13 @@ func extractSSHBlock(tree *config.Tree) (cfg SSHExtractedConfig, enabled, presen
 	enabledLeaf, _ := sshContainer.Get("enabled")
 	enabled = enabledLeaf == configTrue
 
-	if servers := sshContainer.GetListOrdered("server"); len(servers) > 0 {
-		// Listen brackets an IPv6 address: "::" and "22" joined by hand give
-		// ":::22", which net.Listen refuses.
-		for _, ep := range config.ExtractServerEntries(sshContainer, "environment/ssh/server") {
-			cfg.ListenAddrs = append(cfg.ListenAddrs, ep.Listen())
-		}
-		if len(cfg.ListenAddrs) > 0 {
-			cfg.Listen = cfg.ListenAddrs[0]
-		}
-	} else if addrs := sshContainer.GetSlice("listen"); len(addrs) > 0 {
-		cfg.Listen = addrs[0]
-		cfg.ListenAddrs = addrs
+	cfg.Listeners = sshListeners(sshContainer)
+	if len(cfg.Listeners) > 0 {
+		cfg.Listen = cfg.Listeners[0].Address()
+	} else if len(sshContainer.GetListOrdered("server")) > 0 {
+		// No entry can be served, and the log says why for each one. The address
+		// of an empty list is no substitute: nobody wrote it.
+		enabled = false
 	}
 	if v, ok := sshContainer.Get("host-key"); ok {
 		cfg.HostKeyPath = v

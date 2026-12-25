@@ -1,5 +1,6 @@
 // Design: docs/architecture/web-interface.md -- Graceful listener migration on config reload
 // Related: main_reload.go -- doReload calls listenerMigrator.reloadListeners
+// Related: listener_follow.go -- the VRF devices of the listeners, and the refusal of an absent one
 // Related: source_access.go -- builds and composes per-surface source access policies
 
 package hub
@@ -26,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -48,7 +50,9 @@ const (
 // instances can hold the same address. A server that cannot open a listener in
 // the instance of an endpoint MUST refuse the whole list, with an error that
 // names the address and the instance: it MUST NOT open the address in another
-// instance.
+// instance. A server that can open it MUST refuse the whole list when the VRF
+// device of the instance does not exist (vrffollow.NoDeviceError), unless ctx is
+// one of vrffollow.WithWait.
 type Reconfigurable interface {
 	Addresses() []vrfnet.Endpoint
 	Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error
@@ -129,6 +133,8 @@ type serviceChange struct {
 	newAddr []vrfnet.Endpoint
 	add     []vrfnet.Endpoint
 	remove  []vrfnet.Endpoint
+	// tree is the config that asks for newAddr. A refusal names the entry of it.
+	tree *zeconfig.Tree
 }
 
 // endpointTexts answers the operator text of each endpoint, which a log line
@@ -877,7 +883,9 @@ func (m *listenerMigrator) buildSSHChange(tree *zeconfig.Tree) (serviceChange, b
 	if !described {
 		return serviceChange{}, false
 	}
-	return m.buildChange(svcSSH, sshSrv, addrs)
+	sc, changed := m.buildChange(svcSSH, sshSrv, addrs)
+	sc.tree = tree
+	return sc, changed
 }
 
 // reloadSSHListener migrates ONLY the SSH listener at the Zone 2 -> 3
@@ -890,12 +898,13 @@ func (m *listenerMigrator) reloadSSHListener(ctx context.Context, tree *zeconfig
 		return func(context.Context) error { return nil }, nil
 	}
 	m.log().Info("reconfiguring listeners", "service", svcSSH, "add", endpointTexts(sc.add), "remove", endpointTexts(sc.remove))
-	if err := sc.server.Reconfigure(ctx, sc.newAddr); err != nil {
-		return func(context.Context) error { return nil }, fmt.Errorf("reconfigure %s: %w", svcSSH, err)
+	if err := sc.server.Reconfigure(listenContext(ctx), sc.newAddr); err != nil {
+		return func(context.Context) error { return nil }, fmt.Errorf("reconfigure %s: %w", svcSSH, nameRefusedEntry(&sc, err))
 	}
 	return func(rbCtx context.Context) error {
 		m.log().Warn("rolling back listener migration", "service", svcSSH, "addr", endpointTexts(sc.oldAddr))
-		if err := sc.server.Reconfigure(rbCtx, sc.oldAddr); err != nil {
+		// A listener that waited before the reload has no device now either.
+		if err := sc.server.Reconfigure(vrffollow.WithWait(rbCtx), sc.oldAddr); err != nil {
 			return fmt.Errorf("rollback %s: %w", svcSSH, err)
 		}
 		return nil
@@ -1139,9 +1148,9 @@ type migratedService struct {
 	// listens answers the listeners tree asks for. A false ok means that tree
 	// does not describe the service, which then keeps its listeners.
 	//
-	// Each one is in the default network instance: the configuration refuses a
-	// listener entry that names another one before a reload reads the tree
-	// here, and what the extractors answer holds no instance.
+	// An SSH listener is in the network instance that its entry names. Each
+	// other one is in the default instance: the configuration refuses an entry
+	// that names another one before a reload reads the tree here.
 	listens func(m *listenerMigrator, tree *zeconfig.Tree) (endpoints []vrfnet.Endpoint, ok bool)
 }
 
@@ -1217,15 +1226,16 @@ func (m *listenerMigrator) lgReloadAddrs(tree *zeconfig.Tree) ([]vrfnet.Endpoint
 	return network.DefaultInstanceEndpoints(lgListenerAddrs(listeners)), len(listeners) > 0
 }
 
-// sshReloadAddrs answers the SSH listen addresses of tree. A config without an
-// enabled SSH block, or with an empty server list, does not describe the
-// listeners, and the server keeps the ones it has.
+// sshReloadAddrs answers the SSH listeners of tree, each in the network instance
+// that its entry names. A config without an enabled SSH block, or with an empty
+// server list, does not describe the listeners, and the server keeps the ones it
+// has.
 func sshReloadAddrs(tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 	cfg := infra.ExtractSSHConfig(tree)
 	if !cfg.HasConfig {
 		return nil, false
 	}
-	return network.DefaultInstanceEndpoints(cfg.ListenAddrs), len(cfg.ListenAddrs) > 0
+	return cfg.Listeners, len(cfg.Listeners) > 0
 }
 
 // buildChanges collects the listen-address change set the reloaded tree asks
@@ -1243,6 +1253,7 @@ func (m *listenerMigrator) buildChanges(tree *zeconfig.Tree) []serviceChange {
 			continue
 		}
 		if sc, changed := m.buildChange(service.name, server, addrs); changed {
+			sc.tree = tree
 			changes = append(changes, sc)
 		}
 	}
@@ -1281,7 +1292,8 @@ func (m *listenerMigrator) migrateListeners(ctx context.Context, changes []servi
 			m.log().Info("reconfiguring listeners", "service", change.name,
 				"add", endpointTexts(change.add), "remove", endpointTexts(change.remove))
 		}
-		if err := change.server.Reconfigure(ctx, change.newAddr); err != nil {
+		if err := change.server.Reconfigure(listenContext(ctx), change.newAddr); err != nil {
+			err = nameRefusedEntry(&change, err)
 			rollbackErr := m.rollbackAppliedListeners(ctx, applied)
 			if rollbackErr != nil {
 				retryRollback := func() error {
@@ -1304,6 +1316,7 @@ func (m *listenerMigrator) rollbackAppliedListeners(ctx context.Context, applied
 	var rollbackErrs []error
 	for _, change := range slices.Backward(applied) {
 		m.log().Warn("rolling back listener migration", "service", change.name, "addr", endpointTexts(change.oldAddr), "code", pluginserver.CodeDoctorConfigReloadRefused)
+		// A listener that waited before the reload has no device now either.
 		if err := change.server.Reconfigure(ctx, change.oldAddr); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", change.name, err))
 		}

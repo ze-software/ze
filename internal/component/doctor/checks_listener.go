@@ -2,7 +2,8 @@
 // Related: doctor_checks.go — the registration the runner reaches checkListeners through
 // Related: checks_helpers.go — shared config-tree navigation helpers
 // Related: checks_listener_image.go — the endpoints of a server that names its interfaces, one for each
-// Related: probe_device_linux.go — the probe of a socket bound to a device
+// Related: probe_device_linux.go — the probe of a UDP socket bound to a device
+// Related: probe_instance.go — the probe of a listener in a network instance
 
 // Listener readiness checks: collect every configured listen endpoint
 // (schema-discovered plus protocol-specific extractors) and probe that the
@@ -58,9 +59,11 @@ type serviceListener struct {
 	port     string
 	code     string
 	severity diagnostic.Severity
-	// device is the kernel device of a service that binds a UDP socket to one
-	// device rather than to an address of it, and empty for every other
-	// service. The probe then binds the device too.
+	// device is the kernel device that the service binds its socket to, and
+	// empty when it binds none. On UDP it is an interface, which the service
+	// names in place of an address. On TCP it is the VRF device of the network
+	// instance that the listener entry names. The probe then binds the device
+	// too.
 	device string
 	// freebind is set for a service that binds with IP_FREEBIND
 	// (config.RegisterListenerFreebind): on Linux its address may be absent
@@ -107,6 +110,7 @@ func collectSchemaListeners(tree *config.Tree) ([]serviceListener, error) {
 			port:     textbuf.StringUint16(ep.Port),
 			code:     codeDoctorListenUnavailable,
 			severity: diagnostic.SeverityWarning,
+			device:   ep.Device(),
 			freebind: ep.Freebind,
 			ownCheck: ep.OwnDoctorCheck,
 		}
@@ -198,7 +202,11 @@ func listenerProbeFinding(tb *textbuf.Buffer, l serviceListener, err error) diag
 	}
 	owner := l.service
 	if l.device != "" {
-		owner = tb.Reset().Str(l.service).Str(" on device ").Str(l.device).String()
+		place := " in network instance " // the VRF device has the name of its instance
+		if l.network == listenerNetworkUDP {
+			place = " on device "
+		}
+		owner = tb.Reset().Str(l.service).Str(place).Str(l.device).String()
 	}
 	refusal := network.ListenError(network.ListenSite{Network: l.network, Endpoint: endpoint, Owner: owner}, err)
 	tb.Reset().Str(refusal.Problem()).Str(": ").Str(refusal.Why()).Str(": ").Err(err)
@@ -230,12 +238,14 @@ func listenerSetUnknown(cause error) diagnostic.Diagnostic {
 	}
 }
 
+const listenerNetworkUDP = "udp"
+
 func tcpListener(service, host, port, code string) serviceListener {
 	return serviceListener{service: service, network: "tcp", host: host, port: port, code: code, severity: diagnostic.SeverityWarning}
 }
 
 func udpListener(service, port, code string) serviceListener {
-	return serviceListener{service: service, network: "udp", host: "0.0.0.0", port: port, code: code, severity: diagnostic.SeverityWarning}
+	return serviceListener{service: service, network: listenerNetworkUDP, host: "0.0.0.0", port: port, code: code, severity: diagnostic.SeverityWarning}
 }
 
 func probeListener(l serviceListener) error {
@@ -247,10 +257,13 @@ func probeListener(l serviceListener) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if l.device != "" {
+	if l.device == "" {
+		return bindProbe(ctx, l.network, addr, l.freebind)
+	}
+	if l.network == listenerNetworkUDP {
 		return bindDeviceProbe(ctx, addr, l.device)
 	}
-	return bindProbe(ctx, l.network, addr, l.freebind)
+	return bindInstanceProbe(ctx, l.network, addr, l.device)
 }
 
 // bindProbe binds addr on network and releases it at once. A freebind
@@ -261,7 +274,7 @@ func probeListener(l serviceListener) error {
 // before the port.
 func bindProbe(ctx context.Context, network, addr string, freebind bool) error {
 	lc := dnsserver.ListenConfig(freebind)
-	if network == "udp" {
+	if network == listenerNetworkUDP {
 		pc, err := lc.ListenPacket(ctx, network, addr)
 		if err != nil {
 			return err

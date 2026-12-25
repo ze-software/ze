@@ -32,9 +32,9 @@ module ze-network-instance-conf {
             key "name";
             description
                 "One entry gives a set of interfaces a routing table of its own, apart
-                 from the default instance. Routing protocols and the services of Ze run
-                 in the default instance only, so Ze refuses one that uses an interface
-                 of a named instance.";
+                 from the default instance. SSH can listen in it. Routing protocols and
+                 the other services of Ze run in the default instance only, so Ze refuses
+                 one that uses an interface of a named instance.";
             ze:help "Named network instance (VRF).";
 
             leaf name {

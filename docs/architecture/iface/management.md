@@ -728,9 +728,11 @@ follows the address for a named one (`192.0.2.1:22 in network instance mgmt`). A
 whose instance nobody stated is refused, and never read as the default instance.
 
 The hub moves the listeners of SSH, the web interface, the looking glass, REST, gRPC and MCP by
-these pairs, so an entry that changes only its instance is a move. These six servers open
-listeners in the default instance only. Each one refuses an endpoint of a named instance with an
-error that names the address and the instance, and opens nothing.
+these pairs, so an entry that changes only its instance is a move. SSH opens each listener in
+the instance of its endpoint. The other five servers open listeners in the default instance
+only. Each of them refuses an endpoint of a named instance with an error that names the address
+and the instance, and opens nothing.
+<!-- source: internal/component/ssh/listener_open.go -- openListener -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- Reconfigurable, listenerDiff, detectConflicts -->
 <!-- source: internal/core/network/instance_endpoints.go -- DefaultInstanceAddresses -->
 <!-- test: cmd/ze/hub/listener_named_instance_test.go TestServersRefuseANamedInstanceListener -->

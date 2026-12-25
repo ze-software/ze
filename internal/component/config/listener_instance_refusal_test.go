@@ -49,6 +49,59 @@ func restoreListenerInstances(t *testing.T) {
 	})
 }
 
+// VALIDATES: the entry that opens a listener is found by its address, its port and its network
+// instance, with the defaults of the list for a leaf it omits. A listener that no entry opens,
+// and one of another service, are not found.
+// PREVENTS: a refusal that names the entry with the same address in another instance.
+//
+// MUTATION: in ListenerEntryPath drop the comparison of the service ("other service"), or
+// answer the first entry of the service whatever it opens ("instance", "port"). In
+// ListenerEntries drop the default of the port ("default port").
+func TestListenerEntryPathFindsTheEntry(t *testing.T) {
+	schema := listenerTestSchema(t)
+	var defaultPort string
+	for _, svc := range DiscoverListenerServices(schema) {
+		if svc.Name == "web" {
+			defaultPort = svc.DefaultPort
+		}
+	}
+	require.NotEmpty(t, defaultPort)
+
+	tree := webEntryTree("true", "main", map[string]string{"ip": "192.0.2.1", "port": "8443"})
+	web := tree.GetContainerPath(testBlockWeb)
+	for key, leaves := range map[string]map[string]string{
+		"oob":    {"ip": "192.0.2.1", "port": "8443", listenerInstanceLeaf: "red"},
+		"second": {"ip": "192.0.2.1", "port": "8444", listenerInstanceLeaf: "red"},
+		"short":  {"ip": "192.0.2.1", listenerInstanceLeaf: "red"},
+	} {
+		entry := NewTree()
+		for name, value := range leaves {
+			entry.Set(name, value)
+		}
+		web.AddListEntry("server", key, entry)
+	}
+	for name, tc := range map[string]struct {
+		service  string
+		listener ServerEndpoint
+		want     string // empty when no entry opens it
+	}{
+		"default instance": {"web", ServerEndpoint{Host: "192.0.2.1", Port: "8443"}, "environment web server main"},
+		"instance":         {"web", ServerEndpoint{Host: "192.0.2.1", Port: "8443", Instance: "red"}, "environment web server oob"},
+		"port":             {"web", ServerEndpoint{Host: "192.0.2.1", Port: "8444", Instance: "red"}, "environment web server second"},
+		"default port":     {"web", ServerEndpoint{Host: "192.0.2.1", Port: defaultPort, Instance: "red"}, "environment web server short"},
+		"no such entry":    {"web", ServerEndpoint{Host: "192.0.2.1", Port: "8443", Instance: "blue"}, ""},
+		"other service":    {"ssh", ServerEndpoint{Host: "192.0.2.1", Port: "8443", Instance: "red"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			endpoint, err := tc.listener.Endpoint()
+			require.NoError(t, err)
+			path, found := ListenerEntryPath(tree, schema, tc.service, endpoint)
+			assert.Equal(t, tc.want != "", found)
+			assert.Equal(t, tc.want, path)
+		})
+	}
+}
+
 // webEntryTree holds one web server entry called key, with the given leaves.
 func webEntryTree(enabled, key string, leaves map[string]string) *Tree {
 	entry := NewTree()

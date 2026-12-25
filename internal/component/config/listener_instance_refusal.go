@@ -13,6 +13,7 @@ import (
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // CodeConfigNetworkInstance is the diagnostic code of a config whose use of a
@@ -101,8 +102,33 @@ type ListenerEntry struct {
 	// Address is the address the entry binds: the written one, or the default of
 	// the list. It is not parsed, and it is empty when nothing states one.
 	Address string
+	// Port is the port the entry binds: the written one, or the default of the
+	// list. It is not parsed, and it is empty when nothing states one.
+	Port string
 	// Enabled is false when the service is disabled, so nothing opens the entry.
 	Enabled bool
+}
+
+// ListenerEntryPath answers the entry of the ze:listener service called service
+// that opens endpoint, as an operator types it: `environment ssh server mgmt`. It
+// answers false when no entry of tree does.
+func ListenerEntryPath(tree *Tree, schema *Schema, service string, endpoint vrfnet.Endpoint) (string, bool) {
+	entries := ListenerEntries(tree, schema)
+	for i := range entries {
+		entry := &entries[i]
+		if entry.Service.Name != service {
+			continue
+		}
+		opens, err := ServerEndpoint{Host: entry.Address, Port: entry.Port, Instance: entry.Instance}.Endpoint()
+		// An entry that states no usable listener opens none.
+		if err != nil {
+			continue
+		}
+		if opens == endpoint {
+			return entry.Path, true
+		}
+	}
+	return "", false
 }
 
 // InstanceListeners answers each listener entry of tree that names a network
@@ -135,12 +161,17 @@ func ListenerEntries(tree *Tree, schema *Schema) []ListenerEntry {
 			if instance == "" {
 				instance = ni.DefaultName
 			}
+			port, _ := entry.Value.Get("port") // an omitted leaf takes the default of the list
+			if port == "" {
+				port = svc.DefaultPort
+			}
 			found = append(found, ListenerEntry{
 				Service:   svc,
 				Path:      listenerEntryPath(svc, container.ListEntryKey(svc.ListName, entry.Key)),
 				BlockPath: listenerListPath(svc) + "[" + entry.Key + "]",
 				Instance:  instance,
 				Address:   listenerEntryAddress(svc, entry.Value),
+				Port:      port,
 				Enabled:   enabled,
 			})
 		}

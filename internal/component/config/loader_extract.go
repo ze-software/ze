@@ -85,6 +85,11 @@ const (
 type ServerEndpoint struct {
 	Host string // Listen host (e.g. 0.0.0.0)
 	Port string // Listen port
+	// Instance is the leaf network-instance of the entry, as written, and empty
+	// when the entry has none. ExtractServerEntries fills it. The text of Listen
+	// has no instance: a service that opens a socket in the one the entry names
+	// MUST read Endpoint.
+	Instance string
 }
 
 // Listen returns host:port in the form net.Listen and net.SplitHostPort read:
@@ -155,6 +160,7 @@ func completeServerEntry(key string, entry *Tree, listPath string) (ServerEndpoi
 			"code", codeDoctorServiceNotStarted, "list", listPath, "entry", key, "error", err, "fix", fixListenerWithoutDefault)
 		return ServerEndpoint{}, false
 	}
+	ep.Instance, _ = entry.Get(listenerInstanceLeaf)
 	return ep, true
 }
 
@@ -1716,7 +1722,7 @@ type APIListenConfig struct {
 
 // Listen returns host:port, with an IPv6 host bracketed (ServerEndpoint.Listen).
 func (c APIListenConfig) Listen() string {
-	return ServerEndpoint(c).Listen()
+	return ServerEndpoint{Host: c.Host, Port: c.Port}.Listen()
 }
 
 // APIConfig holds parsed environment.api settings.
@@ -1845,7 +1851,7 @@ func extractAPIServerList(transport *Tree, listPath string) []APIListenConfig {
 	endpoints := extractServerList(transport, listPath)
 	out := make([]APIListenConfig, 0, len(endpoints))
 	for _, ep := range endpoints {
-		out = append(out, APIListenConfig(ep))
+		out = append(out, APIListenConfig{Host: ep.Host, Port: ep.Port})
 	}
 	return out
 }

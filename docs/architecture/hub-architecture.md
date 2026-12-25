@@ -334,7 +334,12 @@ BGP-versus-standalone branching (`hasBGPBlock`, `sshBuildStandalone`, and
 2. **Stage 2 (Management):** `OnManagementReady` runs `startHubManagement`. It
    builds AAA, enforces SSH source access control, and binds the SSH listener.
    It does not wait for VPP firewall programming or routing protocols. SSH
-   lifetime binds strictly to the plugin server stop hook.
+   lifetime binds strictly to the plugin server stop hook. An SSH listener in a
+   named network instance opens on the VRF device that Stage 1 made. If the
+   device is gone by then, that listener waits for it and the others serve.
+   `runYANGConfig` starts the one follower of these devices
+   (`startListenerFollower`) before this stage, and stops it after the servers
+   ([how a listener follows its device](bfd.md#a-listener-follows-the-vrf-device-of-its-instance)).
 3. **Stage 3 (Remaining plugins and staggered routing activation):** Remaining
    plugins complete their 5-stage handshakes. Deferred routing protocols hold
    active sessions and sockets behind `OnRoutingActivate`. Once handshakes
@@ -353,6 +358,7 @@ registered subsystems. Single-slot `Coordinator.OnPostStartup` is retired. Every
 deferred routing protocol (BGP, OSPF, IS-IS, static, RSVP-TE) activates through
 the uniform `OnRoutingActivate` callback.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/listener_follow.go -- startListenerFollower -->
 <!-- source: cmd/ze/hub/infra_setup.go -- setupHubManagement, hubManagementOwner.Start, hubManagementOwner.AttachReactor, startHubManagement, installHubAAADispatch, infraSetup -->
 <!-- source: internal/component/plugin/server/startup.go -- runPluginStartup, signalStartupComplete -->
 <!-- source: internal/component/plugin/server/routing_activate.go -- SetOnManagementReady, partitionBootStages, activateBootRoutingPlugins -->

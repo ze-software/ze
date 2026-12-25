@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -106,6 +107,9 @@ type hubManagementConfig struct {
 	LiveUsers  func() ([]aaa.UserCredential, error)
 	LiveVerify func() liveVerifyFunc
 	LM         *listenerMigrator
+	// Follower tells the SSH listeners of a named network instance of their VRF device
+	// (startListenerFollower). It MUST outlive the SSH server.
+	Follower *vrffollow.Follower
 }
 
 // hubManagementOwner owns the hub's Stage 2 management plane (AAA + SSH) and
@@ -306,6 +310,7 @@ func startHubManagement(owner *pluginserver.Server, cfg hubManagementConfig, cal
 		SourceAccess:     sshSourceAccess,
 		LiveVerify:       liveVerify,
 		ReloadWithOrigin: newReloadWithOriginFunc(cfg.Mutations),
+		Follower:         cfg.Follower,
 		Log:              log,
 	})
 }

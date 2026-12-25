@@ -7,7 +7,7 @@ same addresses.
 
 Every router has the instance `default`. You do not configure it, and every interface that
 no instance lists is in it. Ze itself also runs there: SSH, the web interface, BGP and the
-other protocols and services.
+other protocols and services. SSH can also listen in another instance.
 
 Network instances need Linux with VRF support and the `kernel` backend.
 <!-- source: internal/core/networkinstance/registry.go -- NewRegistry, DefaultName -->
@@ -180,10 +180,23 @@ pass. Move such an interface when a short loss is acceptable.
 
 ## Move the card you manage the router through
 
-SSH, the web interface and the APIs answer in the default instance only. When you put the
-card of your own session in an instance, that session ends, and you cannot log in through
-that card again while it is there. So first make sure that you have another way in: a second
-card in the default instance, or the console.
+The web interface and the APIs answer in the default instance only. SSH answers in each
+instance that has an SSH listener. When you put the card of your own session in an instance,
+that session ends. You can log in through that card again only with SSH, and only if SSH has a
+listener in the instance:
+
+```text
+set environment ssh server mgmt ip 0.0.0.0
+set environment ssh server mgmt port 22
+set environment ssh server mgmt network-instance red
+```
+
+Keep the SSH listeners that you have in the default instance. If your config has no
+`environment ssh server` entry, SSH listens on its default address, and the first entry that
+you write replaces it. Then also write an entry for the default instance. Also make sure that you have
+another way in: a second card in the default instance, or the console. See
+[Network instance of a listener](configuration.md#network-instance-of-a-listener).
+<!-- source: internal/component/ssh/listener_open.go -- openListener -->
 
 Ze refuses a plain `commit now` that moves the interface of your own SSH, web or API session,
 and tells you to use `commit confirmed` in an SSH or web session. Ze then goes back to the old
@@ -222,6 +235,8 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
   the tunnel itself runs over the default instance.
 - A [BFD session](bfd.md) with `network-instance red`.
+- An SSH listener with `network-instance red`. See
+  [Network instance of a listener](configuration.md#network-instance-of-a-listener).
 <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance -->
 <!-- source: internal/component/iface/instance_config.go -- instanceMembers -->
 <!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces -->
@@ -230,7 +245,8 @@ apply with a reload, so use `commit confirmed` for this change every time.
 
 - BGP, OSPF, IS-IS, LDP, RSVP-TE and VRRP
 - the BFD session of a static route
-- the services of the router, such as SSH, the web interface, the APIs, DNS, DHCP and TFTP
+- the services of the router, such as the web interface, the APIs, DNS, DHCP and TFTP. SSH is
+  the exception
 - the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
   syslog, RPKI, BMP and flow collectors
 - IPsec, and the outer packets of a tunnel
@@ -257,7 +273,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A table in two instances | The two instances would share their routes |
 | An interface in two instances | An interface belongs to one instance only |
 | A service, a BGP peer or a protocol that uses an interface of the instance, or an address that only such an interface has | It works in the default instance only, so nobody would reach it |
-| A listener entry with `network-instance` and the name of an instance | No service can listen in a named instance yet. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
+| A listener entry with the name of an instance, for a service other than SSH | Only SSH can listen in a named instance. See [Network instance of a listener](configuration.md#network-instance-of-a-listener) |
+| A commit that opens an SSH listener in an instance whose Linux device does not exist | Nobody could reach that listener |
 | A static route that names an interface of another instance than its own | A route sends packets out of its own instance's interfaces only |
 | `bfd-profile` on a static route of an instance | The BFD session of a static route runs in the default instance only |
 | A static route that names an instance as its interface, such as `next interface blue` | It would send packets into that instance. Join the two instances with a [cross-connect](configuration.md#join-two-network-instances). A route of `blue` itself would send them back to its own routes |
@@ -269,7 +286,8 @@ Each refusal names the setting, the reason and the command that corrects it.
 | A `sysctl` line that sets `net.ipv4.tcp_l3mdev_accept`, `udp_l3mdev_accept` or `raw_l3mdev_accept` to a value other than 0 | The services of the default instance would receive packets of the instance |
 | A Linux device that already has the name of the instance, unless it is a VRF device with the same table and no alias | Ze did not make it. The message has the command that removes it |
 
-A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance.
+A service that listens on `0.0.0.0` or `::` is accepted. It answers in the default instance,
+or in the instance that its listener entry names.
 For a listen address that only an interface of an instance has, `ze start` leaves out that
 one listener and starts the others. See
 [A listener entry that Ze refuses](configuration.md#a-listener-entry-that-ze-refuses).

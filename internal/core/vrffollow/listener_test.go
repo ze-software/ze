@@ -396,6 +396,42 @@ func TestListenerOpenNowRefusesAbsentDevice(t *testing.T) {
 	})
 }
 
+// VALIDATES: Listen waits for an absent device with a context of WithWait, also when another
+// context was made from it, and refuses with each other one. The refusal says which listener
+// has no device.
+// PREVENTS: a commit that is accepted while nobody can reach the listener, a start that a lost
+// device stops, and a refusal from which the hub cannot find the entry of the config.
+//
+// MUTATION: make Listen call ListenNow always ("wait"), or ListenNowOrLater always ("plain").
+func TestListenWaitsOnlyWhenAsked(t *testing.T) {
+	h := newListenHost(0)
+	inputs := h.inputs(t, "192.0.2.1:22")
+
+	_, err := Listen(t.Context(), inputs)
+	absent, ok := errors.AsType[*NoDeviceError](err)
+	if !ok {
+		t.Fatalf("plain: Listen answered %v, want a NoDeviceError", err)
+	}
+	if absent.Endpoint != inputs.Endpoint {
+		t.Errorf("plain: the refusal is of %s, want %s", absent.Endpoint, inputs.Endpoint)
+	}
+	if !errors.Is(err, ErrNoDevice) {
+		t.Errorf("plain: %v is not ErrNoDevice", err)
+	}
+	h.toldNothing(t, "after a refusal")
+
+	ctx, cancel := context.WithCancel(WithWait(t.Context()))
+	defer cancel()
+	l, err := Listen(ctx, inputs)
+	if err != nil {
+		t.Fatalf("wait: Listen answered %v, want a listener that waits", err)
+	}
+	t.Cleanup(func() { closeListener(t, l) })
+	if cause := h.told(t, "wait"); !errors.Is(cause, ErrNoDevice) {
+		t.Errorf("wait: Waiting got %v, want %v", cause, ErrNoDevice)
+	}
+}
+
 // VALIDATES: an endpoint of the default instance, one that nobody stated, and an address that
 // is a name are refused by both functions, and the opener is not called.
 // PREVENTS: a listener of an instance that opens in the default one, because the opener reads

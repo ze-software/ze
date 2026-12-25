@@ -19,6 +19,20 @@ import (
 // instance does not exist. The text is the end of a sentence that names the device.
 var ErrNoDevice = errors.New("does not exist")
 
+// NoDeviceError is ErrNoDevice with the listener that has no socket, for a caller that opens
+// more than one and tells the operator which.
+type NoDeviceError struct {
+	Endpoint vrfnet.Endpoint
+}
+
+// Error says which VRF device does not exist.
+func (e *NoDeviceError) Error() string {
+	return "VRF device " + e.Endpoint.Device() + " " + ErrNoDevice.Error()
+}
+
+// Unwrap answers ErrNoDevice.
+func (e *NoDeviceError) Unwrap() error { return ErrNoDevice }
+
 var (
 	errDefaultInstance = errors.New("the default network instance has no device to follow")
 	errNoPort          = errors.New("the socket does not say which port the system chose")
@@ -112,6 +126,24 @@ func ListenNowOrLater(inputs ListenerInputs) (*Listener, error) {
 	return l, nil
 }
 
+// waitKey is the key of the value that WithWait puts in a context.
+type waitKey struct{}
+
+// WithWait answers a context that makes Listen wait for a device that does not exist. It is
+// for a start, and for a return to an earlier configuration: both go on without the device. A
+// server that moves its listeners cannot tell such a return from a commit, and its caller can.
+func WithWait(ctx context.Context) context.Context {
+	return context.WithValue(ctx, waitKey{}, true)
+}
+
+// Listen is ListenNowOrLater for a context of WithWait, and ListenNow for each other one.
+func Listen(ctx context.Context, inputs ListenerInputs) (*Listener, error) {
+	if wait, _ := ctx.Value(waitKey{}).(bool); wait {
+		return ListenNowOrLater(inputs)
+	}
+	return ListenNow(inputs)
+}
+
 // newListener checks the endpoint. The Listener it answers has no socket yet.
 func newListener(inputs ListenerInputs) (*Listener, error) {
 	if err := inputs.Endpoint.Validate(); err != nil {
@@ -170,7 +202,7 @@ func (l *Listener) deviceIndex() (int, error) {
 }
 
 func (l *Listener) noDevice() error {
-	return fmt.Errorf("VRF device %s %w", l.inputs.Endpoint.Device(), ErrNoDevice)
+	return &NoDeviceError{Endpoint: l.inputs.Endpoint}
 }
 
 // register makes each look of the Follower call l.look. The look that Register starts finds
