@@ -16,16 +16,28 @@ bgp {
         session {
             asn { local 65000; remote 65001; }
             family {
-                ipv4/unicast { prefix { maximum 1000000; } }
+                ipv4/unicast { prefix { maximum 1300000; } }
             }
         }
         role {
             import customer;
             strict true;
         }
+        filter {
+            import { final accept; }
+            export { final deny; }
+        }
     }
 }
 ```
+
+A role does not replace policy. RFC 8212 rejects every route in a direction of an
+external session that has no explicit policy. This example accepts the routes of
+`upstream` and announces nothing. To announce your own prefixes, name them in an
+[export policy](bgp-policy.md). The prefix maximum leaves room above a full IPv4
+table, which held
+[1,083,585 routes on 10 October 2026](https://seclists.org/nanog/2026/Oct/13).
+<!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
 ### Config Reference
 

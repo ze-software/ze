@@ -3,7 +3,7 @@
 Ze surfaces operator-visible issues from every subsystem through a single
 **report bus** backed by two CLI commands. This page describes the operator
 workflow. For the internal API and push contract used by subsystem authors,
-see [`docs/architecture/api/commands.md`](../architecture/api/commands.md#operational-report-bus-ze-showwarnings-ze-showerrors).
+see the [operational report bus](../architecture/api/commands.md#operational-report-bus-ze-cmdshow-warnings-ze-cmdshow-errors).
 
 ## When to use which
 
@@ -29,7 +29,7 @@ typically read errors chronologically from the top.
 ```sh
 ze show warnings                      # JSON of active warnings (newest-updated first)
 ze show errors                        # JSON of recent error events (newest first)
-ze show errors | limit operation <id>       # Filter recent errors to one operation ID
+ze show errors '|' limit operation <id>     # Filter recent errors to one operation ID
 ```
 
 `show errors` accepts `| limit source <name>`, `| first <N>`, and the `| limit operation <id>` pipe filter to correlate error events with one reload or command operation.
@@ -175,7 +175,7 @@ enough context to act without needing to look up the producer.
 ### "What happened to peer 10.0.0.1 in the last few minutes?"
 
 ```sh
-ze show errors | jq '.errors[] | select(.subject == "10.0.0.1")'
+ze show errors '|' json | jq '.errors[] | select(.subject == "10.0.0.1")'
 ```
 
 The ring buffer retains the most recent `errorCap` events (default 256).
@@ -187,7 +187,7 @@ If an alert fires on `ze_peer_notifications_received_total` or the
 login banner count, both read from the same bus. Correlate with:
 
 ```sh
-ze show errors | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
+ze show errors '|' json | jq '.errors[] | select(.code == "doctor-bgp-notification-received")'
 ```
 
 ### "Clear a warning I already fixed"
@@ -253,8 +253,8 @@ debug level.
 
 ## See also
 
-- [`docs/architecture/api/commands.md`](../architecture/api/commands.md#operational-report-bus-ze-showwarnings-ze-showerrors) -- full RPC contract, push API for subsystem authors, lock ordering, concurrency model.
-- [`docs/features.md`](https://ze-software.net/reference/feature-status/) -- where the report bus sits in the feature list.
+- [Operational report bus](../architecture/api/commands.md#operational-report-bus-ze-cmdshow-warnings-ze-cmdshow-errors) covers the RPC contract, push API, lock ordering and concurrency model.
+- [`docs/features.md`](https://ze-software.net/release/master/reference/feature-status/) -- where the report bus sits in the feature list.
 - `internal/core/report/` -- the source of truth. Read the package godoc in `report.go` before adding a new producer.
 
 

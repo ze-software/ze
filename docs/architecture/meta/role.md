@@ -423,7 +423,16 @@ policy was never really evaluated: check whether the role plugin answered
 validate-open for that session. They shared the `export-set` counter until the
 two states were separated, which sent operators to a policy that had not run.
 
-<!-- source: internal/component/bgp/plugins/role/metrics.go -- recordDrop, buildMetrics -->
+The runtime check `bgp-role-runtime` reports the drops of the last hour for each
+peer and reason. A drop of a pair already in the table takes no shared lock and
+allocates nothing: the table is replaced as a whole when a new pair appears, and
+each minute is one atomic word that holds the second of its last drop and its
+count. A minute is counted whole while its last drop is within the hour. The
+table holds 4096 pairs. A new pair takes the place of the pairs with no drop in
+the last hour, and when there is none it is counted by the metrics alone.
+
+<!-- source: internal/component/bgp/plugins/role/metrics.go -- recordDrop, buildMetrics, recordDropEvent, insertDropWindow, roleDropWindow -->
+<!-- test: internal/component/bgp/plugins/role/drop_window_test.go TestRoleDropWindowTakesNoLockInTheSteadyState, TestRoleDropWindowKeepsAWholeHour, TestRoleDropWindowSealLosesNoDrop -->
 
 ## Dynamic groups
 

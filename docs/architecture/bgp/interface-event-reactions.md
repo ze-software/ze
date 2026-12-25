@@ -151,7 +151,10 @@ later. A listener whose detection failed stays closed and stays reported.
 
 The interface component withdraws the addresses of an interface that will not bring
 them to Ze's Linux (`owedAddresses.withdraw`): it got no Linux side, or one outside
-Ze's own namespace. See "The Linux side of a data-plane interface" in
+Ze's own namespace. A commit that adds a neighbor on such an address is refused. The
+start is not: the interface component goes on owing the address until every plugin is
+ready (`owedAddresses.startEnded`), so BGP runs with its other neighbors, and doctor
+reports the listener beside the reason the interface has no Linux side. See "The Linux side of a data-plane interface" in
 `docs/architecture/iface/management.md`.
 
 <!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor, awaitAddressLocked, waitGoesOnLocked, awaitedAddresses -->
@@ -163,7 +166,7 @@ Ze's own namespace. See "The Linux side of a data-plane interface" in
 <!-- source: internal/core/network/address_detection_linux.go -- AddressInDetection -->
 <!-- source: internal/component/iface/address_owed.go -- owedAddresses, owedBy -->
 <!-- test: internal/component/bgp/reactor/reactor_listener_owed_test.go TestListenerWaitsForOwedAddress, TestListenerRefusesUnownedAddress, TestListenerOpensAfterDuplicateAddressDetection, TestWaitingListenerNeedsNoLaterSignal, TestFailedDetectionStaysReported, TestWaitingListenerIsNotReady -->
-<!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesFollowTheApply, TestAddressIsOwedWhileItsApplyRuns, TestAddressIsOwedFromTheStartOfItsCommit, TestOwedAddressesOfAConfig -->
+<!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesFollowTheApply, TestAddressIsOwedWhileItsApplyRuns, TestAddressIsOwedFromTheStartOfItsCommit, TestOwedAddressesOfAConfig, TestStartWithholdsWhatACommitWithdraws -->
 <!-- test: internal/core/network/addresses_test.go TestOwedAddressRegistry -->
 
 **Each read wakes the peers that have no Established session.** It does so last

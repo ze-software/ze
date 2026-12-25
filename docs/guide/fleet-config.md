@@ -427,7 +427,7 @@ away:
 ### See Where a Client Stands
 
 ```bash
-ze show fleet | status
+ze cli -c "show fleet | status"
 ```
 
 The answer says whether the client is managed, which hub its configuration
@@ -548,7 +548,7 @@ On the client:
 
 ```bash
 ze doctor
-ze show fleet | status
+ze cli -c "show fleet | status"
 ```
 
 `ze doctor` reports `doctor-managed-diverged`, and its fix names the hub
@@ -709,7 +709,7 @@ the hub sent:
 ze request fleet disable
 ze config history edge-01.conf
 ze config rollback <N> edge-01.conf
-ze show fleet | status
+ze cli -c "show fleet | status"
 ze request fleet enable
 ```
 
@@ -1096,10 +1096,10 @@ for a first start and for troubleshooting.
 
 | Leaf | Meaning |
 |------|---------|
-| `address`, `port` | The hub's IP address or DNS name and TCP port |
+| `address`, `port` | The hub's IP address or DNS name and TCP port. Write an IPv6 address without brackets: `2001:db8::1` |
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
-| `source-address <ip>` | Optional. The local address the client connects from |
+| `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->

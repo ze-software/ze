@@ -1165,6 +1165,35 @@ interface {
 <!-- source: internal/component/iface/register.go -- BootHoldRoots -->
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, indexWireguardSpecs, wireguardSpecEqual -->
 
+### Source address on VPP
+
+Under `backend vpp`, a WireGuard interface needs `source-address`, the address of
+this router that the encapsulated packets are sent from:
+
+```ze-wireguard
+interface {
+    backend vpp
+    wireguard wg0 {
+        listen-port 51820
+        source-address 192.0.2.1
+    }
+}
+```
+
+VPP sends from the address it is given. Without one it sends from `0.0.0.0`, and no
+handshake completes, also when the peer starts it. Ze refuses a configuration that omits the leaf, and there is no
+`auto`: VPP does not choose an address by its routes, as Linux does.
+
+VPP keeps one source address for the interface, so the endpoint of each enabled peer
+must be of the same family. Put IPv4 and IPv6 endpoints on two interfaces. A commit
+that changes the address makes the interface again, which ends its sessions.
+
+`backend kernel` refuses the leaf, because Linux chooses the address.
+
+<!-- source: internal/plugins/iface/vpp/verify_wireguard_source.go -- verifyWireguardSourceTree -->
+<!-- source: internal/plugins/iface/vpp/wireguard.go -- ensureWireguardInterface -->
+<!-- test: internal/plugins/iface/vpp/kept_test.go TestWireguardSourceOnVPP -->
+
 ### Packet mark of the tunnel
 
 `fwmark` marks the encapsulated packets the tunnel sends, and 0 sets no mark. Ze

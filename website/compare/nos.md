@@ -56,6 +56,9 @@ Ze is pre-release. A **Yes** for Ze means the feature is implemented. Unless the
 - **VyOS** translates configuration into changes to Linux, FRR and other services. Its image builder packages the system and can run tests in a virtual machine.
 - **freeRtr** implements routing and services in Java. It exposes a CLI and NETCONF, generates YANG from command help and can export forwarding tables to other data planes.
 - **Ze** uses YANG for configuration and registered commands for the CLI, web and API clients. The Linux kernel is the forwarding target for the first release.
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry.Register -->
+<!-- source: internal/plugins/fib/kernel/backend_linux.go -- netlinkBackend.addRoute -->
 
 The matrices summarize each task. Open the evidence tables below for configuration names, source files and limitations.
 
@@ -63,33 +66,99 @@ The matrices summarize each task. Open the evidence tables below for configurati
 
 <!-- comparison:routing -->
 
+<!-- source: internal/plugins/static/yang/ze-static-conf.yang -- list route -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container multipath -->
+<!-- source: internal/plugins/ospf/register.go -- registerOSPF -->
+<!-- source: internal/plugins/isis/register.go -- registerISIS -->
+<!-- source: internal/plugins/ldp/register.go -- runLDPEngine -->
+<!-- source: internal/plugins/rsvpte/engine.go -- newEngine -->
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- container bfd -->
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- container vrrp -->
+<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- list route -->
+<!-- source: internal/component/config/redistribute/yang/ze-redistribute-conf.yang -- list destination -->
+
 ## Interfaces, L2, L3, and dataplane matrix
 
 <!-- comparison:interfaces -->
+
+<!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bridge, list bond, list veth, list wireguard, list pppoe-client, leaf mtu -->
+<!-- source: internal/component/iface/tunnel.go -- TunnelKind -->
+<!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildTunnelLink -->
+<!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond -->
+<!-- source: internal/plugins/fib/p4/backend.go -- newBackend -->
+<!-- source: internal/plugins/container/network/attach.go -- participant -->
 
 ## Firewall, security, VPN, and AAA matrix
 
 <!-- comparison:security -->
 
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- list table, list chain, leaf flowtable -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerNAT -->
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- container ipsec -->
+<!-- source: internal/plugins/iface/netlink/wireguard_linux.go -- ConfigureWireguardDevice -->
+<!-- source: internal/plugins/copp/yang/ze-copp-conf.yang -- container control-plane-protection -->
+<!-- source: internal/component/authz/register.go -- localBackend -->
+<!-- source: internal/component/radius/authenticator.go -- radiusAuthenticator.Authenticate -->
+<!-- source: internal/component/tacacs/authenticator.go -- tacacsAuthenticator.Authenticate -->
+<!-- source: internal/component/pki/yang/ze-pki-conf.yang -- container pki -->
+
 ## Network services and operations matrix
 
 <!-- comparison:services -->
+
+<!-- source: internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang -- container dhcp-server -->
+<!-- source: internal/plugins/dnsresolver/resolve.go -- resolver.forward -->
+<!-- source: internal/plugins/geodns/yang/ze-geodns-conf.yang -- container geodns -->
+<!-- source: internal/plugins/ntp/ntp.go -- doSync -->
+<!-- source: internal/plugins/tftpserver/yang/ze-tftp-server-conf.yang -- container tftp-server -->
+<!-- source: internal/core/slogutil/syslog.go -- newSyslogHandler -->
+<!-- source: internal/plugins/flowexport/yang/ze-flowexport-conf.yang -- container flow-export -->
+<!-- source: cmd/ze/hub/service_lg.go -- buildLGService -->
 
 ## Management, automation, UI, and API matrix
 
 <!-- comparison:management -->
 
+<!-- source: internal/component/config/cli/cmd_edit.go -- cmdEditWithStorage -->
+<!-- source: internal/component/config/confirm/confirm.go -- Window -->
+<!-- source: internal/component/config/cli/cmd_rollback.go -- cmdRollback -->
+<!-- source: internal/component/config/cli/cmd_diff.go -- cmdDiffImpl -->
+<!-- source: internal/component/api/rest/server.go -- registerRoutes -->
+<!-- source: internal/component/gnmi/server.go -- NewServer -->
+<!-- source: internal/component/mcp/tools.go -- generateTools -->
+<!-- source: cmd/ze/hub/service_web.go -- startWebServer -->
+
 ## Platform, packaging, and appliance matrix
 
 <!-- comparison:platform -->
+
+<!-- source: internal/le/build/release/packages.go -- WriteDebPackage -->
+<!-- source: internal/appliance/cmd_build.go -- buildOne -->
+<!-- source: internal/appliance/cmd_iso.go -- runIso -->
+<!-- source: internal/install/disk/run.go -- runHTTP, runISO -->
+<!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse -->
+<!-- source: internal/plugins/container/supervise.go -- supervisor.startLocked -->
 
 ## Observability, diagnostics, and testing matrix
 
 <!-- comparison:observability -->
 
+<!-- source: internal/component/telemetry/exporter/server.go -- server.start -->
+<!-- source: internal/component/gnmi/subscribe.go -- handleSubscribeStream -->
+<!-- source: internal/component/cmd/show/show.go -- handleShowHealth -->
+<!-- source: internal/core/diagnostic/doctor_registry.go -- RegisterDoctorCheck -->
+<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic -->
+<!-- source: internal/component/support/support.go -- Answer -->
+
 ## Architecture and extensibility matrix
 
 <!-- comparison:architecture -->
+
+<!-- source: internal/component/plugin/registry/registry.go -- Registration, Register -->
+<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry -->
+<!-- source: internal/component/plugin/process/manager.go -- ProcessManager -->
+<!-- source: internal/component/config/yang/validator.go -- Validator -->
+<!-- source: pkg/plugin/sdk/sdk.go -- NewFromEnv -->
 
 ## Scope FAQ
 
@@ -105,10 +174,16 @@ For a deployment decision, check the release, platform, protocol role and
 forwarding path you need. For example, Ze can exchange EVPN routes and
 configure a VXLAN tunnel separately. It cannot program the tunnel from
 those routes.
+<!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- init -->
+<!-- source: internal/plugins/iface/netlink/tunnel_linux.go -- buildVxlan -->
+<!-- source: internal/component/config/confirm/confirm.go -- Window -->
 
 ## Product model snapshot
 
 <!-- comparison:snapshot -->
+
+<!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
+<!-- source: internal/component/plugin/registry/registry.go -- Registration -->
 
 ## Source roots inspected
 
@@ -126,6 +201,10 @@ those routes.
 ### Feature inventory
 
 <!-- comparison:routing-evidence -->
+
+<!-- source: internal/core/family/registry.go -- newEmptyState -->
+<!-- source: internal/plugins/policyroute/translate.go -- translatePolicy -->
+<!-- source: internal/plugins/policyroute/rules_linux.go -- applyIPRules -->
 
 ### Gaps and unclear items
 
