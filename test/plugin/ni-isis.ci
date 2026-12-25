@@ -501,19 +501,22 @@ cmd=foreground:seq=41:exec=le test fixture client/http-get http://127.0.0.1:$POR
 cmd=foreground:seq=42:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="red"} 1':exit=0
 cmd=foreground:seq=43:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="blue"} 1':exit=0
 
-# AC-4 / AC-10: external deletion of VRF device `red` is reported by `show doctor`, leaves `default` open,
-# and manual recreation of `red` (new ifindex, NO commit) restores IS-IS adjacency and table 1001 routes via `vrffollow`.
+# AC-4 / AC-10: external deletion of VRF device `red` is reported by `show doctor`, closes `red`'s socket,
+# leaves unrelated VRF `blue` open (`peer0` in `default` is `eth0`'s veth peer so its carrier drops when Ze
+# downs orphaned `eth0`), and manual recreation of `red` (new ifindex, NO commit) restores IS-IS adjacency
+# and table 1001 routes via `vrffollow`.
 cmd=foreground:seq=50:exec=ip link del dev red:exit=0
 cmd=foreground:seq=51:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-device "network instance red: its VRF device is missing":exit=0
-cmd=foreground:seq=52:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="default"} 1':exit=0
+cmd=foreground:seq=52:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="red"} 0':exit=0
+cmd=foreground:seq=53:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="blue"} 1':exit=0
 
-cmd=background:seq=53:exec=ip monitor route:name=recover-v4
-cmd=foreground:seq=54:exec=ip link add red type vrf table 1001:exit=0
-cmd=foreground:seq=55:exec=ip link set dev red up:exit=0
-cmd=foreground:seq=56:exec=ip link set dev eth0 master red:exit=0
-cmd=stop:seq=57:name=recover-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
-cmd=foreground:seq=58:exec=le test fixture daemon/await-answer '"state":"up"' "show network instance red isis neighbor | json compact":exit=0
-cmd=foreground:seq=59:exec=ip -4 route show table 1001:exit=0
+cmd=background:seq=54:exec=ip monitor route:name=recover-v4
+cmd=foreground:seq=55:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=56:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=57:exec=ip link set dev eth0 master red:exit=0
+cmd=stop:seq=58:name=recover-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
+cmd=foreground:seq=59:exec=le test fixture daemon/await-answer '"state":"up"' "show network instance red isis neighbor | json compact":exit=0
+cmd=foreground:seq=60:exec=ip -4 route show table 1001:exit=0
 expect=stdout:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
 
 cmd=stop:seq=65:name=daemon:signal=term
