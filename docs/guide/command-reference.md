@@ -1118,6 +1118,7 @@ ze show system reload '|' history    # bounded 32-entry reload transaction journ
 ze show system watchdog            # daemon liveness watchdog status, probes, hung handlers, and recent stalls
 ze show system drift               # read-only dataplane drift check across registered subsystems (| limit subsystem <name>)
 ze show system bad-packets         # recent malformed or task-panic wire frames (| first <1..16>, | limit protocol <name>)
+ze show system kernel              # running Linux kernel metadata, mitigations, provenance, and verification (works offline)
 ```
 
 Each response is a flat JSON map with kebab-case keys:
@@ -1137,6 +1138,7 @@ Each response is a flat JSON map with kebab-case keys:
 | `show system watchdog` | `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls` |
 | `show system drift` | `status` (`clean`, `drifted`, or `error`), `subsystems` (per-subsystem `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`), `count`, `drifted-count`; accepts `\| limit subsystem <name>` |
 | `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `\| first <1..16>` and `\| limit protocol <name>` |
+| `show system kernel` | `installation-mode`, `runtime`, `provenance`, `verification`, `unavailable` (Linux only, works offline. See [`show system kernel`](#show-system-kernel)) |
 
 `show system date` refuses when the NTP state provider is unavailable, including
 a build without NTP support. Install a build with NTP support and retry
@@ -2004,7 +2006,7 @@ ze show host '|' dmi               # DMI/SMBIOS board identity
 ze show host '|' memory            # /proc/meminfo (incl. hugepages) + ECC counters (edac)
 ze show host '|' thermal           # hwmon sensors + per-CPU throttle counts
 ze show host '|' storage           # Block devices + NVMe firmware
-ze show host '|' kernel            # Kernel release, cmdline, microcode, arch flags
+ze show host '|' kernel            # Kernel release, redacted cmdline, microcode, arch flags
 ze show host '|' platform          # Runtime platform type and capabilities
 ze show host '|' status            # Host health, platform, and memory status
 ```
@@ -2049,7 +2051,9 @@ appliance (or fails those checks) it refuses and changes no disk.
 | `memory` | `total-bytes`, `free-bytes`, `available-bytes`, `buffers-bytes`, `cached-bytes`, `swap-total-bytes`, `swap-free-bytes`, `hugepages-total`, `hugepages-free`, `hugepage-size-bytes`, `ecc-correctable-errors`, `ecc-uncorrectable-errors`, `ecc-present` |
 | `thermal` | `sensors[]` (hwmon: `name`, `device`, `temp-mc`, `alarm`; a reading of 0 is listed as 0), `throttle[]` (per-CPU `core-throttle-count`, `package-throttle-count`), `errors[]` (`path`, `error`: a hwmon channel whose value could not be read, so it has no entry in `sensors[]`) |
 | `storage` | `devices[]` with `name`, `size-bytes`, `model`, `serial`, `transport` (`nvme`/`sata`/`mmc`/`virtio`/`unknown`), `rotational`, `nvme-firmware-version` (NVMe only), `smart` (via direct ioctl, no smartctl binary: `healthy`, `temp-celsius`, `power-on-hours`, `error-count`, `percent-used` (NVMe), `available-spare` (NVMe); `unavailable` + `unavailable-note` when device lacks SMART or insufficient privileges); `persistent` (when `/perm` is mounted or unreadable: `device`, `disk-bytes`, `partition-bytes`, `filesystem-bytes`, `growth` (`grown`/`not-grown`/`unknown`), `growth-error` (when unreadable), `project-quota` (`enforced`/`not-enforced`/`no-feature`/`unknown`/`unspecified`)) |
-| `kernel` | `release`, `version`, `architecture`, `cmdline`, `boot-time` (RFC3339), `boot-time-unix`, `microcode-revision`, `arch-flags[]` (security-relevant subset: `smep`, `smap`, `ibt`, `user_shstk`, `ibrs`, `ibrs_enhanced`, `ssbd`) |
+| `kernel` | `release`, `version`, `architecture`, `cmdline` (sensitive parameters replaced with `<redacted>` through `redact.KernelCmdline`), `boot-time` (RFC3339), `boot-time-unix`, `microcode-revision`, `arch-flags[]` (security-relevant subset: `smep`, `smap`, `ibt`, `user_shstk`, `ibrs`, `ibrs_enhanced`, `ssbd`) |
+<!-- source: internal/component/host/kernel_linux.go -- Detector.DetectKernel -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
 
 All temperatures are reported in **millicelsius** (kernel hwmon convention).
 All sizes in **bytes**. All frequencies in **MHz**. Unreadable sysfs files
@@ -2064,6 +2068,69 @@ new virtual drivers (wireguard, ipvlan, etc.) are filtered uniformly.
 **Platform**: Linux only. Darwin and other platforms return
 `ErrUnsupported` per section; `ze show host` reports "unsupported on this
 platform" so scripts can probe gracefully.
+
+### show system kernel
+
+Read-only Linux kernel audit command. It separates live runtime facts read from
+`/proc` and `/sys` (`runtime`) from root-slot build provenance read from
+`/etc/ze/kernel-manifest.json` (`provenance`) and running-versus-installed
+checks (`verification`). Every missing or unreadable item appears in
+`unavailable` with a reason instead of an empty value.
+
+The daemon serves `show system kernel` across CLI, SSH, REST, gRPC, Web, and
+MCP with read-only RBAC. When no daemon answers, `ze show system kernel` falls
+back to the same in-process evaluator offline and prints an offline note on
+stderr. Both routes produce identical JSON.
+
+On Ze appliances (`installation-mode: appliance`), `show system kernel` verifies
+running `release`, `architecture`, ELF `build-id`, and `/proc/config.gz`
+`config-sha256` against `/etc/ze/kernel-manifest.json` and `/lib/modules`. On
+externally managed Linux hosts (`installation-mode: host-managed`), it reports
+`provenance.status: absent` and `verification.status: unverifiable` while still
+returning every available runtime fact and CPU vulnerability mitigation.
+
+Sensitive parameters in `/proc/cmdline` are replaced with `<redacted>` through
+the shared `redact.KernelCmdline` helper, and `runtime.command-line-redacted`
+records whether any token changed. On non-Linux hosts, the command returns an
+unsupported-platform error.
+
+```
+ze show system kernel                        # Full kernel audit document
+ze show system kernel '|' status             # Installation mode, provenance, and verification status
+ze show system kernel '|' summary            # Compact running kernel and provenance summary
+ze show system kernel '|' runtime            # Live /proc and /sys kernel metadata (get runtime)
+ze show system kernel '|' provenance         # Build manifest provenance (get provenance)
+ze show system kernel '|' mitigations        # CPU vulnerability mitigations (get runtime.mitigations)
+ze show system kernel '|' patches            # Ordered build patches (get provenance.patches)
+ze show system kernel '|' verification       # Running-versus-installed checks (get verification)
+ze show system kernel '|' get <branch>       # Extract one branch or nested field
+ze show system kernel '|' depth <n>          # Expand nested branches to depth N
+ze show system kernel '|' recursive          # Expand every nested branch
+ze show system kernel '|' json               # Structured JSON (also | yaml and | table)
+ze show system kernel '|' mitigations '|' where status == vulnerable
+```
+
+<!-- source: internal/plugins/host-cmd/yang/ze-host-cmd.yang -- container kernel -->
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- registerShowSystemKernel, handleShowSystemKernel -->
+<!-- source: internal/plugins/host/kernel_audit.go -- runShowSystemKernelOffline -->
+<!-- source: internal/component/host/show_system_kernel.go -- EvaluateShowSystemKernel -->
+
+| Top-level key | Meaning |
+|---------------|---------|
+| `installation-mode` | `appliance` on a Ze appliance root, or `host-managed` on an externally managed Linux host |
+| `runtime` | Live facts: `release`, `version`, `architecture`, `machine`, `build-id`, `build-date`, `compiler`, `config-sha256`, `command-line`, `command-line-redacted`, `tainted`, `microcode-revision`, `security-flags[]`, and dynamic `mitigations[]` (`name`, `status`, `detail`) |
+| `provenance` | Root-slot `/etc/ze/kernel-manifest.json` data: `status` (`present`, `absent`, `malformed`), `manifest-path`, `reason`, `schema-version`, `kernel-release`, `architecture`, `build-id`, `build-date`, `compiler`, `config-sha256`, `vmlinuz-sha256`, `upstream-version`, `source-url`, `source-sha256`, `source-revision`, `builder`, `profile`, `patches[]`, and explicit `security-backports[]` |
+| `verification` | `status` (`verified`, `mismatch`, `unverifiable`), `checks[]` (`name`, `status`, `runtime`, `expected`, `detail`), and `discrepancies[]` (`field`, `runtime`, `expected`, `detail`) |
+| `unavailable` | Explicit rows (`item`, `reason`) for every missing, unreadable, or unmounted source |
+
+`show system kernel` declares zero `| limit` keys and zero default selector.
+You can type a registered view name directly after the command (for example,
+`show system kernel status`), and any unknown trailing word is refused with the
+available pipe views.
+
+<!-- source: internal/component/host/kernel_audit.go -- KernelAudit, detectKernelAuditFromRoot -->
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
 
 ### show host trend
 
@@ -2334,8 +2401,8 @@ a Linux VRF device, and `macvlan`), and the link type an interface of the host h
 `type` field shows. On Linux a physical port and `lo` both have the link type
 `device`: `| limit type loopback` lists `lo`, and `| limit type device` lists
 both. `| limit type ethernet` lists the physical ports, and any other link that
-has a MAC address and a link type Ze does not know, such as a bond. It lists no
-VLAN, no macvlan and no VRF device. A known type the host has no interface of answers an empty
+has a MAC address and a link type Ze does not know. It lists no
+VLAN, no macvlan, no bond and no VRF device. A known type the host has no interface of answers an empty
 list; any other word is refused with the sorted list of accepted types. An
 interface with no type is never matched by a link type.
 <!-- source: internal/component/iface/discover.go -- KnownInterfaceTypes, HasInterfaceType -->
@@ -5023,12 +5090,12 @@ operators as a standalone filter.
 <command> | ze pipe first <n>          # Take first N items
 <command> | ze pipe last <n>           # Take last N items
 <command> | ze pipe resolve            # Add reverse DNS for IP values
-<command> | ze pipe display <field>... # Answer with these fields, in this order
+<command> | ze pipe select <field>...  # Answer with these fields, in this order
 <command> | ze pipe fill [alpha] [reverse]  # Bring the rest back
 ```
 
 Format operators (json, yaml, table, text, ndjson) expect JSON input. Filter
-operators (match, count, first, last, display) work on both JSON and plain text.
+operators (match, count, first, last, select) work on both JSON and plain text.
 `resolve` adds a `<key>-name` sibling field for each IP address value in JSON.
 <!-- source: cmd/ze/ze_core_pipe.go -- runPipe -->
 
@@ -5964,14 +6031,14 @@ Text format attributes:
 
 | Attribute | Syntax |
 |-----------|--------|
-| `origin` | `origin set igp` / `egp` / `incomplete` |
-| `nhop` | `nhop set 192.168.1.1` or `nhop set self` |
-| `med` | `med set 100` |
-| `local-preference` | `local-preference set 200` |
-| `as-path` | `as-path set [ 65001 65002 ]` |
-| `community` | `community set [ 65000:100 no-export ]` |
-| `large-community` | `large-community set [ 65000:1:1 ]` |
-| `extended-community` | `extended-community set [ rt:65000:100 ]` |
+| `origin` | `origin igp` / `egp` / `incomplete` |
+| `nhop` | `nhop 192.168.1.1` or `nhop self` |
+| `med` | `med 100` |
+| `local-preference` | `local-preference 200` |
+| `as-path` | `as-path [ 65001 65002 ]` |
+| `community` | `community [ 65000:100 no-export ]` |
+| `large-community` | `large-community [ 65000:1:1 ]` |
+| `extended-community` | `extended-community [ rt:65000:100 ]` |
 
 NLRI operations: `nlri add <prefixes>`, `nlri del <prefixes>` and `nlri eor` for IPv4
 unicast; `mp <family> add <prefixes>`, `mp <family> del <prefixes>` and
@@ -6071,8 +6138,8 @@ kernel route, whoever installed it, use `show route`.
 ### Watchdog Commands
 
 A watchdog is a named group of routes that you announce and withdraw together.
-To add routes to a group, put `watchdog { name <name>; }` in an `update` block of
-a peer. The [healthcheck](healthcheck.md) plugin uses the same groups.
+To add routes to a group, put `watchdog { name <name>; }` in an `update` block at
+the `bgp`, group or peer level. The [healthcheck](healthcheck.md) plugin uses the same groups.
 
 | Command | Access | Purpose |
 |---------|--------|---------|

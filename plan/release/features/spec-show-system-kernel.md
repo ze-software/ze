@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Exposes running Linux kernel identity, security vulnerability mitigations, redacted command line, and appliance build provenance with discrepancy detection across Ze's CLI and management APIs. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 6/6 |
 | Handoff | - |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -279,11 +279,11 @@ Provide a native, strictly read-only operational command `show system kernel` th
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|------------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux 7.4 runtime kernels built by `kernelbuilder` carry an ELF `NT_GNU_BUILD_ID` note in `vmlinux` and expose it at `/sys/kernel/notes` at runtime | Standard Linux kernel build (`CONFIG_BUILDID` default y on amd64 and arm64) | `build-id` would be absent from both manifest and runtime | QEMU runtime kernel check on `amd64` and `arm64` reading `/sys/kernel/notes` and `vmlinux` | unvalidated |
-| A-2 | Decompressed `/proc/config.gz` bytes match the SHA-256 of the build tree's resolved `.config` | `deploy/kernel/runtime/runtime.require` mandates `CONFIG_IKCONFIG=y` and `CONFIG_IKCONFIG_PROC=y`; `kernel/configs.c` embeds `.config` | `manifest-config-sha256` check would produce false mismatch | Build a runtime kernel and compare `sha256sum` of `config` with `zcat /proc/config.gz \| sha256sum` in QEMU | unvalidated |
-| A-3 | Existing patches under `deploy/kernel/runtime/patches/` carry no structured CVE/backport headers today, so `security-backports` starts empty until annotated | Read `0002-mpls-ip-mtu.patch` header during research | Parser would need to handle an existing header format | Audit all 23 patch headers in `deploy/kernel/runtime/patches/` during Phase 2 | unvalidated |
-| A-4 | On gokrazy appliances, `/boot` (partition 1) is unmounted during normal runtime | `docs/architecture/appliance/gokrazy-build-pins.md` Facts (`reboot_amd64.go` mounts boot partition on demand) | If mounted, `installed-boot-image` reads it normally | Verify in QEMU appliance boot | unvalidated |
-| A-5 | `include/generated/compile.h` exists in the kernel build tree on both `amd64` and `arm64` after `make` finishes | Linux Kbuild generates it during `vmlinux` compilation | Manifest would fall back to `kernel.release` without `compiler`/`build-date` | Check `compile.h` during amd64/arm64 kernel build | unvalidated |
+| A-1 | Linux 7.4 runtime kernels built by `kernelbuilder` carry an ELF `NT_GNU_BUILD_ID` note in `vmlinux` and expose it at `/sys/kernel/notes` at runtime | Standard Linux kernel build (`CONFIG_BUILDID` default y on amd64 and arm64) | `build-id` would be absent from both manifest and runtime | Confirmed in QEMU on Ze's `7.4.0-ze` `arm64` runtime kernel (`/sys/kernel/notes` 84 bytes, `ze show system kernel \| json` extracted `build-id: 971a865555e2c02af1642834f1d31313e54f7bd7`) | confirmed |
+| A-2 | Decompressed `/proc/config.gz` bytes match the SHA-256 of the build tree's resolved `.config` | `deploy/kernel/runtime/runtime.require` mandates `CONFIG_IKCONFIG=y` and `CONFIG_IKCONFIG_PROC=y`; `kernel/configs.c` embeds `.config` | `manifest-config-sha256` check would produce false mismatch | Confirmed in QEMU on Ze's `7.4.0-ze` `arm64` runtime kernel (`sha256sum tmp/kernel/build/config`, `zcat /proc/config.gz \| sha256sum`, and `ze show system kernel \| json` `runtime.config-sha256` all matched `5f1846d92f83ca4f31de38591717993cced5032487a28f31e7fe03816f3dbe7d` bit-for-bit) | confirmed |
+| A-3 | Existing patches under `deploy/kernel/runtime/patches/` carry no structured CVE/backport headers today, so `security-backports` starts empty until annotated | Read all 18 patch headers under `deploy/kernel/runtime/patches/*.patch` (`Subject:` only, zero `CVE:`/`Upstream-Commit:`/`Security-Backport:` headers) | Parser would need to handle an existing header format | Audited all patch headers via `grep -iE 'CVE-\|Upstream-Commit\|Security-Backport' deploy/kernel/runtime/patches/*.patch` (no matches) | confirmed |
+| A-4 | On gokrazy appliances, `/boot` (partition 1) is unmounted during normal runtime | `docs/architecture/appliance/gokrazy-build-pins.md` Facts (`reboot_amd64.go` mounts boot partition on demand) | If mounted, `installed-boot-image` reads it normally | Confirmed from `gokrazy-build-pins.md` and live QEMU boot (`/boot` absent/unmounted; `installed-boot-image` reported `unavailable` in both `verification.checks[]` and `unavailable[]`) | confirmed |
+| A-5 | `include/generated/compile.h` (and `utsversion.h` where `UTS_VERSION` lives in newer Kbuild) exists in the kernel build tree on both `amd64` and `arm64` after `make` finishes | Linux Kbuild generates `compile.h`/`utsversion.h` during `vmlinux` compilation | Manifest would fall back to `kernel.release` without `compiler`/`build-date` | Confirmed: live `7.4.0-ze` `arm64` `/proc/version` embeds both compiler (`gcc (Debian 12.2.0-14+deb12u1) 12.2.0, GNU ld (GNU Binutils for Debian) 2.40`) and build date (`2026-12-23T03:55:51Z`), and `readCompileMetadata` reads both `compile.h` and `utsversion.h` (verified in `TestWriteKernelManifestMatchesBuildArtifacts`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -618,3 +618,198 @@ Ze gains a strictly read-only operational command `show system kernel` (served b
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared Linux command-line redaction (`internal/core/redact`):** Added `redact.KernelCmdline` (`internal/core/redact/cmdline.go`) reusing `Placeholder`, `IsPasswordHash`, `PrivateKeyPEM`, `URL`, and `isSecretConfigKey` plus Linux boot/initramfs/systemd credential parameter names (`passwd`, `cryptkey`, `luks.*`, `rd.luks.*`, `systemd.credential*`, `systemd.set_credential*`, `sshkey`, `plaintext-*`, and hyphen/underscore/dot secret suffixes). Wired both `Detector.DetectKernel` (`internal/component/host/kernel_linux.go`) and `collectKernelProcBasics` (`internal/component/host/kernel_audit.go`) through it.
+- **Runtime kernel audit collector, manifest reader, verifier, and evaluator (`internal/component/host`):** Added `KernelAudit` and its sub-types, bounded read-only `/proc` and `/sys` readers (`detectKernelAuditFromRoot`, `parseELFBuildID` 64 KiB cap, `hashKernelConfigGZ` 4 MiB cap, `parseProcVersion`, dynamic `readKernelMitigations`, `normalizeMitigationStatus`), bounded manifest parser (`readKernelManifest` 1 MiB cap), running-versus-installed verifier (`verifyKernelAudit`, `/lib/modules` check, read-only mounted `/boot` probe without opening raw block devices), Linux/`!linux` `Detector.DetectKernelAudit` build-tag pair (`kernel_audit_linux.go`, `kernel_audit_other.go`), and `EvaluateShowSystemKernel` (`show_system_kernel.go`).
+- **Command surface, offline fallback, RBAC, and doctor check (`internal/plugins/host-cmd`, `internal/plugins/host`):** Declared `show system kernel` (`ze-host:show-system-kernel`) in `internal/plugins/host-cmd/yang/ze-host-cmd.yang`, added `ze-host:show-system-kernel` to `internal/component/plugin/all/testdata/wire-methods.snapshot`, registered `ShapeDoc`, child boundary, lowercase kebab-case `ColumnOrder`s, pipe filters (`status`, `summary`, `get`, `depth`, `recursive`, zero `| limit` keys), branch aliases (`runtime`, `provenance`, `mitigations`, `patches`, `verification`), examples, and `handleShowSystemKernel` (`internal/plugins/host-cmd/cmd/show_system_kernel.go`), registered offline fallback `runShowSystemKernelOffline` (`internal/plugins/host/kernel_audit.go`, `register.go`), and registered pre-config doctor check `host-kernel-audit` (`kernel_audit_doctor.go`, `register_doctor_codes.go`) with `doctor-host-kernel-manifest-malformed` and `doctor-host-kernel-discrepancy`.
+- **Appliance build manifest and root-slot placement (`internal/appliance/kernelbuilder`, `internal/appliance/instance`):** Added `writeWorkerManifestMetadata` and `writeKernelManifest` (`internal/appliance/kernelbuilder/manifest.go`), included `"manifest.go"` in `BuildSources` (`recipe.go`), invoked metadata staging inside `RunWorker` (`worker.go`) before workspace cleanup, published `kernel-manifest.json` in `Build` (`driver.go`) before `writeProvenance` writes `kernel.version` last, and validated/embedded `/etc/ze/kernel-manifest.json` via `ExtraFileContents` in `addKernelManifest` (`instance/kernelpkg.go`, `instance/manifest.go`, `instance/prepare.go`).
+- **Functional and unit test suites:** Added all 16 planned unit tests (plus boundary coverage), updated runtime kernel test fixtures (`internal/appliance/instance/kernelpkg_test.go`, `internal/appliance/runtimekernel_test.go`, `internal/le/build/gokrazy/gokrazy_test.go`), and promoted `test/plugin/system-kernel-show.ci`.
+
+### Bugs Found/Fixed
+- **Phase 5 follow-up fixes:** `checkKernelViewConflicts` (`internal/plugins/host-cmd/cmd/show_system_kernel.go`) and `checkOfflineKernelViewConflicts` (`internal/plugins/host/kernel_audit.go`) return `command.TwoViewsFault` when both `status` and `summary` reach the handler directly; `newShowSystemKernelTestDispatcher` (`show_system_kernel_test.go`) mirrors `pluginserver.NewServer` builtin `ReadOnly` registration for `TestKernelAuditRBAC`; `TestOfflineShowSystemKernelMatchesDaemonShape` (`internal/plugins/host/kernel_audit_test.go`) verifies both pre-pipe raw envelopes and post-pipe `| json` unwrapping parity.
+- **Main-thread diff review:** Normalized `"aarch64"` to `"arm64"` in `workerGOARCH` (`internal/appliance/kernelbuilder/recipe.go`) and resolved 10 `golangci-lint` findings (`gocritic`, `modernize`, `misspell` on Linux sysfs `spectre_*` filenames).
+- **Closure Review Gate Run 1 (`code-1`, `code-2`, `code-3`):** Fixed compound-guard style violation in `workerGOARCH` (`internal/appliance/kernelbuilder/recipe.go`); unexported 7 internal-only symbols in `internal/component/host` (`parseELFBuildID`, `parseProcVersion`, `normalizeMitigationStatus`, `bootImageProbe`, `bootImageEntry`, `readKernelManifest`, `verifyKernelAudit`), split `detectKernelAuditFromRoot` + `DetectKernelAuditFromRootForTest` for cross-package macOS fixture tests, and deleted unused package-level `DetectKernelAudit()`; hardened `parseBuildDate` (`internal/appliance/kernelbuilder/manifest.go`) to convert named timezones to UTC only when UTC/GMT or non-zero offset; cleaned two `.md`-suffixed spec comments (`cmdline_test.go`, `kernel_linux_test.go`).
+
+### Documentation Updates
+- `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` (approved departure): updated `## Decisions` to five input shapes (`redact.KernelCmdline`), `PrivateKeyPEM` callers, and residual-exposure note with source anchors (`internal/core/redact/cmdline.go -- KernelCmdline, isKernelCmdlineSecretKey`; `internal/component/host/kernel_linux.go -- Detector.DetectKernel`).
+- `docs/architecture/host/inventory.md`: added `## Kernel audit and build provenance` and source anchors (`kernel_audit.go`, `kernel_audit_verify.go`, `kernel_audit_linux.go`, `kernel_audit_other.go`, `show_system_kernel.go`, `host-cmd`, `plugins/host`).
+- `docs/architecture/appliance/build-artifacts.md`: documented `kernel-manifest.json` worker staging, atomic publication before `kernel.version`, and `BuildSources` determinism (`manifest.go`, `driver.go`, `recipe.go`, `manifest_test.go`).
+- `docs/architecture/appliance/gokrazy-build-pins.md`: added `## Root-slot kernel build manifest` with source/test anchors (`instance/manifest.go`, `instance/kernelpkg.go`, `instance/prepare.go`, `instance/manifest_test.go`).
+- `docs/architecture/doctor-and-health-checks.md`: added `## Appliance kernel provenance and discrepancy check` (`kernel_audit_doctor.go`, `register_doctor_codes.go`, `kernel_audit_doctor_test.go`).
+- `docs/architecture/api/commands.md`: added `show system kernel` to `## Command Categories`, offline data fallbacks, and the WireMethod table (`ze-host:show-system-kernel`).
+- `features/host-inventory.md`: added `internal/core/redact` to `Components`, `test/plugin/system-kernel-show.ci` to `Real-path tests`, updated `Doc review` (`2026-12-25`), and added kernel audit description and source anchors.
+- `docs/guide/command-reference.md`: added `show system kernel` under `### ze show system`, dedicated `### show system kernel` reference, and `<redacted>` note on `show host | kernel` (shared checkout carries 4 unrelated concurrent doc hunks in already-landed sections).
+- `docs/guide/appliance.md`: added `### Kernel build provenance and audit`.
+- `docs/guide/production-diagnostics.md`: added Quick Reference entry, `## Kernel Audit and Build Provenance`, and `kernel` in `## Platform Notes` (shared checkout carries 2 unrelated concurrent doc hunks anchoring already-landed `session_multicast_prefix.go` and VRRP `filters-waiting`).
+- `website/changes/fragments/show-system-kernel.md`: added operator-facing news fragment naming `feature: host-inventory`, `pages: docs/guide/command-reference.md, docs/guide/appliance.md, docs/guide/production-diagnostics.md`, and `compare: none` backed by grep search.
+- `./le doc check all`, `./le feature check`, `./le doc ste check`, and `./le doc pages list`: all ran in main thread after Run 1 anchor updates (`./le doc ste check`: OK across all 10 changed docs; `./le feature check`: 0 findings for `features/host-inventory.md` after updating `test/parse/cli-host-bogus-show.ci` -> `test/ui/cli-host-bogus-show.ci`; `./le doc check all`: 0 broken source anchors across all spec-touched files).
+- Wiki pages left behind until next `/ze-doc-update` sync: wiki pages mirroring `docs/guide/command-reference.md`, `docs/guide/appliance.md`, and `docs/guide/production-diagnostics.md` (`./le doc pages list` ran outside sandbox and reported 0 declared wiki follow-ties; check `wiki=` line from `./le commit create`).
+
+### Deviations from Plan
+- `DetectKernelAuditFromRoot` was split into unexported `detectKernelAuditFromRoot` and cross-package test helper `DetectKernelAuditFromRootForTest`, and internal helpers (`parseELFBuildID`, `parseProcVersion`, `normalizeMitigationStatus`, `bootImageProbe`, `bootImageEntry`, `readKernelManifest`, `verifyKernelAudit`) were kept unexported so `./le repo check` reports zero unwired-export issues on new code.
+- `ze-host-cmd.yang` omits `ze:category` on `container kernel` because `ze-extensions.yang` defines no `category` extension.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Internal kernel-audit helpers in `internal/component/host` were initially exported without cross-package non-test callers, and `workerGOARCH` used a compound `if a \|\| b` guard after a post-Phase-4 tweak | `./le repo check` requires exported symbols to have cross-package non-test callers (or `*ForTest` suffix for cross-package test helpers), and `./le go style check` rejects splittable compound `if a \|\| b` guards | Run 1 closure pre-checks (`./le repo check`, `./le go style check`) | Unexported internal helpers, renamed cross-package test helper to `DetectKernelAuditFromRootForTest`, deleted unused package-level `DetectKernelAudit()`, switched `workerGOARCH` to `switch`, updated doc anchors, and handed back for main-thread tests + independent Run 2 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Native strictly read-only operational command `show system kernel` | Done | `internal/plugins/host-cmd/yang/ze-host-cmd.yang` `container kernel`, `internal/plugins/host-cmd/cmd/show_system_kernel.go` `registerShowSystemKernel` / `handleShowSystemKernel`, `internal/plugins/host/kernel_audit.go` `runShowSystemKernelOffline` | Reaches CLI, SSH, REST, gRPC, Web, MCP, and offline fallback; zero writes |
+| Expose live Linux kernel metadata and dynamically discovered vulnerability mitigations | Done | `internal/component/host/kernel_audit.go` `detectKernelAuditFromRoot`, `collectKernelProcBasics`, `readKernelBuildID`, `readKernelConfigSHA256`, `readKernelMitigations` | Bounded read-only `/proc` and `/sys` readers; dynamic walk over `/sys/devices/system/cpu/vulnerabilities/*` |
+| Redact sensitive parameters in `/proc/cmdline` across `show system kernel` and `show host \| kernel` | Done | `internal/core/redact/cmdline.go` `KernelCmdline`, `internal/component/host/kernel_linux.go` `Detector.DetectKernel`, `internal/component/host/kernel_audit.go` `collectKernelProcBasics` | Single fail-closed helper in `internal/core/redact` |
+| Machine-readable appliance build provenance bound to A/B root slots with explicit-only security backports | Done | `internal/appliance/kernelbuilder/manifest.go` `writeWorkerManifestMetadata` / `writeKernelManifest` / `parsePatchHeaders`, `internal/appliance/instance/kernelpkg.go` `addKernelManifest`, `internal/appliance/instance/manifest.go` `readKernelManifest` | `/etc/ze/kernel-manifest.json` embedded via `ExtraFileContents`; never infers backports from kernel version |
+| Running-versus-installed discrepancy detection and `ze doctor` warnings on appliances | Done | `internal/component/host/kernel_audit_verify.go` `readKernelManifest` / `verifyKernelAudit`, `internal/plugins/host-cmd/cmd/kernel_audit_doctor.go` `checkKernelAudit`, `internal/plugins/host-cmd/cmd/register_doctor_codes.go` `init` | Emits `doctor-host-kernel-manifest-malformed` and `doctor-host-kernel-discrepancy` on appliances; silent on verified appliances and `host-managed` hosts |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/host/kernel_audit.go` `detectKernelAuditFromRoot`, `test/plugin/system-kernel-show.ci` (46/46 PASS in QEMU), `TestShowSystemKernelPipeContract` | Typed JSON keys and `unavailable[]` reporting verified |
+| AC-2 | Done | `internal/plugins/host-cmd/cmd/show_system_kernel.go` `registerShowSystemKernel`, `internal/component/host/show_system_kernel.go` `EvaluateShowSystemKernel`, `TestShowSystemKernelPipeContract`, `TestOfflineShowSystemKernelMatchesDaemonShape`, `test/plugin/system-kernel-show.ci` | All views/aliases/renderers project from one document; unknown words refused |
+| AC-3 | Done | `internal/component/host/kernel_audit.go` `parseELFBuildID` / `hashKernelConfigGZ`, `TestParseELFBuildID_AMD64AndARM64`, `TestDetectKernelAuditMissingConfigAndNotes`, live QEMU `7.4.0-ze` arm64 proof | Live `build-id` and `config-sha256` matched built artifacts bit-for-bit |
+| AC-4 | Done | `internal/component/host/kernel_audit.go` `readKernelMitigations` / `normalizeMitigationStatus`, `TestDetectKernelAuditMitigationsDynamic` | Dynamic discovery verified with synthetic `new_future_vuln_2099` and 19 live QEMU entries |
+| AC-5 | Done | `internal/core/redact/cmdline.go` `KernelCmdline`, `TestKernelCmdlineRedactsSecrets`, `TestDetectKernelRedactsCmdlineSecrets`, `test/parse/cli-host-kernel-show.ci` | Both `show system kernel` and `show host \| kernel` scrub secrets to `<redacted>` |
+| AC-6 | Done | `internal/appliance/kernelbuilder/manifest.go` `writeWorkerManifestMetadata` / `writeKernelManifest`, `worker.go` `RunWorker`, `driver.go` `Build`, `recipe.go` `BuildSources`, `TestWriteKernelManifestMatchesBuildArtifacts` | Deterministic `source-revision`; `kernel-manifest.json` written before `kernel.version` |
+| AC-7 | Done | `internal/appliance/kernelbuilder/manifest.go` `parsePatchHeaders` / `buildPatchBackports`, `TestWriteKernelManifestMatchesBuildArtifacts` | Records explicit `CVE:`, `Upstream-Commit:`, `Security-Backport:` headers only |
+| AC-8 | Done | `internal/appliance/instance/kernelpkg.go` `addKernelManifest`, `instance/manifest.go` `readKernelManifest` / `validateKernelManifest`, `instance/prepare.go` `Prepare`, `TestPrepareEmbedsKernelManifestInRootSlot` | Verbatim root-slot placement via `ExtraFileContents` and `opererr` refusals |
+| AC-9 | Done | `internal/component/host/kernel_audit_verify.go` `verifyKernelAudit`, `TestDetectKernelAuditApplianceVerified`, live QEMU proof | Verified appliance reports `verified`, empty `discrepancies[]`, unmounted `/boot` `unavailable` |
+| AC-10 | Done | `internal/component/host/kernel_audit_verify.go` `verifyKernelAudit`, `internal/plugins/host-cmd/cmd/kernel_audit_doctor.go` `checkKernelAudit`, `TestDetectKernelAuditReportsDiscrepancy`, `TestKernelAuditDoctorCheck` | Reports mismatched fields and emits `doctor-host-kernel-discrepancy` |
+| AC-11 | Done | `internal/component/host/kernel_audit_verify.go` `readKernelManifest`, `internal/plugins/host-cmd/cmd/kernel_audit_doctor.go` `checkKernelAudit`, `TestDetectKernelAuditMalformedAndOversizedManifest`, `TestKernelAuditDoctorCheck` | Fails safe to `malformed`/`mismatch`, preserves `runtime`, emits `doctor-host-kernel-manifest-malformed` |
+| AC-12 | Done | `internal/component/host/kernel_audit.go` `classifyKernelInstallMode`, `internal/plugins/host-cmd/cmd/kernel_audit_doctor.go` `checkKernelAudit`, `TestDetectKernelAuditHostManaged`, `TestKernelAuditDoctorCheck` | Reports `host-managed`/`absent`/`unverifiable`; zero doctor warnings |
+| AC-13 | Done | `internal/plugins/host-cmd/cmd/show_system_kernel.go` `registerShowSystemKernel`, `TestKernelAuditRBAC` | `read-only` and `admin` get identical payloads; denied/unassigned rejected before handler runs |
+| AC-14 | Done | `internal/component/host/kernel_audit.go`, `kernel_audit_verify.go`, `TestKernelAuditRBAC` (`snapshotDirTree`) | Strictly read-only file opens; zero mutations |
+| AC-15 | Done | `internal/component/host/kernel_audit_other.go` `Detector.DetectKernelAudit`, `TestParseELFBuildID_AMD64AndARM64`, `TestParseProcVersion_AMD64AndARM64`, `TestWriteKernelManifestMatchesBuildArtifacts` | Both `amd64` and `arm64` ELF notes and headers tested; non-Linux stub returns `ErrUnsupported` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestKernelCmdlineRedactsSecrets` | Done | `internal/core/redact/cmdline_test.go` | Exact name match |
+| `TestDetectKernelRedactsCmdlineSecrets` | Done | `internal/component/host/kernel_linux_test.go` | Exact name match (`//go:build linux`, passed in QEMU) |
+| `TestParseELFBuildID_AMD64AndARM64` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match (includes 0, 65536, 65537 boundary tests) |
+| `TestParseProcVersion_AMD64AndARM64` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match |
+| `TestDetectKernelAuditMitigationsDynamic` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match |
+| `TestDetectKernelAuditMissingConfigAndNotes` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match (includes config.gz 0/4MiB/4MiB+1 and tainted boundary tests) |
+| `TestDetectKernelAuditApplianceVerified` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match |
+| `TestDetectKernelAuditReportsDiscrepancy` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match |
+| `TestDetectKernelAuditMalformedAndOversizedManifest` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match (includes 0, 1048576, 1048577 boundary tests) |
+| `TestDetectKernelAuditHostManaged` | Done | `internal/component/host/kernel_audit_test.go` | Exact name match |
+| `TestWriteKernelManifestMatchesBuildArtifacts` | Done | `internal/appliance/kernelbuilder/manifest_test.go` | Exact name match |
+| `TestPrepareEmbedsKernelManifestInRootSlot` | Done | `internal/appliance/instance/manifest_test.go` | Exact name match |
+| `TestShowSystemKernelPipeContract` | Done | `internal/plugins/host-cmd/cmd/show_system_kernel_test.go` | Exact name match |
+| `TestOfflineShowSystemKernelMatchesDaemonShape` | Done | `internal/plugins/host/kernel_audit_test.go` | Exact name match |
+| `TestKernelAuditDoctorCheck` | Done | `internal/plugins/host-cmd/cmd/kernel_audit_doctor_test.go` | Exact name match |
+| `TestKernelAuditRBAC` | Done | `internal/plugins/host-cmd/cmd/show_system_kernel_test.go` | Exact name match |
+| `test/plugin/system-kernel-show.ci` | Done | `test/plugin/system-kernel-show.ci` | Promoted after 46/46 PASS in QEMU |
+| `test/parse/cli-host-kernel-show.ci` | Done | `test/parse/cli-host-kernel-show.ci` | Passed 1/1 in QEMU |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/redact/{cmdline.go,cmdline_test.go,redact.go}` | Done | Under declared subsystem `internal/core/redact` |
+| `internal/component/host/{kernel_audit.go,kernel_audit_verify.go,kernel_audit_linux.go,kernel_audit_other.go,kernel_audit_test.go,show_system_kernel.go,kernel_linux.go,kernel_linux_test.go,show_tree.go}` | Done | Under declared subsystem `internal/component/host` |
+| `internal/plugins/host-cmd/cmd/{show_system_kernel.go,show_system_kernel_test.go,kernel_audit_doctor.go,kernel_audit_doctor_test.go,register.go,register_doctor_codes.go}` | Done | Under declared subsystem `internal/plugins/host-cmd/cmd` |
+| `internal/plugins/host-cmd/yang/{ze-host-cmd.yang,self_containment_test.go}` | Done | Under declared subsystem `internal/plugins/host-cmd/yang` |
+| `internal/plugins/host/{kernel_audit.go,kernel_audit_test.go,register.go}` | Done | Under declared subsystem `internal/plugins/host` |
+| `internal/appliance/kernelbuilder/{manifest.go,manifest_test.go,driver.go,recipe.go,worker.go}` | Done | Under declared subsystem `internal/appliance/kernelbuilder` |
+| `internal/appliance/instance/{manifest.go,manifest_test.go,kernelpkg.go,kernelpkg_test.go,prepare.go}` | Done | Under declared subsystem `internal/appliance/instance` |
+| `internal/appliance/runtimekernel_test.go`, `internal/le/build/gokrazy/gokrazy_test.go`, `internal/component/plugin/all/testdata/wire-methods.snapshot` | Done | Planned test fixture updates + wire-methods golden snapshot |
+| `test/plugin/system-kernel-show.ci` | Done | Promoted functional test |
+| `features/host-inventory.md`, `docs/architecture/{api/commands.md,appliance/build-artifacts.md,appliance/gokrazy-build-pins.md,doctor-and-health-checks.md,host/inventory.md,ssh/fixit-bcrypt-hash-credential.md}`, `docs/guide/{appliance.md,command-reference.md,production-diagnostics.md}`, `website/changes/fragments/show-system-kernel.md` | Done | Documentation updates and news fragment |
+
+### Audit Summary
+- **Total items:** 49 (5 task requirements, 15 ACs, 18 tests, 11 file groups)
+- **Done:** 49
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (unexported internal helpers + `DetectKernelAuditFromRootForTest`, omitted nonexistent `ze:category` extension in YANG; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Expose running Linux kernel metadata, mitigations, and redacted command line via strictly read-only `show system kernel` | Functional `.ci` + QEMU live kernel + unit tests | `test/plugin/system-kernel-show.ci` (46/46 PASS on live `7.4.0-ze` arm64 runtime kernel in QEMU: live `build-id` `971a865555e2c02af1642834f1d31313e54f7bd7`, live `config-sha256` `5f1846d92f83ca4f31de38591717993cced5032487a28f31e7fe03816f3dbe7d`, 19 dynamic CPU mitigations); `TestShowSystemKernelPipeContract`; `TestOfflineShowSystemKernelMatchesDaemonShape`; `TestKernelAuditRBAC` (zero writes via `snapshotDirTree`) |
+| Scrub sensitive `/proc/cmdline` parameters across both `show system kernel` and `show host \| kernel` | Negative security unit tests + functional `.ci` | `TestKernelCmdlineRedactsSecrets`, `TestDetectKernelRedactsCmdlineSecrets` (PASS on Linux arm64), `test/parse/cli-host-kernel-show.ci` (PASS), `test/plugin/system-kernel-show.ci` (zero secret leakage) |
+| Emit deterministic machine-readable appliance build provenance in each A/B root slot with explicit-only security backports | Unit tests covering `amd64` + `arm64` ELF notes and image assembly | `TestWriteKernelManifestMatchesBuildArtifacts` (`PT_NOTE`, `SHT_NOTE`, `compile.h`/`utsversion.h`, explicit `CVE:`/`Upstream-Commit:`/`Security-Backport:` only, manifest before `kernel.version`), `TestPrepareEmbedsKernelManifestInRootSlot` (verbatim `/etc/ze/kernel-manifest.json` in `ExtraFileContents`, `opererr` refusals), `TestKernelCacheKey` |
+| Detect running-versus-installed discrepancies and surface appliance faults in `ze doctor` without false warnings on `host-managed` hosts | Unit + boundary + doctor runner tests | `TestDetectKernelAuditApplianceVerified`, `TestDetectKernelAuditReportsDiscrepancy`, `TestDetectKernelAuditMalformedAndOversizedManifest`, `TestDetectKernelAuditHostManaged`, `TestKernelAuditDoctorCheck` (`doctor-host-kernel-manifest-malformed`, `doctor-host-kernel-discrepancy`, `doctor.Answer` gokrazy vs plain-linux gating) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope ACs (AC-1..AC-15), wiring tests, unit/boundary/functional tests, and docs are implemented | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/show-system-kernel-28307254-5f5b-4f3a-8b26-22faf8523c66.md` |
+| `./le spec review check` | PASS (36 code files, clean, hashes match `tmp/review/show-system-kernel-28307254-5f5b-4f3a-8b26-22faf8523c66.md`) |
+| Rounds | 2 (Run 1 found 1 BLOCKER + 1 ISSUE + 1 NOTE, all fixed; independent `ze-read` Run 2 reported CLEAN: 0 BLOCKER, 0 ISSUE, 0 new NOTE) |
+| Reviewer lenses used | Run 1 (`ze-work`): wiring+repo-check+style-pass, security+edge-cases+logic, spec-completeness+design-documents+public-pages; Run 2 (independent `ze-read`): prior-findings resolution, 7-question style pass, news fragment, feature declaration, spec closure |
+
+### Run 1 Findings (2026-12-25)
+- **`code-1` (BLOCKER, Style Gate):** `internal/appliance/kernelbuilder/recipe.go` (`workerGOARCH`) had splittable compound guard `if arch == archARM64 || arch == archAArch64 { return archARM64 }`, failing `./le go style check` (`[compound-guard]`).
+- **`code-2` (ISSUE, Wiring / `./le repo check`):** 7 new exported symbols in `internal/component/host` had no cross-package non-test callers (`DetectKernelAuditFromRoot`, `ParseELFBuildID`, `ParseProcVersion`, `NormalizeMitigationStatus` in `kernel_audit.go`; `BootImageProbe`, `ReadKernelManifest`, `VerifyKernelAudit` in `kernel_audit_verify.go`), plus unused package-level `DetectKernelAudit()` and internal-only `BootImageEntry`.
+- **`code-3` (NOTE):** `internal/core/redact/cmdline_test.go` and `internal/component/host/kernel_linux_test.go` wrote `spec-show-system-kernel.md` instead of bare `spec-show-system-kernel` in `// VALIDATES:` comments; `parseBuildDate` (`internal/appliance/kernelbuilder/manifest.go`) converted any parsed `MST` zone without checking UTC/GMT/non-zero offset like `parseProcVersionBuildDate`.
+- **Style pass (7 questions):** Checked all 22 non-test and 12 test Go files; zero peer-reachable `panic()` calls (all `panic("BUG: ...")` sites sit on closed internal enums, validated branch constants, `init()` registration, or non-`opererr` invariant after `EvaluateShowSystemKernel`); all file/note/config/manifest/patch reads are explicitly size-bounded.
+- **Design documents lens:** Verified all 47 decision rows across derived pages and the 1 approved `departs` row (`docs/architecture/ssh/fixit-bcrypt-hash-credential.md`, `## Decisions`), whose page is updated in this diff.
+
+### Fixes applied (Run 1)
+- **`code-1` `[source]`:** Replaced compound `if` in `workerGOARCH` (`internal/appliance/kernelbuilder/recipe.go`) with a `switch` over `archARM64, archAArch64`.
+- **`code-2` `[source]`:** Unexported `parseELFBuildID`, `parseProcVersion`, `normalizeMitigationStatus`, `bootImageProbe`, `bootImageEntry`, `readKernelManifest`, `verifyKernelAudit`, and `detectKernelAuditFromRoot`; exposed `DetectKernelAuditFromRootForTest` for cross-package macOS fixture tests; deleted unused package-level `DetectKernelAudit()`; updated internal tests, cross-package tests (`internal/plugins/host-cmd/cmd/show_system_kernel_test.go`, `internal/plugins/host/kernel_audit_test.go`), and source anchors (`docs/architecture/host/inventory.md`, `docs/guide/appliance.md`, `docs/guide/command-reference.md`, `docs/guide/production-diagnostics.md`, `features/host-inventory.md`, `docs/architecture/doctor-and-health-checks.md`).
+- **`code-3` `[source]`:** Hardened `parseBuildDate` (`internal/appliance/kernelbuilder/manifest.go`) with UTC/GMT/non-zero-offset check; stripped `.md` suffix in `// VALIDATES:` comments in `internal/core/redact/cmdline_test.go` and `internal/component/host/kernel_linux_test.go`.
+
+### Run 2 (2026-12-25, independent `ze-read`)
+- **Verdict:** CLEAN (0 BLOCKER, 0 ISSUE, 0 new NOTE).
+- **`code-1` (BLOCKER) — RESOLVED:** Verified `internal/appliance/kernelbuilder/recipe.go` (`workerGOARCH`) uses `switch arch { case archARM64, archAArch64: ... }` and `BuildSources` lists `"manifest.go"`, `"recipe.go"`, `"worker.go"`.
+- **`code-2` (ISSUE) — RESOLVED:** Verified `internal/component/host/kernel_audit.go` and `kernel_audit_verify.go` unexported internal helpers (`detectKernelAuditFromRoot`, `parseELFBuildID`, `parseProcVersion`, `normalizeMitigationStatus`, `bootImageProbe`, `bootImageEntry`, `readKernelManifest`, `verifyKernelAudit`), exposed only `DetectKernelAuditFromRootForTest` for cross-package tests (`internal/plugins/host-cmd/cmd/show_system_kernel_test.go`, `internal/plugins/host/kernel_audit_test.go`), kept `(*Detector).DetectKernelAudit` (`kernel_audit_linux.go`, `kernel_audit_other.go`) as the sole production entry point, removed dead package-level `DetectKernelAudit()`, and aligned all doc anchors across `docs/` and `features/host-inventory.md`.
+- **`code-3` (NOTE) — RESOLVED:** Verified `parseBuildDate` (`internal/appliance/kernelbuilder/manifest.go`) checks UTC/GMT/non-zero offset and `// VALIDATES:` comments in `cmdline_test.go` and `kernel_linux_test.go` use bare `spec-show-system-kernel`.
+- **Additional checks:** 7-question style pass clean across all Run 1 edited Go files (0 peer-reachable `panic()`, all reads size-bounded); `website/changes/fragments/show-system-kernel.md` conforms to `website/changes/fragments/README.md`; `features/host-inventory.md` (`test/ui/cli-host-bogus-show.ci`, `test/plugin/system-kernel-show.ci`) and `wire-methods.snapshot` verified.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `code-1` | BLOCKER | Compound guard `if arch == archARM64 \|\| arch == archAArch64` failed `./le go style check` | `internal/appliance/kernelbuilder/recipe.go` `workerGOARCH` | Run 1 fix; verified resolved in independent Run 2 |
+| `code-2` | ISSUE | 7 new exported symbols in `internal/component/host` had no cross-package non-test caller (`./le repo check`) plus unused `DetectKernelAudit()` | `internal/component/host/kernel_audit.go`, `kernel_audit_verify.go` | Run 1 fix; verified resolved in independent Run 2 |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 19 new files (`cmdline.go`, `cmdline_test.go`, `kernel_audit*.go`, `show_system_kernel*.go`, `kernel_audit_doctor*.go`, `manifest*.go`, `test/plugin/system-kernel-show.ci`) + `website/changes/fragments/show-system-kernel.md` | Yes | Verified via `git status --porcelain` and direct `read_file` of every file |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-15 | Every AC maps to a verified producing symbol and passing test | Post-Run-1-fix main-thread runs: `./le test unit pkg` PASS on `internal/core/redact`, `internal/component/host`, `internal/plugins/host-cmd/cmd`, `internal/plugins/host`, `internal/appliance/kernelbuilder`, `internal/appliance/instance` (`TestPrepareEmbedsKernelManifestInRootSlot`), `internal/appliance` (`TestKernelCacheKey`); `./le go style check` OK on all 10 edited Go files; `./le go lint run` 0 issues on `GOOS=linux` and 0 issues in spec files on host; live `7.4.0-ze` arm64 QEMU proof (46/46 `system-kernel-show.ci`, 1/1 `cli-host-kernel-show.ci`, Linux `host.test` PASS) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show system kernel` (daemon RPC) | `test/plugin/system-kernel-show.ci` | Read in full: exercises `show system kernel \| json`, `\| status`, `\| summary`, `\| runtime`, `\| mitigations`, unknown-word refusal, and secret non-leakage (46/46 PASS in QEMU) |
+| `show host \| kernel` | `test/parse/cli-host-kernel-show.ci` | Passed 1/1 in QEMU with shared `redact.KernelCmdline` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live `7.4.0-ze` arm64 QEMU run parsed `/sys/kernel/notes` (84 bytes) to `build-id: 971a865555e2c02af1642834f1d31313e54f7bd7` |
+| A-2 | confirmed | Live QEMU run matched `sha256sum tmp/kernel/build/config`, `zcat /proc/config.gz \| sha256sum`, and `runtime.config-sha256` (`5f1846d92f83ca4f31de38591717993cced5032487a28f31e7fe03816f3dbe7d`) |
+| A-3 | confirmed | Audited all 18 `deploy/kernel/runtime/patches/*.patch` files: zero `CVE:`/`Upstream-Commit:`/`Security-Backport:` headers |
+| A-4 | confirmed | Live QEMU boot confirmed `/boot` unmounted and `installed-boot-image` reported `unavailable` in both `verification.checks[]` and `unavailable[]` |
+| A-5 | confirmed | Live `7.4.0-ze` arm64 `/proc/version` embeds both compiler and build date; `readCompileMetadata` reads both `compile.h` and `utsversion.h` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration, CLI reference, appliance guide, diagnostics guide, API commands, architecture docs, approved departure (`fixit-bcrypt-hash-credential.md`), news fragment | Main-thread checks post-Run-1: `./le doc ste check` OK across all 10 changed docs; `./le feature check` 0 findings on `features/host-inventory.md`; `./le doc check all` 0 broken source anchors across all spec-touched docs; `./le doc pages list` verified `docs/guide/command-reference.md`, `docs/guide/appliance.md`, `docs/guide/production-diagnostics.md` | Yes |

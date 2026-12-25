@@ -3,8 +3,13 @@
 package host
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/redact"
 )
 
 // VALIDATES: AC-9 — `show host | kernel` returns release, version,
@@ -94,5 +99,52 @@ func TestParseInt64(t *testing.T) {
 				t.Errorf("v = %d, want %d", v, tc.want)
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-5 of spec-show-system-kernel — DetectKernel (backing
+// `show host | kernel`) passes /proc/cmdline through redact.KernelCmdline so
+// sensitive boot parameters never leak while normal boot parameters survive.
+// PREVENTS: credentials in /proc/cmdline reaching `show host | kernel`.
+func TestDetectKernelRedactsCmdlineSecrets(t *testing.T) {
+	root := t.TempDir()
+	procDir := filepath.Join(root, "proc")
+	if err := os.MkdirAll(filepath.Join(procDir, "sys", "kernel"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(procDir, "sys", "kernel", "osrelease"), []byte("7.4.0-ze\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rawCmdline := "BOOT_IMAGE=/boot/vmlinuz-7.4.0-ze root=PARTUUID=12345678-02 console=ttyS0,115200n8 " +
+		"password=hunter2 systemd.credential=root.pw:s3cr3t " +
+		"inst.ks=https://admin:topsecret@10.0.0.5/ks.cfg panic=10 oops=panic ro quiet\n"
+	if err := os.WriteFile(filepath.Join(procDir, "cmdline"), []byte(rawCmdline), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	d := &Detector{Root: root}
+	k, err := d.DetectKernel()
+	if err != nil {
+		t.Fatalf("DetectKernel: %v", err)
+	}
+
+	for _, secret := range []string{"hunter2", "s3cr3t", "admin", "topsecret"} {
+		if strings.Contains(k.Cmdline, secret) {
+			t.Errorf("Cmdline leaked secret %q: %q", secret, k.Cmdline)
+		}
+	}
+	for _, want := range []string{
+		"BOOT_IMAGE=/boot/vmlinuz-7.4.0-ze",
+		"root=PARTUUID=12345678-02",
+		"console=ttyS0,115200n8",
+		"password=" + redact.Placeholder,
+		"systemd.credential=" + redact.Placeholder,
+		"inst.ks=https://" + redact.Placeholder + "@10.0.0.5/ks.cfg",
+		"panic=10",
+		"oops=panic",
+	} {
+		if !strings.Contains(k.Cmdline, want) {
+			t.Errorf("Cmdline missing %q; got %q", want, k.Cmdline)
+		}
 	}
 }

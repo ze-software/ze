@@ -2,6 +2,7 @@
 // image boots ze's own runtime kernel and no other; this file turns a resolved
 // runtime kernel tree into the Go package gokrazy reads a kernel from.
 // Related: prepare.go -- Prepare assembles the package inside the prepared instance.
+// Related: manifest.go -- readKernelManifest validates kernel-manifest.json before placement.
 
 package instance
 
@@ -15,16 +16,19 @@ import (
 	"path/filepath"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// The image carries the kernel's GPLv2 notice as a file in its root file system,
-// through the ExtraFileContents of the ze package, which every appliance image
-// builds. gokrazy copies only lib/modules from a kernel package into the root
-// (packerbuild.go in the vendored packer), so the kernel package cannot carry it.
+// The image carries the kernel's GPLv2 notice and build manifest as files in
+// its read-only root file system, through the ExtraFileContents of the ze
+// package, which every appliance image builds. gokrazy copies only lib/modules
+// from a kernel package into the root (packerbuild.go in the vendored packer),
+// so the kernel package cannot carry them.
 const (
-	noticePackage   = "github.com/ze-software/ze/cmd/ze"
-	linuxNoticePath = "/etc/linux-gpl-notice"
+	noticePackage      = "github.com/ze-software/ze/cmd/ze"
+	linuxNoticePath    = "/etc/linux-gpl-notice"
+	kernelManifestPath = "/etc/ze/kernel-manifest.json"
 )
 
 // addLinuxNotice returns config with the GPLv2 notice for the kernel in tree
@@ -39,6 +43,23 @@ func addLinuxNotice(config []byte, configPath, tree string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kernel package: %w", err)
 	}
+	return addPackageExtraFile(config, configPath, linuxNoticePath, record.LinuxNotice(), "Linux GPLv2 notice")
+}
+
+// addKernelManifest returns config with the validated kernel-manifest.json from
+// tree placed verbatim at /etc/ze/kernel-manifest.json in noticePackage's
+// ExtraFileContents, binding the build manifest to the image's read-only root
+// slot. Missing, malformed, arch-mismatched, or colliding pre-existing entries
+// are refused with an actionable operator error.
+func addKernelManifest(config []byte, configPath, tree, arch string) ([]byte, error) {
+	manifest, err := readKernelManifest(tree, arch)
+	if err != nil {
+		return nil, err
+	}
+	return addPackageExtraFile(config, configPath, kernelManifestPath, string(manifest), "kernel build manifest")
+}
+
+func addPackageExtraFile(config []byte, configPath, destPath, contents, purpose string) ([]byte, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(config, &obj); err != nil {
 		return nil, fmt.Errorf("parse instance config: %w", err)
@@ -59,14 +80,20 @@ func addLinuxNotice(config []byte, configPath, tree string) ([]byte, error) {
 			return nil, fmt.Errorf("parse ExtraFileContents of %s: %w", noticePackage, err)
 		}
 	}
-	if _, taken := files[linuxNoticePath]; taken {
-		return nil, fmt.Errorf("%s already places a file at %s, where Ze writes the image's Linux GPLv2 notice, "+
-			"so the image would ship that file instead of the notice\n"+
-			"remove the entry PackageConfig[%q].ExtraFileContents[%q] from %s",
-			configPath, linuxNoticePath, noticePackage, linuxNoticePath, configPath)
+	if _, taken := files[destPath]; taken {
+		var problem textbuf.Buffer
+		problem.Str(configPath).Str(" already places a file at ").Str(destPath)
+		var why textbuf.Buffer
+		why.Str("Ze writes the image's ").Str(purpose).Str(" at ").Str(destPath).
+			Str(", so the image would ship that file instead")
+		var fix textbuf.Buffer
+		fix.Str("remove PackageConfig[").Quoted(noticePackage).Str("].ExtraFileContents[").
+			Quoted(destPath).Str("] from ").Str(configPath)
+		return nil, opererr.New(problem.String(), why.String(), fix.String())
 	}
-	files[linuxNoticePath] = record.LinuxNotice()
+	files[destPath] = contents
 
+	var err error
 	if pkg["ExtraFileContents"], err = json.Marshal(files); err != nil {
 		return nil, fmt.Errorf("encode ExtraFileContents: %w", err)
 	}

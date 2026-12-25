@@ -1,18 +1,20 @@
 // Design: docs/architecture/ssh/fixit-bcrypt-hash-credential.md -- credential-token redaction for logs
+// Related: cmdline.go -- KernelCmdline
 
 // Package redact scrubs credential-bearing tokens from strings before they are
-// logged. It owns the canonical bcrypt-shape regex (config.IsBcryptHash
+// logged or shown. It owns the canonical bcrypt-shape regex (config.IsBcryptHash
 // delegates here) so the pattern has a single home, and IsPasswordHash, the one
 // answer to "could this token be a stored password hash" every redaction path
 // asks. It is a leaf package (no ze imports) so any tier may use it.
 //
-// It answers three shapes of input, and each shape has exactly one entry
-// point: Command for an operator's command line, JSON for a captured payload,
-// and URL (with URLError for the transport failure that carries one) for an
-// operator-supplied endpoint. A surface that writes one of those three to a
-// log, a file or a terminal calls the matching function. A config leaf VALUE
-// is the fourth shape and it is not here: it is answered from the YANG schema
-// by config.DisplayValueAtPath, which this package cannot reach.
+// It answers four shapes of input, and each shape has exactly one entry point:
+// Command for an operator's command line, JSON for a captured payload, URL
+// (with URLError for the transport failure that carries one) for an
+// operator-supplied endpoint, and KernelCmdline for Linux /proc/cmdline
+// parameters. A surface that writes one of those four to a log, a file, a
+// terminal, or a show payload calls the matching function. A config leaf VALUE
+// is the fifth shape and it is not here: it is answered from the YANG schema by
+// config.DisplayValueAtPath, which this package cannot reach.
 package redact
 
 import (

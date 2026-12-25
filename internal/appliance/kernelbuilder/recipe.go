@@ -1,4 +1,5 @@
 // Design: docs/architecture/appliance/build-artifacts.md -- the runtime-kernel cache key
+// Related: manifest.go -- BuildSources includes manifest.go in the kernel cache key.
 
 package kernelbuilder
 
@@ -13,18 +14,20 @@ import (
 )
 
 // BuildSources names the files of this package that decide a kernel's bytes:
-// this file, which holds what the host hands the build (the container argv, the
+// recipe.go, which holds what the host hands the build (the container argv, the
 // QEMU guest's toolchain and command line, the request defaults, the provenance
-// record), and worker.go, which is the build itself. The cached-kernel key
-// (internal/appliance, kernelBuilderSources) hashes these, every file under
-// deploy/kernel/builder, and every Ze package they import, and nothing else.
+// record), worker.go, which is the build itself, and manifest.go, which extracts
+// and publishes kernel-manifest.json from verified build inputs. The
+// cached-kernel key (internal/appliance, kernelBuilderSources) hashes these,
+// every file under deploy/kernel/builder, and every Ze package they import, and
+// nothing else.
 //
 // Every other file here is host-side: it probes, measures, or words a refusal,
 // and an edit there keeps every cached kernel. Code that changes what the build
 // produces goes in a file named here, never in a host-side file.
 // TestKernelCacheKeyCoversEveryBuildInput (internal/appliance) fails when a file
 // named here reaches a declaration that lives outside them.
-var BuildSources = []string{"recipe.go", "worker.go"}
+var BuildSources = []string{"manifest.go", "recipe.go", "worker.go"}
 
 const (
 	ProvenanceName = "kernel.version"
@@ -360,8 +363,10 @@ func writeProvenance(outputDir string, req Request, backend string) error {
 
 // workerGOARCH answers the GOARCH the worker binary runs as for a kernel arch.
 func workerGOARCH(arch string) string {
-	if arch == archARM64 {
+	switch arch {
+	case archARM64, archAArch64:
 		return archARM64
+	default:
+		return archAMD64
 	}
-	return archAMD64
 }

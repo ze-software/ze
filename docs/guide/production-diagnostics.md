@@ -53,6 +53,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Dataplane drift](#dataplane-drift) | `show system drift` |
 | [Firewall packet decision](#firewall-decision-trace) | `show firewall trace table <name> ...` |
 | [Malformed wire frames](#bad-packet-reproducers) | `show system bad-packets` |
+| [Kernel audit and build provenance](#kernel-audit-and-build-provenance) | `show system kernel \| status` |
 | [DNS failure](#12-dns-resolution-failure) | `show dns lookup <name> type A` |
 | [Latency or reachability](#18-latency-and-reachability) | `monitor ping <destination>` |
 | [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
@@ -277,6 +278,24 @@ show rib bgp | limit peer transit-a | received | first 20
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain, toPolicyChain -->
 <!-- source: internal/component/bgp/reactor/rfc8212_warning.go -- RFC8212Absences -->
 <!-- source: internal/component/bgp/plugins/rib/rib_pipeline_covering.go -- convertExactPrefix, receivedWalk -->
+
+**Multicast prefixes.** Ze ignores a prefix inside 224.0.0.0/4 or ff00::/8 that
+a peer announces as an `ipv4/unicast` or `ipv6/unicast` route. It does not store
+or relay the prefix, no policy can accept it, and it is absent from the
+pre-policy view. The session stays up, and Ze keeps the other routes of the
+UPDATE. The log has a warning that names the peer, the family and the first
+prefix ignored, at most once a minute for each peer:
+
+```
+prefix ignored: multicast address announced as a unicast route
+```
+
+Stop the peer from announcing the prefix as a unicast route. If it is meant for
+multicast routing, exchange it in `ipv4/multicast` or `ipv6/multicast`. To see
+how many prefixes Ze ignored, run `ze show doctor` and look for
+`doctor-bgp-received-route-refused`.
+<!-- source: internal/component/bgp/reactor/session_multicast_prefix.go -- ignoreMulticastPrefixes, logIgnoredPrefix -->
+<!-- source: internal/component/bgp/reactor/doctor_refusals.go -- refusalFindings, receivedMulticastPrefix -->
 
 If you retain routes before import, compare
 `show rib bgp | limit peer transit-a | pre-policy` with the received
@@ -596,6 +615,9 @@ The `vrrp: state change` entry gives `from`, `to` and `reason`. In
   compare the VRRP version, `vrid` and [checksum mode](vrrp.md#diagnostics).
 - **`packet-errors` rises**. The other router sends advertisements that this
   group rejects. Compare the settings of the two groups.
+- **`filters-waiting` is present**. The firewall did not take a filter of this
+  group. If a master lists `backup-discard`, hosts lose traffic through it. Run
+  `ze doctor` and correct what its message names.
 
 Confirm that `since` stops changing. Then restore the log level with
 `request log level vrrp warn`. See [VRRP operation](vrrp.md#operating) and
@@ -1466,6 +1488,41 @@ The `mutex` and `block` profiles include their active `sampling-rate` metadata. 
 
 CPU profiling is mutex-protected. A second concurrent request returns an error. This prevents resource contention from overlapping profiles.
 
+## Kernel Audit and Build Provenance
+
+`show system kernel` is a strictly read-only audit command that needs no OS
+shell access. It separates live runtime facts read from `/proc` and `/sys`
+(`runtime`) from root-slot build provenance in `/etc/ze/kernel-manifest.json`
+(`provenance`) and running-versus-installed checks (`verification`).
+
+```
+show system kernel
+show system kernel | status
+show system kernel | mitigations
+show system kernel | mitigations | where status == vulnerable
+show system kernel | verification
+show system kernel | json
+```
+
+Every missing, unreadable, or unmounted source appears in `unavailable` with a
+reason. Sensitive `/proc/cmdline` parameters are replaced with `<redacted>`,
+and `provenance.security-backports` lists only explicit patch headers rather
+than inferring vulnerability resolution from a kernel version number.
+
+On Ze appliances, `ze doctor` and `show doctor` run the `host-kernel-audit`
+pre-config check. A corrupt or oversized manifest raises
+`doctor-host-kernel-manifest-malformed` (fix:
+`show system kernel | provenance`), and a running-versus-manifest or
+`/lib/modules` mismatch raises `doctor-host-kernel-discrepancy` (fix:
+`show system kernel | verification`). Verified appliances and externally
+managed Linux hosts (`host-managed`) emit no warning.
+
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- handleShowSystemKernel -->
+<!-- source: internal/component/host/kernel_audit.go -- detectKernelAuditFromRoot -->
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit -->
+<!-- source: internal/plugins/host-cmd/cmd/kernel_audit_doctor.go -- checkKernelAudit, kernelAuditDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorHostKernelManifestMalformed, codeDoctorHostKernelDiscrepancy -->
+
 ## Platform Detection
 
 `show host | platform` reports the runtime platform type and capability flags:
@@ -1487,4 +1544,4 @@ Platform information is also included in `ze doctor` checks (for example, gokraz
 
 ## Platform Notes
 
-Commands that read `/proc` (`sockets`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.

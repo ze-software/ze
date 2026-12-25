@@ -1,3 +1,6 @@
+// Design: docs/architecture/appliance/kernel-profiles.md -- in-container and in-VM kernel worker.
+// Related: manifest.go -- extracts build-tree metadata for kernel-manifest.json before workspace cleanup.
+
 package kernelbuilder
 
 import (
@@ -236,7 +239,10 @@ func RunWorker(ctx context.Context, req WorkerRequest) (runErr error) {
 		return err
 	}
 	if req.Modules == modulesYes {
-		return copyRuntimeOutputs(ctx, req, buildTree, kernelArch, imagePath)
+		if err := copyRuntimeOutputs(ctx, req, buildTree, kernelArch, imagePath); err != nil {
+			return err
+		}
+		return writeWorkerManifestMetadata(req, buildTree)
 	}
 	return copyInstallerOutputs(ctx, req, buildTree, imagePath)
 }
@@ -450,22 +456,14 @@ func applyPatches(ctx context.Context, req WorkerRequest, buildTree string) erro
 	if req.PatchesDir == "" {
 		return nil
 	}
-	series := filepath.Join(req.PatchesDir, "series")
-	data, err := os.ReadFile(series) //nolint:gosec // G304: PatchesDir is a request field the caller validated, and "series" is fixed
+	names, err := readPatchSeries(req.PatchesDir)
 	if err != nil {
-		return fmt.Errorf("read patch series: %w", err)
+		return err
 	}
 	fmt.Fprintf(req.Stdout, ">>> applying patches from %s\n", req.PatchesDir) //nolint:errcheck // progress output
-	for raw := range strings.SplitSeq(string(data), "\n") {
-		name := strings.TrimSpace(raw)
-		if name == "" || strings.HasPrefix(name, "#") {
-			continue
-		}
-		if strings.Contains(name, "/") || strings.Contains(name, "..") {
-			return fmt.Errorf("invalid patch name in series: %s", name)
-		}
+	for _, name := range names {
 		path := filepath.Join(req.PatchesDir, name)
-		file, err := os.Open(path) //nolint:gosec // G304: the series entry is rejected above when it holds a separator or ".."
+		file, err := os.Open(path) //nolint:gosec // G304: the series entry is validated by readPatchSeries
 		if err != nil {
 			return fmt.Errorf("open patch %s: %w", path, err)
 		}

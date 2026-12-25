@@ -41,6 +41,29 @@ func writeKernelTree(t *testing.T, arch string) string {
 	write(filepath.Join(tree, kernelbuilder.ProvenanceName), []byte("version=7.2.9\ntarget=runtime\nprofile=runtime\narch="+arch+"\nmodules=yes\nbuilder=docker\n"+
 		"source-url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.9.tar.xz\n"+
 		"source-sha256=b4c5dfbe51a364a6c7f03869200f88c8e1f77403539005f14b7fc6bc91b8d8ba\n"))
+	manifest := kernelbuilder.KernelManifest{
+		SchemaVersion:     kernelbuilder.ManifestSchemaVersion,
+		KernelRelease:     "7.2.9-ze",
+		Architecture:      arch,
+		BuildID:           "deadbeef0123456789abcdef0123456789abcdef",
+		BuildDate:         "2026-12-25T00:10:35Z",
+		Compiler:          "gcc (Debian 12.2.0-14) 12.2.0",
+		ConfigSHA256:      strings.Repeat("a", 64),
+		VmlinuzSHA256:     strings.Repeat("b", 64),
+		UpstreamVersion:   "7.2.9",
+		SourceURL:         "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.9.tar.xz",
+		SourceSHA256:      "b4c5dfbe51a364a6c7f03869200f88c8e1f77403539005f14b7fc6bc91b8d8ba",
+		SourceRevision:    "v7.2.9+sha256:" + strings.Repeat("c", 64),
+		Builder:           "docker",
+		Profile:           "runtime",
+		Patches:           []kernelbuilder.KernelPatch{},
+		SecurityBackports: []kernelbuilder.KernelSecurityBackport{},
+	}
+	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(tree, kernelbuilder.ManifestName), append(manifestBytes, '\n'))
 	if err := os.Symlink("/nonexistent/kernel/source", filepath.Join(release, "build")); err != nil {
 		t.Fatal(err)
 	}

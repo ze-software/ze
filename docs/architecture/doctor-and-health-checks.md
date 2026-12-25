@@ -827,6 +827,23 @@ naming the device and both sizes with `request system storage grow` as its fix.
 <!-- test: internal/plugins/host-cmd/cmd/storage_grown_doctor_test.go TestInstallerSpellsTheStorageDoctorCode -->
 <!-- test: internal/plugins/host-cmd/cmd/storage_grown_doctor_test.go TestStorageGrownCodeIsDeclaredByItsOwner -->
 
+## Appliance kernel provenance and discrepancy check
+
+On a Ze appliance, the `host-kernel-audit` pre-config check compares the
+running Linux kernel against `/etc/ze/kernel-manifest.json` in the active
+read-only root slot. It uses `host.DefaultKernelAuditDetector().DetectKernelAudit()` and registers in
+`internal/plugins/host-cmd/cmd` for the same import-cycle reason as
+`storage-grown`. A malformed, oversized, or incomplete manifest raises a warning
+under `doctor-host-kernel-manifest-malformed` with
+`show system kernel | provenance` as its fix. A mismatch in release,
+architecture, ELF build-id, config SHA-256, or installed `/lib/modules` raises
+a warning under `doctor-host-kernel-discrepancy` with
+`show system kernel | verification` as its fix. Verified appliances and
+externally managed Linux hosts (`host-managed`) produce no finding.
+<!-- source: internal/plugins/host-cmd/cmd/kernel_audit_doctor.go -- checkKernelAudit, detectKernelAudit, kernelAuditDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorHostKernelManifestMalformed, codeDoctorHostKernelDiscrepancy, kernelManifestMalformedCodeMeta, kernelDiscrepancyCodeMeta, init -->
+<!-- test: internal/plugins/host-cmd/cmd/kernel_audit_doctor_test.go TestKernelAuditDoctorCheck -->
+
 ## Host resources that grow toward exhaustion
 
 The host trend monitor (`docs/architecture/host/observability.md`, "The trend

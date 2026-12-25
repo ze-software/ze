@@ -23,4 +23,8 @@ func init() {
 	// did not answer (trend_offline.go). It is a data fallback like every
 	// other, so a pipe chain typed after it is judged by the same route.
 	command.MustRegisterOfflineDataFallback("show host trend", runShowTrendOffline)
+	// Offline data fallback for `show system kernel`: consulted solely when
+	// the daemon did not answer, returning the same structured kernel audit
+	// tree and pipe views online and offline (kernel_audit.go).
+	command.MustRegisterOfflineDataFallback("show system kernel", runShowSystemKernelOffline)
 }

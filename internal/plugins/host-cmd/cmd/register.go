@@ -5,6 +5,7 @@ package cmd
 func init() {
 	registerShowHost()
 	registerShowTrend()
+	registerShowSystemKernel()
 	registerShowKernelLog()
 	registerSetFD()
 	registerStorageGrow()

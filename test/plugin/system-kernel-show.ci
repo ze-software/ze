@@ -1,0 +1,123 @@
+# Test: show system kernel exposes running kernel metadata, mitigations,
+#       provenance, verification, and unavailable items without leaking secrets.
+#
+# QUESTION: Through a live daemon and `ze cli -c` over SSH, does
+#   `show system kernel | json` answer with the typed KernelAudit schema
+#   (`installation-mode`, `runtime`, `provenance`, `verification`, `unavailable`),
+#   do `| status`, `| summary`, `| runtime`, and `| mitigations` project cleanly
+#   from that document, are unknown trailing words refused, and are secrets
+#   excluded from output?
+# WHY NOT A UNIT TEST: Unit tests verify detector parsing and handler contract
+#   in isolation. Only a live daemon loading `ze-host-cmd.yang` and the
+#   `ze-host:show-system-kernel` RPC handler proves the full SSH -> dispatcher
+#   -> YANG -> pipe pipeline reaches the real kernel audit path end to end.
+#
+# VALIDATES: spec-show-system-kernel AC-1, AC-2, AC-5 (Wiring Test row 1).
+# PREVENTS: unwired YANG/RPC dispatch, broken pipe projections, or secret leakage.
+
+option=needs-linux
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session {
+		asn {
+			local 65000;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# Readiness barrier: confirm SSH CLI answers before invoking show system kernel.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer-all "show version | json" version:timeout=30s:exit=0
+expect=stdout:contains=OK:
+
+# AC-1: full structured KernelAudit JSON payload and no secret leakage.
+cmd=foreground:seq=4:exec=ze cli -c "show system kernel | json":exit=0
+expect=stdout:contains="installation-mode"
+expect=stdout:contains="runtime"
+expect=stdout:contains="release"
+expect=stdout:contains="architecture"
+expect=stdout:contains="command-line"
+expect=stdout:contains="command-line-redacted"
+expect=stdout:contains="mitigations"
+expect=stdout:contains="provenance"
+expect=stdout:contains="verification"
+expect=stdout:contains="unavailable"
+reject=stdout:contains=testpass
+reject=stdout:contains=$2a$04$
+reject=stdout:pattern=(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----
+
+# AC-2: standard `| status` view projection.
+cmd=foreground:seq=5:exec=ze cli -c "show system kernel | status | json":exit=0
+expect=stdout:contains="installation-mode"
+expect=stdout:contains="provenance"
+expect=stdout:contains="status"
+expect=stdout:contains="checks"
+expect=stdout:contains="discrepancies"
+expect=stdout:contains="unavailable"
+
+# AC-2: standard `| summary` view projection.
+cmd=foreground:seq=6:exec=ze cli -c "show system kernel | summary | json":exit=0
+expect=stdout:contains="installation-mode"
+expect=stdout:contains="release"
+expect=stdout:contains="architecture"
+expect=stdout:contains="provenance"
+expect=stdout:contains="status"
+
+# AC-2: `| runtime` branch alias projection.
+cmd=foreground:seq=7:exec=ze cli -c "show system kernel | runtime | json":exit=0
+expect=stdout:contains="release"
+expect=stdout:contains="architecture"
+expect=stdout:contains="command-line"
+expect=stdout:contains="command-line-redacted"
+expect=stdout:contains="mitigations"
+
+# AC-2: `| mitigations` branch alias projection (`| json` unwraps single-key row arrays; `| raw` preserves the envelope).
+cmd=foreground:seq=8:exec=ze cli -c "show system kernel | mitigations | json":exit=0
+expect=stdout:pattern=^\s*\[
+
+cmd=foreground:seq=9:exec=ze cli -c "show system kernel | mitigations | raw":exit=0
+expect=stdout:contains="mitigations"
+
+# AC-2: unknown trailing word is refused by the dispatcher (no default selector).
+cmd=foreground:seq=10:exec=ze cli -c "show system kernel bogus":exit=1
+expect=stderr:contains=which show system kernel does not take
+expect=stderr:contains=fix: show system kernel |
+reject=stdout:contains="installation-mode"
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+cmd=stop:seq=11:name=daemon:signal=term

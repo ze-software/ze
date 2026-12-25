@@ -704,6 +704,46 @@ reports what the running filesystem supports (`enforced`, `not-enforced`,
 <!-- source: internal/core/projquota/quota.go -- State.String -->
 <!-- source: internal/appliance/cmd_build.go -- injectZeFS -->
 
+### Kernel build provenance and audit
+
+Every runtime kernel build writes `kernel-manifest.json` beside `vmlinuz`,
+`config`, and `kernel.version`. Image assembly validates that manifest and
+embeds it at `/etc/ze/kernel-manifest.json` inside each read-only A/B root slot
+beside `/etc/linux-gpl-notice` and `/etc/ze/image-signing.pub` through gokrazy
+`ExtraFileContents`. Because the manifest lives in the root slot rather than
+shared `/perm`, upgrades and rollbacks each carry their own slot-matched build
+provenance.
+
+<!-- source: internal/appliance/kernelbuilder/manifest.go -- KernelManifest, writeKernelManifest, parsePatchHeaders -->
+<!-- source: internal/appliance/instance/manifest.go -- readKernelManifest, validateKernelManifest -->
+<!-- source: internal/appliance/instance/kernelpkg.go -- addKernelManifest, kernelManifestPath -->
+
+Run `show system kernel` (or `| status`, `| provenance`, `| mitigations`,
+`| patches`, `| verification`, and `| json`) on the appliance to compare the
+live running kernel against `/etc/ze/kernel-manifest.json` and
+`/lib/modules/<release>`. The `provenance.security-backports` list records only
+explicit `CVE:`, `Upstream-Commit:`, and `Security-Backport:` patch headers and
+never infers vulnerability resolution from a kernel version number. Sensitive
+parameters in `/proc/cmdline` are replaced with `<redacted>` in both
+`show system kernel` and `show host | kernel`.
+
+During normal operation on gokrazy, `/boot` (partition 1) stays unmounted.
+`show system kernel` stays read-only and never opens raw block devices, so
+`installed-boot-image` reports `unavailable` when `/boot` is unmounted,
+including after `ze appliance push --no-reboot` before a reboot.
+
+`ze doctor` runs the `host-kernel-audit` pre-config check on appliances. It
+warns with `doctor-host-kernel-manifest-malformed` (fix:
+`show system kernel | provenance`) when `/etc/ze/kernel-manifest.json` is
+corrupt or oversized. It warns with `doctor-host-kernel-discrepancy` (fix:
+`show system kernel | verification`) when the running kernel differs from the
+root-slot manifest or `/lib/modules`.
+
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit -->
+<!-- source: internal/plugins/host-cmd/cmd/kernel_audit_doctor.go -- checkKernelAudit, kernelAuditDoctorCheck -->
+<!-- source: internal/plugins/host-cmd/cmd/register_doctor_codes.go -- codeDoctorHostKernelManifestMalformed, codeDoctorHostKernelDiscrepancy -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
+
 ## Repo layout
 
 ```

@@ -123,6 +123,11 @@ func Build(ctx context.Context, req Request) error {
 		// alone: the library's error stays, as the evidence of the step.
 		return stopReport(ctx, err)
 	}
+	if req.Target == targetRuntime {
+		if err := writeKernelManifest(req.OutputDir, req, backend); err != nil {
+			return err
+		}
+	}
 	if err := writeProvenance(req.OutputDir, req, backend); err != nil {
 		return err
 	}

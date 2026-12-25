@@ -1,4 +1,5 @@
 // Design: docs/architecture/host/inventory.md -- hardware inventory detection
+// Related: kernel_audit.go -- shared CPU microcode and security-flag readers
 
 //go:build linux
 
@@ -8,19 +9,13 @@ import (
 	"bufio"
 	"os"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/redact"
 )
 
-// archSecurityFlags are the CPU flags that reflect kernel-relevant
-// security posture. The set is intentionally small; operators care
-// about "is IBT on" more than the full /proc/cpuinfo flags blob.
-var archSecurityFlags = []string{
-	"smep", "smap", "ibt", "user_shstk", "ibrs", "ibrs_enhanced", "ssbd",
-}
-
-// DetectKernel aggregates /proc/version, /proc/cmdline, boot time
+// DetectKernel aggregates /proc/version, redacted /proc/cmdline, boot time
 // (via /proc/stat btime), microcode revision (via cpuinfo), and a
 // filtered list of security-relevant CPU flags.
 func (d *Detector) DetectKernel() (*KernelInfo, error) {
@@ -29,15 +24,19 @@ func (d *Detector) DetectKernel() (*KernelInfo, error) {
 	}
 	info.Release = readFileString(d.procPath("sys/kernel/osrelease"))
 	info.Version = readFileString(d.procPath("version"))
-	info.Cmdline = readFileString(d.procPath("cmdline"))
-	info.MicrocodeRevision = readMicrocodeRevision(d.procPath("cpuinfo"))
+	info.Cmdline, _ = redact.KernelCmdline(readFileString(d.procPath("cmdline")))
+	if rev, err := readMicrocodeRevision(d.procPath("cpuinfo")); err == nil {
+		info.MicrocodeRevision = rev
+	}
 
 	if btime, ok := readBootTime(d.procPath("stat")); ok {
 		info.BootTimeUnix = btime
 		info.BootTime = time.Unix(btime, 0).UTC().Format(time.RFC3339)
 	}
 
-	info.ArchFlags = filterSecurityFlags(readCPUFlags(d.procPath("cpuinfo")))
+	if rawFlags, err := readCPUFlags(d.procPath("cpuinfo")); err == nil {
+		info.ArchFlags = filterSecurityFlags(rawFlags)
+	}
 	return info, nil
 }
 
@@ -94,63 +93,6 @@ func parseInt64(s string) (int64, bool) {
 		v = v*10 + int64(c-'0')
 	}
 	return v, false
-}
-
-// readMicrocodeRevision returns the first `microcode` value found in
-// /proc/cpuinfo. All cores report the same revision on uniform CPUs;
-// on hybrid parts the first is the boot CPU which is representative.
-func readMicrocodeRevision(path string) string {
-	f, err := os.Open(path) //nolint:gosec // caller-scoped /proc/cpuinfo path
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = f.Close() }()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		k, v, ok := strings.Cut(scanner.Text(), ":")
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(k) == "microcode" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// readCPUFlags returns the first `flags` value found in /proc/cpuinfo
-// split on whitespace. All cores share the same flags list on uniform
-// CPUs; the boot CPU's flags are representative.
-func readCPUFlags(path string) []string {
-	f, err := os.Open(path) //nolint:gosec // caller-scoped /proc/cpuinfo path
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		k, v, ok := strings.Cut(scanner.Text(), ":")
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(k) == "flags" {
-			return strings.Fields(strings.TrimSpace(v))
-		}
-	}
-	return nil
-}
-
-// filterSecurityFlags keeps only the archSecurityFlags that are
-// actually present, sorted for stable JSON output.
-func filterSecurityFlags(all []string) []string {
-	var out []string
-	for _, f := range archSecurityFlags {
-		if slices.Contains(all, f) {
-			out = append(out, f)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // readUptimeSeconds reads /proc/uptime's first field (fractional

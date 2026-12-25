@@ -17,6 +17,8 @@ redact credential tokens in the command log.
 <!-- source: internal/component/config/schema.go -- Schema.LookupTokenPath -->
 <!-- source: internal/component/cli/editor_mask.go -- DisplayContentAtPath, DisplayOriginalContentAtPath -->
 <!-- source: internal/core/redact/redact.go -- IsBcryptHash, IsPasswordHash, PrivateKeyPEM, Command, JSON, URL, URLError, Placeholder -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
+<!-- source: internal/component/host/kernel_linux.go -- Detector.DetectKernel -->
 <!-- source: internal/component/cli/transcript.go -- TranscriptWriter.Record -->
 
 ## Decisions
@@ -106,7 +108,7 @@ and redaction fails closed. Command and JSON redaction scrub every such token an
 values BEFORE the log truncation, so a secret straddling the cut cannot
 half-leak.
 
-**Four shapes of input, four entry points, and each surface asks the one that
+**Five shapes of input, five entry points, and each surface asks the one that
 fits it.** A surface leaks because it did not ask, never because the answer was
 missing, so the vocabulary is short and each shape has exactly one home.
 
@@ -115,12 +117,20 @@ missing, so the vocabulary is short and each shape has exactly one home.
 | A command line the operator typed | `redact.Command` | `internal/core/redact` |
 | A captured JSON payload | `redact.JSON` | `internal/core/redact` |
 | A URL the operator configured, and the transport failure carrying one | `redact.URL`, `redact.URLError` | `internal/core/redact` |
+| A Linux kernel command line (`/proc/cmdline`) | `redact.KernelCmdline` | `internal/core/redact` |
 | A config leaf value | `config.DisplayValueAtPath`, `config.DisplayMessageAtPath` | `internal/component/config` |
+<!-- source: internal/core/redact/redact.go -- Command, JSON, URL, URLError -->
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline -->
+<!-- source: internal/component/config/mask.go -- DisplayValueAtPath, DisplayMessageAtPath -->
 
-The split is not arbitrary. The first three read the STRING, so they live in a
-leaf package any tier may import. The fourth reads the YANG SCHEMA to decide
+The split is not arbitrary. The first four read the STRING, so they live in a
+leaf package any tier may import. The fifth reads the YANG SCHEMA to decide
 whether the leaf at that path is marked, so it cannot live below the config
-component.
+component. `redact.KernelCmdline` is shared by `show system kernel` and
+`show host | kernel` (`Detector.DetectKernel`) so sensitive `/proc/cmdline`
+parameters cannot leak through either host-inspection view.
+<!-- source: internal/core/redact/cmdline.go -- KernelCmdline, isKernelCmdlineSecretKey -->
+<!-- source: internal/component/host/kernel_linux.go -- Detector.DetectKernel -->
 
 The config command-display producer judges a line that starts with `set` or
 `delete`, or a prefix of one such as `config`, by the schema. When either word
@@ -171,9 +181,10 @@ of a one-line entry after a value spelled like one of the list's leaves.
 replaces any `-----BEGIN ... PRIVATE KEY-----` block (PKCS#8, RSA, EC, or
 OpenSSH) with `<redacted>` while `CERTIFICATE` blocks stay readable. If an end
 marker is missing or truncated, redaction continues to the end of the string.
-`redact.Command`, `redact.JSON`, and `TranscriptWriter.Record` (on command
-output) all call `redact.PrivateKeyPEM` so private-key bytes never reach logs,
-command history, or transcript files.
+`redact.Command`, `redact.JSON`, `redact.KernelCmdline`, and
+`TranscriptWriter.Record` (on command output) all call `redact.PrivateKeyPEM` so
+private-key bytes never reach logs, command history, transcript files, or kernel
+command-line views.
 
 <!-- source: internal/component/config/mask.go -- DisplayCommand -->
 <!-- source: internal/component/plugin/server/command.go -- BeginAccounting, beginAccountingArgs, recordCommandAudit, recordCommandAuditOutcome -->
@@ -259,10 +270,17 @@ tests instead.
 - Redaction is scoped to the names `isSecretConfigKey` answers for: the words
   `password`, `secret`, `passphrase`, `psk`, `md5` and `token`, the suffixes
   `-password`, `-secret`, `-passphrase` and `-key`, and on a command line the
-  `plaintext-` prefix and the word `content` as well. The bare word `key` is
-  deliberately absent, because it names a key-chain entry id and a YANG list key
-  far more often than it names a secret, and every real secret leaf spells the
-  suffix.
+  `plaintext-` prefix and the word `content` as well. For Linux `/proc/cmdline`,
+  `redact.KernelCmdline` (`isKernelCmdlineSecretKey`) also matches `passwd`,
+  `cryptkey`, `luks.*`, `rd.luks.*`, `systemd.credential*`,
+  `systemd.set_credential*`, `sshkey`, and `plaintext-*`. It matches
+  underscore-, dot-, or hyphen-separated secret suffixes (`-token`, `-passwd`,
+  `-psk`, `-cryptkey`, `-sshkey`), plus password hashes, URL userinfo, and PEM
+  private keys under any key name. The bare word `key` is deliberately absent, because it names a
+  key-chain entry id and a YANG list key far more often than it names a secret,
+  and every real secret leaf spells the suffix.
+  <!-- source: internal/core/redact/redact.go -- isSecretConfigKey, isCredentialKey -->
+  <!-- source: internal/core/redact/cmdline.go -- KernelCmdline, isKernelCmdlineSecretKey -->
 - `content` is judged by its name alone, so it also matches a process
   binding's `content` container. In the record of a line that reaches
   `redact.Command` (`... process <name> content <leaf> <value>`), the

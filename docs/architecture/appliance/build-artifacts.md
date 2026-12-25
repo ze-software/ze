@@ -167,12 +167,29 @@ the rename.
 <!-- source: internal/appliance/runtimekernel_publish.go -- publishRuntimeKernel, reclaimRuntimeKernelStaging, installRuntimeKernel, lockRuntimeKernelEntry -->
 <!-- test: internal/appliance/runtimekernel_publish_test.go TestRuntimeKernelPublishIsAtomic, TestRuntimeKernelPublishAdoptsAFinishedBuild, TestRuntimeKernelConcurrentResolvesBuildOnce -->
 
-The builder returns only after its container teardown, its ownership repair and,
-on a VM-backed Docker daemon, the `fstrim` that returns space to the host
-(`runDocker`, `kernelbuilder/driver.go`), then writes the provenance record. A
-kill during those steps leaves a staging directory with no provenance, which the
-next build removes and builds again. A build runs only from an explicit command,
-never inside a test deadline, so only an operator's interrupt can land there.
+The builder returns only after container teardown, ownership repair, and
+`fstrim` on VM-backed Docker daemons (`runDocker`, `kernelbuilder/driver.go`).
+For runtime kernels, `RunWorker` stages build metadata in the output directory
+before it deletes the temporary workspace. That metadata records
+`include/config/kernel.release`, `include/generated/compile.h`,
+`include/generated/utsversion.h`, the `vmlinux` ELF `NT_GNU_BUILD_ID`, and the
+SHA-256 digests of `config` and `vmlinuz`. It also records ordered patch
+metadata from `patches/series` with explicit `CVE:`, `Upstream-Commit:`, and
+`Security-Backport:` headers only. It never infers backports from the kernel
+version.
+
+`Build` adds the verified upstream source URL, SHA-256, `source-revision`
+(`v<upstream>+sha256:<hex>`), backend, and profile. It publishes
+`kernel-manifest.json` (`schema-version: 1`) atomically beside `vmlinuz` and
+`config`, removes the staging file, and calls `writeProvenance` last.
+`kernel.version` therefore remains the final atomic completion marker checked by
+`runtimekernel_publish.go`. A kill during those steps leaves a staging directory
+with no provenance, which the next build removes and builds again. A build runs
+only from an explicit command, never inside a test deadline, so only an
+operator's interrupt can land there.
+<!-- source: internal/appliance/kernelbuilder/manifest.go -- KernelManifest, writeWorkerManifestMetadata, writeKernelManifest, computeSourceRevision -->
+<!-- source: internal/appliance/kernelbuilder/driver.go -- Build -->
+<!-- test: internal/appliance/kernelbuilder/manifest_test.go TestWriteKernelManifestMatchesBuildArtifacts -->
 
 ### A test boots the cached kernel
 
@@ -303,7 +320,7 @@ that changes no kernel must keep the cache. The key covers:
 | The backend, `docker` or `qemu` | The Docker image compiles with Debian bookworm's gcc, the QEMU guest with Alpine 3.21's, so the two build different bytes from one tree. The `--builder` value names it; with none, the backend a build here would choose (`kernelbuilder.PreferredBackend`: Docker when installed, else QEMU) |
 | The profile's config fragments, `.require` manifests, and the target's patch series | They are the config and the source the kernel is built from |
 | Every file under `deploy/kernel/builder` | The container definition (toolchain and packages), the worker's `main`, and the shared fragments |
-| The `kernelbuilder` files named in `kernelbuilder.BuildSources` | `worker.go` is the build, and holds the `hardware-kms` firmware pins (`hardwareKMSFirmware`: each blob's linux-firmware commit and SHA-256, checked before the blob is compiled in), so a re-pin moves the key (`kernel-profiles.md`). `recipe.go` holds what the host hands it: the `Request` type, the `docker build` and worker-container `docker create` argv, the worker's `go build` argv and environment, the QEMU guest's Alpine release, packages and command line, the request defaults and normalisation, and the provenance record |
+| The `kernelbuilder` files named in `kernelbuilder.BuildSources` | `worker.go` is the build, and holds the `hardware-kms` firmware pins (`hardwareKMSFirmware`: each blob's linux-firmware commit and SHA-256, checked before the blob is compiled in), so a re-pin moves the key (`kernel-profiles.md`). `recipe.go` holds what the host hands it: the `Request` type, the `docker build` and worker-container `docker create` argv, the worker's `go build` argv and environment, the QEMU guest's Alpine release, packages and command line, the request defaults and normalisation, and the provenance record. `manifest.go` extracts and publishes `kernel-manifest.json` deterministically from verified kernel build inputs only (no repo git HEAD or host-side declarations) |
 | Every Ze package those Go files import, followed transitively | The worker and the recipe run that code |
 
 The other `kernelbuilder` files are host-side: they select a backend, probe the

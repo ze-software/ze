@@ -1,5 +1,6 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- lazy structured `show host` tree
 // Related: inventory.go -- hardware section types and Detector
+// Related: show_system_kernel.go -- sibling `show system kernel` evaluator
 
 package host
 
@@ -283,7 +284,7 @@ func answerShowHostGet(det SectionDetector, paths []string) (any, error) {
 }
 
 func evaluateShowHostGet(det SectionDetector, paths []string) (any, error) {
-	allSegments, err := splitShowGetSegments(paths)
+	allSegments, err := splitGetSegmentsForCommand(paths, "show host", treeBranchList(), "show host | get "+branchCPU)
 	if err != nil {
 		return nil, err
 	}
@@ -300,18 +301,18 @@ func evaluateShowHostGet(det SectionDetector, paths []string) (any, error) {
 		}
 		return val, nil
 	}
-	return traverseShowBranch(root, val, rest)
+	return traverseJSONBranch("show host | get ", root, val, rest)
 }
 
-func splitShowGetSegments(paths []string) ([]string, error) {
+func splitGetSegmentsForCommand(paths []string, cmdName, branchList, exampleFix string) ([]string, error) {
 	var out []string
 	for _, raw := range paths {
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			return nil, opererr.New(
 				"get requires a non-empty field path",
-				"available show host branches: "+treeBranchList(),
-				"show host | get "+branchCPU,
+				"available "+cmdName+" branches: "+branchList,
+				exampleFix,
 			)
 		}
 		for seg := range strings.SplitSeq(trimmed, ".") {
@@ -319,7 +320,7 @@ func splitShowGetSegments(paths []string) ([]string, error) {
 				return nil, opererr.New(
 					"invalid get path "+trimmed,
 					"dot-separated path segments must be non-empty",
-					"show host | get "+branchCPU,
+					exampleFix,
 				)
 			}
 			out = append(out, seg)
@@ -327,7 +328,7 @@ func splitShowGetSegments(paths []string) ([]string, error) {
 				return nil, opererr.New(
 					"get path exceeds maximum nesting depth",
 					"a get path may descend at most 32 segments",
-					"show host | get "+branchCPU,
+					exampleFix,
 				)
 			}
 		}
@@ -335,8 +336,8 @@ func splitShowGetSegments(paths []string) ([]string, error) {
 	if len(out) == 0 {
 		return nil, opererr.New(
 			"get requires a field path",
-			"available show host branches: "+treeBranchList(),
-			"show host | get "+branchCPU,
+			"available "+cmdName+" branches: "+branchList,
+			exampleFix,
 		)
 	}
 	return out, nil
@@ -398,7 +399,7 @@ func detectSingleBranch(det SectionDetector, branch string) (val any, isNICs boo
 	}
 }
 
-func traverseShowBranch(root string, val any, segments []string) (any, error) {
+func traverseJSONBranch(getPrefix, root string, val any, segments []string) (any, error) {
 	encoded, err := json.Marshal(val)
 	if err != nil {
 		return nil, err
@@ -423,25 +424,25 @@ func traverseShowBranch(root string, val any, segments []string) (any, error) {
 				}
 			}
 			if !found {
-				return nil, missingBranchKeyError(seg, prefix.String(), node)
+				return nil, missingBranchKeyError(getPrefix, seg, prefix.String(), node)
 			}
 			current = next
 		case []any:
 			idx, parseErr := strconv.Atoi(seg)
 			if parseErr != nil {
-				return nil, badBranchIndexError(seg, prefix.String(), len(node))
+				return nil, badBranchIndexError(getPrefix, seg, prefix.String(), len(node))
 			}
 			if idx < 0 {
-				return nil, badBranchIndexError(seg, prefix.String(), len(node))
+				return nil, badBranchIndexError(getPrefix, seg, prefix.String(), len(node))
 			}
 			if idx >= len(node) {
-				return nil, badBranchIndexError(seg, prefix.String(), len(node))
+				return nil, badBranchIndexError(getPrefix, seg, prefix.String(), len(node))
 			}
 			current = node[idx]
 		default:
 			var problem, fix textbuf.Buffer
 			problem.Str("get cannot descend into ").Quoted(seg).Str(" under ").Quoted(prefix.String())
-			fix.Str("show host | get ").Str(prefix.String())
+			fix.Str(getPrefix).Str(prefix.String())
 			return nil, opererr.New(
 				problem.String(),
 				"the value at this level is a scalar and has no child fields",
@@ -453,7 +454,7 @@ func traverseShowBranch(root string, val any, segments []string) (any, error) {
 	return current, nil
 }
 
-func missingBranchKeyError(seg, prefix string, obj map[string]any) *opererr.Error {
+func missingBranchKeyError(getPrefix, seg, prefix string, obj map[string]any) *opererr.Error {
 	keys := make([]string, 0, len(obj))
 	for k := range obj {
 		keys = append(keys, k)
@@ -464,23 +465,23 @@ func missingBranchKeyError(seg, prefix string, obj map[string]any) *opererr.Erro
 	problem.Str("get could not find field ").Quoted(seg).Str(" under ").Quoted(prefix)
 	if len(keys) == 0 {
 		why.Str("the object at this level has no fields")
-		fix.Str("show host | get ").Str(prefix)
+		fix.Str(getPrefix).Str(prefix)
 	} else {
 		why.Str("available keys at this level: ").Join(keys, ", ")
-		fix.Str("show host | get ").Str(prefix).Byte('.').Str(keys[0])
+		fix.Str(getPrefix).Str(prefix).Byte('.').Str(keys[0])
 	}
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
-func badBranchIndexError(seg, prefix string, length int) *opererr.Error {
+func badBranchIndexError(getPrefix, seg, prefix string, length int) *opererr.Error {
 	var problem, why, fix textbuf.Buffer
 	problem.Str("get could not index list with ").Quoted(seg).Str(" under ").Quoted(prefix)
 	if length == 0 {
 		why.Str("the list at this level is empty")
-		fix.Str("show host | get ").Str(prefix)
+		fix.Str(getPrefix).Str(prefix)
 	} else {
 		why.Str("the list has ").Int(int64(length)).Str(" entries; valid indices are 0 to ").Int(int64(length - 1))
-		fix.Str("show host | get ").Str(prefix).Str(".0")
+		fix.Str(getPrefix).Str(prefix).Str(".0")
 	}
 	return opererr.New(problem.String(), why.String(), fix.String())
 }

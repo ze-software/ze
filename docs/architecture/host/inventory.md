@@ -8,7 +8,10 @@ and never writes to them.
 <!-- source: internal/component/host/inventory.go -- Inventory, Detector, Detect -->
 <!-- source: internal/component/host/doc.go -- package scope and consumers -->
 <!-- source: internal/plugins/host/host.go -- offline `ze host show` -->
+<!-- source: internal/plugins/host/kernel_audit.go -- offline `show system kernel` fallback -->
 <!-- source: internal/plugins/host-cmd/cmd/show_host.go -- online show handlers -->
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- online `show system kernel` handler and metadata -->
+<!-- source: internal/plugins/host-cmd/yang -- host-cmd YANG command schemas -->
 
 ## Decisions
 
@@ -94,6 +97,46 @@ filesystem (`ext4fs.Resize`).
 <!-- source: internal/component/host/inventory.go -- PersistentStorage, PersistentGrowth, PersistentMount, ErrNoPersistentStorage -->
 <!-- source: internal/core/projquota/quota.go -- State.String -->
 <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow -->
+
+## Kernel audit and build provenance
+
+`show system kernel` separates live running-kernel facts (`runtime`) from
+root-slot build provenance (`provenance`) and running-versus-installed checks
+(`verification`), with every missing or unreadable source recorded explicitly in
+`unavailable`.
+
+- **Bounded read-only procfs and sysfs inspection.** `Detector.DetectKernelAudit` (via
+  `detectKernelAuditFromRoot`) reads `/proc/sys/kernel/osrelease`,
+  `/proc/version`, `/proc/cmdline` (through `redact.KernelCmdline`),
+  `/proc/sys/kernel/tainted`, and `/proc/cpuinfo`. It parses `/sys/kernel/notes`
+  (64 KiB cap) in pure Go for `NT_GNU_BUILD_ID` and hashes decompressed
+  `/proc/config.gz` (4 MiB cap) with SHA-256. It discovers every file under
+  `/sys/devices/system/cpu/vulnerabilities/*` dynamically without a hardcoded
+  allowlist.
+- **Root-slot build manifest.** `readKernelManifest` reads
+  `/etc/ze/kernel-manifest.json` with a 1 MiB cap. Missing files report
+  `status: absent`, which is normal on `host-managed` Linux systems. Empty,
+  oversized, corrupt, unsupported-schema, or incomplete manifests report
+  `status: malformed` and `verification.status: mismatch`. Live runtime facts
+  stay populated in every case. Explicit security backports come only from the
+  manifest and are never inferred from kernel version strings.
+- **Discrepancy verification without raw block-device reads.**
+  `verifyKernelAudit` compares `release`, `architecture`, `build-id`, and
+  `config-sha256` against the manifest, checks `/lib/modules/<release>`, and
+  checks mounted `/boot` images when readable. When `/boot` is absent or
+  unmounted (as on gokrazy during normal operation), `installed-boot-image`
+  reports `unavailable` rather than `match`, and raw block devices are never
+  opened.
+- **Shared evaluator and non-Linux stub.** `EvaluateShowSystemKernel` serves
+  the full `KernelAudit` document, `| status`, `| summary`, and `| get` branch
+  projections for the daemon RPC and offline CLI fallback. Non-Linux builds
+  compile against `kernel_audit_other.go` and return `ErrUnsupported`.
+
+<!-- source: internal/component/host/kernel_audit.go -- KernelAudit, detectKernelAuditFromRoot, parseELFBuildID, parseProcVersion, normalizeMitigationStatus -->
+<!-- source: internal/component/host/kernel_audit_verify.go -- readKernelManifest, verifyKernelAudit, bootImageProbe -->
+<!-- source: internal/component/host/kernel_audit_linux.go -- Detector.DetectKernelAudit -->
+<!-- source: internal/component/host/kernel_audit_other.go -- Detector.DetectKernelAudit -->
+<!-- source: internal/component/host/show_system_kernel.go -- KernelAuditDetector, ShowSystemKernelRequest, EvaluateShowSystemKernel -->
 
 ## Traps
 

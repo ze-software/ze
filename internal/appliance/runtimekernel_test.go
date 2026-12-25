@@ -1,6 +1,7 @@
 package appliance
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,6 +47,29 @@ func writeRuntimeKernelTree(t *testing.T, dir, arch string) {
 	provenance := "version=" + defaultKernelVersion + "\ntarget=runtime\nprofile=runtime\narch=" + arch + "\nmodules=yes\nbuilder=docker\n" +
 		"source-url=https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-" + defaultKernelVersion + ".tar.xz\nsource-sha256=" + digest + "\n"
 	if err := os.WriteFile(filepath.Join(dir, kernelbuilder.ProvenanceName), []byte(provenance), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifest := kernelbuilder.KernelManifest{
+		SchemaVersion:     kernelbuilder.ManifestSchemaVersion,
+		KernelRelease:     defaultKernelVersion + "-ze",
+		Architecture:      arch,
+		BuildID:           "deadbeef0123456789abcdef0123456789abcdef",
+		ConfigSHA256:      strings.Repeat("a", 64),
+		VmlinuzSHA256:     strings.Repeat("b", 64),
+		UpstreamVersion:   defaultKernelVersion,
+		SourceURL:         "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-" + defaultKernelVersion + ".tar.xz",
+		SourceSHA256:      digest,
+		SourceRevision:    "v" + defaultKernelVersion + "+sha256:" + strings.Repeat("c", 64),
+		Builder:           "docker",
+		Profile:           "runtime",
+		Patches:           []kernelbuilder.KernelPatch{},
+		SecurityBackports: []kernelbuilder.KernelSecurityBackport{},
+	}
+	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, kernelbuilder.ManifestName), append(manifestBytes, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

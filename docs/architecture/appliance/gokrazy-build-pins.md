@@ -456,6 +456,31 @@ to remove.
 <!-- source: internal/appliance/instance/provenance.go -- readProvenance, Provenance.LinuxNotice -->
 <!-- source: internal/appliance/instance/kernelpkg.go -- addLinuxNotice, linuxNoticePath -->
 
+## Root-slot kernel build manifest
+
+Each appliance image also carries `/etc/ze/kernel-manifest.json` inside its
+read-only root slot beside `/etc/linux-gpl-notice` and
+`/etc/ze/image-signing.pub`. `instance.Prepare` places the file through
+`PackageConfig["github.com/ze-software/ze/cmd/ze"].ExtraFileContents`. That
+placement binds each manifest to its A/B root slot. Upgrades and rollbacks then
+carry their own slot's provenance instead of stale state from shared `/perm`.
+
+`instance.Prepare` reads `<kernel-tree>/kernel-manifest.json` up to 1 MiB. It
+checks `schema-version: 1`, all required string fields (`kernel-release`,
+`architecture`, `config-sha256`, `vmlinuz-sha256`, `upstream-version`,
+`source-url`, `source-sha256`, `source-revision`), lowercase hex SHA-256
+digests, and target architecture agreement. It then embeds the exact bytes at
+`/etc/ze/kernel-manifest.json`. A missing, malformed, oversized, invalid, or
+architecture-mismatched manifest fails with an actionable `opererr` naming
+`rm -r <kernel-tree>`. A checked-in instance `config.json` that already defines
+`/etc/ze/kernel-manifest.json` fails and names the colliding `ExtraFileContents`
+key to remove.
+
+<!-- source: internal/appliance/instance/manifest.go -- readKernelManifest, validateKernelManifest -->
+<!-- source: internal/appliance/instance/kernelpkg.go -- addKernelManifest, kernelManifestPath -->
+<!-- source: internal/appliance/instance/prepare.go -- Prepare -->
+<!-- test: internal/appliance/instance/manifest_test.go TestPrepareEmbedsKernelManifestInRootSlot -->
+
 ## Facts
 
 What the running device does with partition numbers: the pinned gokrazy

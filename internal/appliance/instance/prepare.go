@@ -163,6 +163,10 @@ func Prepare(srcParent string, opts Options) (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
+	patched, err = addKernelManifest(patched, srcConfig, opts.KernelTree, opts.Arch)
+	if err != nil {
+		return "", nil, err
+	}
 
 	// Project tmp/, never the system temp dir (ai/rules/testing.md). Resolve the
 	// repository root explicitly rather than assuming srcParent sits one level

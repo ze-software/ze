@@ -2,7 +2,8 @@ module ze-host-cmd {
     namespace "urn:ze:host:cmd";
     prefix hostcmd;
     import ze-extensions { prefix ze; }
-    description "show host / show system kernel-log command tree. Owned by the host component because these handlers read hardware inventory (host.SectionDetector) and kernel log (/dev/kmsg). See ai/rules/plugin-self-containment.md.";
+    description "show host / show system kernel / show system kernel-log command tree. Owned by the host component because these handlers read hardware inventory (host.SectionDetector), kernel audit facts (/proc, /sys, /etc/ze/kernel-manifest.json), and kernel log (/dev/kmsg). See ai/rules/plugins.md.";
+    revision 2026-12-25 { description "Add read-only show system kernel operational command with pipe views for runtime metadata, vulnerability mitigations, build provenance, patches, and verification."; }
     revision 2026-12-09 { description "Consolidate show host onto one lazy structured hardware tree with branch aliases (| cpu, | nics, | memory, | storage, | thermal, | dmi, | kernel, | platform), | status, | summary, | get, | depth, and | recursive; retire show host all and the 8 section subcommands; move show system kernel-log level and count onto | limit level and | first."; }
     revision 2026-11-26 { description "Added hidden read-only show fleet source host command for fleet metric history sampling."; }
     revision 2026-08-08 { description "Declared the bare 'show host' path as an alias of 'show host all'. Without it no wire method served the bare path, so the command worked with the daemon down (offline fallback) and answered 'unknown command' with it up."; }
@@ -34,6 +35,13 @@ command needs a running daemon. It is not part of 'show host'.";
 
         container system {
             config false;
+
+            container kernel {
+                config false;
+                ze:command "ze-host:show-system-kernel";
+                description "Returns running Linux kernel identity, vulnerability mitigations, redacted command line, appliance build provenance from /etc/ze/kernel-manifest.json, running-versus-installed verification checks, and explicit unavailable items. Use '| status' or '| summary' for compact views, '| depth <n>' or '| recursive' to expand nested branches, or a branch pipe ('| runtime', '| provenance', '| mitigations', '| patches', '| verification', '| get <branch>') to project one section.";
+                ze:help "Show running Linux kernel metadata, mitigations, and provenance.";
+            }
 
             container kernel-log {
                 config false;

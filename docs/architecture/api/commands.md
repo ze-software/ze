@@ -141,7 +141,7 @@ produce continuously-updating output.
 |----------|----------|
 | Daemon | shutdown, reload, restart, status |
 | Session | ack, sync, reset, ping, bye |
-| System | help, version, api version, show system diagnostics (live diagnostic snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), request system storage grow (online appliance persistent storage growth), show system reload \| status (reload fence), show system reload \| history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
+| System | help, version, api version, show system diagnostics, show system trace, request system trace snapshot, request system storage grow, show system kernel, show system reload \| status, show system reload \| history, show system watchdog |
 | Peer | list, detail (plus `\| capabilities`, `\| statistics`, `\| session-facts` pipe views), set (add/save), delete, teardown, notify, flush |
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
@@ -162,6 +162,7 @@ produce continuously-updating output.
 <!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
 <!-- source: internal/component/cmd/show/reload_history.go -- reloadHistoryData -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- handleShowSystemKernel -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls, routeViewCommandHandler -->
 <!-- source: internal/plugins/fib/dummy/register.go -- commandDecls -->
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRow, countersSnapshot -->
@@ -385,10 +386,9 @@ probed (`sshclient.ProbeDaemon`) before the cause is named, as the local `ze doc
 probes it.
 
 A fallback is one of two kinds, and the route treats them by what they return.
-One that holds the answer in this process (`show host`, `show crashes`) answers it
-with code 0; `command.ServeOfflineDataWithOptions` then writes a note on stderr that says this
-process answered, why the daemon gave no answer, and the fix, so a local answer is
-never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
+One that holds the answer in this process (`show host`, `show system kernel`, `show crashes`) answers it
+with code 0. `command.ServeOfflineDataWithOptions` then writes a note on stderr with the local source,
+the daemon error, and the fix. A local answer is therefore never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
 registered because the `show host` fallback would otherwise take it as an inventory
 section) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
 and ends on `Fix`.
@@ -413,6 +413,7 @@ the fallback, which has no answer status to carry it, exits 1.
 <!-- source: internal/component/cli/client/daemon_unanswered.go -- unansweredWithoutCredentials, unansweredAfterConnect, unansweredAtStep -->
 <!-- source: internal/component/cli/sshclient/reach.go -- UnreachedWithoutCredentials, FixAskAsAccount, Unreached.Explain -->
 <!-- source: internal/plugins/host/trend_offline.go -- trendOfflineRefusal, the refusing kind -->
+<!-- source: internal/plugins/host/kernel_audit.go -- runShowSystemKernelOffline -->
 <!-- test: internal/component/cli/client/daemon_unanswered_test.go TestOfflineCauseNoListenerIsAStart, TestOfflineCauseCredentialsUnavailableFollowsTheListener, TestOfflineCauseFailedConnectionToAListenerIsNotAStart, TestFailedAskRefusedLoginRunsNoFallback, TestOfflineFallbackNeverStandsInForARemoteDaemon -->
 <!-- test: internal/component/command/offline_fallback_test.go TestOfflineFallbackReceivesTheCause, TestOfflineFallbackAnswerIsMarkedAsThisProcess, TestOfflineFallbackRefusalGetsNoNote -->
 <!-- source: internal/component/cli/sshclient/answer.go -- dialDaemon, which answers LoginRefused after an accepted host key -->
@@ -1154,6 +1155,7 @@ address; neither zero nor an address lookup substitutes a different peer.
 | `ze-bgp:show-reject-asn` | `forwardShowRejectASN` in `internal/component/bgp/plugins/filter_path_asn/register_command.go` | `{"lists": [{"name": "...", "import-peers": N, "export-peers": N, "entries": [{"asn": N, "positions": ["transit", "origin"], "network": "..."}], "patterns": ["..."]}]}` (proxy to the reject-asn filter plugin). `network` is written for every ASN and is EMPTY for one the curated table does not hold |
 | `ze-bgp:show-reject-asn-known-transit-free` | `forwardShowRejectASNTransitFree` in the same file | `{"curated": "YYYY-MM-DD", "sources": [...], "networks": [{"asn": N, "name": "...", "contested": bool}], "block": ["# ...", "indirect [ ... ];"]}`. `block` is an array of config LINES an operator pastes |
 | `ze-cmd:show-system-sockets` | `handleShowSystemSockets` in `sockets_linux.go` | `{"sockets": [...], "count": N}` (Linux only) |
+| `ze-host:show-system-kernel` | `handleShowSystemKernel` in `internal/plugins/host-cmd/cmd/show_system_kernel.go` | `KernelAudit` document (`installation-mode`, `runtime`, `provenance`, `verification`, `unavailable`) with `\| status`, `\| summary`, `\| get <branch>`, `\| depth <n>`, `\| recursive`, and aliases `\| runtime`, `\| provenance`, `\| mitigations`, `\| patches`, `\| verification` (Linux only. Offline fallback in `internal/plugins/host/kernel_audit.go` shares `host.EvaluateShowSystemKernel`) <!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- registerShowSystemKernel, handleShowSystemKernel --> <!-- source: internal/component/host/show_system_kernel.go -- EvaluateShowSystemKernel --> |
 | `ze-host:show-system-kernel-log` | `handleShowSystemKernelLog` in `show_kernel_log_linux.go` | `{"entries": [...], "count": N}` (Linux only) |
 | `ze-host:request-system-storage-grow` | `handleStorageGrow` in `internal/plugins/host-cmd/cmd/storage_grow_linux.go` | `{"changed": bool, "message": "...", "device": "...", "disk-bytes": N, "partition-bytes-before": N, "partition-bytes-after": N, "filesystem-bytes-before": N, "filesystem-bytes-after": N, "duration-ms": N}` on a Ze appliance with an ext4 `/perm` partition on a 512-byte-sector GPT disk; refuses with an operator error elsewhere (`storage_grow_other.go` off Linux) <!-- source: internal/plugins/host-cmd/cmd/storage_grow_linux.go -- handleStorageGrow, storageGrowResult --> <!-- source: internal/plugins/host-cmd/cmd/storage_grow_other.go -- handleStorageGrow --> <!-- source: internal/plugins/host-cmd/yang/ze-host-request-cmd.yang -- request system storage grow --> |
 | `ze-cmd:show-system-goroutines` | `handleShowSystemGoroutines` in `goroutines.go` | `{"total": N, "by-state": {...}, "mode": "..."}` |
