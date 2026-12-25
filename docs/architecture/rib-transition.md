@@ -54,6 +54,12 @@ The config reader sets the initial pool flag. Existing peer-up and command
 handlers send the routes through the SDK; the engine adds no watchdog policy.
 Reload keeps an existing route's runtime announcement state. Newly added routes
 use the initial state that their configuration selects.
+
+At start, a peer with a duplicate route or a route of an unknown address family
+gets no pool, and BGP does not start it
+([configuration syntax](config/syntax.md), "Watchdog").
+<!-- source: internal/component/bgp/plugins/watchdog/config.go -- parseStartConfig -->
+<!-- test: internal/component/bgp/plugins/watchdog/config_held_test.go TestStage2HoldsThePeerWithAFaultedRoute -->
 <!-- source: internal/component/bgp/plugins/watchdog/config.go -- collectWatchdogRoutes, parseNLRIEntries -->
 <!-- source: internal/component/bgp/plugins/watchdog/server.go -- handleStateUp -->
 <!-- source: internal/component/bgp/plugins/watchdog/config_tx.go -- carryEntryState -->

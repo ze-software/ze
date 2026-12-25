@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/syntax.md — BGP peer-group resolution and inheritance
 // Related: variables.go — config variable substitution for dynamic peers
 // Detail: resolve_left_out.go — the peers and groups a start leaves out and every other door refuses
+// Detail: peer_holds.go — the peers a plugin keeps down
 
 package bgpconfig
 
@@ -80,6 +81,15 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	collisions := peerGroupNameCollisions(tree)
 	inRanges := config.BGPPeersInRanges(result, groups)
 	left := leftOutOfStart(collisions, inRanges)
+
+	// A peer a plugin cannot run stays out too, and its name still counts below.
+	held, err := peersHeldInTree(tree)
+	if err != nil {
+		return nil, fmt.Errorf("bgp: read the peers a plugin keeps down: %w", err)
+	}
+	for _, hold := range held {
+		left.peers[hold.Peer] = true
+	}
 
 	// Remove raw group and peer lists -- we'll rebuild as a flat peer map.
 	delete(result, "group")
@@ -212,6 +222,10 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 
 	if len(inRanges) > 0 {
 		result[peersInRangesKey] = inRanges
+	}
+
+	if len(held) > 0 {
+		result[heldPeersKey] = held
 	}
 
 	return result, nil
@@ -563,6 +577,7 @@ func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
 			"fix", p.Fix())
 	}
 	dropLeftOutKeys(bgpTree)
+	logPeerHolds(resolvedPeerHolds(bgpTree))
 	for _, gap := range requiredFieldGaps(schema, bgpTree) {
 		configLogger().Error("incomplete peer definition: the peer is not started",
 			"peer", gap.peer,

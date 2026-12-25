@@ -32,8 +32,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:  codeDoctorBGPWatchdogRouteDropped,
 		Title: "Configured BGP watchdog route is invalid or duplicate",
 		Description: "A configured watchdog route has a duplicate key or uses an address family unknown to the watchdog " +
-			"index, so it cannot be tracked or advertised reliably. Remedy: remove the duplicate or unsupported route from " +
-			"the watchdog configuration and run `ze config validate`.",
+			"index, so it cannot be tracked or advertised reliably. Ze does not start a peer that the route reaches. Ze and " +
+			"the other peers run. Remedy: remove the duplicate or unsupported route from the `update` block that the message " +
+			"names, run `ze config validate`, and commit. The commit that corrects the route starts the peer.",
 		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPWatchdogRouteDropped},
 	},
 }

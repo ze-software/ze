@@ -342,7 +342,7 @@ func watchdogRouteConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDia
 	globalUpdateMap, _ := getMap(bgpSubtree, "update")
 
 	if peerMap, ok := getMap(bgpSubtree, "peer"); ok {
-		findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, nil)...)
+		findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, "", nil)...)
 	}
 	if groupsMap, ok := getMap(bgpSubtree, "group"); ok {
 		for _, groupName := range slices.Sorted(maps.Keys(groupsMap)) {
@@ -354,13 +354,15 @@ func watchdogRouteConfigFindings(bgpSubtree map[string]any) []rpc.DoctorCheckDia
 			if !ok {
 				continue
 			}
-			findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupMap)...)
+			findings = append(findings, watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupName, groupMap)...)
 		}
 	}
 	return findings
 }
 
-func watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupMap map[string]any) []rpc.DoctorCheckDiagnostic {
+// watchdogPeerMapRouteFindings checks each peer of peerMap over the layers the
+// pools take (peerUpdateLayers). groupMap is nil for standalone peers.
+func watchdogPeerMapRouteFindings(peerMap, globalUpdateMap map[string]any, groupName string, groupMap map[string]any) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, peerName := range slices.Sorted(maps.Keys(peerMap)) {
 		peerTree, ok := peerMap[peerName].(map[string]any)
@@ -372,25 +374,19 @@ func watchdogPeerMapRouteFindings(peerMap, globalUpdateMap, groupMap map[string]
 			continue
 		}
 		seenByPool := make(map[string]map[string]struct{})
-		if globalUpdateMap != nil {
-			findings = append(findings, watchdogUpdateMapRouteFindings(globalUpdateMap, peerAddr, seenByPool)...)
-		}
-		if groupMap != nil {
-			if groupUpdateMap, ok := getMap(groupMap, "update"); ok {
-				findings = append(findings, watchdogUpdateMapRouteFindings(groupUpdateMap, peerAddr, seenByPool)...)
-			}
-		}
-		if peerUpdateMap, ok := getMap(peerTree, "update"); ok {
-			findings = append(findings, watchdogUpdateMapRouteFindings(peerUpdateMap, peerAddr, seenByPool)...)
+		for _, layer := range peerUpdateLayers(peerName, peerTree, globalUpdateMap, groupName, groupMap) {
+			findings = append(findings, watchdogUpdateMapRouteFindings(layer, peerName, peerAddr, seenByPool)...)
 		}
 	}
 	return findings
 }
 
-func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, seenByPool map[string]map[string]struct{}) []rpc.DoctorCheckDiagnostic {
+// watchdogUpdateMapRouteFindings checks the update blocks of one layer of one
+// peer. seenByPool carries the route keys of the peer's earlier layers.
+func watchdogUpdateMapRouteFindings(layer updateLayer, peerName, peerAddr string, seenByPool map[string]map[string]struct{}) []rpc.DoctorCheckDiagnostic {
 	var findings []rpc.DoctorCheckDiagnostic
-	for _, updateKey := range slices.Sorted(maps.Keys(updateMap)) {
-		updateTree, ok := updateMap[updateKey].(map[string]any)
+	for _, updateKey := range slices.Sorted(maps.Keys(layer.blocks)) {
+		updateTree, ok := layer.blocks[updateKey].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -425,7 +421,8 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 					Str(" watchdog ").Str(wdName).
 					Str(" route ").Str(routeDesc).
 					Str(" uses unknown address family ").Quoted(famStr).
-					Str(", so the route cannot be tracked or advertised.")
+					Str(", so the route cannot be tracked or advertised. ").
+					Str(peerHeldText(peerName, removeRouteText(layer.where)))
 				findings = append(findings, rpc.DoctorCheckDiagnostic{
 					Code:     codeDoctorBGPWatchdogRouteDropped,
 					Severity: string(diagnostic.SeverityError),
@@ -451,7 +448,8 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 						Str(" watchdog ").Str(wdName).
 						Str(" has duplicate route ").Str(normPrefix).
 						Str(" (").Str(key).
-						Str("), so the duplicate route cannot be tracked independently.")
+						Str("), so the duplicate route cannot be tracked independently. ").
+						Str(peerHeldText(peerName, removeCopyText(layer.where)))
 					findings = append(findings, rpc.DoctorCheckDiagnostic{
 						Code:     codeDoctorBGPWatchdogRouteDropped,
 						Severity: string(diagnostic.SeverityError),
@@ -465,6 +463,14 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 		}
 	}
 	return findings
+}
+
+// peerHeldText ends the finding of a duplicate or unknown-family route: the
+// start leaves the peer down (watchdogPeerHolds) until the operator does what
+// remedy says (removeCopyText or removeRouteText).
+func peerHeldText(peerName, remedy string) string {
+	return textbuf.New().Str("Ze does not start peer ").Str(peerName).Str(": ").
+		Str(remedy).Byte('.').String()
 }
 
 func watchdogNLRIRefusal(peer, pool string, err error) rpc.DoctorCheckDiagnostic {

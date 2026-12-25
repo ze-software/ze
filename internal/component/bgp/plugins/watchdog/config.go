@@ -7,13 +7,16 @@ package watchdog
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/nlriconfig"
 	routepkg "github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/config"
@@ -24,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // parseConfig extracts per-peer watchdog route pools from a BGP config JSON tree.
@@ -39,27 +43,157 @@ import (
 //	}
 //
 // Returns a map from peer address to PoolSet containing watchdog route definitions.
-// Update blocks without a watchdog container are skipped.
+// Update blocks without a watchdog container are skipped. A route the pools
+// cannot hold is refused: the first held peer's refusal is the answer.
 func parseConfig(jsonData string) (map[string]*poolSet, error) {
+	cfg, err := readWatchdogConfig(jsonData)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.held) > 0 {
+		first := cfg.held[0]
+		logger().Warn("watchdog configuration refused",
+			"code", codeDoctorBGPWatchdogRouteDropped,
+			"peer", first.name,
+			"address", first.addr,
+			"reason", first.fault.reason,
+			"fix", fixConfigValidate)
+		return nil, first.fault.refusal
+	}
+	return cfg.pools, nil
+}
+
+// parseStartConfig is parseConfig for the daemon start. One peer's duplicate
+// or unknown-family route must not keep Ze out of service (syntax.md,
+// Design decisions, 2026-12-25): a held peer gets no pool and is logged, and
+// the other peers' pools are the answer. BGP leaves the held peer down
+// (watchdogPeerHolds), and the commit that corrects its route brings its pools
+// through verify and apply.
+func parseStartConfig(jsonData string) (map[string]*poolSet, error) {
+	cfg, err := readWatchdogConfig(jsonData)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cfg.held {
+		logger().Warn("no watchdog route is loaded for the peer: it is not started",
+			"code", codeDoctorBGPWatchdogRouteDropped,
+			"peer", cfg.held[i].name,
+			"address", cfg.held[i].addr,
+			"reason", cfg.held[i].fault.reason,
+			"fix", fixConfigValidate)
+	}
+	return cfg.pools, nil
+}
+
+// watchdogPeerHolds is the configjson.PeerHoldFunc of this plugin: BGP leaves
+// down each peer whose watchdog routes the pools cannot hold, and runs every
+// other peer. parseStartConfig reads the same config, so the two agree on the
+// peers.
+func watchdogPeerHolds(sections []sdk.ConfigSection) ([]configjson.PeerHold, error) {
+	var holds []configjson.PeerHold
+	for _, section := range sections {
+		if section.Root != configRootBGP {
+			continue
+		}
+		cfg, err := readWatchdogConfig(section.Data)
+		if err != nil {
+			return nil, err
+		}
+		for i := range cfg.held {
+			holds = append(holds, configjson.PeerHold{
+				Peer:   cfg.held[i].name,
+				Reason: cfg.held[i].fault.reason,
+			})
+		}
+	}
+	return holds, nil
+}
+
+// reportHeldPeer is the configjson.PeerHoldReport of this plugin.
+func reportHeldPeer(log *slog.Logger, hold configjson.PeerHold) {
+	log.Error("the peer is not started: a plugin cannot run its configuration",
+		"peer", hold.Peer, "reason", hold.Reason,
+		"code", codeDoctorBGPWatchdogRouteDropped, "fix", fixConfigValidate)
+}
+
+// watchdogConfig is what one bgp section gives the plugin.
+type watchdogConfig struct {
+	pools map[string]*poolSet // by peer address, never nil; a held peer has no entry
+	held  []heldPeer          // in the order the peers are read
+}
+
+// heldPeer is a peer whose watchdog routes the pools cannot hold. Verify
+// refuses a configuration that has one. The daemon start runs the other peers
+// and leaves this one down (watchdogPeerHolds).
+type heldPeer struct {
+	name  string // the peer's list key
+	addr  string
+	fault *routeFault
+}
+
+// routeFault is a duplicate or unknown-family route of one peer. Every other
+// unreadable value is a plain error, which refuses the whole configuration.
+type routeFault struct {
+	refusal *opererr.Error
+	reason  string // the fault for a peer already named, with what to remove and where
+}
+
+func (f *routeFault) Error() string { return f.refusal.Error() }
+
+func (f *routeFault) Unwrap() error { return f.refusal }
+
+// updateLayer is the update blocks one level of the configuration gives a peer.
+type updateLayer struct {
+	blocks map[string]any
+	where  string // names the level for the operator
+}
+
+// peerUpdateLayers answers the update blocks that reach one peer, in the order
+// the pools take them: bgp level, then group, then peer. groupMap is nil for a
+// standalone peer.
+func peerUpdateLayers(peerName string, peerTree, globalUpdateMap map[string]any, groupName string, groupMap map[string]any) []updateLayer {
+	var layers []updateLayer
+	if globalUpdateMap != nil {
+		layers = append(layers, updateLayer{blocks: globalUpdateMap, where: "the update block at the bgp level"})
+	}
+	if groupUpdateMap, ok := getMap(groupMap, "update"); ok {
+		layers = append(layers, updateLayer{
+			blocks: groupUpdateMap,
+			where:  textbuf.New().Str("the update block of bgp group ").Str(groupName).String(),
+		})
+	}
+	if peerUpdateMap, ok := getMap(peerTree, "update"); ok {
+		layers = append(layers, updateLayer{
+			blocks: peerUpdateMap,
+			where:  textbuf.New().Str("the update block of bgp peer ").Str(peerName).String(),
+		})
+	}
+	return layers
+}
+
+// readWatchdogConfig reads every configured peer from the bgp section. It is
+// the one judge of a held peer: verify, Stage 2 and the hold BGP asks for all
+// take its answer.
+func readWatchdogConfig(jsonData string) (watchdogConfig, error) {
+	cfg := watchdogConfig{pools: make(map[string]*poolSet)}
 	var tree map[string]any
 	if err := json.Unmarshal([]byte(jsonData), &tree); err != nil {
-		return nil, fmt.Errorf("unmarshal config: %w", err)
+		return watchdogConfig{}, fmt.Errorf("unmarshal config: %w", err)
 	}
 
 	// Navigate the "bgp" wrapper — ExtractConfigSubtree wraps data as {"bgp": {...}}
 	bgpTree, ok := getMap(tree, configRootBGP)
+	// refuse-by-default: guards parseConfig -- a delivery with no bgp block configures no peer, so no pool and no held peer is its answer
 	if !ok {
-		return make(map[string]*poolSet), nil
+		return cfg, nil
 	}
-
-	result := make(map[string]*poolSet)
 
 	globalUpdateMap, _ := getMap(bgpTree, "update")
 
 	// Standalone peers: bgp.peer.<addr>
 	if peerMap, ok := getMap(bgpTree, "peer"); ok {
-		if err := parseWatchdogPeers(peerMap, globalUpdateMap, nil, result); err != nil {
-			return nil, err
+		if err := cfg.readPeers(peerMap, globalUpdateMap, "", nil); err != nil {
+			return watchdogConfig{}, err
 		}
 	}
 
@@ -71,32 +205,26 @@ func parseConfig(jsonData string) (map[string]*poolSet, error) {
 				continue
 			}
 			if peerMap, ok := getMap(groupMap, "peer"); ok {
-				if err := parseWatchdogPeers(peerMap, globalUpdateMap, groupMap, result); err != nil {
-					return nil, err
+				if err := cfg.readPeers(peerMap, globalUpdateMap, groupName, groupMap); err != nil {
+					return watchdogConfig{}, err
 				}
 			}
 		}
 	}
 
-	if len(result) == 0 {
-		return make(map[string]*poolSet), nil
-	}
-
-	return result, nil
+	return cfg, nil
 }
 
-// parseWatchdogPeers extracts watchdog config from a peer map into the result.
-// globalUpdateMap holds the bgp-level update blocks (nil when absent) and
+// readPeers reads the watchdog routes of each peer in peerMap into cfg.
+// globalUpdateMap holds the bgp-level update blocks (nil when absent), and
 // groupMap is the enclosing group's config (nil for standalone peers).
-// Global, group-level, and peer-level update blocks are processed in order:
-// global first, then group, then peer; duplicate route keys across any layers
-// and unknown families are refused (AC-57).
 //
-// The result map is keyed by peer IP address (from remote.ip), not by peer name,
+// The pools are keyed by peer IP address (from remote.ip), not by peer name,
 // because state events and the engine identify peers by IP address.
 //
-// It reports a watchdog route attribute that does not parse.
-func parseWatchdogPeers(peerMap, globalUpdateMap, groupMap map[string]any, result map[string]*poolSet) error {
+// A peer with a route fault is held and gives no pool, and the other peers are
+// still read. Any other unreadable value is the error.
+func (cfg *watchdogConfig) readPeers(peerMap, globalUpdateMap map[string]any, groupName string, groupMap map[string]any) error {
 	for _, peerName := range slices.Sorted(maps.Keys(peerMap)) {
 		peerTree, ok := peerMap[peerName].(map[string]any)
 		if !ok {
@@ -110,39 +238,32 @@ func parseWatchdogPeers(peerMap, globalUpdateMap, groupMap map[string]any, resul
 			continue
 		}
 
-		var pools *poolSet
-
-		// Layer 0: global bgp-level update blocks (defaults).
-		if globalUpdateMap != nil {
-			var err error
-			if pools, err = collectWatchdogRoutes(globalUpdateMap, peerAddr, pools); err != nil {
-				return err
-			}
+		pools, err := readPeerPools(peerAddr, peerUpdateLayers(peerName, peerTree, globalUpdateMap, groupName, groupMap))
+		if fault, held := errors.AsType[*routeFault](err); held {
+			cfg.held = append(cfg.held, heldPeer{name: peerName, addr: peerAddr, fault: fault})
+			continue
 		}
-
-		// Layer 1: group-level update blocks (defaults).
-		if groupMap != nil {
-			if groupUpdateMap, ok := getMap(groupMap, "update"); ok {
-				var err error
-				if pools, err = collectWatchdogRoutes(groupUpdateMap, peerAddr, pools); err != nil {
-					return err
-				}
-			}
+		if err != nil {
+			return err
 		}
-
-		// Layer 2: peer-level update blocks (additions; duplicate keys are refused).
-		if peerUpdateMap, ok := getMap(peerTree, "update"); ok {
-			var err error
-			if pools, err = collectWatchdogRoutes(peerUpdateMap, peerAddr, pools); err != nil {
-				return err
-			}
-		}
-
 		if pools != nil {
-			result[peerAddr] = pools
+			cfg.pools[peerAddr] = pools
 		}
 	}
 	return nil
+}
+
+// readPeerPools reads one peer's routes. The pools are nil when no layer
+// configures a watchdog route.
+func readPeerPools(peerAddr string, layers []updateLayer) (*poolSet, error) {
+	var pools *poolSet
+	for _, layer := range layers {
+		var err error
+		if pools, err = collectWatchdogRoutes(layer, peerAddr, pools); err != nil {
+			return nil, err
+		}
+	}
+	return pools, nil
 }
 
 // extractRemoteIP extracts the remote IP address from a peer config tree.
@@ -162,11 +283,12 @@ func extractRemoteIP(peerTree map[string]any) string {
 
 // collectWatchdogRoutes scans update blocks for watchdog containers and adds
 // their routes to pools. Creates a new PoolSet if pools is nil and routes are found.
-// It refuses a route attribute that does not parse, a duplicate route key, or
-// an unknown address family, naming the peer, watchdog pool, route, and reason.
-func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poolSet) (*poolSet, error) {
-	for _, updateKey := range slices.Sorted(maps.Keys(updateMap)) {
-		updateTree, ok := updateMap[updateKey].(map[string]any)
+// It refuses a route attribute that does not parse, naming the peer and the
+// watchdog pool. A duplicate route key or an unknown address family is a
+// routeFault.
+func collectWatchdogRoutes(layer updateLayer, peerAddr string, pools *poolSet) (*poolSet, error) {
+	for _, updateKey := range slices.Sorted(maps.Keys(layer.blocks)) {
+		updateTree, ok := layer.blocks[updateKey].(map[string]any)
 		if !ok {
 			continue
 		}
@@ -204,7 +326,7 @@ func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poo
 			return nil, fmt.Errorf("peer %s watchdog %s: %w; correct the attribute in that update block", peerAddr, wdName, err)
 		}
 
-		entries, err := parseNLRIEntries(updateTree, &base, wdWithdraw, peerAddr, wdName)
+		entries, err := parseNLRIEntries(updateTree, &base, wdWithdraw, peerAddr, wdName, layer.where)
 		if err != nil {
 			return nil, err
 		}
@@ -218,18 +340,19 @@ func collectWatchdogRoutes(updateMap map[string]any, peerAddr string, pools *poo
 
 		for _, entry := range entries {
 			if err := pools.AddRoute(wdName, entry); err != nil {
-				logger().Warn("duplicate watchdog route",
-					"code", codeDoctorBGPWatchdogRouteDropped,
-					"peer", peerAddr,
-					"pool", wdName,
-					"key", entry.Key,
-					"error", err)
-				return nil, opererr.New(
-					textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
-						Str(" has duplicate route ").Str(entry.Route.Prefix).Str(" (").Str(entry.Key).Byte(')').String(),
-					"Two watchdog entries for this peer and pool produce the same route key, so the duplicate route cannot be tracked independently.",
-					fixConfigValidate,
-				)
+				if !errors.Is(err, ErrRouteExists) {
+					return nil, fmt.Errorf("peer %s watchdog %s route %s: %w", peerAddr, wdName, entry.Key, err)
+				}
+				return nil, &routeFault{
+					refusal: opererr.New(
+						textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+							Str(" has duplicate route ").Str(entry.Route.Prefix).Str(" (").Str(entry.Key).Byte(')').String(),
+						"Two watchdog entries for this peer and pool produce the same route key, so the duplicate route cannot be tracked independently.",
+						fixConfigValidate,
+					),
+					reason: textbuf.New().Str("watchdog ").Str(wdName).Str(" has duplicate route ").Str(entry.Route.Prefix).
+						Str("; ").Str(removeCopyText(layer.where)).String(),
+				}
 			}
 		}
 	}
@@ -299,8 +422,9 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 
 // parseNLRIEntries parses NLRI map entries into PoolEntry objects.
 // The delivered order and the written family are separate from the storage
-// keys. A repeated family has its own entry under a generated key.
-func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
+// keys. A repeated family has its own entry under a generated key. An unknown
+// address family is a routeFault, and where names its update block.
+func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName, where string) ([]*PoolEntry, error) {
 	rows, err := configorder.Entries(update, "nlri", "name")
 	if err != nil {
 		return nil, opererr.New(
@@ -324,17 +448,16 @@ func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn
 		fam, ok := family.LookupFamily(famStr)
 		if !ok {
 			routeDesc := formatUnknownFamilyRouteDesc(famStr, row.Map)
-			logger().Warn("unknown family in watchdog NLRI entry",
-				"code", codeDoctorBGPWatchdogRouteDropped,
-				"peer", peerAddr,
-				"pool", wdName,
-				"family", famStr)
-			return nil, opererr.New(
-				textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
-					Str(" route ").Str(routeDesc).Str(" uses unknown address family ").Quoted(famStr).String(),
-				"The watchdog route index does not recognize this address family, so the route cannot be tracked or advertised.",
-				fixConfigValidate,
-			)
+			return nil, &routeFault{
+				refusal: opererr.New(
+					textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+						Str(" route ").Str(routeDesc).Str(" uses unknown address family ").Quoted(famStr).String(),
+					"The watchdog route index does not recognize this address family, so the route cannot be tracked or advertised.",
+					fixConfigValidate,
+				),
+				reason: textbuf.New().Str("watchdog ").Str(wdName).Str(" route ").Str(routeDesc).
+					Str(" uses unknown address family ").Quoted(famStr).Str("; ").Str(removeRouteText(where)).String(),
+			}
 		}
 
 		nlri, err := readWatchdogNLRI(famStr, row.Map)
@@ -383,6 +506,18 @@ func parseNLRIEntries(update map[string]any, base *bgp.Route, initiallyWithdrawn
 	}
 
 	return entries, nil
+}
+
+// removeRouteText tells the operator where to remove a route of an unknown
+// family. No copy of it can stay.
+func removeRouteText(where string) string {
+	return textbuf.New().Str("remove that route from ").Str(where).Str(", and commit").String()
+}
+
+// removeCopyText tells the operator where to remove one copy of a duplicate
+// route. The other copy stays, and both can be in where.
+func removeCopyText(where string) string {
+	return textbuf.New().Str("remove one copy of that route from ").Str(where).Str(", and commit").String()
 }
 
 const nlriOpAdd = "add"

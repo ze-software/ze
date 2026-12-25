@@ -149,7 +149,7 @@ Three more `post-config` checks read the configuration alone:
 | Check | Plugin | Reports | Severity | Code |
 |-------|--------|---------|----------|------|
 | `bgp-role-config` | `bgp-role` | each peer with a role and no usable remote address, which therefore gets no Role capability and no OTC protection | error | `doctor-bgp-role-config-unapplied` |
-| `bgp-watchdog-routes` | `bgp-watchdog` | each watchdog route with a duplicate key or a family the plugin does not know. A commit and `ze config validate` refuse the same route | error | `doctor-bgp-watchdog-route-dropped` |
+| `bgp-watchdog-routes` | `bgp-watchdog` | each watchdog route with a duplicate key or a family the plugin does not know. `ze start` leaves the peer down and runs the others; a commit and `ze config validate` refuse the same route | error | `doctor-bgp-watchdog-route-dropped` |
 | `bgp-bmp-loc-rib-identity` | `bgp-bmp` | `loc-rib true` without `bgp router-id` or `bgp session asn local`, so BMP sends nothing for the Loc-RIB | warning | `doctor-bmp-loc-rib-no-identity` |
 
 An invalid role `import` or `export` value never reaches `bgp-role-config` from

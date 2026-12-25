@@ -37,7 +37,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `cli` — Offline and online BGP CLI commands (`decode`, `encode`, plugin debug shell).
 - `cli/yang` — Embedded YANG schema module for BGP CLI tool commands.
 - `config` — BGP configuration tree resolution (`ResolveBGPTree`), peer/group inheritance, implied filters, and doctor checks.
-- `configjson` — BGP config JSON traversal and capability declaration extractors.
+- `configjson` — BGP config JSON traversal, capability declaration extractors, and the registry where a plugin names the peers it keeps down.
 - `drainverdict` — RFC 8326 stop-drain wire rewrite verdicts (`GRACEFUL_SHUTDOWN`, `LOCAL_PREF` 0).
 - `filter` — Route filtering helpers based on attribute matching rules.
 - `filterapi` — Near-leaf policy, implied-filter, internal-session, and attribute-modification contracts shared without import cycles.

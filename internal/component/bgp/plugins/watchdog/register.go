@@ -3,6 +3,7 @@ package watchdog
 import (
 	"bytes"
 
+	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -31,6 +32,9 @@ func init() {
 	pluginSetup()
 	// The request bgp watchdog commands YANG declares (cmd_request.go).
 	pluginserver.RegisterRPCs(commandRPCs()...)
+	if err := configjson.RegisterPeerHolds(watchdogPluginName, watchdogPeerHolds, reportHeldPeer); err != nil {
+		panic("BUG: bgp-watchdog: peer holds registration failed: " + err.Error())
+	}
 }
 
 func pluginSetup() {

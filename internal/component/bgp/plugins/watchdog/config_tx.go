@@ -52,11 +52,16 @@ func (tx *watchdogConfigTx) register(p *sdk.Plugin) {
 // parseWatchdogSections reads the pools from the bgp section of one delivery.
 // present is false when the delivery carries no bgp section.
 func parseWatchdogSections(sections []sdk.ConfigSection) (pools map[string]*poolSet, present bool, err error) {
+	return readWatchdogSections(sections, parseConfig)
+}
+
+// readWatchdogSections reads the pools of the bgp section with parse.
+func readWatchdogSections(sections []sdk.ConfigSection, parse func(string) (map[string]*poolSet, error)) (pools map[string]*poolSet, present bool, err error) {
 	for _, section := range sections {
 		if section.Root != configRootBGP {
 			continue
 		}
-		pools, err := parseConfig(section.Data)
+		pools, err := parse(section.Data)
 		if err != nil {
 			return nil, false, err
 		}
@@ -73,9 +78,10 @@ func verifyWatchdogConfig(sections []rpc.ConfigSection) error {
 }
 
 // configure is Stage 2: no session is up yet and no entry is announced, so
-// the parsed pools are installed whole.
+// the parsed pools are installed whole. A route the pools cannot hold is left
+// out here and refused by verify (parseStartConfig).
 func (tx *watchdogConfigTx) configure(sections []sdk.ConfigSection) error {
-	pools, present, err := parseWatchdogSections(sections)
+	pools, present, err := readWatchdogSections(sections, parseStartConfig)
 	if err != nil {
 		logger().Error("config parse failed", "code", diagnostic.CodeConfigPluginVerify, "error", err)
 		return err

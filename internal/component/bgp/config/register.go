@@ -208,6 +208,7 @@ func resolveBGPTreeForInfra(tree *zeconfig.Tree) (map[string]any, error) {
 		return nil, err
 	}
 	dropLeftOutKeys(resolved)
+	delete(resolved, heldPeersKey)
 	return resolved, nil
 }
 
@@ -283,6 +284,11 @@ func peerSummariesFromTree(tree *zeconfig.Tree) (infra.BGPPeerSummaries, error) 
 	}
 	for _, skipped := range parsed.skipped {
 		summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{Name: skipped.Name, Reason: skipped.Reason})
+	}
+	// The reactor accepts a commit that corrects a peer it does not run only
+	// when this list names it (runningPeerSettings, ../reactor/operation.go).
+	for _, hold := range resolvedPeerHolds(parsed.resolved) {
+		summaries.Incomplete = append(summaries.Incomplete, infra.BGPIncompletePeer{Name: hold.Peer, Reason: hold.Reason})
 	}
 	return summaries, nil
 }

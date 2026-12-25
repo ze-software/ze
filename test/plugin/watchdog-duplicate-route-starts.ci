@@ -1,0 +1,64 @@
+# Question: does Ze enter service when its start configuration gives one peer the same watchdog route twice?
+# A unit test cannot decide it: the start ends in the plugin server, which stops the daemon when a plugin refuses its configuration.
+# VALIDATES: spec-doctor-coverage-7-bgp-plugins AC-57 at the daemon start: peer1, which the fault does not reach, comes up and announces its watchdog route, then EOR; Ze logs that peer edge is not started, under the watchdog code.
+# PREVENTS: one duplicate route keeping every peer of the router down after a restart.
+
+stdin=peer:terminator=EOF_PEER
+expect=bgp:conn=1:seq=1:announced=180A000A
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=ze-bgp:refused=config-plugin-verify:terminator=EOF_CONF
+bus {
+    endpoint bgp-watchdog {
+        internal bgp-watchdog;
+    }
+}
+bgp {
+    peer peer1 {
+        connection {
+            remote { ip 127.0.0.1; }
+            local { ip 127.0.0.1; accept false; }
+        }
+        session {
+            asn { local 65533; remote 65533; }
+            router-id 10.0.0.10;
+            family { ipv4/unicast { prefix { maximum 10000; } } }
+        }
+        behavior { group-updates disable; }
+        update {
+            attribute { origin igp; next-hop 1.2.3.4; local-preference 100; }
+            nlri { ipv4/unicast add 10.0.10.0/24; }
+            watchdog { name wd; }
+        }
+    }
+    group transit {
+        update {
+            attribute { origin igp; next-hop 1.2.3.4; local-preference 100; }
+            nlri { ipv4/unicast add 10.0.20.0/24; }
+            watchdog { name wd; }
+        }
+        peer edge {
+            connection {
+                remote { ip 127.0.0.2; }
+                local { ip 127.0.0.1; accept false; }
+            }
+            session {
+                asn { local 65533; remote 65533; }
+                router-id 10.0.0.10;
+                family { ipv4/unicast { prefix { maximum 10000; } } }
+            }
+            update {
+                attribute { origin igp; next-hop 1.2.3.4; local-preference 100; }
+                nlri { ipv4/unicast add 10.0.20.0/24; }
+                watchdog { name wd; }
+            }
+        }
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-watchdog -:stdin=ze-bgp:timeout=15s
+expect=stderr:contains=the peer is not started: a plugin cannot run its configuration
+expect=stderr:contains=code=doctor-bgp-watchdog-route-dropped

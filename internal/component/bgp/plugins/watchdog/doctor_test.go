@@ -204,10 +204,12 @@ func TestDoctorWatchdogRefused(t *testing.T) {
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+codeDoctorBGPWatchdogRefused)
 }
 
-// TestWatchdogRouteRefusedAtVerify proves AC-57 and AC-76: verify/commit and
-// Stage 2 configure refuse watchdog routes with duplicate keys or unknown
-// address families naming route and reason, log under the expected codes, and
-// the post-config doctor check reports SeverityError for ze doctor config.
+// TestWatchdogRouteRefusedAtVerify proves AC-57 and AC-76: verify and commit
+// refuse watchdog routes with duplicate keys or unknown address families,
+// naming route and reason. Stage 2 configure accepts a duplicate route, loads
+// no pool for its peer and logs the route code. Configure still refuses an
+// unreadable value under the config-plugin-verify code. The post-config doctor
+// check reports SeverityError for ze doctor config.
 //
 // VALIDATES: AC-57 exact-or-reject verify refusal and post-config doctor check, plus AC-76 config-plugin-verify code.
 // PREVENTS: silently dropping duplicate or unknown-family watchdog routes at commit or missing them in ze doctor config.
@@ -255,7 +257,8 @@ func TestWatchdogRouteRefusedAtVerify(t *testing.T) {
 	srv := newWatchdogServer(func(_, _ string) error { return nil }, nil)
 	tx := &watchdogConfigTx{srv: srv}
 
-	// Duplicate route refused at verify, InProcessConfigVerifier, and configure (AC-76).
+	// Duplicate route refused at verify and InProcessConfigVerifier. The start
+	// (configure) accepts it and loads no pool for the peer.
 	dupSections := []sdk.ConfigSection{{Root: configRootBGP, Data: dupJSON}}
 	err := tx.verify(dupSections)
 	require.Error(t, err)
@@ -267,8 +270,16 @@ func TestWatchdogRouteRefusedAtVerify(t *testing.T) {
 	assert.Contains(t, err.Error(), "duplicate")
 
 	err = tx.configure(dupSections)
-	require.Error(t, err)
+	require.NoError(t, err)
+	assert.Empty(t, srv.peerPools)
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+codeDoctorBGPWatchdogRouteDropped)
+
+	// A withdraw value that is no boolean still refuses the start (AC-76).
+	badWithdraw := []sdk.ConfigSection{{Root: configRootBGP, Data: `{"bgp":{"peer":{"peer1":{` +
+		`"connection":{"remote":{"ip":"10.0.0.1"}},` +
+		`"update":{"u1":{"watchdog":{"name":"dns","withdraw":"maybe"}}}}}}}`}}
+	err = tx.configure(badWithdraw)
+	require.Error(t, err)
 	assert.Contains(t, logs.String(), testCodeAttrPrefix+diagnostic.CodeConfigPluginVerify)
 
 	// Unknown family refused at verify and InProcessConfigVerifier.

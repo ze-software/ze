@@ -2742,6 +2742,33 @@ request bgp watchdog withdraw <name> [peer <peer>] [if-exists]             # wit
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- container watchdog, leaf name, leaf withdraw -->
 
+A peer takes the watchdog routes of the `bgp` level, of its group and of its own
+`update` blocks. Two copies of one route in one pool, or a route of an address
+family Ze does not know, cannot be tracked. `ze config validate`, a commit, and a
+reload that changes `bgp` refuse such a configuration. When `ze start` finds one
+in the stored configuration, it leaves down only the peers the route reaches and
+runs every other peer. A route written at the `bgp` level reaches every
+configured peer. The log names each peer that is down and the `update` block to
+correct, under `doctor-bgp-watchdog-route-dropped`. The commit that removes the
+route starts the peer. Use a plain `commit` for that correction: Ze refuses to go
+back to the faulty configuration, so the automatic revert of `commit confirmed`
+does not happen.
+
+A plugin declares such peers with `configjson.RegisterPeerHolds`. BGP asks every
+registered plugin while it resolves the peers and leaves out the ones they name,
+so the BGP configuration code names no plugin. The plugin's own verify refuses
+the commit.
+<!-- source: internal/component/bgp/configjson/peer_hold.go -- RegisterPeerHolds, PeerHolds -->
+<!-- source: internal/component/bgp/config/peer_holds.go -- peersHeldInTree -->
+<!-- source: internal/component/bgp/plugins/watchdog/config.go -- readWatchdogConfig, watchdogPeerHolds, reportHeldPeer -->
+<!-- source: internal/component/bgp/plugins/watchdog/register.go -- init, which registers the holds -->
+<!-- source: internal/component/bgp/plugins/watchdog/config_tx.go -- watchdogConfigTx.configure, watchdogConfigTx.verify -->
+<!-- source: internal/component/bgp/plugins/watchdog/doctor.go -- watchdogRouteConfigFindings, peerHeldText -->
+<!-- source: internal/component/bgp/plugins/watchdog/register_doctor_codes.go -- codeDoctorBGPWatchdogRouteDropped -->
+<!-- source: internal/component/bgp/config/resolve.go -- ResolveBGPTree, CheckRequiredFields -->
+<!-- test: internal/component/bgp/config/peer_holds_test.go TestPluginHeldPeerStaysDownAtStart -->
+<!-- test: internal/component/bgp/config/peer_holds_test.go TestPluginHeldPeerStartsWhenCorrected -->
+
 ---
 
 ## Value Types
@@ -3011,6 +3038,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze config edit -f` refuses a config name the folder's store holds as a stored config, before the editor opens, and its fix names `ze config edit <name>`, which edits the stored config through the daemon. A loose file, a folder with no store, and a loose file whose history the store keeps stay editable with `-f`. Asked what `-f` does with such a name, whose saves wrote the loose file into the stored config's rollback history, Thomas answered (voice-transcribed): "make -f refuse". | `-f` opening the editor on a name the store holds as a stored config. A loose file's content written into the rollback history of the stored config of the same name | plan/records/ruling-session-adoption-and-file-mode-stored-name.md | 2026-12-08 |
 | `connection md5` of a BGP peer, a group and a dynamic group holds `password` alone. The password of a configured peer is always bound to the peer's own address, `remote ip`, so a neighbor that connects from another address is configured with that address as `remote ip`. The leaf `connection md5 ip`, which bound the password to another address, is removed before the first release. The reason is RFC 2385 Section 2.0: the digest covers the addresses of the connection, so a password bound to another address than the neighbor's signs nothing. Asked whether the leaf should stay, with its removal recommended, Thomas answered yes | A setting that binds a TCP-MD5 password to an address the neighbor does not connect from. Code that converts `connection md5 ip`, or answers it in any other way than an unknown key | plan/records/ruling-bgp-md5-password-bound-to-the-peer-address.md | 2026-12-18 |
 | A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused: an address belongs to the peer or to the group, never to both. Before, the peer kept its own settings inside the range. Thomas ruled (voice-transcribed): "We should never allow a single peer within a peer group", and, shown that reading of his words, its example and its cost (the range is split around the address): "And correct, we should prevent that situation. So we need to have stronger validation to prevent the situation". The reason is that a peer Ze does not run was otherwise admitted by the group, without its own password and filters. The agent's reading: a peer and a group in different network instances do not overlap, and a peer written inside a group without a `range` stays allowed | A single peer whose address is inside a dynamic group's range in the same network instance, from a file, an editor, an API or a command that creates a peer. A warning in place of the refusal | docs/architecture/config/syntax.md | 2026-12-23 |
+| A duplicate watchdog route, or a watchdog route of an address family Ze does not know, in the configuration `ze start` reads leaves down only the peers that route reaches, and each one is reported. Ze runs every other peer. A commit that holds such a route is still refused. | Stopping the start of Ze, or of a peer the route does not reach, for such a route. Starting an affected peer without the route and without a report. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-25 |
 
 ---
 
