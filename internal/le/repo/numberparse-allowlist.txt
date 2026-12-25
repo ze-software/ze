@@ -183,6 +183,8 @@
 # The uid and gid the container probe's as mode runs a program under, not AS numbers.
 2 internal/test/containerprobe/hostcheck.go
 1 internal/test/dhcpprobe/step.go
+# bfd_row_fixture reads a number of packets, not an AS number.
+1 internal/test/fixture/bfd_row_fixture.go
 # kernelImportDrops reads the lost message count of a netlink socket, not an AS number.
 1 internal/test/fixture/kernel_import_events_lost_fixture.go
 # The ip-rule lookup table number a netfilter check step reads, not an AS number.

@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
@@ -263,10 +264,18 @@ func bringLoopbackUp() error {
 	return nil
 }
 
+// loopbackUsableWait bounds the wait for a new loopback address to accept a listener,
+// and loopbackUsablePoll is the time between two tries.
+const (
+	loopbackUsableWait = 10 * time.Second
+	loopbackUsablePoll = 5 * time.Millisecond
+)
+
 // provisionNetnsLoopback puts each address on the "lo" link of the current
 // thread's namespace, as a host address. It runs after enterTestNetns on the same
-// locked OS thread. An address of loopback is usable at once: the kernel does no
-// duplicate address detection there.
+// locked OS thread. It returns when each address accepts a listener: the kernel ends
+// the tentative state of a new address in a worker of its own, on loopback too, and a
+// bind before that is refused.
 func provisionNetnsLoopback(addresses []net.IP) error {
 	if len(addresses) == 0 {
 		return nil
@@ -279,6 +288,15 @@ func provisionNetnsLoopback(addresses []net.IP) error {
 		host := net.IPNet{IP: ip, Mask: net.CIDRMask(8*len(ip), 8*len(ip))}
 		if err := netlink.AddrAdd(lo, &netlink.Addr{IPNet: &host}); err != nil {
 			return fmt.Errorf("add %s to the loopback of the per-test network namespace: %w", ip, err)
+		}
+	}
+	deadline := time.Now().Add(loopbackUsableWait)
+	for _, ip := range addresses {
+		for !loopbackBindable(ip) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("the loopback of the per-test network namespace has %s, but no listener opened on it within %s", ip, loopbackUsableWait)
+			}
+			time.Sleep(loopbackUsablePoll)
 		}
 	}
 	return nil

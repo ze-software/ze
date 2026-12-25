@@ -85,15 +85,43 @@ func TestNonVRRPLabZeNamesNoAppArmorProfile(t *testing.T) {
 }
 
 // VALIDATES: Ze of a scenario with a network instance can write the sysctls of its
-// container, and Ze of a scenario without one cannot.
+// container. The directory has the name of a rendered scenario, which is not the name
+// of its source.
 // PREVENTS: Ze refusing to start in the lab because raw_l3mdev_accept stays 1.
 //
 // MUTATION: ask only for keepalived.conf in zeWritesNetSysctls.
 func TestNetworkInstanceLabZeWritesItsSysctls(t *testing.T) {
-	if !zeWritesNetSysctls(filepath.Join(t.TempDir(), bfdInstanceAuthScenario)) {
-		t.Error("the scenario with a network instance gets no write access")
+	scenario := t.TempDir()
+	writeFixture(t, filepath.Join(scenario, "ze.conf"), `interface {
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                address [ 172.31.22.2/24 ];
+            }
+        }
+    }
+}
+network {
+    instance red {
+        table 1001;
+        interface [ eth0 ];
+    }
+}
+`)
+	network := interoplab.Network{Name: "lab", IPv4: netip.MustParsePrefix("172.31.22.0/24")}
+	peers, err := scenarioPeers(t.TempDir(), scenario, "fixture", network, scenarioRendering{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if zeWritesNetSysctls(filepath.Join(t.TempDir(), "bfd-frr")) {
-		t.Error("a scenario that writes no sysctl gets write access")
+	index := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == "ze" })
+	if index < 0 {
+		t.Fatalf("no ze peer in %v", peers)
+	}
+	ze := peers[index]
+	if ze.AppArmorProfile != interoplab.NetSysctlAppArmorProfileName {
+		t.Errorf("ze runs under AppArmor profile %q, want %q", ze.AppArmorProfile, interoplab.NetSysctlAppArmorProfileName)
+	}
+	if want := strings.Join(interoplab.NetSysctlWriteArguments(), " "); !strings.Contains(strings.Join(ze.Arguments, " "), want) {
+		t.Errorf("ze's arguments %q lack %q, so /proc/sys stays read-only", ze.Arguments, want)
 	}
 }

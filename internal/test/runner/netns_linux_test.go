@@ -120,7 +120,9 @@ func TestNetnsLaunchChildInheritsNamespace(t *testing.T) {
 
 // TestProvisionNetnsLoopbackBindsAtOnce adds an IPv6 address to the loopback of a
 // fresh namespace and listens on it. A listener is refused while an address is
-// still in duplicate address detection, so the address must be usable at once.
+// still tentative, so the function returns only when the address is usable.
+//
+// MUTATION: drop the wait. The test then fails now and then under load.
 func TestProvisionNetnsLoopbackBindsAtOnce(t *testing.T) {
 	if !userns.Enter(t) {
 		return

@@ -87,15 +87,13 @@ var scenarioKernelCapabilities = map[string][]string{
 	scenarioAddressGroupURLNginx: {"firewall-nftables"},
 }
 
-// vrfKernelCapability is the capability of a scenario that puts an interface of Ze
-// in a network instance.
-const vrfKernelCapability = "iface-vrf"
-
-// zeWritesNetSysctls reports whether ze writes sysctls of its network namespace
-// while the scenario in directory scenario runs.
-func zeWritesNetSysctls(scenario string) bool {
-	if slices.Contains(scenarioKernelCapabilities[filepath.Base(scenario)], vrfKernelCapability) {
-		return true
+// zeWritesNetSysctls reports whether the ze of the scenario in directory scenario,
+// which starts from zeConfig, writes sysctls of its network namespace while it runs.
+func zeWritesNetSysctls(scenario string, zeConfig *config.Tree) bool {
+	if networkBlock := zeConfig.GetContainer("network"); networkBlock != nil {
+		if len(networkBlock.GetList("instance")) > 0 {
+			return true
+		}
 	}
 	return regularFile(filepath.Join(scenario, "keepalived.conf"))
 }
@@ -636,7 +634,7 @@ func scenarioPeers(producer, scenario, suffix string, network interoplab.Network
 	// net/ and every mount denied. The net.* knobs stay confined to the
 	// container's own network namespace.
 	appArmorProfile := ""
-	if zeWritesNetSysctls(scenario) {
+	if zeWritesNetSysctls(scenario, zeConfig) {
 		zeArguments = append(zeArguments, interoplab.NetSysctlWriteArguments()...)
 		appArmorProfile = interoplab.NetSysctlAppArmorProfileName
 	}
