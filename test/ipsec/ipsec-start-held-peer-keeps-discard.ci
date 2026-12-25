@@ -14,6 +14,12 @@ option=env:var=ze_log_ike:value=info
 option=timeout:value=60s
 
 tmpfs=held-discard.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+interface {
+	xfrm xfrmhold0 {
+		if-id 77
+	}
+}
+
 vpn {
 	ipsec {
 		unmatched discard;
@@ -55,8 +61,6 @@ EOF_CONF
 tmpfs=check-discard.sh:mode=755:terminator=EOF_SH
 #!/bin/sh
 set -eu
-ip link add xfrmhold0 type xfrm dev lo if_id 77
-ip link set xfrmhold0 up
 pid=""
 cleanup() {
 	if [ -n "$pid" ]; then

@@ -226,7 +226,8 @@ tmpfs=start-bad-any.sh:mode=755:terminator=EOF_SH
 set -eu
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-ZE_CONFIG_DIR="$d" exec ze start bad-any.conf
+cp bad-any.conf "$d/bad-any.conf"
+ZE_CONFIG_DIR="$d" exec ze start "$d/bad-any.conf"
 EOF_SH
 
 tmpfs=ipsec-start-holds.script:terminator=EOF_SCRIPT

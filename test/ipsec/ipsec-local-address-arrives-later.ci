@@ -126,8 +126,7 @@ ip addr add 198.18.251.1/32 dev zelater0
 ip link set zelater0 up
 i=0
 while [ "$i" -lt 80 ]; do
-	out="$(ze show vpn ipsec 2>/dev/null || true)"
-	if echo "$out" | grep -q "later-peer" && echo "$out" | grep -q "aes-cbc"; then
+	if grep -q 'msg="ike: SA established".*peer=later-peer' ze.err && grep -q 'msg="child-sa: installed"' ze.err; then
 		echo "ARRIVED-AND-ESTABLISHED"
 		exit 0
 	fi
