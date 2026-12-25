@@ -410,12 +410,21 @@ func (l *bgpLab) provePortWithoutPair() error {
 	peer := bgpBlock(bgpPeers[0])
 	absent := joined(bgpVPPBlock("    lcp { netns core; }\n"),
 		bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry))
+	freshStart := func(config string) func() error {
+		return func() error {
+			l.stopZe()
+			if err := l.restartVPP(true); err != nil {
+				return err
+			}
+			return l.startZe(config)
+		}
+	}
 	return l.prove(
 		bgpStep{name: "with a BGP neighbor there, the name is an error and BGP runs on",
-			act:    func() error { return l.restartZe(joined(withVLAN(longPort), bgpBlock(bgpPeers[0], bgpPeers[2]))) },
+			act:    freshStart(joined(withVLAN(longPort), bgpBlock(bgpPeers[0], bgpPeers[2]))),
 			states: append(slices.Clone(unpairedVLAN), l.reports(asError, long, "15"), l.reports(down, bgpVLAN4), l.established(bgpPeers[0]))},
 		bgpStep{name: "a namespace that does not exist leaves the port without a pair",
-			act:    func() error { return l.restartZe(absent) },
+			act:    freshStart(absent),
 			states: append(slices.Clone(unpaired), l.reports(pairFinding, bgpPort, "core"))},
 		bgpStep{name: "a commit that adds a BGP neighbor on that port is refused",
 			act: func() error { return l.commit(joined(absent, peer)) },
