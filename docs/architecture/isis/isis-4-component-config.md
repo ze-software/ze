@@ -140,7 +140,12 @@ the purges, except an LSP that another router has claimed (see
 
 Each ifindex entry pairs its adjacency circuit with the raw transport's opaque
 identity. Publication checks that the raw circuit is still open while holding
-the engine's circuit mutex. A down callback takes the same mutex and removes
+the engine's circuit mutex, and treats an existing binding for the same raw
+identity as a no-op so a racing `openCircuit` and `onCircuitUp` never restart a
+live Hello worker. `onCircuitUp` (wired to `Transport.OnCircuitUp`) re-launches
+the engine binding and Hello worker when the transport reopens an enabled
+interface on link-up or periodic rescan, then refreshes connected prefixes and
+re-originates. A down callback takes the same mutex and removes
 only the binding with its own raw identity. A delayed old socket close therefore
 leaves a replacement and its Hello worker alive, even at the same ifindex.
 The open check also prevents publication after an earlier down callback already
@@ -156,8 +161,8 @@ same mutex afterwards, including when that callback already removed the binding
 but still waits for its worker. Replacement raw transport therefore opens after
 the old Hello worker exits, so that worker cannot send its old level on the new
 handle selected by interface name.
-<!-- source: internal/plugins/isis/circuits.go -- launchCircuitGoroutine, onCircuitDown -->
-<!-- source: internal/plugins/isis/server.go -- engine, closeCircuit -->
+<!-- source: internal/plugins/isis/circuits.go -- launchCircuitGoroutine, onCircuitUp, onCircuitDown -->
+<!-- source: internal/plugins/isis/server.go -- engine, newEngineForTableSet, closeCircuit -->
 
 <!-- source: internal/plugins/isis/server.go -- reconcile, identityChanged -->
 <!-- source: internal/plugins/isis/circuits.go -- buildCircuit -->

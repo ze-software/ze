@@ -144,6 +144,7 @@ type Transport struct {
 
 	deliver chan RawFrame
 
+	onUp       func(name string, id CircuitID)
 	onDown     func(ifindex int, name string, id CircuitID)
 	onMismatch func(name string, localMTU, neighborMTU int)
 
@@ -263,6 +264,16 @@ func (t *Transport) DisableInterface(name string) {
 			logger().Warn("isis/transport: close on disable", "interface", name, "err", err)
 		}
 	}
+}
+
+// OnCircuitUp registers the callback invoked after a raw circuit is published
+// (link up, link appeared, or rescan). The callback receives the interface name
+// and the published raw CircuitID, runs outside t.mu, and is never invoked for
+// retired, duplicate, or unpublished handles.
+func (t *Transport) OnCircuitUp(fn func(name string, id CircuitID)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onUp = fn
 }
 
 // OnCircuitDown registers the callback invoked when a circuit closes (link down
@@ -547,7 +558,11 @@ func (t *Transport) openEnabledInterface(name string, owner *enabledInterface, m
 	t.metrics.socketsOpen.With(t.instance).Set(float64(len(t.circuits)))
 
 	t.wg.Go(func() { t.rxLoop(c) })
+	onUp := t.onUp
 	t.mu.Unlock()
+	if onUp != nil {
+		onUp(name, CircuitID{raw: c})
+	}
 	return nil
 }
 

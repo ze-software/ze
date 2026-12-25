@@ -362,3 +362,210 @@ func TestISISTransportOldMonitorCleanupKeepsReplacement(t *testing.T) {
 		}
 	}
 }
+
+// TestISISTransportOnCircuitUpSkipsRetiredAndDuplicateOpens proves that
+// OnCircuitUp never fires for a retired/unpublished raw open (disable, replace,
+// close) or for the losing handle of a duplicate concurrent open, while still
+// firing once for the published open with an open CircuitID.
+func TestISISTransportOnCircuitUpSkipsRetiredAndDuplicateOpens(t *testing.T) {
+	// VALIDATES: OnCircuitUp fires only when openEnabledInterface publishes a
+	// raw circuit, never for retired, unpublished, or duplicate handles.
+	// PREVENTS: a retired or duplicate open from launching an engine circuit
+	// worker for an unpublished socket.
+	const ifaceName = "owner-up"
+
+	for _, transition := range []string{"disable", "replace", "close"} {
+		t.Run("retired_"+transition, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			backend := newHeldOpenBackend()
+			tr := New(backend)
+			var upCount atomic.Int32
+			var lastUpMu sync.Mutex
+			var lastUpID CircuitID
+			tr.OnCircuitUp(func(_ string, id CircuitID) {
+				upCount.Add(1)
+				lastUpMu.Lock()
+				lastUpID = id
+				lastUpMu.Unlock()
+			})
+
+			tr.EnableInterface(ifaceName, Level1)
+			opened := make(chan error, 1)
+			openFinished := make(chan struct{})
+			go func() {
+				defer close(openFinished)
+				opened <- tr.HandleLinkUp(ifaceName)
+			}()
+			t.Cleanup(func() {
+				backend.release()
+				select {
+				case <-openFinished:
+				case <-time.After(30 * time.Second):
+					t.Error("raw open did not stop during cleanup")
+					return
+				}
+				tr.Close()
+			})
+			awaitOpenOwnershipSignal(t, ctx, backend.started)
+
+			var closed chan struct{}
+			switch transition {
+			case "close":
+				closed = make(chan struct{})
+				go func() {
+					tr.Close()
+					close(closed)
+				}()
+				awaitOpenOwnershipClosed(t, ctx, tr)
+			case "disable":
+				tr.DisableInterface(ifaceName)
+			case "replace":
+				tr.DisableInterface(ifaceName)
+				tr.EnableInterface(ifaceName, Level1)
+			}
+			backend.release()
+			select {
+			case err := <-opened:
+				if err != nil {
+					t.Fatalf("retired raw open: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("raw open did not leave its backend barrier")
+			}
+			if closed != nil {
+				awaitOpenOwnershipSignal(t, ctx, closed)
+			}
+			if got := upCount.Load(); got != 0 {
+				t.Errorf("retired/unpublished handle fired OnCircuitUp %d times, want 0", got)
+			}
+
+			if transition == "replace" {
+				if err := tr.HandleLinkUp(ifaceName); err != nil {
+					t.Fatalf("replacement raw open: %v", err)
+				}
+				if got := upCount.Load(); got != 1 {
+					t.Fatalf("replacement open fired OnCircuitUp %d times, want 1", got)
+				}
+				_, _, _, infoID, ok := tr.CircuitInfo(ifaceName)
+				if !ok {
+					t.Fatal("replacement CircuitInfo not open")
+				}
+				lastUpMu.Lock()
+				gotID := lastUpID
+				lastUpMu.Unlock()
+				if !gotID.IsOpen() {
+					t.Error("replacement OnCircuitUp CircuitID is not open")
+				}
+				if gotID != infoID {
+					t.Error("replacement OnCircuitUp CircuitID does not match CircuitInfo")
+				}
+			}
+		})
+	}
+
+	t.Run("duplicate_concurrent_open", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		backend := newPairBarrierBackend()
+		tr := New(backend)
+		t.Cleanup(tr.Close)
+
+		var upCount atomic.Int32
+		var upMu sync.Mutex
+		var upID CircuitID
+		tr.OnCircuitUp(func(_ string, id CircuitID) {
+			upCount.Add(1)
+			upMu.Lock()
+			upID = id
+			upMu.Unlock()
+		})
+
+		tr.EnableInterface(ifaceName, Level1)
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() {
+				errs <- tr.HandleLinkUp(ifaceName)
+			}()
+		}
+		awaitOpenOwnershipSignal(t, ctx, backend.bothEntered)
+		backend.release()
+		for range 2 {
+			select {
+			case err := <-errs:
+				if err != nil {
+					t.Fatalf("concurrent HandleLinkUp: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("concurrent HandleLinkUp did not finish")
+			}
+		}
+		if got := tr.OpenCircuitCount(); got != 1 {
+			t.Fatalf("OpenCircuitCount = %d, want 1", got)
+		}
+		if got := upCount.Load(); got != 1 {
+			t.Fatalf("duplicate concurrent opens fired OnCircuitUp %d times, want 1", got)
+		}
+		_, _, _, infoID, ok := tr.CircuitInfo(ifaceName)
+		if !ok {
+			t.Fatal("winning CircuitInfo not open")
+		}
+		upMu.Lock()
+		gotID := upID
+		upMu.Unlock()
+		if !gotID.IsOpen() {
+			t.Error("winning OnCircuitUp CircuitID is not open")
+		}
+		if gotID != infoID {
+			t.Error("winning OnCircuitUp CircuitID does not match CircuitInfo")
+		}
+		if closed := backend.closedCount(); closed != 1 {
+			t.Errorf("duplicate open closed %d handles, want 1 loser closed", closed)
+		}
+	})
+}
+
+// pairBarrierBackend holds the first two concurrent OpenCircuit calls until
+// both have entered the backend, then releases them together to exercise the
+// duplicate-publish race in openEnabledInterface.
+type pairBarrierBackend struct {
+	mu          sync.Mutex
+	handles     []*heldOpenCircuit
+	bothEntered chan struct{}
+	resume      chan struct{}
+	once        sync.Once
+}
+
+func newPairBarrierBackend() *pairBarrierBackend {
+	return &pairBarrierBackend{
+		bothEntered: make(chan struct{}),
+		resume:      make(chan struct{}),
+	}
+}
+
+func (b *pairBarrierBackend) OpenCircuit(name string) (CircuitHandle, error) {
+	b.mu.Lock()
+	c := &heldOpenCircuit{fakeCircuit: newFakeCircuit(name, len(b.handles)+1, 1500)}
+	b.handles = append(b.handles, c)
+	n := len(b.handles)
+	b.mu.Unlock()
+	if n == 2 {
+		close(b.bothEntered)
+	}
+	if n <= 2 {
+		<-b.resume
+	}
+	return c, nil
+}
+
+func (b *pairBarrierBackend) release() { b.once.Do(func() { close(b.resume) }) }
+
+func (b *pairBarrierBackend) closedCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := 0
+	for _, h := range b.handles {
+		total += int(h.closes.Load())
+	}
+	return total
+}

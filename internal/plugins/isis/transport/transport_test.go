@@ -66,7 +66,7 @@ type sentFrame struct {
 	pdu      []byte
 }
 
-func newFakeCircuit(name string, ifindex, mtu int) *fakeCircuit {
+func newFakeCircuit(name string, ifindex, mtu int) *fakeCircuit { //nolint:unparam // fake circuit constructor takes explicit MTU; current tests use standard Ethernet 1500
 	return &fakeCircuit{
 		name:    name,
 		ifindex: ifindex,
@@ -552,4 +552,105 @@ func TestISISTransportLateEnableSubscribes(t *testing.T) {
 	tr.EnableInterface("eth1", Level2)
 	fake.emit("eth1", iface.LinkUp)
 	waitFor(t, func() bool { return tr.CircuitOpen("eth1") })
+}
+
+// TestISISTransportOnCircuitUpFiresOnLinkUpAndRescan verifies that OnCircuitUp
+// fires outside t.mu with an open CircuitID on HandleLinkUp, RescanInterfaces,
+// and resolver LinkUp events, and stays silent for unconfigured or already-open
+// interfaces.
+func TestISISTransportOnCircuitUpFiresOnLinkUpAndRescan(t *testing.T) {
+	// VALIDATES: OnCircuitUp delivers (name, open CircuitID) on link-up, rescan,
+	// and resolver LinkUp, without holding t.mu during the callback.
+	// PREVENTS: a reopened raw socket staying detached from the IS-IS engine.
+	const ifaceName = "eth0"
+	be := newFakeBackend()
+	tr := New(be)
+	fake := newFakeIfaceSub()
+	tr.subscribe = fake.subscribe
+
+	type upEvent struct {
+		name      string
+		id        CircuitID
+		open      bool
+		infoMatch bool
+	}
+	var mu sync.Mutex
+	var events []upEvent
+	tr.OnCircuitUp(func(name string, id CircuitID) {
+		// Calling CircuitInfo inside the callback also proves t.mu is not held.
+		_, _, _, infoID, ok := tr.CircuitInfo(name)
+		mu.Lock()
+		events = append(events, upEvent{
+			name:      name,
+			id:        id,
+			open:      id.IsOpen(),
+			infoMatch: ok && infoID == id,
+		})
+		mu.Unlock()
+	})
+	eventCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(events)
+	}
+
+	// Unconfigured interface must not fire OnCircuitUp.
+	if err := tr.HandleLinkUp("eth9"); err != nil {
+		t.Fatalf("HandleLinkUp unconfigured: %v", err)
+	}
+	if got := eventCount(); got != 0 {
+		t.Fatalf("unconfigured HandleLinkUp fired OnCircuitUp %d times, want 0", got)
+	}
+
+	// Initial HandleLinkUp fires once; redundant HandleLinkUp does not fire again.
+	tr.EnableInterface(ifaceName, Level2)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("HandleLinkUp: %v", err)
+	}
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("redundant HandleLinkUp: %v", err)
+	}
+	if got := eventCount(); got != 1 {
+		t.Fatalf("HandleLinkUp fired OnCircuitUp %d times, want 1", got)
+	}
+
+	// Link down followed by RescanInterfaces fires a second time with a new ID;
+	// a second RescanInterfaces while open is a no-op.
+	if err := tr.HandleLinkDown(ifaceName); err != nil {
+		t.Fatalf("HandleLinkDown before rescan: %v", err)
+	}
+	tr.RescanInterfaces()
+	tr.RescanInterfaces()
+	if got := eventCount(); got != 2 {
+		t.Fatalf("RescanInterfaces fired OnCircuitUp total %d times, want 2", got)
+	}
+
+	// Link down followed by resolver LinkUp fires a third time.
+	stop := tr.subscribeIfaceEventsWithRescan(newFakeBus(), 0)
+	t.Cleanup(stop)
+	t.Cleanup(tr.Close)
+
+	if err := tr.HandleLinkDown(ifaceName); err != nil {
+		t.Fatalf("HandleLinkDown before resolver LinkUp: %v", err)
+	}
+	fake.emit(ifaceName, iface.LinkUp)
+	waitFor(t, func() bool { return eventCount() == 3 })
+
+	mu.Lock()
+	gotEvents := append([]upEvent(nil), events...)
+	mu.Unlock()
+	for i, ev := range gotEvents {
+		if ev.name != ifaceName {
+			t.Errorf("event[%d] name = %q, want %q", i, ev.name, ifaceName)
+		}
+		if !ev.open {
+			t.Errorf("event[%d] CircuitID was not open in callback", i)
+		}
+		if !ev.infoMatch {
+			t.Errorf("event[%d] CircuitID did not match CircuitInfo in callback", i)
+		}
+	}
+	if gotEvents[0].id == gotEvents[1].id || gotEvents[1].id == gotEvents[2].id {
+		t.Error("reopened circuits reused a prior CircuitID")
+	}
 }

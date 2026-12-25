@@ -49,11 +49,29 @@ type circuitBinding struct {
 // circuit was torn down, and a reopen of the same interface stacked a second
 // goroutine on it.
 func (e *engine) launchCircuitGoroutine(ic InterfaceConfig) {
+	e.launchCircuitGoroutineForRaw(ic, transport.CircuitID{})
+}
+
+// launchCircuitGoroutineForRaw is launchCircuitGoroutine scoped to an optional
+// expected raw CircuitID. When expectedRaw is non-zero (from onCircuitUp), it
+// refuses to publish if expectedRaw has already retired or been replaced by a
+// newer raw handle. It reports whether a new binding and worker were published.
+func (e *engine) launchCircuitGoroutineForRaw(ic InterfaceConfig, expectedRaw transport.CircuitID) bool {
+	if expectedRaw != (transport.CircuitID{}) {
+		if !expectedRaw.IsOpen() {
+			return false
+		}
+	}
 	c, raw := e.buildCircuit(ic)
 	if c == nil {
 		// The transport reported no open circuit (e.g. a fake without a real
 		// socket on a path that did not open). Nothing to run.
-		return
+		return false
+	}
+	if expectedRaw != (transport.CircuitID{}) {
+		if raw != expectedRaw {
+			return false
+		}
 	}
 
 	// Publication MUST hold circuitLifecycleMu through worker admission, paired
@@ -80,7 +98,15 @@ func (e *engine) launchCircuitGoroutine(ic InterfaceConfig) {
 	e.circuitsMu.Lock()
 	if !raw.IsOpen() {
 		e.circuitsMu.Unlock()
-		return
+		return false
+	}
+	// Idempotency guard: if openCircuit and onCircuitUp race on the exact same
+	// raw CircuitID, leave the already-published binding and live worker intact.
+	if cur, ok := e.circuits[c.IfIndex()]; ok {
+		if cur.raw == raw {
+			e.circuitsMu.Unlock()
+			return false
+		}
 	}
 	if prev, ok := e.circuitStop[name]; ok {
 		close(prev)
@@ -170,6 +196,7 @@ func (e *engine) launchCircuitGoroutine(ic InterfaceConfig) {
 			}
 		}
 	})
+	return true
 }
 
 // showInterfacesCommand shows each IS-IS circuit and its state, where an operator
@@ -483,6 +510,35 @@ func (e *engine) buildCircuit(ic InterfaceConfig) (*circuit.Circuit, transport.C
 		},
 	)
 	return c, raw
+}
+
+// onCircuitUp is the transport OnCircuitUp callback: a previously enabled
+// interface reopened its raw socket on link-up, link-appeared, or periodic
+// rescan. It re-publishes the engine circuit binding and Hello+sweep worker,
+// refreshes connected prefixes, and re-originates the own LSPs. During initial
+// openCircuit, e.running[name] is set after HandleLinkUp returns, so onCircuitUp
+// returns early and openCircuit launches the worker directly. During
+// closeCircuit, DisableInterface retires the raw circuit before returning, so
+// raw.IsOpen is false. MUST NOT acquire e.lifecycleMu (openCircuit invokes
+// HandleLinkUp synchronously while holding e.lifecycleMu).
+func (e *engine) onCircuitUp(name string, raw transport.CircuitID) {
+	if e.closed.Load() {
+		return
+	}
+	if !raw.IsOpen() {
+		return
+	}
+	e.mu.Lock()
+	ic, ok := e.running[name]
+	e.mu.Unlock()
+	if !ok {
+		return
+	}
+	if !e.launchCircuitGoroutineForRaw(ic, raw) {
+		return
+	}
+	e.refreshConnectedPrefixes()
+	e.originate()
 }
 
 // onCircuitDown is the transport OnCircuitDown callback: a link went down or the

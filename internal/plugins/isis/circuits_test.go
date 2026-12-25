@@ -108,18 +108,18 @@ func (e *engine) hasCircuitStop(name string) bool {
 // (initial Hello) and waitGoroutinesAtMost for LEAK detection (below), because a
 // leaked worker's SendHello fails silently after transport-down and so cannot be
 // seen via send counts alone.
-// waitSend polls until c has recorded at least n sends or the deadline fires,
-// returning whether it reached n. Used to wait for the hello worker's initial
+// waitSend polls until c has recorded at least one send or the deadline fires,
+// returning whether it saw a send. Used to wait for the hello worker's initial
 // Hello without a fixed sleep.
-func waitSend(c *countingCircuit, n int) bool {
+func waitSend(c *countingCircuit) bool {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if c.sendCount() >= n {
+		if c.sendCount() >= 1 {
 			return true
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	return c.sendCount() >= n
+	return c.sendCount() >= 1
 }
 
 // fastHelloCircuit is an InterfaceConfig with a 1s hello so a single tick is
@@ -193,7 +193,7 @@ func TestCircuitDownStopsGoroutine(t *testing.T) {
 		t.Fatalf("circuitStop count = %d after open, want 1", got)
 	}
 	// The worker is live: it sent its initial Hello and the goroutine count rose.
-	if !waitSend(c1, 1) {
+	if !waitSend(c1) {
 		t.Fatal("hello worker never sent its initial Hello")
 	}
 	if got := runtime.NumGoroutine(); got <= base {
@@ -251,7 +251,7 @@ func TestCircuitReopenNoSecondGoroutine(t *testing.T) {
 	// First open + down. The first worker must be GONE before the reopen, else a
 	// reopen would stack a second one.
 	c1 := open()
-	if !waitSend(c1, 1) {
+	if !waitSend(c1) {
 		t.Fatal("first worker never sent its initial Hello")
 	}
 	down()
@@ -273,7 +273,7 @@ func TestCircuitReopenNoSecondGoroutine(t *testing.T) {
 	if got := eng.circuitStopLen(); got != 1 {
 		t.Fatalf("circuitStop count = %d after reopen, want exactly 1 (no stacked goroutine)", got)
 	}
-	if !waitSend(c2, 1) {
+	if !waitSend(c2) {
 		t.Fatal("reopened worker never sent its initial Hello")
 	}
 	// Exactly ONE worker over baseline now (the second open's hello worker plus its
@@ -290,5 +290,121 @@ func TestCircuitReopenNoSecondGoroutine(t *testing.T) {
 	}
 	if got := waitGoroutinesAtMost(base); got > base {
 		t.Fatalf("a worker leaked across the down+up+down cycle: goroutines = %d, baseline = %d (stacked second goroutine)", got, base)
+	}
+}
+
+// TestCircuitLinkDownThenLinkUpRecoversWorker verifies that an interface link
+// flap (openCircuit -> HandleLinkDown -> HandleLinkUp, without calling
+// openCircuit again) restores the engine's circuit bindings and launches a
+// fresh Hello+sweep worker sending Hellos on the reopened raw circuit, and that
+// a subsequent HandleLinkDown tears it down with zero goroutine leak.
+func TestCircuitLinkDownThenLinkUpRecoversWorker(t *testing.T) {
+	// VALIDATES: OnCircuitUp -> onCircuitUp re-attaches e.circuits[ifindex],
+	// e.circuitByName[name], and a fresh Hello+sweep worker after a link flap.
+	// PREVENTS: an IS-IS interface staying permanently deaf/mute after link-down
+	// followed by link-up (e.g. a peer veth carrier drop during VRF recreation).
+	const ifaceName = "eth0"
+	eng, cb := engineForCircuitLifecycle(t)
+	defer eng.shutdown()
+
+	base := runtime.NumGoroutine()
+
+	if err := eng.openCircuit(fastHelloCircuit(ifaceName)); err != nil {
+		t.Fatalf("openCircuit: %v", err)
+	}
+	c1 := cb.lastOpened()
+	if c1 == nil {
+		t.Fatal("backend handed out no circuit on initial open")
+	}
+	if !waitSend(c1) {
+		t.Fatal("initial worker never sent its initial Hello")
+	}
+	eng.circuitsMu.RLock()
+	adj1 := eng.circuitByName[ifaceName]
+	bound1 := eng.circuits[c1.IfIndex()].circuit
+	eng.circuitsMu.RUnlock()
+	if adj1 == nil {
+		t.Fatal("initial open left circuitByName nil")
+	}
+	if bound1 != adj1 {
+		t.Fatalf("initial circuits[%d] = %p, want %p", c1.IfIndex(), bound1, adj1)
+	}
+
+	// Simulate link down (carrier loss). onCircuitDown must tear down the circuit
+	// binding and stop the worker.
+	if err := eng.transport.HandleLinkDown(ifaceName); err != nil {
+		t.Fatalf("first HandleLinkDown: %v", err)
+	}
+	eng.circuitsMu.RLock()
+	downByName := eng.circuitByName[ifaceName]
+	downByIdx := eng.circuits[c1.IfIndex()].circuit
+	eng.circuitsMu.RUnlock()
+	if downByName != nil {
+		t.Fatalf("circuitByName still bound after link down: %p", downByName)
+	}
+	if downByIdx != nil {
+		t.Fatalf("circuits[%d] still bound after link down: %p", c1.IfIndex(), downByIdx)
+	}
+	if got := eng.circuitStopLen(); got != 0 {
+		t.Fatalf("circuitStop count = %d after link down, want 0", got)
+	}
+	if got := waitGoroutinesAtMost(base); got > base {
+		t.Fatalf("worker leaked after first link down: goroutines = %d, baseline = %d", got, base)
+	}
+
+	// Simulate link up via transport only (no openCircuit call). OnCircuitUp must
+	// re-bind the circuit and start a fresh Hello+sweep worker sending on c2.
+	if err := eng.transport.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("HandleLinkUp after down: %v", err)
+	}
+	c2 := cb.lastOpened()
+	if c2 == nil {
+		t.Fatal("backend handed out no circuit on link-up recovery")
+	}
+	if c2 == c1 {
+		t.Fatal("link-up recovery reused the closed circuit handle")
+	}
+	eng.circuitsMu.RLock()
+	adj2 := eng.circuitByName[ifaceName]
+	bound2 := eng.circuits[c2.IfIndex()].circuit
+	eng.circuitsMu.RUnlock()
+	if adj2 == nil {
+		t.Fatal("link-up recovery left circuitByName nil")
+	}
+	if adj2 == adj1 {
+		t.Fatal("link-up recovery reused the torn-down adjacency circuit")
+	}
+	if bound2 != adj2 {
+		t.Fatalf("recovered circuits[%d] = %p, want %p", c2.IfIndex(), bound2, adj2)
+	}
+	if !eng.hasCircuitStop(ifaceName) {
+		t.Fatal("recovered circuit has no stop channel")
+	}
+	if got := eng.circuitStopLen(); got != 1 {
+		t.Fatalf("circuitStop count = %d after link-up recovery, want 1", got)
+	}
+	if !waitSend(c2) {
+		t.Fatal("recovered Hello worker never sent its initial Hello on the reopened circuit")
+	}
+
+	// Subsequent link down must stop the recovered worker cleanly with zero leak.
+	if err := eng.transport.HandleLinkDown(ifaceName); err != nil {
+		t.Fatalf("second HandleLinkDown: %v", err)
+	}
+	eng.circuitsMu.RLock()
+	finalByName := eng.circuitByName[ifaceName]
+	finalByIdx := eng.circuits[c2.IfIndex()].circuit
+	eng.circuitsMu.RUnlock()
+	if finalByName != nil {
+		t.Fatalf("circuitByName still bound after second link down: %p", finalByName)
+	}
+	if finalByIdx != nil {
+		t.Fatalf("circuits[%d] still bound after second link down: %p", c2.IfIndex(), finalByIdx)
+	}
+	if got := eng.circuitStopLen(); got != 0 {
+		t.Fatalf("circuitStop count = %d after second link down, want 0", got)
+	}
+	if got := waitGoroutinesAtMost(base); got > base {
+		t.Fatalf("recovered worker leaked after second link down: goroutines = %d, baseline = %d", got, base)
 	}
 }

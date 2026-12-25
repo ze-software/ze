@@ -96,17 +96,22 @@ logs the panic.
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- readLoop -->
 <!-- source: internal/plugins/isis/transport/transport.go -- rxLoop, linkDown -->
 
-## Decision: a down callback identifies one raw circuit
+## Decision: up and down callbacks identify one raw circuit
 
 `CircuitInfo` returns an opaque `CircuitID` with the socket's hardware metadata.
-The down callback carries that same identity, so delayed completion of an old
+The up (`OnCircuitUp`) and down (`OnCircuitDown`) callbacks carry that same
+identity and run outside the transport mutex. `OnCircuitUp` fires only after
+`openEnabledInterface` publishes a raw circuit and starts its receive loop, never
+for retired, duplicate, or unpublished handles, so link-up events and periodic
+rescans re-attach the engine's adjacency circuit and Hello worker. The down
+callback carries the closing circuit's identity so delayed completion of an old
 socket's `Close` cannot tear down a replacement using the same interface name
 and physical ifindex. The identity retains the raw circuit's stop channel;
 removal closes that channel under the transport mutex, before backend I/O.
 `CircuitID.IsOpen` therefore also lets the engine reject a metadata snapshot
 whose raw circuit retired before the engine could publish its binding.
 
-<!-- source: internal/plugins/isis/transport/transport.go -- CircuitID, CircuitInfo, linkDown -->
+<!-- source: internal/plugins/isis/transport/transport.go -- CircuitID, CircuitInfo, OnCircuitUp, OnCircuitDown, openEnabledInterface, linkDown -->
 
 ## Decision: the doctor check is split by platform and self-contained
 
