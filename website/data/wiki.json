@@ -7,7 +7,7 @@
         {
           "title": "Home",
           "slug": "Home",
-          "summary": "Ze turns a Linux server into a programmable network device. It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over five surfaces (CLI, Web UI, Looking Glass, MCP..."
+          "summary": "Ze is a network operating system with programmable routing. It speaks BGP, manages interfaces, programs the FIB, and exposes one config tree over the CLI, Web UI, REST, gRPC, gNMI and MCP, with a..."
         }
       ]
     },
@@ -22,7 +22,7 @@
         {
           "title": "What is Ze",
           "slug": "what-is-ze",
-          "summary": "Ze turns a Linux server into a programmable network device."
+          "summary": "Ze is a network operating system with programmable routing."
         },
         {
           "title": "Why Ze",
@@ -57,7 +57,7 @@
         {
           "title": "Install",
           "slug": "install",
-          "summary": "Build Ze from source or use a privately supplied preview bundle (how to verify and install one)."
+          "summary": "Download a nightly Linux build for amd64 or arm64, or build Ze from source."
         },
         {
           "title": "Docker",
@@ -200,6 +200,11 @@
           "summary": "Ze manages nftables packet filter and NAT rules from a single firewall { } YANG section."
         },
         {
+          "title": "Address Groups",
+          "slug": "address-groups",
+          "summary": "A policy group gives a name to a list of addresses, ports or interfaces."
+        },
+        {
           "title": "Traffic Control",
           "slug": "traffic-control",
           "summary": "Ze programs per-interface queueing disciplines, classes, and filters from a single traffic { control { } } YANG section."
@@ -247,12 +252,12 @@
         {
           "title": "TACACS+ AAA",
           "slug": "tacacs",
-          "summary": "Ze authenticates SSH and web logins against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present."
+          "summary": "Ze authenticates SSH and web logins, and auth-mode user logins on gNMI and the looking glass, against TACACS+ servers (RFC 8907) when the system.authentication.tacacs block is present."
         },
         {
           "title": "RADIUS AAA",
           "slug": "radius",
-          "summary": "Ze authenticates operator logins (SSH and web) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present."
+          "summary": "Ze authenticates operator logins (SSH, web, and auth-mode user on gNMI and the looking glass) against RADIUS servers (RFC 2865) when the system.authentication.radius block is present."
         },
         {
           "title": "AS112 DNS",
@@ -270,14 +275,24 @@
           "summary": "Ze supports profile-based command authorization."
         },
         {
+          "title": "Source Access Lists",
+          "slug": "source-access-lists",
+          "summary": "Every client-facing service Ze runs accepts two optional lists, allow-from and deny-from, that say which client addresses it answers."
+        },
+        {
           "title": "Fleet",
           "slug": "fleet",
           "summary": "Fleet mode is Ze's answer to \"I have 20 boxes and I want to manage their config from one place\"."
         },
         {
-          "title": "Containers (Future)",
+          "title": "Containers",
           "slug": "containers",
-          "summary": "Ze includes an in-progress OCI container runtime behind the ze_container build tag."
+          "summary": "Ze runs OCI containers itself, declared under the container configuration root."
+        },
+        {
+          "title": "Container Shell",
+          "slug": "container-shell",
+          "summary": "request container shell name \u003ccontainer\u003e opens a shell, or runs one program, inside a running container that Ze hosts."
         },
         {
           "title": "BGP",
@@ -455,6 +470,11 @@
           "summary": "The CLI is a network OS shell, not a Unix wrapper."
         },
         {
+          "title": "SSH AI Assistant",
+          "slug": "ssh-ai-assistant",
+          "summary": "Ask a model about the router you are logged in to, from inside an interactive ze cli session."
+        },
+        {
           "title": "Web UI",
           "slug": "web-ui",
           "summary": "The web UI is the same engine as the CLI with a different surface."
@@ -522,22 +542,22 @@
         {
           "title": "bgp-filter-community",
           "slug": "bgp-filter-community",
-          "summary": "Community filter plugin for tagging, stripping, and matching communities (standard, large, extended) on ingress and egress."
+          "summary": "Community filter plugin for tagging and stripping communities (standard, large, extended) on ingress and egress."
         },
         {
           "title": "bgp-filter-prefix",
           "slug": "bgp-filter-prefix",
-          "summary": "Named prefix-list filter (CIDR + ge/le + accept/reject)."
+          "summary": "Named prefix list with optional length bounds."
         },
         {
           "title": "bgp-filter-aspath",
           "slug": "bgp-filter-aspath",
-          "summary": "Named AS-path regex filter (ordered entries, first match wins, accept/reject)."
+          "summary": "Named AS-path regex list."
         },
         {
           "title": "bgp-route-modify",
           "slug": "bgp-route-modify",
-          "summary": "Named route attribute modifier."
+          "summary": "Change the attributes of a route on import or export."
         },
         {
           "title": "bgp-filter-irr",
@@ -767,7 +787,7 @@
         {
           "title": "Commands",
           "slug": "commands",
-          "summary": "A plugin exposes commands by declaring them in its Registration at startup and handling them with OnExecuteCommand at runtime."
+          "summary": "A plugin exposes a command in three parts: a YANG node that defines the command, its help and its arguments; an entry in its Registration that routes the command to the plugin; and an..."
         },
         {
           "title": "Testing",
@@ -902,7 +922,7 @@
         {
           "title": "Performance",
           "slug": "performance",
-          "summary": "./le perf is the BGP propagation latency benchmark tool."
+          "summary": "./le perf is the BGP propagation latency benchmark tool, part of the le development launcher."
         },
         {
           "title": "Mock Servers",
@@ -942,7 +962,7 @@
         {
           "title": "Deprecated Options",
           "slug": "deprecated-options",
-          "summary": "Ze has not shipped a release, so there is no deprecation lifecycle for its config syntax and no tool that rewrites an older form of it."
+          "summary": "Ze has not shipped a stable release, so there is no deprecation lifecycle for its config syntax."
         },
         {
           "title": "Glossary",
