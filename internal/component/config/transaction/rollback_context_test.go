@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // restartRecorder is a RestartFunc that records the plugins it was asked to
@@ -41,8 +43,8 @@ func (r *restartRecorder) restarted() []string {
 func rollingBackCoordinator(t *testing.T, gw *testGateway, restart RestartFunc) (*TxCoordinator, map[string][]DiffSection) {
 	t.Helper()
 	orch, err := NewTxCoordinator(gw, []Participant{
-		{Name: "bgp", ConfigRoots: []string{"bgp"}},
-		{Name: "iface", ConfigRoots: []string{"interface"}},
+		{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}},
+		{Name: "iface", Scope: instancekey.Default(), ConfigRoots: []string{"interface"}},
 	}, restart)
 	if err != nil {
 		t.Fatalf("NewTxCoordinator: %v", err)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -20,7 +21,7 @@ const instanceRoot = "network/instance/*/static"
 // MUTATION: key the operations by Root alone in checkOperationRootCoverage and
 // the uncovered instance passes.
 func TestCoverageIsCheckedForEachInstance(t *testing.T) {
-	o := &TxCoordinator{participants: []Participant{{Name: "static-like", ConfigRoots: []string{instanceRoot}}}}
+	o := &TxCoordinator{participants: []Participant{{Name: "static-like", Scope: instancekey.Default(), ConfigRoots: []string{instanceRoot}}}}
 	diffs := map[string][]DiffSection{instanceRoot: {
 		{Root: instanceRoot, NetworkInstance: "blue", Added: "b"},
 		{Root: instanceRoot, NetworkInstance: "red", Added: "a"},
@@ -54,7 +55,7 @@ func TestOwnedDiffsKeepsEveryInstance(t *testing.T) {
 		return DiffSection{Root: instanceRoot, NetworkInstance: instance, Added: added, Resolved: resolved}
 	}
 	shared := map[string][]DiffSection{instanceRoot: {section("blue", "b", ""), section("red", "a", "")}}
-	participant := Participant{Name: "static-like", ConfigRoots: []string{instanceRoot}, Projected: map[rpc.SectionKey]DiffSection{
+	participant := Participant{Name: "static-like", Scope: instancekey.Default(), ConfigRoots: []string{instanceRoot}, Projected: map[rpc.SectionKey]DiffSection{
 		section("red", "", "").Key():   section("red", "", "[1]"),
 		section("green", "", "").Key(): section("green", "", "[2]"),
 	}}

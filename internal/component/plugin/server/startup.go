@@ -3,7 +3,7 @@
 // Overview: server.go — Server struct and lifecycle
 // Detail: startup_autoload.go — auto-loading plugins for config paths, families, data planes, and dependencies
 // Related: peer_ready.go — filterDeclarationRecord, which onRegistration writes
-// Related: plugin_graph.go -- pluginGraph, the edges of the selected plugins by instance
+// Related: plugin_graph.go -- implementationOf and runsPerInstance, which describe a node of the graph
 // Detail: startup_failure.go — the error reported when a plugin never reaches StageRunning
 
 package server
@@ -318,30 +318,27 @@ func (s *Server) refuseStartupOnLoadedChain(err error) {
 }
 
 // selectedPluginGraph resolves registration edges (implementation names) to the
-// keys of the selected processes (pluginGraph). Every alias of a prerequisite
-// must finish before its consumers. Compiled plugins resolve via
-// cfg.CompiledIdentity(), giving foreign external programs no compiled-in edges
-// even beside a same-named internal implementation. The original execution
-// configs are never rewritten.
+// keys of the selected processes (registry.PluginGraph). Every alias of a
+// prerequisite must finish before its consumers. implementationOf gives a
+// foreign external program no compiled-in edges. The original execution configs
+// are never rewritten.
 //
 // runsPerInstance says for each node whether its plugin runs once for each
 // network instance.
 func selectedPluginGraph(groups ...[]plugin.PluginConfig) map[instancekey.Key][]instancekey.Key {
-	var nodes []graphNode
+	var nodes []registry.GraphNode
 	for _, group := range groups {
-		for _, cfg := range group {
-			node := graphNode{key: plugin.ConfigKey(&cfg), implementation: cfg.Name}
-			if cfg.IsCompiled() {
-				if deps, ok := registry.StartupDepsOf(cfg.CompiledIdentity()); ok {
-					node.implementation = deps.Name
-					node.edges = &deps
-				}
-			}
-			node.perInstance = runsPerInstance(node.implementation)
-			nodes = append(nodes, node)
+		for i := range group {
+			implementation, edges := implementationOf(&group[i])
+			nodes = append(nodes, registry.GraphNode{
+				Key:            plugin.ConfigKey(&group[i]),
+				Implementation: implementation,
+				Edges:          edges,
+				PerInstance:    runsPerInstance(implementation),
+			})
 		}
 	}
-	return pluginGraph(nodes)
+	return registry.PluginGraph(nodes)
 }
 
 // startupSelectedPhases preserves the config-path-before-explicit contract

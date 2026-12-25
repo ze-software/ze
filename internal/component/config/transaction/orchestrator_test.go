@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -242,6 +243,7 @@ func newTestOrchestrator(t *testing.T, gw *testGateway, participants []testParti
 	for i := range participants {
 		pp[i] = Participant{
 			Name:         participants[i].name,
+			Scope:        instancekey.Default(),
 			ConfigRoots:  participants[i].configRoots,
 			WantsConfig:  participants[i].wantsConfig,
 			VerifyBudget: participants[i].verifyBudget,
@@ -758,8 +760,8 @@ func TestOrchestratorBrokenRecovery(t *testing.T) {
 	}
 
 	pp := make([]Participant, 2)
-	pp[0] = Participant{Name: "bgp", ConfigRoots: []string{"bgp"}}
-	pp[1] = Participant{Name: "iface", ConfigRoots: []string{"interface"}}
+	pp[0] = Participant{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}}
+	pp[1] = Participant{Name: "iface", Scope: instancekey.Default(), ConfigRoots: []string{"interface"}}
 	orch, err := NewTxCoordinator(gw, pp, restartFn)
 	if err != nil {
 		t.Fatalf("NewTxCoordinator: %v", err)
@@ -821,8 +823,8 @@ func TestOrchestratorBrokenRecovery(t *testing.T) {
 // plugin that lost its running config was repaired.
 func TestRollbackOutcomeNamesEachUnrepairedPlugin(t *testing.T) {
 	o := &TxCoordinator{
-		participants: []Participant{{Name: "ok"}, {Name: "restarted"}, {Name: "dead"},
-			{Name: "refused"}, {Name: "unrestarted"}, {Name: "silent"}},
+		participants: []Participant{{Name: "ok", Scope: instancekey.Default()}, {Name: "restarted", Scope: instancekey.Default()}, {Name: "dead", Scope: instancekey.Default()},
+			{Name: "refused", Scope: instancekey.Default()}, {Name: "unrestarted", Scope: instancekey.Default()}, {Name: "silent", Scope: instancekey.Default()}},
 		rollbackAcks: map[string]RollbackAck{
 			"ok":          {Plugin: "ok", Code: CodeOK},
 			"restarted":   {Plugin: "restarted", Code: CodeBroken, Error: "port 67 in use"},
@@ -1038,9 +1040,9 @@ func TestOrchestratorRollbackReverseTier(t *testing.T) {
 	}
 
 	pp := []Participant{
-		{Name: "root", ConfigRoots: []string{"root-cfg"}},
-		{Name: "middle", ConfigRoots: []string{"middle-cfg"}},
-		{Name: "leaf", ConfigRoots: []string{"leaf-cfg"}},
+		{Name: "root", Scope: instancekey.Default(), ConfigRoots: []string{"root-cfg"}},
+		{Name: "middle", Scope: instancekey.Default(), ConfigRoots: []string{"middle-cfg"}},
+		{Name: "leaf", Scope: instancekey.Default(), ConfigRoots: []string{"leaf-cfg"}},
 	}
 	orch, err := NewTxCoordinator(gw, pp, restartFn)
 	if err != nil {
@@ -1130,10 +1132,10 @@ func TestOrchestratorRollbackReverseTier(t *testing.T) {
 func TestApplyDeadlineSumsEveryParticipantBudget(t *testing.T) {
 	gw := newTestGateway()
 	pp := []Participant{
-		{Name: "bgp", ApplyBudget: 10, VerifyBudget: 4},
-		{Name: "rib", ApplyBudget: 5, VerifyBudget: 2},
-		{Name: "fib-kernel", ApplyBudget: 3, VerifyBudget: 1},
-		{Name: "fib-p4", ApplyBudget: 2, VerifyBudget: 1},
+		{Name: "bgp", Scope: instancekey.Default(), ApplyBudget: 10, VerifyBudget: 4},
+		{Name: "rib", Scope: instancekey.Default(), ApplyBudget: 5, VerifyBudget: 2},
+		{Name: "fib-kernel", Scope: instancekey.Default(), ApplyBudget: 3, VerifyBudget: 1},
+		{Name: "fib-p4", Scope: instancekey.Default(), ApplyBudget: 2, VerifyBudget: 1},
 	}
 	orch, err := NewTxCoordinator(gw, pp, nil)
 	if err != nil {
@@ -1167,8 +1169,8 @@ func TestApplyDeadlineSumsEveryParticipantBudget(t *testing.T) {
 func TestApplyDeadlineDefaultsWhenNoParticipantDeclaresABudget(t *testing.T) {
 	gw := newTestGateway()
 	pp := []Participant{
-		{Name: "a"},
-		{Name: "b"},
+		{Name: "a", Scope: instancekey.Default()},
+		{Name: "b", Scope: instancekey.Default()},
 	}
 	orch, err := NewTxCoordinator(gw, pp, nil)
 	if err != nil {

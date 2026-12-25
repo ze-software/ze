@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -57,7 +58,7 @@ func TestConfigTxBridgeVerifyOnlyLeavesCapabilitiesUntouched(t *testing.T) {
 	defer bridge.Close()
 
 	coord, err := transaction.NewTxCoordinator(gw, []transaction.Participant{
-		{Name: "bgp", ConfigRoots: []string{"bgp"}},
+		{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}},
 	}, nil)
 	require.NoError(t, err)
 	coord.SetVerifyOrigin(&rpc.VerifyOrigin{

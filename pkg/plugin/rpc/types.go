@@ -2159,6 +2159,12 @@ type ConfigOperation struct {
 	// NetworkInstance names the instance whose section of Root the operation
 	// applies. Empty means the default instance.
 	NetworkInstance string `json:"network-instance,omitempty"`
+	// OwnerInstance names the network instance that the copy of Owner serves.
+	// It differs from NetworkInstance when one shared plugin applies the
+	// sections of several instances. An absent field is the default instance,
+	// and a present and empty one names no instance. Every plugin serves the
+	// default instance today, so Ze writes no value.
+	OwnerInstance *string `json:"owner-instance,omitempty"`
 }
 
 // ConfigOperationDecomposeInput is the input for

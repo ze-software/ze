@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -176,6 +177,7 @@ func TestOperationPlannerNonBlockingExtraAndSecondPassAcks(t *testing.T) {
 	participants := []transaction.Participant{
 		{
 			Name:        "addr-owner",
+			Scope:       instancekey.Default(),
 			ConfigRoots: []string{rootAddr},
 			ConfigOperations: []transaction.ConfigOperationDecl{
 				{Root: rootAddr, Decompose: true, Operations: []transaction.ConfigOperationType{opRemove}},
@@ -183,6 +185,7 @@ func TestOperationPlannerNonBlockingExtraAndSecondPassAcks(t *testing.T) {
 		},
 		{
 			Name:        "binder-a",
+			Scope:       instancekey.Default(),
 			ConfigRoots: []string{rootBindA},
 			ConfigOperations: []transaction.ConfigOperationDecl{
 				{Root: rootBindA, Decompose: true, Operations: []transaction.ConfigOperationType{opRebindA}},
@@ -190,6 +193,7 @@ func TestOperationPlannerNonBlockingExtraAndSecondPassAcks(t *testing.T) {
 		},
 		{
 			Name:        "binder-b",
+			Scope:       instancekey.Default(),
 			ConfigRoots: []string{rootBindB},
 			ConfigOperations: []transaction.ConfigOperationDecl{
 				{Root: rootBindB, Decompose: true, Operations: []transaction.ConfigOperationType{opRebindB}},

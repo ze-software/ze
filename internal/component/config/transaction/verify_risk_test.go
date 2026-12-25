@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -24,8 +25,8 @@ import (
 func TestVerifyOnlyDiscardsStagedCapabilities(t *testing.T) {
 	gw := newTestGateway()
 	participants := []Participant{
-		{Name: "static", ConfigRoots: []string{"static"}},
-		{Name: "bgp", ConfigRoots: []string{"bgp"}},
+		{Name: "static", Scope: instancekey.Default(), ConfigRoots: []string{"static"}},
+		{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}},
 	}
 
 	origin := &rpc.VerifyOrigin{
@@ -273,7 +274,7 @@ func TestExecuteGatesRiskWarnings(t *testing.T) {
 				_, _ = gw.EmitConfigEvent(EventApplyOK, ack)
 			})
 
-			coord, err := NewTxCoordinator(gw, []Participant{{Name: "bgp", ConfigRoots: []string{"bgp"}}}, nil)
+			coord, err := NewTxCoordinator(gw, []Participant{{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}}}, nil)
 			require.NoError(t, err)
 			if tc.origin != nil {
 				coord.SetVerifyOrigin(tc.origin)

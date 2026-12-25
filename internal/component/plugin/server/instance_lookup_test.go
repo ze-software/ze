@@ -1,4 +1,5 @@
-// Related: plugin_graph.go -- pluginGraph, pluginTiers
+// Related: ../registry/plugin_graph.go -- PluginGraph
+// Related: plugin_graph.go -- pluginTiers, implementationOf
 // Related: startup_optional.go -- droppedHardDependency, leftOutRegistrations, rootLoader
 // Related: startup_api_count.go -- apiShares
 // Related: server.go -- isPluginLoaded, hasConfiguredPlugin
@@ -30,19 +31,19 @@ import (
 //
 // Each row names its own mutation.
 func TestPluginLookupsAskAnInstance(t *testing.T) {
-	// MUTATION: make graphNode.serves answer true for every target; or let it
-	// answer true for a copy of the default instance.
+	// MUTATION: make registry.GraphNode.serves answer true for every target; or
+	// let it answer true for a copy of the default instance.
 	t.Run("a plugin waits for the copy of its own instance", func(t *testing.T) {
 		edges := &registry.StartupDeps{
 			Dependencies: []string{"role", "rib"}, OptionalDependencies: []string{"filter"},
 		}
-		graph := pluginGraph([]graphNode{
-			{key: keytest.Default("gr"), implementation: "gr", edges: edges, perInstance: true},
-			{key: keytest.Named("red", "gr"), implementation: "gr", edges: edges, perInstance: true},
-			{key: keytest.Default("role"), implementation: "role", perInstance: true},
-			{key: keytest.Named("red", "role"), implementation: "role", perInstance: true},
-			{key: keytest.Default("rib"), implementation: "rib"},
-			{key: keytest.Default("filter"), implementation: "filter", perInstance: true},
+		graph := registry.PluginGraph([]registry.GraphNode{
+			{Key: keytest.Default("gr"), Implementation: "gr", Edges: edges, PerInstance: true},
+			{Key: keytest.Named("red", "gr"), Implementation: "gr", Edges: edges, PerInstance: true},
+			{Key: keytest.Default("role"), Implementation: "role", PerInstance: true},
+			{Key: keytest.Named("red", "role"), Implementation: "role", PerInstance: true},
+			{Key: keytest.Default("rib"), Implementation: "rib"},
+			{Key: keytest.Default("filter"), Implementation: "filter", PerInstance: true},
 		})
 		assert.Equal(t, keytest.Defaults("role", "rib", "filter"), graph[keytest.Default("gr")])
 		assert.Equal(t, []instancekey.Key{keytest.Named("red", "role"), keytest.Default("rib")},
@@ -51,12 +52,12 @@ func TestPluginLookupsAskAnInstance(t *testing.T) {
 		assert.Len(t, graph, 6, "every process is a node")
 	})
 
-	// MUTATION: make graphNode.serves answer true for every target.
+	// MUTATION: make registry.GraphNode.serves answer true for every target.
 	t.Run("a shared plugin waits for the default copy", func(t *testing.T) {
-		graph := pluginGraph([]graphNode{
-			{key: keytest.Default("bgp"), implementation: "bgp", edges: &registry.StartupDeps{StartAfter: []string{"role"}}},
-			{key: keytest.Default("role"), implementation: "role", perInstance: true},
-			{key: keytest.Named("red", "role"), implementation: "role", perInstance: true},
+		graph := registry.PluginGraph([]registry.GraphNode{
+			{Key: keytest.Default("bgp"), Implementation: "bgp", Edges: &registry.StartupDeps{StartAfter: []string{"role"}}},
+			{Key: keytest.Default("role"), Implementation: "role", PerInstance: true},
+			{Key: keytest.Named("red", "role"), Implementation: "role", PerInstance: true},
 		})
 		assert.Equal(t, keytest.Defaults("role"), graph[keytest.Default("bgp")])
 	})

@@ -1,40 +1,15 @@
 // Design: docs/architecture/api/process-protocol.md -- the graph that orders the start and the stop
 // Related: startup.go -- selectedPluginGraph, which makes the nodes from the selected configs
+// Related: reload_tx.go -- buildTxInputsWithDeferred, which describes each participant of a commit
+// Related: ../registry/plugin_graph.go -- PluginGraph, which resolves the edges of the nodes
 
 package server
 
 import (
-	"slices"
-
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/instancekey"
 )
-
-// graphNode is one selected process, as the graph of the start and of the stop
-// reads it.
-type graphNode struct {
-	key instancekey.Key
-	// implementation is the name that a registration edge uses for this
-	// process: its registration, or its label when it has none.
-	implementation string
-	// edges is nil for a process with no compiled registration, which declares
-	// its edges itself at Stage 1.
-	edges *registry.StartupDeps
-	// perInstance says that the plugin runs once for each network instance. The
-	// default instance then has a copy, and it serves no other instance.
-	perInstance bool
-}
-
-// serves reports whether target is the process that a plugin in scope waits
-// for. A plugin that runs once for each instance serves its own instance only.
-// A plugin with one shared process serves every instance.
-func (target *graphNode) serves(scope instancekey.Scope) bool {
-	if !target.perInstance {
-		return true
-	}
-	return target.key.Scope() == scope
-}
 
 // runsPerInstance reports whether the plugin with this registration name runs
 // once for each network instance that uses it. It is the one place that answers
@@ -45,6 +20,22 @@ func (target *graphNode) serves(scope instancekey.Scope) bool {
 // plugin has one process, in the default instance.
 func runsPerInstance(_ string) bool { return false }
 
+// implementationOf answers the registration that the plugin of cfg runs, which
+// the edges of another registration name, and the edges it declares. A plugin
+// with no compiled registration is its own label, and its edges are nil. A
+// foreign external program is such a plugin, even beside a compiled-in plugin
+// of the same name.
+func implementationOf(cfg *plugin.PluginConfig) (string, *registry.StartupDeps) {
+	if !cfg.IsCompiled() {
+		return cfg.Name, nil
+	}
+	deps, ok := registry.StartupDepsOf(cfg.CompiledIdentity())
+	if !ok {
+		return cfg.Name, nil
+	}
+	return deps.Name, &deps
+}
+
 // servingKey is the key of the process of the plugin name that serves scope. A
 // plugin that runs once for each network instance (perInstance) serves scope
 // with the copy of scope, and the default copy never stands in for it. Any
@@ -54,40 +45,6 @@ func servingKey(scope instancekey.Scope, name string, perInstance func(string) b
 		return plugin.KeyIn(scope, name)
 	}
 	return plugin.DefaultKey(name)
-}
-
-// pluginGraph resolves the registration edges of nodes to the processes that
-// serve the instance of each source. An edge to a plugin that runs once for
-// each instance, and has no copy in the instance of the source, is no edge: the
-// copy of the default instance never stands in for the missing one. A shared
-// source is in the default instance, so it waits for the default copy only.
-func pluginGraph(nodes []graphNode) map[instancekey.Key][]instancekey.Key {
-	graph := make(map[instancekey.Key][]instancekey.Key, len(nodes))
-	rows := make(map[instancekey.Key]*registry.StartupDeps, len(nodes))
-	implementers := make(map[string][]*graphNode, len(nodes))
-	for i := range nodes {
-		node := &nodes[i]
-		graph[node.key] = nil
-		if node.edges != nil {
-			rows[node.key] = node.edges
-		}
-		implementers[node.implementation] = append(implementers[node.implementation], node)
-	}
-	for source, deps := range rows {
-		for _, edges := range [3][]string{deps.Dependencies, deps.OptionalDependencies, deps.StartAfter} {
-			for _, dependency := range edges {
-				for _, target := range implementers[dependency] {
-					if !target.serves(source.Scope()) {
-						continue
-					}
-					if !slices.Contains(graph[source], target.key) {
-						graph[source] = append(graph[source], target.key)
-					}
-				}
-			}
-		}
-	}
-	return graph
 }
 
 // pluginTiers orders graph, the plugins of one tier by instance and by name

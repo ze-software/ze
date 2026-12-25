@@ -2,6 +2,7 @@
 // Related: gateway.go -- EventGateway interface this orchestrator depends on
 // Related: topics.go -- event type constants used in gateway calls
 // Related: types.go -- event payload types
+// Related: owner.go -- Participant.Key, the copy of a plugin that takes part
 
 package transaction
 
@@ -21,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -85,12 +87,23 @@ const (
 // shutdown that arrives before one started.
 var ErrShutdown = errors.New("config transaction canceled by shutdown")
 
-// Participant describes a plugin participating in a config transaction.
+// Participant describes a plugin participating in a config transaction. Two
+// copies of one plugin have one Name, and Scope tells them apart. Each caller
+// MUST state the scope: Key refuses a participant that has none.
 type Participant struct {
 	// Projected holds, by section, the replacement JSON of each affected owned
 	// root in Resolved. Nil for ordinary participants.
-	Projected        map[rpc.SectionKey]DiffSection
-	Name             string
+	Projected map[rpc.SectionKey]DiffSection
+	Name      string
+	// Scope is the network instance that the plugin serves.
+	Scope instancekey.Scope
+	// Implementation is the registration that the plugin runs, which the
+	// dependencies of another registration name. It is Name for a plugin that
+	// has no registration.
+	Implementation string
+	// PerInstance says that the plugin runs once for each network instance, so
+	// it owns the sections of its own Scope only.
+	PerInstance      bool
 	ConfigRoots      []string // Roots this plugin owns.
 	WantsConfig      []string // Roots this plugin reads (not owner).
 	ConfigOperations []ConfigOperationDecl

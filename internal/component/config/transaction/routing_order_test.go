@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // fakeStaggerClock implements clock.Clock deterministically for stagger tests.
@@ -245,15 +246,15 @@ func TestSolverPhase5aAnd5bRoutingDistanceOrder(t *testing.T) {
 		}
 
 		participants := []Participant{
-			{Name: testOwnerIface},
-			{Name: testOwnerPolicy},
-			{Name: testOwnerRIB},
-			{Name: testOwnerDHCP},
-			{Name: testRoutingOwnerStatic, RoutingPriority: 10, IsRouting: true},
-			{Name: testRoutingOwnerBGP, RoutingPriority: 20, IsRouting: true},
-			{Name: testRoutingOwnerRSVPTE, RoutingPriority: 100, IsRouting: true},
-			{Name: testRoutingOwnerOSPF, RoutingPriority: 110, IsRouting: true},
-			{Name: testRoutingOwnerISIS, RoutingPriority: 115, IsRouting: true},
+			{Name: testOwnerIface, Scope: instancekey.Default()},
+			{Name: testOwnerPolicy, Scope: instancekey.Default()},
+			{Name: testOwnerRIB, Scope: instancekey.Default()},
+			{Name: testOwnerDHCP, Scope: instancekey.Default()},
+			{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), RoutingPriority: 10, IsRouting: true},
+			{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), RoutingPriority: 20, IsRouting: true},
+			{Name: testRoutingOwnerRSVPTE, Scope: instancekey.Default(), RoutingPriority: 100, IsRouting: true},
+			{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), RoutingPriority: 110, IsRouting: true},
+			{Name: testRoutingOwnerISIS, Scope: instancekey.Default(), RoutingPriority: 115, IsRouting: true},
 		}
 		priorities := RoutingPrioritiesFromParticipants(participants)
 
@@ -303,12 +304,12 @@ func TestSolverPhase5aAnd5bRoutingDistanceOrder(t *testing.T) {
 			},
 		}
 		participants := []Participant{
-			{Name: testOwnerRIB}, // Zero-value non-routing -> Phase 5a.
-			{Name: "zero-proto", RoutingPriority: 0, IsRouting: true},
-			{Name: testRoutingOwnerRSVPTE, RoutingPriority: 100}, // Positive RoutingPriority alone marks routing.
-			{Name: testRoutingOwnerOSPF, RoutingPriority: 100},   // Ties with rsvp-te -> "ospf" < "rsvp-te".
-			{Name: testRoutingOwnerISIS, RoutingPriority: 115},
-			{Name: testRoutingOwnerBGP, RoutingPriority: 200},
+			{Name: testOwnerRIB, Scope: instancekey.Default()}, // Zero-value non-routing -> Phase 5a.
+			{Name: "zero-proto", Scope: instancekey.Default(), RoutingPriority: 0, IsRouting: true},
+			{Name: testRoutingOwnerRSVPTE, Scope: instancekey.Default(), RoutingPriority: 100}, // Positive RoutingPriority alone marks routing.
+			{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), RoutingPriority: 100},   // Ties with rsvp-te -> "ospf" < "rsvp-te".
+			{Name: testRoutingOwnerISIS, Scope: instancekey.Default(), RoutingPriority: 115},
+			{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), RoutingPriority: 200},
 		}
 		priorities := RoutingPrioritiesFromParticipants(participants)
 		require.NotContains(t, priorities, testOwnerRIB)
@@ -892,11 +893,11 @@ func TestTxLiveCommitManagementThenStaggeredRouting(t *testing.T) {
 	t0 := clk.Now()
 
 	participants := []Participant{
-		{Name: testOwnerIface, ConfigRoots: []string{testOwnerIface}},
-		{Name: testOwnerRIB, ConfigRoots: []string{testOwnerRIB}},
-		{Name: testRoutingOwnerISIS, ConfigRoots: []string{testRoutingOwnerISIS}, RoutingPriority: 115, IsRouting: true},
-		{Name: testRoutingOwnerOSPF, ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
-		{Name: testRoutingOwnerBGP, ConfigRoots: []string{testRoutingOwnerBGP}, RoutingPriority: 20, IsRouting: true},
+		{Name: testOwnerIface, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerIface}},
+		{Name: testOwnerRIB, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerRIB}},
+		{Name: testRoutingOwnerISIS, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerISIS}, RoutingPriority: 115, IsRouting: true},
+		{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
+		{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerBGP}, RoutingPriority: 20, IsRouting: true},
 	}
 
 	orch, err := NewTxCoordinator(gw, participants, nil)
@@ -1037,11 +1038,11 @@ func TestTxLiveCommitRollbackUndoesManagementAndRouting(t *testing.T) {
 		clk := newFakeStaggerClock(true)
 
 		participants := []Participant{
-			{Name: testOwnerIface, ConfigRoots: []string{testOwnerIface}},
-			{Name: testOwnerRIB, ConfigRoots: []string{testOwnerRIB}},
-			{Name: testRoutingOwnerStatic, ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
-			{Name: testRoutingOwnerBGP, ConfigRoots: []string{testRoutingOwnerBGP}, RoutingPriority: 20, IsRouting: true},
-			{Name: testRoutingOwnerOSPF, ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
+			{Name: testOwnerIface, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerIface}},
+			{Name: testOwnerRIB, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerRIB}},
+			{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
+			{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerBGP}, RoutingPriority: 20, IsRouting: true},
+			{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
 		}
 
 		orch, err := NewTxCoordinator(gw, participants, nil)
@@ -1247,9 +1248,9 @@ func TestTxLiveCommitRollbackUndoesManagementAndRouting(t *testing.T) {
 		clk := newFakeStaggerClock(false) // Manual mode: blocks inside stagger wait.
 
 		participants := []Participant{
-			{Name: testOwnerIface, ConfigRoots: []string{testOwnerIface}},
-			{Name: testRoutingOwnerStatic, ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
-			{Name: testRoutingOwnerOSPF, ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
+			{Name: testOwnerIface, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerIface}},
+			{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
+			{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
 		}
 		orch, err := NewTxCoordinator(gw, participants, nil)
 		require.NoError(t, err)
@@ -1383,9 +1384,9 @@ func TestTxLiveCommitRollbackUndoesManagementAndRouting(t *testing.T) {
 		clk := newFakeStaggerClock(false)
 
 		participants := []Participant{
-			{Name: testOwnerIface, ConfigRoots: []string{testOwnerIface}},
-			{Name: testRoutingOwnerStatic, ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
-			{Name: testRoutingOwnerOSPF, ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
+			{Name: testOwnerIface, Scope: instancekey.Default(), ConfigRoots: []string{testOwnerIface}},
+			{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerStatic}, RoutingPriority: 10, IsRouting: true},
+			{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ConfigRoots: []string{testRoutingOwnerOSPF}, RoutingPriority: 110, IsRouting: true},
 		}
 		orch, err := NewTxCoordinator(gw, participants, nil)
 		require.NoError(t, err)
@@ -1504,8 +1505,8 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "0_routing_owners",
 			participants: []Participant{
-				{Name: testOwnerIface, ApplyBudget: 4},
-				{Name: testOwnerRIB, ApplyBudget: 6},
+				{Name: testOwnerIface, Scope: instancekey.Default(), ApplyBudget: 4},
+				{Name: testOwnerRIB, Scope: instancekey.Default(), ApplyBudget: 6},
 			},
 			stagger:          DefaultRoutingStagger,
 			wantAllowance:    0,
@@ -1515,8 +1516,8 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "1_routing_owner",
 			participants: []Participant{
-				{Name: testOwnerIface, ApplyBudget: 4},
-				{Name: testRoutingOwnerBGP, ApplyBudget: 6, RoutingPriority: 20, IsRouting: true},
+				{Name: testOwnerIface, Scope: instancekey.Default(), ApplyBudget: 4},
+				{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), ApplyBudget: 6, RoutingPriority: 20, IsRouting: true},
 			},
 			stagger:          DefaultRoutingStagger,
 			wantAllowance:    0,
@@ -1526,9 +1527,9 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "2_routing_owners",
 			participants: []Participant{
-				{Name: testOwnerRIB, ApplyBudget: 5},
-				{Name: testRoutingOwnerStatic, ApplyBudget: 5, RoutingPriority: 10, IsRouting: true},
-				{Name: testRoutingOwnerBGP, ApplyBudget: 10, RoutingPriority: 20, IsRouting: true},
+				{Name: testOwnerRIB, Scope: instancekey.Default(), ApplyBudget: 5},
+				{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ApplyBudget: 5, RoutingPriority: 10, IsRouting: true},
+				{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), ApplyBudget: 10, RoutingPriority: 20, IsRouting: true},
 			},
 			stagger:          DefaultRoutingStagger,
 			wantAllowance:    time.Second,
@@ -1538,12 +1539,12 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "5_routing_owners_including_distance_0",
 			participants: []Participant{
-				{Name: testOwnerRIB, ApplyBudget: 2},
-				{Name: "zero-proto", ApplyBudget: 3, RoutingPriority: 0, IsRouting: true},
-				{Name: testRoutingOwnerStatic, ApplyBudget: 4, RoutingPriority: 10, IsRouting: true},
-				{Name: testRoutingOwnerBGP, ApplyBudget: 5, RoutingPriority: 20, IsRouting: true},
-				{Name: testRoutingOwnerOSPF, ApplyBudget: 6, RoutingPriority: 110, IsRouting: true},
-				{Name: testRoutingOwnerISIS, ApplyBudget: 7, RoutingPriority: 115, IsRouting: true},
+				{Name: testOwnerRIB, Scope: instancekey.Default(), ApplyBudget: 2},
+				{Name: "zero-proto", Scope: instancekey.Default(), ApplyBudget: 3, RoutingPriority: 0, IsRouting: true},
+				{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ApplyBudget: 4, RoutingPriority: 10, IsRouting: true},
+				{Name: testRoutingOwnerBGP, Scope: instancekey.Default(), ApplyBudget: 5, RoutingPriority: 20, IsRouting: true},
+				{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ApplyBudget: 6, RoutingPriority: 110, IsRouting: true},
+				{Name: testRoutingOwnerISIS, Scope: instancekey.Default(), ApplyBudget: 7, RoutingPriority: 115, IsRouting: true},
 			},
 			stagger:          DefaultRoutingStagger,
 			wantAllowance:    4 * time.Second,
@@ -1553,9 +1554,9 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "default_30s_budget_plus_stagger",
 			participants: []Participant{
-				{Name: testRoutingOwnerStatic, RoutingPriority: 10, IsRouting: true},
-				{Name: testRoutingOwnerOSPF, RoutingPriority: 110, IsRouting: true},
-				{Name: testRoutingOwnerISIS, RoutingPriority: 115, IsRouting: true},
+				{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), RoutingPriority: 10, IsRouting: true},
+				{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), RoutingPriority: 110, IsRouting: true},
+				{Name: testRoutingOwnerISIS, Scope: instancekey.Default(), RoutingPriority: 115, IsRouting: true},
 			},
 			stagger:          DefaultRoutingStagger,
 			wantAllowance:    2 * time.Second,
@@ -1565,8 +1566,8 @@ func TestComputeApplyDeadlineIncludesRoutingStagger(t *testing.T) {
 		{
 			name: "zero_stagger_disables_allowance",
 			participants: []Participant{
-				{Name: testRoutingOwnerStatic, ApplyBudget: 5, RoutingPriority: 10, IsRouting: true},
-				{Name: testRoutingOwnerOSPF, ApplyBudget: 5, RoutingPriority: 110, IsRouting: true},
+				{Name: testRoutingOwnerStatic, Scope: instancekey.Default(), ApplyBudget: 5, RoutingPriority: 10, IsRouting: true},
+				{Name: testRoutingOwnerOSPF, Scope: instancekey.Default(), ApplyBudget: 5, RoutingPriority: 110, IsRouting: true},
 			},
 			stagger:          0,
 			wantAllowance:    0,

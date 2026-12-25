@@ -2373,7 +2373,8 @@ this same graph. Its nodes are the process labels, each with its network
 instance. Every process is in the default instance today, so the order inside a
 tier is the order of the labels.
 <!-- source: internal/component/plugin/server/startup.go -- selectedPluginGraph, startupSelectedPhases, runPluginStartup, runPluginPhase -->
-<!-- source: internal/component/plugin/server/plugin_graph.go -- pluginGraph, pluginTiers -->
+<!-- source: internal/component/plugin/registry/plugin_graph.go -- PluginGraph -->
+<!-- source: internal/component/plugin/server/plugin_graph.go -- implementationOf, pluginTiers -->
 <!-- source: internal/component/plugin/registry/registry.go -- GraphTiers -->
 
 ```

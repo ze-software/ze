@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/transaction-protocol.md -- transaction event payloads
 // Related: orchestrator.go -- marshals/unmarshals these types via the gateway
 // Related: topics.go -- event type constants under which these payloads are delivered
+// Related: owner.go -- reads owner-instance, the copy of a plugin that a payload means
 
 package transaction
 
@@ -8,10 +9,17 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// The field owner-instance of a payload names the network instance that the
+// meant copy of a plugin serves. An event says with it which copy it asks, and
+// an acknowledgement says which copy answers. An absent field is the default
+// instance, and a present and empty one is refused (ownerScope). An event about
+// one operation has no such field, because its operation carries it.
+
 // VerifyEvent is published by the engine to a per-plugin topic.
 // Contains the config diffs filtered to roots this plugin owns or watches.
 type VerifyEvent struct {
 	TransactionID string            `json:"transaction-id"`
+	OwnerInstance *string           `json:"owner-instance,omitempty"`
 	Diffs         []DiffSection     `json:"diffs"`
 	DeadlineMS    int64             `json:"deadline-ms"` // Unix millis for verify deadline.
 	Origin        *rpc.VerifyOrigin `json:"origin,omitempty"`
@@ -21,6 +29,7 @@ type VerifyEvent struct {
 // Contains the same diffs as verify, plus the computed apply deadline.
 type ApplyEvent struct {
 	TransactionID string        `json:"transaction-id"`
+	OwnerInstance *string       `json:"owner-instance,omitempty"`
 	Diffs         []DiffSection `json:"diffs"`
 	DeadlineMS    int64         `json:"deadline-ms"` // Unix millis for apply deadline.
 }
@@ -42,8 +51,9 @@ type OperationPlacement struct {
 
 // ConfigOperationDecomposeEvent asks one plugin to decompose a root diff.
 type ConfigOperationDecomposeEvent struct {
-	TransactionID string `json:"transaction-id"`
-	Root          string `json:"root"`
+	TransactionID string  `json:"transaction-id"`
+	OwnerInstance *string `json:"owner-instance,omitempty"`
+	Root          string  `json:"root"`
 	// NetworkInstance names the instance whose block of Root the event is
 	// about. Empty means the default instance.
 	NetworkInstance    string             `json:"network-instance,omitempty"`
@@ -72,8 +82,9 @@ type ConfigOperationVerifyEvent struct {
 
 // ConfigOperationCommitEvent asks one plugin to acknowledge reversible commit.
 type ConfigOperationCommitEvent struct {
-	TransactionID string `json:"transaction-id"`
-	DeadlineMS    int64  `json:"deadline-ms,omitempty"`
+	TransactionID string  `json:"transaction-id"`
+	OwnerInstance *string `json:"owner-instance,omitempty"`
+	DeadlineMS    int64   `json:"deadline-ms,omitempty"`
 }
 
 // RollbackEvent is published by the engine to all participants. DeadlineMS is
@@ -115,6 +126,7 @@ type AppliedEvent struct {
 type VerifyAck struct {
 	TransactionID    string              `json:"transaction-id"`
 	Plugin           string              `json:"plugin"`
+	OwnerInstance    *string             `json:"owner-instance,omitempty"`
 	Status           string              `json:"status"` // CodeOK or CodeError.
 	Error            string              `json:"error,omitempty"`
 	ApplyBudgetSecs  int                 `json:"apply-budget-secs,omitempty"`  // Estimated apply time.
@@ -124,18 +136,20 @@ type VerifyAck struct {
 
 // ApplyAck is published by a plugin to acknowledge apply.
 type ApplyAck struct {
-	TransactionID    string `json:"transaction-id"`
-	Plugin           string `json:"plugin"`
-	Status           string `json:"status"` // CodeOK or CodeError.
-	Error            string `json:"error,omitempty"`
-	VerifyBudgetSecs int    `json:"verify-budget-secs,omitempty"` // Updated for next tx.
-	ApplyBudgetSecs  int    `json:"apply-budget-secs,omitempty"`  // Updated for next tx.
+	TransactionID    string  `json:"transaction-id"`
+	Plugin           string  `json:"plugin"`
+	OwnerInstance    *string `json:"owner-instance,omitempty"`
+	Status           string  `json:"status"` // CodeOK or CodeError.
+	Error            string  `json:"error,omitempty"`
+	VerifyBudgetSecs int     `json:"verify-budget-secs,omitempty"` // Updated for next tx.
+	ApplyBudgetSecs  int     `json:"apply-budget-secs,omitempty"`  // Updated for next tx.
 }
 
 // ConfigOperationApplyAck acknowledges one operation apply callback.
 type ConfigOperationApplyAck struct {
 	TransactionID string                     `json:"transaction-id"`
 	Plugin        string                     `json:"plugin"`
+	OwnerInstance *string                    `json:"owner-instance,omitempty"`
 	OperationID   string                     `json:"operation-id"`
 	Status        string                     `json:"status"`
 	Error         string                     `json:"error,omitempty"`
@@ -146,6 +160,7 @@ type ConfigOperationApplyAck struct {
 type ConfigOperationDecomposeAck struct {
 	TransactionID string            `json:"transaction-id"`
 	Plugin        string            `json:"plugin"`
+	OwnerInstance *string           `json:"owner-instance,omitempty"`
 	Root          string            `json:"root"`
 	Status        string            `json:"status"`
 	Error         string            `json:"error,omitempty"`
@@ -158,6 +173,7 @@ type ConfigOperationDecomposeAck struct {
 type ConfigOperationVerifyAck struct {
 	TransactionID string              `json:"transaction-id"`
 	Plugin        string              `json:"plugin"`
+	OwnerInstance *string             `json:"owner-instance,omitempty"`
 	OperationID   string              `json:"operation-id"`
 	Status        string              `json:"status"`
 	Error         string              `json:"error,omitempty"`
@@ -166,34 +182,38 @@ type ConfigOperationVerifyAck struct {
 
 // ConfigOperationCommitAck acknowledges one operation commit callback.
 type ConfigOperationCommitAck struct {
-	TransactionID string `json:"transaction-id"`
-	Plugin        string `json:"plugin"`
-	Status        string `json:"status"`
-	Error         string `json:"error,omitempty"`
+	TransactionID string  `json:"transaction-id"`
+	Plugin        string  `json:"plugin"`
+	OwnerInstance *string `json:"owner-instance,omitempty"`
+	Status        string  `json:"status"`
+	Error         string  `json:"error,omitempty"`
 }
 
 // ConfigOperationRollbackEvent asks one plugin to roll back ordered operations.
 type ConfigOperationRollbackEvent struct {
 	TransactionID string            `json:"transaction-id"`
+	OwnerInstance *string           `json:"owner-instance,omitempty"`
 	Operations    []ConfigOperation `json:"operations,omitempty"`
 	DeadlineMS    int64             `json:"deadline-ms,omitempty"`
 }
 
 // ConfigOperationRollbackAck acknowledges one operation rollback callback.
 type ConfigOperationRollbackAck struct {
-	TransactionID string `json:"transaction-id"`
-	Plugin        string `json:"plugin"`
-	OperationID   string `json:"operation-id,omitempty"`
-	Status        string `json:"status"`
-	Error         string `json:"error,omitempty"`
+	TransactionID string  `json:"transaction-id"`
+	Plugin        string  `json:"plugin"`
+	OwnerInstance *string `json:"owner-instance,omitempty"`
+	OperationID   string  `json:"operation-id,omitempty"`
+	Status        string  `json:"status"`
+	Error         string  `json:"error,omitempty"`
 }
 
 // RollbackAck is published by a plugin to acknowledge rollback.
 type RollbackAck struct {
-	TransactionID string `json:"transaction-id"`
-	Plugin        string `json:"plugin"`
-	Code          string `json:"code"`            // CodeOK or CodeBroken.
-	Error         string `json:"error,omitempty"` // Details if broken.
+	TransactionID string  `json:"transaction-id"`
+	Plugin        string  `json:"plugin"`
+	OwnerInstance *string `json:"owner-instance,omitempty"`
+	Code          string  `json:"code"`            // CodeOK or CodeBroken.
+	Error         string  `json:"error,omitempty"` // Details if broken.
 }
 
 // DiffSection describes what changed in a single config root, or in the block

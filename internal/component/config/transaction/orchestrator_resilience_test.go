@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // TestOperationPathEnforcesVerifyDeadline proves runOperationPath bounds
@@ -238,8 +240,8 @@ func TestRollbackCollectsAcksAndRestartsBrokenPluginAfterCallerCancel(t *testing
 		return nil
 	}
 	orch, err := NewTxCoordinator(gw, []Participant{
-		{Name: "bgp", ConfigRoots: []string{"bgp"}},
-		{Name: "iface", ConfigRoots: []string{"interface"}},
+		{Name: "bgp", Scope: instancekey.Default(), ConfigRoots: []string{"bgp"}},
+		{Name: "iface", Scope: instancekey.Default(), ConfigRoots: []string{"interface"}},
 	}, restartFn)
 	if err != nil {
 		t.Fatalf("NewTxCoordinator: %v", err)

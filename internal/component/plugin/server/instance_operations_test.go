@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -105,7 +106,7 @@ func TestInstanceOperationsArePlannedApart(t *testing.T) {
 	diffs, err := declaredDiffSections(config.DiffMaps(running, candidate), running, candidate, []string{instanceStaticRoot})
 	require.NoError(t, err)
 	participants := []transaction.Participant{{
-		Name: instanceOperationOwner, ConfigRoots: []string{instanceStaticRoot}, ConfigOperations: instanceOperationDecls,
+		Name: instanceOperationOwner, Scope: instancekey.Default(), ConfigRoots: []string{instanceStaticRoot}, ConfigOperations: instanceOperationDecls,
 	}}
 	planner := operationPlannerFromTrees(nil, running, candidate, participants)
 	plan := func(ctx context.Context) (map[string]string, error) {

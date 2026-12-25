@@ -6,13 +6,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 func TestExecutePluginStepsCommit(t *testing.T) {
 	gw := newTestGateway()
 	participants := []Participant{
-		{Name: "zebra", ConfigRoots: []string{"zebra"}},
-		{Name: "alpha", ConfigRoots: []string{"alpha"}},
+		{Name: "zebra", Scope: instancekey.Default(), ConfigRoots: []string{"zebra"}},
+		{Name: "alpha", Scope: instancekey.Default(), ConfigRoots: []string{"alpha"}},
 	}
 	coord, err := NewTxCoordinator(gw, participants, nil)
 	if err != nil {
@@ -69,8 +71,8 @@ func TestExecutePluginStepsCommit(t *testing.T) {
 func TestExecutePluginStepsVerifyAbort(t *testing.T) {
 	gw := newTestGateway()
 	participants := []Participant{
-		{Name: "alpha", ConfigRoots: []string{"alpha"}},
-		{Name: "beta", ConfigRoots: []string{"beta"}},
+		{Name: "alpha", Scope: instancekey.Default(), ConfigRoots: []string{"alpha"}},
+		{Name: "beta", Scope: instancekey.Default(), ConfigRoots: []string{"beta"}},
 	}
 	coord, err := NewTxCoordinator(gw, participants, nil)
 	if err != nil {
@@ -124,8 +126,8 @@ func TestExecutePluginStepsVerifyAbort(t *testing.T) {
 func TestExecutePluginStepsApplyRollback(t *testing.T) {
 	gw := newTestGateway()
 	participants := []Participant{
-		{Name: "alpha", ConfigRoots: []string{"alpha"}},
-		{Name: "beta", ConfigRoots: []string{"beta"}},
+		{Name: "alpha", Scope: instancekey.Default(), ConfigRoots: []string{"alpha"}},
+		{Name: "beta", Scope: instancekey.Default(), ConfigRoots: []string{"beta"}},
 	}
 	coord, err := NewTxCoordinator(gw, participants, nil)
 	if err != nil {
@@ -194,8 +196,8 @@ func TestExecutePluginStepsApplyRollback(t *testing.T) {
 func TestTxCoordinatorPluginStepsOperationPathApplyFailure(t *testing.T) {
 	gw := newTestGateway()
 	participants := []Participant{
-		{Name: "alpha", ConfigRoots: []string{"alpha"}},
-		{Name: "beta", ConfigRoots: []string{"beta"}},
+		{Name: "alpha", Scope: instancekey.Default(), ConfigRoots: []string{"alpha"}},
+		{Name: "beta", Scope: instancekey.Default(), ConfigRoots: []string{"beta"}},
 	}
 	coord, err := NewTxCoordinator(gw, participants, nil)
 	if err != nil {

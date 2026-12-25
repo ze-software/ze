@@ -3,6 +3,7 @@
 // Related: reload_further_roots.go -- the further roots a decomposer plans from
 // Related: config_tx_bridge.go -- engine-side RPC bridge for per-plugin verify/apply events
 // Related: engine_event_gateway.go -- gateway the orchestrator publishes on
+// Related: plugin_graph.go -- implementationOf and runsPerInstance, which describe a participant
 
 package server
 
@@ -1484,8 +1485,13 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 			return slices.Contains(reg.ConfigReads, root)
 		})
 		routingPriority, isRouting := routingPriorities[ap.proc.Key()]
+		pluginConfig := ap.proc.Config()
+		implementation, _ := implementationOf(&pluginConfig)
 		participants = append(participants, transaction.Participant{
 			Name:             ap.proc.Name(),
+			Scope:            ap.proc.Key().Scope(),
+			Implementation:   implementation,
+			PerInstance:      runsPerInstance(implementation),
 			Projected:        maps.Clone(ap.projected),
 			ConfigRoots:      expandWildcardRoots(owned, allRoots),
 			WantsConfig:      slices.Clone(reg.ConfigReads),
@@ -1509,8 +1515,13 @@ func buildTxInputsWithDeferred(affected []affectedPlugin, deferredProcs []*proce
 		if reg != nil {
 			applyBudget = reg.ApplyBudget
 		}
+		pluginConfig := proc.Config()
+		implementation, _ := implementationOf(&pluginConfig)
 		participants = append(participants, transaction.Participant{
 			Name:            proc.Name(),
+			Scope:           proc.Key().Scope(),
+			Implementation:  implementation,
+			PerInstance:     runsPerInstance(implementation),
 			ApplyBudget:     applyBudget,
 			RoutingPriority: routingPriority,
 			IsRouting:       isRouting,
