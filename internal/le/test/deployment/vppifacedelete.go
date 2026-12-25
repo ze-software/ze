@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- real VPP interface deletion proof
-// Related: vppifaceqos.go -- the other scenario that reloads one running daemon
+// Related: vppifaceqos.go -- the standalone VLAN QoS reload proof
 // Related: internal/plugins/iface/vpp/delete.go -- DeleteInterface
+// Related: internal/component/iface/config_apply.go -- pruneOrder
 
 package testdeployment
 
@@ -25,8 +26,13 @@ const (
 	urpfStrictNode  = "ip4-rx-urpf-strict"
 )
 
-// deleteVLANID belongs only to this scenario inside its private container.
-const deleteVLANID = "200"
+// These VLAN IDs and IPv4 address belong only to the deletion scenario inside
+// its private container.
+const (
+	deleteVLANID   = "200"
+	deleteVLAN2ID  = "201"
+	deleteGoneAddr = "10.97.1.1/24"
+)
 
 // The interface blocks the stages of the scenario are built from. plain0 never
 // accepts labeled frames, so it shows that the probe can tell the two states
@@ -43,6 +49,11 @@ const (
 `
 	deleteGoneVLAN = `        unit v200 {
             vlan-id 200;
+            mpls { enabled true; }
+        }
+`
+	deleteGoneVLAN2 = `        unit v201 {
+            vlan-id 201;
             mpls { enabled true; }
         }
 `
@@ -78,6 +89,29 @@ func deleteConfig(blocks ...string) string {
 	return text.Str("}\n").String()
 }
 
+// deleteStageInitial configures gone0 with 10.97.1.1/24 and two VLANs (v200 and
+// v201), plus kept0 and plain0.
+func deleteStageInitial() string {
+	return deleteConfig(deleteGoneHead, deleteGoneVLAN, deleteGoneVLAN2, deleteBlockEnd, deleteKept)
+}
+
+// deleteStageAfterV200 removes v200 alone, keeping gone0 (with 10.97.1.1/24)
+// and v201 intact.
+func deleteStageAfterV200() string {
+	return deleteConfig(deleteGoneHead, deleteGoneVLAN2, deleteBlockEnd, deleteKept)
+}
+
+// deleteStageAfterGone0 removes gone0 while v201 is still configured under it,
+// exercising pruneOrder to remove v201 before gone0.
+func deleteStageAfterGone0() string {
+	return deleteConfig(deleteKept)
+}
+
+// deleteStageAfterAdded0 adds added0 so it takes gone0's released sw_if_index.
+func deleteStageAfterAdded0() string {
+	return deleteConfig(deleteKept, deleteAdded)
+}
+
 // lcpPair is one line of VPP's `show lcp`: the VPP names of the interface and
 // of the TAP Linux sends through.
 type lcpPair struct {
@@ -85,10 +119,11 @@ type lcpPair struct {
 	tap string
 }
 
-// deleteView is what VPP holds at one moment: its interfaces by VPP name, and
-// its LCP pairs by the Linux name, which is the name Ze's configuration gives.
+// deleteView is what VPP holds at one moment: its interfaces by VPP name, its
+// L3 interface addresses, and its LCP pairs by Linux name.
 type deleteView struct {
 	index map[string]uint32
+	addrs map[string][]string
 	pairs map[string]lcpPair
 }
 
@@ -98,11 +133,15 @@ type deleteProof struct {
 	container string
 	daemon    *running
 	first     deleteView
+	v201Host  string
+	v201Pair  lcpPair
 }
 
-// proveInterfaceDelete keeps one daemon alive through three reloads: the VLAN
-// goes, then the dummy that carried it, then a new dummy takes the index the
-// deleted one released. VPP's own state supplies the verdict.
+// proveInterfaceDelete keeps one daemon alive through three reloads:
+//  1. v200 goes alone while gone0 (with 10.97.1.1/24) and v201 survive intact.
+//  2. gone0 goes while v201 is still configured under it (pruneOrder), removing
+//     gone0, v201, and both their LCP pairs and TAPs.
+//  3. added0 takes the index gone0 released with strict uRPF and MPLS enabled.
 func (v *vppIface) proveInterfaceDelete(container string, one *vppScenario) (ScenarioResult, error) {
 	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missingDetail}
 	if err := v.stageConfig(container, one.file); err != nil {
@@ -121,9 +160,9 @@ func (v *vppIface) proveInterfaceDelete(container string, one *vppScenario) (Sce
 		check  func(deleteView) (string, error)
 	}{
 		{name: "created", check: proof.created},
-		{name: "VLAN deleted", config: deleteConfig(deleteGoneHead, deleteBlockEnd, deleteKept), check: proof.vlanDeleted},
-		{name: "dummy deleted", config: deleteConfig(deleteKept), check: proof.dummyDeleted},
-		{name: "index reused", config: deleteConfig(deleteKept, deleteAdded), check: proof.indexReused},
+		{name: "VLAN v200 deleted", config: deleteStageAfterV200(), check: proof.vlanDeleted},
+		{name: "dummy gone0 deleted with v201", config: deleteStageAfterGone0(), check: proof.dummyDeleted},
+		{name: "index reused", config: deleteStageAfterAdded0(), check: proof.indexReused},
 	}
 	for _, stage := range stages {
 		if stage.config != "" {
@@ -183,11 +222,19 @@ func (v *vppIface) readDeleteView(container string) (deleteView, error) {
 	if !ok {
 		return deleteView{}, errors.New("VPP interface query failed during the deletion proof")
 	}
+	addrs, ok := v.vppctl(container, "show interface addr")
+	if !ok {
+		return deleteView{}, errors.New("VPP interface addr query failed during the deletion proof")
+	}
 	pairs, ok := v.vppctl(container, "show lcp")
 	if !ok {
 		return deleteView{}, errors.New("VPP LCP query failed during the deletion proof")
 	}
-	return deleteView{index: vppInterfaceIndexes(interfaces), pairs: lcpPairs(pairs)}, nil
+	return deleteView{
+		index: vppInterfaceIndexes(interfaces),
+		addrs: vppInterfaceAddrs(addrs),
+		pairs: lcpPairs(pairs),
+	}, nil
 }
 
 func (p *deleteProof) created(view deleteView) (string, error) {
@@ -198,12 +245,29 @@ func (p *deleteProof) created(view deleteView) (string, error) {
 		}
 	}
 	gone := view.pairs["gone0"]
-	vlan := joined(gone.phy, ".", deleteVLANID)
-	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
-	if _, ok := view.index[vlan]; !ok {
-		return joined("VPP has no VLAN ", vlan), nil
+	if !slices.Contains(view.addrs[gone.phy], deleteGoneAddr) {
+		return joined("VPP has no address ", deleteGoneAddr, " on ", gone.phy), nil
 	}
-	if pending, err := p.labels(vlan, gone.phy, gone.tap); err != nil {
+	vlan200 := joined(gone.phy, ".", deleteVLANID)
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if _, ok := view.index[vlan200]; !ok {
+		return joined("VPP has no VLAN ", vlan200), nil
+	}
+	vlan201 := joined(gone.phy, ".", deleteVLAN2ID)
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if _, ok := view.index[vlan201]; !ok {
+		return joined("VPP has no VLAN ", vlan201), nil
+	}
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if _, _, ok := findLCPPairByPhy(view.pairs, vlan200); !ok {
+		return joined("VPP has no LCP pair for VLAN ", vlan200), nil
+	}
+	v201Host, v201Pair, ok := findLCPPairByPhy(view.pairs, vlan201)
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if !ok {
+		return joined("VPP has no LCP pair for VLAN ", vlan201), nil
+	}
+	if pending, err := p.labels(vlan200, vlan201, gone.phy, gone.tap); err != nil {
 		return "", err
 	} else if pending != "" {
 		return pending, nil
@@ -221,32 +285,61 @@ func (p *deleteProof) created(view deleteView) (string, error) {
 		return "", errors.New("VPP lists no " + mplsRefusedNode + " on an interface without MPLS, so the probe cannot tell the two states apart")
 	}
 	p.first = view
+	p.v201Host = v201Host
+	p.v201Pair = v201Pair
 	return p.keptUnchanged(view)
 }
 
 func (p *deleteProof) vlanDeleted(view deleteView) (string, error) {
 	gone := p.first.pairs["gone0"]
-	vlan := joined(gone.phy, ".", deleteVLANID)
+	vlan200 := joined(gone.phy, ".", deleteVLANID)
+	vlan201 := joined(gone.phy, ".", deleteVLAN2ID)
 	// Checked first: a missing parent is the defect itself, and no later poll
 	// brings it back.
 	index, ok := view.index[gone.phy]
 	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
 	if !ok {
-		return joined("deleting VLAN ", vlan, " took its parent ", gone.phy, " with it"), nil
+		return joined("deleting VLAN ", vlan200, " took its parent ", gone.phy, " with it"), nil
 	}
 	if index != p.first.index[gone.phy] {
-		return joined("deleting VLAN ", vlan, " gave its parent ", gone.phy, " another index"), nil
+		return joined("deleting VLAN ", vlan200, " gave its parent ", gone.phy, " another index"), nil
 	}
-	if _, ok := view.index[vlan]; ok {
-		return joined("VPP still has the VLAN ", vlan), nil
+	if !slices.Contains(view.addrs[gone.phy], deleteGoneAddr) {
+		return joined("deleting VLAN ", vlan200, " dropped ", deleteGoneAddr, " from ", gone.phy), nil
 	}
-	// lcp-auto-subint gives the VLAN a pair of its own.
-	for host, pair := range view.pairs {
-		if pair.phy == vlan {
-			return joined("VPP still has the LCP pair of the VLAN, ", host), nil
-		}
+	if _, ok := view.index[vlan200]; ok {
+		return joined("VPP still has the VLAN ", vlan200), nil
 	}
-	if pending, err := p.labels(gone.phy, gone.tap); err != nil {
+	// lcp-auto-subint gives each VLAN a pair of its own; v200's pair must go.
+	if host, _, stillThere := findLCPPairByPhy(view.pairs, vlan200); stillThere {
+		return joined("VPP still has the LCP pair of ", vlan200, ", ", host), nil
+	}
+	// Sibling VLAN v201 must survive with its exact original index and LCP pair.
+	v201Idx, ok := view.index[vlan201]
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if !ok {
+		return joined("deleting VLAN ", vlan200, " took sibling VLAN ", vlan201, " with it"), nil
+	}
+	if v201Idx != p.first.index[vlan201] {
+		return joined("deleting VLAN ", vlan200, " changed sibling VLAN ", vlan201, " index"), nil
+	}
+	curHost, curPair, ok := findLCPPairByPhy(view.pairs, vlan201)
+	// refuse-by-default: guards await -- the text is the reason to ask again, and the scenario fails when it stays
+	if !ok {
+		return joined("deleting VLAN ", vlan200, " dropped the LCP pair of sibling VLAN ", vlan201), nil
+	}
+	if curHost != p.v201Host {
+		return joined("deleting VLAN ", vlan200, " changed the LCP host name of sibling VLAN ", vlan201), nil
+	}
+	if curPair != p.v201Pair {
+		return joined("deleting VLAN ", vlan200, " changed the LCP pair of sibling VLAN ", vlan201), nil
+	}
+	if pending, err := p.labels(gone.phy, gone.tap, vlan201); err != nil {
+		return "", err
+	} else if pending != "" {
+		return pending, nil
+	}
+	if pending, err := p.sourceCheck(gone.phy); err != nil {
 		return "", err
 	} else if pending != "" {
 		return pending, nil
@@ -256,13 +349,29 @@ func (p *deleteProof) vlanDeleted(view deleteView) (string, error) {
 
 func (p *deleteProof) dummyDeleted(view deleteView) (string, error) {
 	gone := p.first.pairs["gone0"]
-	for _, name := range []string{gone.phy, gone.tap} {
+	vlan200 := joined(gone.phy, ".", deleteVLANID)
+	vlan201 := joined(gone.phy, ".", deleteVLAN2ID)
+	for _, name := range []string{gone.phy, gone.tap, vlan201, p.v201Pair.tap} {
+		if name == "" {
+			continue
+		}
 		if _, ok := view.index[name]; ok {
 			return joined("VPP still has ", name), nil
 		}
 	}
 	if _, ok := view.pairs["gone0"]; ok {
 		return "VPP still has the LCP pair of gone0", nil
+	}
+	if p.v201Host != "" {
+		if _, ok := view.pairs[p.v201Host]; ok {
+			return joined("VPP still has the LCP pair of ", vlan201, " (", p.v201Host, ")"), nil
+		}
+	}
+	for host, pair := range view.pairs {
+		switch pair.phy {
+		case gone.phy, vlan200, vlan201:
+			return joined("VPP still has LCP pair ", host, " for ", pair.phy), nil
+		}
 	}
 	return p.keptUnchanged(view)
 }
@@ -342,6 +451,53 @@ func (p *deleteProof) features(name string) ([]string, error) {
 		return nil, errors.New("VPP listed no feature path for " + name + ": " + strings.TrimSpace(text))
 	}
 	return nodes, nil
+}
+
+func findLCPPairByPhy(pairs map[string]lcpPair, phy string) (string, lcpPair, bool) {
+	for host, pair := range pairs {
+		if pair.phy == phy {
+			return host, pair, true
+		}
+	}
+	return "", lcpPair{}, false
+}
+
+// vppInterfaceAddrs parses VPP's `show interface addr` output into a map from
+// VPP interface name to its configured L3 CIDR prefixes.
+func vppInterfaceAddrs(output string) map[string][]string {
+	addrs := map[string][]string{}
+	current := ""
+	for line := range strings.SplitSeq(output, "\n") {
+		if line == "" {
+			continue
+		}
+		if line[0] != ' ' && line[0] != '\t' {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && strings.HasSuffix(fields[len(fields)-1], ":") {
+				current = fields[0]
+				if _, exists := addrs[current]; !exists {
+					addrs[current] = nil
+				}
+			} else {
+				current = ""
+			}
+			continue
+		}
+		if current == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "L3" {
+			addrs[current] = append(addrs[current], fields[1])
+		}
+	}
+	return addrs
+}
+
+// vppInterfaceHasAddr reports whether `show interface addr` output lists cidr
+// as an L3 address on iface.
+func vppInterfaceHasAddr(output, iface, cidr string) bool {
+	return slices.Contains(vppInterfaceAddrs(output)[iface], cidr)
 }
 
 // vppFeatureNodes reads vnet_interface_features_show (src/vnet/feature/feature.c):

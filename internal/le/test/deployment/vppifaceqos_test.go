@@ -3,6 +3,8 @@
 package testdeployment
 
 import (
+	"bytes"
+	"encoding/binary"
 	"strings"
 	"testing"
 )
@@ -88,5 +90,81 @@ func TestVLANQoSRequiresTheOnlyMap(t *testing.T) {
 		if err := qosOnlyMap(bad, 7); err == nil {
 			t.Errorf("accepted ambiguous map binding %q", bad)
 		}
+	}
+}
+
+// VALIDATES: raw 802.1Q Ethernet frame construction and decoding over all eight
+// PCP values (0..7), valid and invalid VID boundaries (0, 1, 100, 200, 4094,
+// 4095), untagged frames, minimum/truncated frame lengths (17 vs 18 octets),
+// and PACKET_AUXDATA VLAN tag reconstruction.
+// PREVENTS: TCI bit-shift errors or tcpdump text parsing hiding wire PCP bugs.
+func TestVLANQoSWireFrameDecodeAndBuild(t *testing.T) {
+	dst := [6]byte{0x02, 0xfe, 0x00, 0x00, 0x10, 0x01}
+	src := [6]byte{0x02, 0xfe, 0x00, 0x00, 0x10, 0x02}
+	tag := []byte("ze-vlan-qos-unit")
+
+	for pcp := range uint8(8) {
+		for _, vid := range []uint16{1, 100, 200, 4094} {
+			frame, err := buildVLANQoSFrame(dst, src, vid, pcp, [4]byte{10, 100, 0, 2}, [4]byte{10, 200, 0, 2}, tag)
+			if err != nil {
+				t.Fatalf("buildVLANQoSFrame(vid=%d, pcp=%d): %v", vid, pcp, err)
+			}
+			gotPCP, gotDEI, gotVID, gotInner, err := decodeVLAN8021Q(frame)
+			if err != nil {
+				t.Fatalf("decodeVLAN8021Q(vid=%d, pcp=%d): %v", vid, pcp, err)
+			}
+			if gotPCP != pcp || gotDEI != 0 || gotVID != vid || gotInner != ethTypeIPv4 {
+				t.Fatalf("decoded (pcp=%d, dei=%d, vid=%d, inner=0x%04x), want (%d, 0, %d, 0x%04x)",
+					gotPCP, gotDEI, gotVID, gotInner, pcp, vid, ethTypeIPv4)
+			}
+			if !bytes.Contains(frame, tag) {
+				t.Fatalf("built frame does not carry payload tag %q", tag)
+			}
+		}
+	}
+
+	// Exact 18-byte minimum valid 802.1Q frame passes; 17-byte truncated frame fails.
+	minFrame := make([]byte, 18)
+	binary.BigEndian.PutUint16(minFrame[12:14], ethType8021Q)
+	binary.BigEndian.PutUint16(minFrame[14:16], uint16(3)<<13|200)
+	binary.BigEndian.PutUint16(minFrame[16:18], ethTypeIPv4)
+	if pcp, _, vid, inner, err := decodeVLAN8021Q(minFrame); err != nil || pcp != 3 || vid != 200 || inner != ethTypeIPv4 {
+		t.Fatalf("18-byte minimum frame decoded as (%d, %d, 0x%04x, %v), want (3, 200, 0x0800, nil)", pcp, vid, inner, err)
+	}
+	if _, _, _, _, err := decodeVLAN8021Q(minFrame[:17]); err == nil {
+		t.Error("accepted 17-byte truncated 802.1Q frame")
+	}
+
+	// Reject untagged frames (0x0800 at offset 12) and invalid VIDs (0, 4095).
+	untagged := make([]byte, 64)
+	binary.BigEndian.PutUint16(untagged[12:14], ethTypeIPv4)
+	if _, _, _, _, err := decodeVLAN8021Q(untagged); err == nil {
+		t.Error("accepted untagged IPv4 frame as 802.1Q")
+	}
+	for _, badVID := range []uint16{0, 4095} {
+		if _, err := buildVLANQoSFrame(dst, src, badVID, 5, [4]byte{10, 1, 0, 2}, [4]byte{10, 2, 0, 2}, tag); err == nil {
+			t.Errorf("buildVLANQoSFrame accepted invalid VID %d", badVID)
+		}
+		bad := make([]byte, 18)
+		binary.BigEndian.PutUint16(bad[12:14], ethType8021Q)
+		binary.BigEndian.PutUint16(bad[14:16], uint16(5)<<13|badVID)
+		if _, _, _, _, err := decodeVLAN8021Q(bad); err == nil {
+			t.Errorf("decodeVLAN8021Q accepted invalid VID %d", badVID)
+		}
+	}
+	if _, err := buildVLANQoSFrame(dst, src, 100, 8, [4]byte{10, 1, 0, 2}, [4]byte{10, 2, 0, 2}, tag); err == nil {
+		t.Error("buildVLANQoSFrame accepted invalid PCP 8")
+	}
+
+	// Reconstructing an auxdata-offloaded VLAN tag restores raw 802.1Q bytes.
+	reconstructed := reconstructAuxVLANFrame(untagged, ethType8021Q, uint16(3)<<13|200)
+	pcp, _, vid, inner, err := decodeVLAN8021Q(reconstructed)
+	if err != nil || pcp != 3 || vid != 200 || inner != ethTypeIPv4 {
+		t.Fatalf("reconstructAuxVLANFrame produced (%d, %d, 0x%04x, %v), want (3, 200, 0x0800, nil)", pcp, vid, inner, err)
+	}
+	// Already-tagged frames are not double-tagged.
+	again := reconstructAuxVLANFrame(reconstructed, ethType8021Q, uint16(3)<<13|200)
+	if len(again) != len(reconstructed) {
+		t.Fatalf("reconstructAuxVLANFrame double-tagged frame: len %d, want %d", len(again), len(reconstructed))
 	}
 }

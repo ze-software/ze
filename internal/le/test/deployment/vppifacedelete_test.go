@@ -63,3 +63,73 @@ func TestDeletionStagesChangeOneInterface(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: interface-delete stages start with gone0 carrying 10.97.1.1/24
+// plus two VLANs (v200 and v201), remove v200 alone in Stage 1 keeping gone0
+// and v201, remove gone0 with v201 in Stage 2 (pruneOrder), and parse VPP's
+// `show interface addr` accurately without accepting missing or wrong prefixes.
+// PREVENTS: single-VLAN deletion proofs that never exercise sibling survival
+// or parent-with-child pruning, or permissive address checks.
+func TestDeletionStagesCoverTwoVLANsAndParentPrune(t *testing.T) {
+	initial := deleteStageInitial()
+	afterV200 := deleteStageAfterV200()
+	afterGone0 := deleteStageAfterGone0()
+	afterAdded0 := deleteStageAfterAdded0()
+
+	for _, check := range []struct {
+		name   string
+		config string
+		needle string
+		want   bool
+	}{
+		{"initial has gone0", initial, "dummy gone0", true},
+		{"initial has 10.97.1.1/24", initial, deleteGoneAddr, true},
+		{"initial has v200", initial, "vlan-id " + deleteVLANID, true},
+		{"initial has v201", initial, "vlan-id " + deleteVLAN2ID, true},
+		{"stage 1 keeps gone0", afterV200, "dummy gone0", true},
+		{"stage 1 keeps 10.97.1.1/24", afterV200, deleteGoneAddr, true},
+		{"stage 1 drops v200", afterV200, "vlan-id " + deleteVLANID, false},
+		{"stage 1 keeps v201", afterV200, "vlan-id " + deleteVLAN2ID, true},
+		{"stage 2 drops gone0", afterGone0, "dummy gone0", false},
+		{"stage 2 drops v201", afterGone0, "vlan-id " + deleteVLAN2ID, false},
+		{"stage 2 keeps kept0", afterGone0, "dummy kept0", true},
+		{"stage 3 adds added0", afterAdded0, "dummy added0", true},
+		{"stage 3 keeps gone0 absent", afterAdded0, "dummy gone0", false},
+	} {
+		if got := strings.Contains(check.config, check.needle); got != check.want {
+			t.Errorf("%s: contains(%q) = %v, want %v", check.name, check.needle, got, check.want)
+		}
+	}
+
+	const sampleAddrs = `local0 (dn):
+loop5 (up):
+  L3 10.97.1.1/24
+  L3 fe80::1/64
+loop5.201 (up):
+  L3 10.97.201.1/24
+loop6 (up):
+  L3 10.97.2.1/24
+`
+	if !vppInterfaceHasAddr(sampleAddrs, "loop5", "10.97.1.1/24") {
+		t.Fatal("vppInterfaceHasAddr missed 10.97.1.1/24 on loop5")
+	}
+	if !vppInterfaceHasAddr(sampleAddrs, "loop5.201", "10.97.201.1/24") {
+		t.Fatal("vppInterfaceHasAddr missed 10.97.201.1/24 on loop5.201")
+	}
+	for _, tc := range []struct{ iface, cidr string }{
+		{"loop5", "10.97.1.1/32"},
+		{"loop5", "10.97.1.2/24"},
+		{"loop6", "10.97.1.1/24"},
+		{"local0", "10.97.1.1/24"},
+		{"missing0", "10.97.1.1/24"},
+	} {
+		if vppInterfaceHasAddr(sampleAddrs, tc.iface, tc.cidr) {
+			t.Errorf("vppInterfaceHasAddr falsely matched %s -> %s", tc.iface, tc.cidr)
+		}
+	}
+	for _, bad := range []string{"", "show interface addr: unknown input\n"} {
+		if vppInterfaceHasAddr(bad, "loop5", "10.97.1.1/24") {
+			t.Errorf("vppInterfaceHasAddr accepted malformed output %q", bad)
+		}
+	}
+}

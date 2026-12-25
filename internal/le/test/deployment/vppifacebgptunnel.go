@@ -107,7 +107,7 @@ var bgpFarPeer = bgpPeer{name: "far4", local: bgpSide4, remote: "198.18.99.9", d
 func (l *bgpLab) inNeighbor(what string, commands ...string) error {
 	_, err := l.borrow(what, interoplab.OneShotContainer{
 		Image: l.Image, Network: joined(bgpContainerNetwork, l.neighbor),
-		Arguments: []string{"--platform", l.Platform, entrypointFlag, "sh"},
+		Arguments: []string{dockerPlatformFlag, l.Platform, entrypointFlag, "sh"},
 		Command:   []string{runScript, strings.Join(commands, "\n")},
 	})
 	return err

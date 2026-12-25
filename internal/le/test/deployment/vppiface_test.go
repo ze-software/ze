@@ -69,16 +69,21 @@ func fixtureVPPIface(t *testing.T) *vppIface {
 	}
 }
 
-// VALIDATES: the table declares eight features, each with its own configuration
-// file, its own probe and something for that probe to look for.
+// VALIDATES: the shared table declares seven features and the standalone table
+// declares two interface features, each with unique names, required fields,
+// and non-overlapping configuration files.
 // PREVENTS: a new scenario added with a field left empty, which would probe
 // nothing and pass on the first poll.
 func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
-	if len(vppScenarios) != 8 {
-		t.Fatalf("the table holds %d scenarios, want 8", len(vppScenarios))
+	if len(vppScenarios) != 7 {
+		t.Fatalf("the shared table holds %d scenarios, want 7", len(vppScenarios))
+	}
+	if len(standaloneScenarios) != 2 {
+		t.Fatalf("the standalone table holds %d scenarios, want 2", len(standaloneScenarios))
 	}
 
 	files := map[string]bool{}
+	seenFeatures := map[string]bool{}
 	for i := range vppScenarios {
 		one := &vppScenarios[i]
 		switch {
@@ -95,6 +100,10 @@ func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
 		case one.provenDetail == "" || one.missingDetail == "":
 			t.Errorf("scenario %q has no sentence for one of its two outcomes", one.feature)
 		}
+		if seenFeatures[one.feature] {
+			t.Errorf("duplicate scenario feature %q", one.feature)
+		}
+		seenFeatures[one.feature] = true
 		if files[one.file] {
 			t.Errorf("two scenarios write %q, so one overwrites the other", one.file)
 		}
@@ -106,6 +115,21 @@ func TestEveryScenarioNamesAFileAProbeAndANeedle(t *testing.T) {
 		if len(one.needsPlugins) == 0 && one.skipDetail != "" {
 			t.Errorf("scenario %q carries a skip reason it can never print", one.feature)
 		}
+	}
+	for i := range standaloneScenarios {
+		one := &standaloneScenarios[i]
+		switch {
+		case one.feature == "":
+			t.Errorf("standalone scenario %d has no feature name", i)
+		case one.prove == nil:
+			t.Errorf("standalone scenario %q has no proof function", one.feature)
+		case one.proven == "" || one.missing == "":
+			t.Errorf("standalone scenario %q has no sentence for one of its two outcomes", one.feature)
+		}
+		if seenFeatures[one.feature] {
+			t.Errorf("duplicate scenario feature %q across shared and standalone tables", one.feature)
+		}
+		seenFeatures[one.feature] = true
 	}
 }
 
@@ -269,5 +293,82 @@ func TestEvidenceIsBoundedAtTheSharedTail(t *testing.T) {
 	}
 	if got := tailLines("one\ntwo\n"); len(got) != 2 || got[1] != "two" {
 		t.Errorf("a short answer produced %v, want the two lines it holds", got)
+	}
+}
+
+// VALIDATES: VPPInterfaceFeatures derives from both the shared and standalone
+// interface scenario slices, selectVPPIfaceScenarios routes vlan-qos-reload,
+// interface-delete, and mpls-tap-reuse cleanly, unknown names return an
+// opererr listing all valid scenarios, and standalone containers never request
+// --privileged or SYS_ADMIN.
+// PREVENTS: promoted standalone proofs disappearing from feature reporting or
+// scenario selection.
+func TestVPPIfaceSelectionIncludesStandaloneProofs(t *testing.T) {
+	features := VPPInterfaceFeatures()
+	if want := len(vppScenarios) + len(standaloneScenarios); len(features) != want {
+		t.Fatalf("VPPInterfaceFeatures returned %d features (%v), want %d", len(features), features, want)
+	}
+	for _, want := range []string{"vlan-qos-reload", "interface-delete", "mpls-tap-reuse"} {
+		if !slices.Contains(features, want) {
+			t.Errorf("VPPInterfaceFeatures missing %q: %v", want, features)
+		}
+	}
+
+	selected, err := selectVPPIfaceScenarios("vlan-qos-reload,interface-delete,mpls-tap-reuse")
+	if err != nil {
+		t.Fatalf("selectVPPIfaceScenarios: %v", err)
+	}
+	if len(selected.shared) != 1 || selected.shared[0].feature != "interface-delete" {
+		t.Fatalf("shared selection = %v, want [interface-delete]", selected.shared)
+	}
+	if len(selected.standalone) != 2 || selected.standalone[0].feature != "vlan-qos-reload" || selected.standalone[1].feature != "mpls-tap-reuse" {
+		t.Fatalf("standalone selection = %v, want [vlan-qos-reload mpls-tap-reuse]", selected.standalone)
+	}
+	if len(selected.bgp) != 0 {
+		t.Fatalf("bgp selection = %d, want 0", len(selected.bgp))
+	}
+
+	onlyQoS, err := selectVPPIfaceScenarios("vlan-qos-reload")
+	if err != nil {
+		t.Fatalf("select vlan-qos-reload: %v", err)
+	}
+	if len(onlyQoS.shared) != 0 || len(onlyQoS.standalone) != 1 || onlyQoS.standalone[0].feature != "vlan-qos-reload" || len(onlyQoS.bgp) != 0 {
+		t.Fatalf("vlan-qos-reload selection unexpected: shared=%d standalone=%d bgp=%d",
+			len(onlyQoS.shared), len(onlyQoS.standalone), len(onlyQoS.bgp))
+	}
+
+	onlyMPLS, err := selectVPPIfaceScenarios("mpls-tap-reuse")
+	if err != nil {
+		t.Fatalf("select mpls-tap-reuse: %v", err)
+	}
+	if len(onlyMPLS.shared) != 0 || len(onlyMPLS.standalone) != 1 || onlyMPLS.standalone[0].feature != "mpls-tap-reuse" || len(onlyMPLS.bgp) != 0 {
+		t.Fatalf("mpls-tap-reuse selection unexpected: shared=%d standalone=%d bgp=%d",
+			len(onlyMPLS.shared), len(onlyMPLS.standalone), len(onlyMPLS.bgp))
+	}
+
+	_, err = selectVPPIfaceScenarios("no-such-scenario")
+	if err == nil {
+		t.Fatal("unknown scenario name was accepted")
+	}
+	for _, want := range []string{"no-such-scenario", "vlan-qos-reload", "interface-delete", "mpls-tap-reuse"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("unknown scenario refusal missing %q: %v", want, err)
+		}
+	}
+
+	run := fixtureVPPIface(t)
+	for i := range standaloneScenarios {
+		one := &standaloneScenarios[i]
+		lab := newStandaloneLab(run, one, filepath.Join(run.Tree, "tmp", one.feature))
+		plan := lab.plan(func(context.Context, *interoplab.CheckContext) error { return nil })
+		for _, peer := range plan.Peers {
+			args := strings.Join(peer.Arguments, " ")
+			if strings.Contains(args, "--privileged") {
+				t.Errorf("%s: peer %s requests --privileged", one.feature, peer.Name)
+			}
+			if slices.Contains(peer.Capabilities, bgpCapabilitySysAdmin) {
+				t.Errorf("%s: peer %s requests SYS_ADMIN", one.feature, peer.Name)
+			}
+		}
 	}
 }

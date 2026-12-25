@@ -20,15 +20,15 @@ func TestVPPIfaceSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all.shared) != len(vppScenarios) || len(all.bgp) != len(bgpScenarios) {
-		t.Fatalf("an empty setting selected %d and %d scenarios", len(all.shared), len(all.bgp))
+	if len(all.shared) != len(vppScenarios) || len(all.standalone) != len(standaloneScenarios) || len(all.bgp) != len(bgpScenarios) {
+		t.Fatalf("an empty setting selected %d, %d and %d scenarios", len(all.shared), len(all.standalone), len(all.bgp))
 	}
 	some, err := selectVPPIfaceScenarios(" bgp-bond-move, bgp-session,")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(some.shared) != 0 {
-		t.Fatalf("two BGP names selected %d scenarios of the shared VPP", len(some.shared))
+	if len(some.shared) != 0 || len(some.standalone) != 0 {
+		t.Fatalf("two BGP names selected %d shared and %d standalone scenarios", len(some.shared), len(some.standalone))
 	}
 	var names []string
 	for _, one := range some.bgp {
@@ -56,6 +56,9 @@ func TestEveryBGPScenarioIsComplete(t *testing.T) {
 	seen := map[string]bool{}
 	for i := range vppScenarios {
 		seen[vppScenarios[i].feature] = true
+	}
+	for i := range standaloneScenarios {
+		seen[standaloneScenarios[i].feature] = true
 	}
 	for i := range bgpScenarios {
 		one := &bgpScenarios[i]

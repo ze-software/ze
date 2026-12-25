@@ -1753,33 +1753,56 @@ L2TP and PPPoE suites, so they reach the same check. A suite with no kernel
 module of its own, such as the FreeRADIUS admin-login suite, is checked too:
 the owner's rule is about the host, not about the scenario.
 
-The `vpp-iface` VLAN QoS scenario keeps one Ze daemon running through three
-SIGHUP reloads, on a VLAN created with no map. A successful empty-map preflight
-establishes a fresh pool. VPP's own `show qos egress map` output must contain
-exactly one map, whose external ID is the VLAN index and whose mark refers to
-the first pool entry. The first reload adds priorities 3 and 5 mapped to
-themselves, and the second leaves only priority 3: after each, the output must
-contain the full VLAN row and `show qos record` must name the VLAN. The third
-reload removes the map from config, and VPP must then report no record, map or
-mark on the same existing VLAN interface. The scenario reads VPP's state and
-captures no frame. A failed CLI query, a changed interface index or an exited
-daemon cannot satisfy the proof. The signal targets the exact daemon command in
-the proof's private container, as the other VPP deployment scenarios do.
-<!-- source: internal/le/test/deployment/vppifaceqos.go -- proveVLANQoSReload, awaitVLANQoS, qosVLANRow -->
+The `vpp-iface` VLAN QoS scenario (`vlan-qos-reload`) runs in its own VPP and
+two peer containers connected by moved veth pairs (`NET_ADMIN` only, attached to
+VPP via `af_packet_plugin.so`) with a cross-compiled Linux AF_PACKET raw-socket
+probe (`TestVPPIfaceWireProbe`). It first verifies a directly created control
+VLAN pair (`v101`/`v201` with `ingress-qos-map 5 -> 5` and `egress-qos-map 5 ->
+3`) rewrites an injected IPv4 802.1Q frame (`VID=101, PCP=5`) to raw captured
+wire bytes `VID=201, PCP=3` (`decodeVLAN8021Q`, decoding TPID `0x8100` and
+`PCP = TCI >> 13` directly rather than parsing `tcpdump` text). It then reloads
+to create `in.100` and `out.200` without QoS maps (clearing the control maps so
+VPP's egress map pool starts empty), confirms baseline wire forwarding leaves
+`PCP=0`, reloads to attach `ingress-qos-map 5 -> 5` on `in.100` and
+`egress-qos-map 5 -> 3` on `out.200` on unchanged sub-interface indexes, and
+asserts both VPP's record/mark/egress-map state and raw wire capture
+(`VID=200, PCP=3` matching the control pair). A final reload removes both maps
+and proves VPP reports no record, mark or egress map on `in.100`/`out.200` and
+an injected `VID=100, PCP=5` frame leaves with `VID=200, PCP=0`.
+<!-- source: internal/le/test/deployment/vppifaceqos.go -- standaloneLab.proveVLANQoSReload, buildVLANQoSFrame, decodeVLAN8021Q, qosVLANRow -->
+<!-- source: internal/le/test/deployment/vppifacestandalone.go -- standaloneLab.plan, standaloneLab.captureAndSendWireFrame -->
 
-The `vpp-iface` deletion scenario (`interface-delete`) also keeps one Ze daemon
-running through three reloads. It starts with a dummy that accepts labeled
-frames, checks source addresses and carries a VLAN. The first reload removes the
-VLAN, and the dummy must keep its interface index. The second removes the dummy,
-and its TAP and LCP pair must go with it. The third adds a new dummy, which must
-take the index the deleted one released, accept labeled frames and check source
-addresses. After every step, a dummy the reloads do not name must still accept
-labeled frames on its interface and on its TAP. The scenario reads the features
-VPP runs on each interface (`show interface features`), because the enable count
-`show mpls interface` prints is the value that outlives a deleted interface. If
-VPP hands the new dummy another index, the run fails and says that it proved
-nothing.
-<!-- source: internal/le/test/deployment/vppifacedelete.go -- proveInterfaceDelete, keptUnchanged, indexReused -->
+The `vpp-iface` deletion scenario (`interface-delete`) keeps one Ze daemon
+running in the shared VPP container through three reloads. It starts with dummy
+`gone0` carrying `10.97.1.1/24`, strict IPv4 uRPF, MPLS input, and two VLANs
+(`v200` and `v201`, each with its own LCP pair). The first reload removes `v200`
+alone: `gone0` must keep its exact VPP index and `10.97.1.1/24` (verified via
+`show interface addr`), sibling `v201` must keep its exact VPP index and LCP
+pair, and `v200` plus its LCP pair must be absent. The second reload removes
+`gone0` while `v201` is still configured (`pruneOrder`), and `gone0`, `v201`,
+and both their LCP pairs and TAPs must be absent from `show interface` and
+`show lcp`. The third reload adds `added0`, which must take the index `gone0`
+released, accept labeled frames, and check source addresses. After every step,
+`kept0` (untouched by the reloads) must still accept labeled frames on its
+interface and on its TAP. The scenario reads `show interface features` (because
+`show mpls interface`'s enable count outlives a deleted interface), and fails
+explicitly if VPP hands `added0` any other index.
+<!-- source: internal/le/test/deployment/vppifacedelete.go -- vppIface.proveInterfaceDelete, deleteProof.keptUnchanged, deleteProof.indexReused, vppInterfaceAddrs -->
+
+The `vpp-iface` MPLS TAP-reuse scenario (`mpls-tap-reuse`) runs in its own VPP
+and two peer containers connected by moved veth pairs (`NET_ADMIN` only,
+`af_packet_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`). It
+starts with `keep0` (AF_PACKET + LCP TAP + `mpls { enabled true }`) and `gone0`
+(dummy + LCP TAP + `mpls { enabled true }`), recording `gone0.tap`'s
+`sw_if_index` (`oldGoneTapIndex`). It injects raw `0x8847` frames from Linux
+through `keep0`'s LCP TAP and captures them on `keep0`'s peer veth before and
+after two commits that modify and delete `gone0` while leaving `keep0` untouched
+(proving `ReplaceMPLSInput` leaves LCP host TAPs alone). After `gone0` is
+deleted, it creates `host-veth-new` accounting for VPP's LIFO free-index pool,
+strictly asserts `new.sw_if_index == oldGoneTapIndex` (`verifyReusedTAPIndex`),
+enables MPLS on `new0` via Ze, injects a raw `0x8847` frame on `new0`'s peer
+veth, and captures the label-swapped `0x8847` frame on `keep0`'s peer veth.
+<!-- source: internal/le/test/deployment/vppifacempls.go -- standaloneLab.proveMPLSTAPReuse, buildMPLSFrame, decodeMPLSFrame, verifyReusedTAPIndex -->
 
 The `ze-restart` scenario stops Ze while VPP keeps running. The first Ze makes a
 dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard
@@ -1836,8 +1859,9 @@ and VXLAN in the kernel of the Docker host, and `bgp-srv6-change` needs
 <!-- source: internal/le/test/deployment/vppifacebgplab.go -- router -->
 
 The `l2tp` and `vpp` deployment proofs run no suite. Nor does `vpp-iface`,
-except for its eleven BGP scenarios, which run one suite each after its daemon is
-built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
+except for its two standalone veth/AF_PACKET scenarios (`vlan-qos-reload` and
+`mpls-tap-reuse`) and its eleven BGP scenarios, which run one suite each after
+its daemon is built and checked. Neither does `TestVPPSRv6ServiceRoute` (build tag `integration`), which
 prepares its daemon through the step `vpp-iface` uses. Each cross-compiles its own daemon to `tmp/evidence/bin/ze-linux-<arch>`, and
 `buildCheckedDaemon` runs the same check with that binary right after the build,
 before the proof inspects or pulls its peer image and before its first

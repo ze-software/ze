@@ -106,9 +106,11 @@ const (
 	// sleepForever is the argument of sleep in a container that only waits for
 	// the commands of a proof.
 	sleepForever = "infinity"
-	// entrypointFlag is the word of docker run that replaces the program of an image.
-	entrypointFlag = "--entrypoint"
-	pingProgram    = "ping"
+	// entrypointFlag and dockerPlatformFlag are the docker run flags shared by
+	// standalone and BGP lab containers.
+	entrypointFlag     = "--entrypoint"
+	dockerPlatformFlag = "--platform"
+	pingProgram        = "ping"
 	// runScript makes sh run its next argument, and stop at the first failure.
 	runScript = "-ec"
 )
@@ -364,6 +366,19 @@ func (v *vppIface) Run(ctx context.Context) (report VPPIfaceReport, err error) {
 			return report, err
 		}
 		if !report.Passed {
+			return report, nil
+		}
+	}
+	if len(selected.standalone) > 0 {
+		if err := v.prepareStandaloneProbe(); err != nil {
+			return report, err
+		}
+		passed, err := v.proveStandaloneScenarios(selected.standalone, work, &report)
+		if err != nil {
+			return report, err
+		}
+		if !passed {
+			report.Passed = false
 			return report, nil
 		}
 	}

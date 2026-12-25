@@ -1,16 +1,17 @@
 // Design: docs/architecture/testing/interop.md -- what one VPP feature proof is
 // Overview: vppiface.go -- the run that drives this table
 //
-// vppifacescenarios.go contains the DATA for the seven interface features. Each
-// row defines the ze configuration, the vppctl query that checks whether VPP
-// created the object and the words that a reader gets back.
+// vppifacescenarios.go contains the DATA for the shared-VPP interface features
+// and the standalone veth/AF_PACKET interface features. Each shared row defines
+// the ze configuration, the vppctl query that checks whether VPP created the
+// object and the words that a reader gets back.
 //
 // This is a table because only the data differs between the initial-state features. Each
 // scenario writes a configuration, starts ze on it, polls one VPP query and
 // matches a needle. A row that sets prove runs that function instead, which
 // reloads one running daemon several times.
 //
-// LCP must stay off in the first five configurations. When it is enabled, ze
+// LCP must stay off in the first four configurations. When it is enabled, ze
 // creates an lcp_itf_pair for every loopback. This fails the whole apply on a
 // VPP build without linux_cp_plugin.so. This is an honest exact-or-reject at the
 // binapi layer. Only the LCP and deletion scenarios turn it on, and only after
@@ -195,10 +196,40 @@ type vppScenario struct {
 	prove           func(v *vppIface, container string, one *vppScenario) (ScenarioResult, error)
 }
 
-// vppScenarios is the table in the order that the run performs it. After the
-// uRPF row the order is the Python's, and it matters. The scenarios share one VPP daemon. A
-// feature that the run was unable to program leaves that daemon in a state that the
-// next scenario would use for its verdict.
+// standaloneScenario is an interface feature proof that runs in its own
+// isolated VPP + peer-container veth/AF_PACKET lab (vppifacestandalone.go).
+type standaloneScenario struct {
+	feature  string
+	linuxCP  bool
+	writable bool
+	proven   string
+	missing  string
+	prove    func(*standaloneLab) error
+}
+
+// standaloneScenarios holds the standalone veth/AF_PACKET interface proofs in
+// the order they run.
+var standaloneScenarios = []standaloneScenario{
+	{
+		feature: "vlan-qos-reload",
+		proven:  "real VPP rewrote 802.1Q PCP 5 -> 3 on the wire after a reload attached QoS maps (matching a directly created control VLAN), and returned PCP 0 with empty VPP QoS tables after map removal",
+		missing: "VLAN QoS wire PCP rewrite or removal across reloads was not observed on real VPP",
+		prove:   (*standaloneLab).proveVLANQoSReload,
+	},
+	{
+		feature:  "mpls-tap-reuse",
+		linuxCP:  true,
+		writable: true,
+		proven:   "real VPP forwarded Linux-originated 0x8847 frames from keep0's LCP TAP across commits touching gone0, and forwarded incoming 0x8847 frames on a new AF_PACKET interface reusing gone0's freed TAP sw_if_index",
+		missing:  "MPLS forwarding across LCP TAP preservation or deleted TAP index reuse was not observed on real VPP",
+		prove:    (*standaloneLab).proveMPLSTAPReuse,
+	},
+}
+
+// vppScenarios is the shared-VPP table in the order that the run performs it.
+// After the uRPF row the order is the Python's, and it matters. The scenarios
+// share one VPP daemon. A feature that the run was unable to program leaves
+// that daemon in a state that the next scenario would use for its verdict.
 var vppScenarios = []vppScenario{
 	{
 		// First, on a VPP that holds no loopback yet, so the dummy ze creates
@@ -214,16 +245,6 @@ var vppScenarios = []vppScenario{
 		needles:       []string{"ip4-rx-urpf-strict"},
 		provenDetail:  "real VPP enabled strict IPv4 uRPF on the receive path of the dummy ze created",
 		missingDetail: "ip4-rx-urpf-strict not observed on the receive path in real VPP",
-	},
-	{
-		feature:       "vlan-qos-reload",
-		file:          "qos.conf",
-		config:        vlanQoSConfig(""),
-		probe:         "show qos mark",
-		needles:       []string{"vlan"},
-		provenDetail:  "real VPP recorded and marked a VLAN given its maps by a reload, replaced its row, and held none of them after the maps were removed",
-		missingDetail: "VLAN QoS maps added, replaced or removed by a reload were not observed in real VPP",
-		prove:         (*vppIface).proveVLANQoSReload,
 	},
 	{
 		feature: "gre-tunnel",
@@ -279,13 +300,13 @@ var vppScenarios = []vppScenario{
 	{
 		feature:      "interface-delete",
 		file:         "delete.conf",
-		config:       deleteConfig(deleteGoneHead, deleteGoneVLAN, deleteBlockEnd, deleteKept),
+		config:       deleteStageInitial(),
 		needsPlugins: []string{LinuxCPPlugin, LinuxNLPlugin, URPFPlugin},
 		skipDetail: joined(LinuxCPPlugin, " / ", LinuxNLPlugin, " / ", URPFPlugin,
 			" not loaded in this image; the deletion order is unit-tested. Image limit recorded."),
 		probe:         "show lcp",
 		needles:       []string{"gone0"},
-		provenDetail:  "real VPP deleted a VLAN without its parent, then the parent, and the next interface on the released index checks sources and accepts labeled frames",
+		provenDetail:  "real VPP deleted v200 keeping gone0 (with 10.97.1.1/24) and v201 intact, then deleted gone0 with v201 and both LCP pairs, and the next interface on the released index checks sources and accepts labeled frames",
 		missingDetail: "real VPP did not reach the state a deleted interface owes",
 		prove:         (*vppIface).proveInterfaceDelete,
 	},
@@ -304,13 +325,29 @@ var vppScenarios = []vppScenario{
 	},
 }
 
-// VPPInterfaceFeatures names the interface features the proof runs, in the
-// order it runs them. A reader that judges a proof report derives its expected
-// scenario set from here, so a new row in vppScenarios needs no second edit.
-func VPPInterfaceFeatures() []string {
+// VPPSharedInterfaceFeatures names the shared-VPP interface features in the
+// order they run. Callers whose Docker stub simulates only the shared VPP
+// container derive their feature list from here.
+func VPPSharedInterfaceFeatures() []string {
 	features := make([]string, 0, len(vppScenarios))
 	for i := range vppScenarios {
 		features = append(features, vppScenarios[i].feature)
+	}
+	return features
+}
+
+// VPPInterfaceFeatures names the interface features the proof runs, in the
+// order it runs them (shared-VPP scenarios followed by standalone veth/AF_PACKET
+// interface scenarios). A reader that judges a proof report derives its
+// expected scenario set from here, so a new row in either table needs no second
+// edit.
+func VPPInterfaceFeatures() []string {
+	features := make([]string, 0, len(vppScenarios)+len(standaloneScenarios))
+	for i := range vppScenarios {
+		features = append(features, vppScenarios[i].feature)
+	}
+	for i := range standaloneScenarios {
+		features = append(features, standaloneScenarios[i].feature)
 	}
 	return features
 }

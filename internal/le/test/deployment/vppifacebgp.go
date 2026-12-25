@@ -141,8 +141,9 @@ func (e *bgpUnmet) Error() string { return joined(e.step, ": ", e.pending) }
 
 // vppIfaceSelection is the part of the proof one run performs.
 type vppIfaceSelection struct {
-	shared []*vppScenario
-	bgp    []*bgpScenario
+	shared     []*vppScenario
+	standalone []*standaloneScenario
+	bgp        []*bgpScenario
 }
 
 // selectVPPIfaceScenarios reads the setting. An unknown name is refused before
@@ -156,12 +157,20 @@ func selectVPPIfaceScenarios(setting string) (vppIfaceSelection, error) {
 	}
 	all := len(wanted) == 0
 	var selection vppIfaceSelection
-	names := make([]string, 0, len(vppScenarios)+len(bgpScenarios))
+	names := make([]string, 0, len(vppScenarios)+len(standaloneScenarios)+len(bgpScenarios))
 	for i := range vppScenarios {
 		one := &vppScenarios[i]
 		names = append(names, one.feature)
 		if all || wanted[one.feature] {
 			selection.shared = append(selection.shared, one)
+		}
+		delete(wanted, one.feature)
+	}
+	for i := range standaloneScenarios {
+		one := &standaloneScenarios[i]
+		names = append(names, one.feature)
+		if all || wanted[one.feature] {
+			selection.standalone = append(selection.standalone, one)
 		}
 		delete(wanted, one.feature)
 	}

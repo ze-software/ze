@@ -1,177 +1,432 @@
-// Design: docs/architecture/testing/interop.md -- real VPP VLAN QoS reload proof
+// Design: docs/architecture/testing/interop.md -- real VPP VLAN QoS wire reload proof
 // Related: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap
+// Related: docs/architecture/iface/vlan-qos-map.md -- raw 802.1Q TCI wire decoding
 
 package testdeployment
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// This VLAN ID belongs only to the QoS scenario inside its private container.
-const qosVLANNameSuffix = ".100"
+const (
+	// This VLAN ID suffix is used by qosVLANInterface for unit tests and .100 matching.
+	qosVLANNameSuffix = ".100"
+	qosOutVLANSuffix  = ".200"
+	qosCtrlInSuffix   = ".101"
+	qosCtrlOutSuffix  = ".201"
 
-func vlanQoSConfig(mappings string) string {
+	ethType8021Q    uint16 = 0x8100
+	ethTypeIPv4     uint16 = 0x0800
+	vlanQoSMinFrame        = 18
+	vlanIDMin       uint16 = 1
+	vlanIDMax       uint16 = 4094
+	vlanPCPMax      uint8  = 7
+	qosProbeInPCP   uint8  = 5
+
+	qosVethInDev   = "veth-in"
+	qosVethOutDev  = "veth-out"
+	qosPeerInDev   = "peer-in0"
+	qosPeerOutDev  = "peer-out0"
+	qosVPPInMAC    = "02:fe:00:00:10:01"
+	qosVPPOutMAC   = "02:fe:00:00:20:01"
+	qosPeerOutMAC  = "02:fe:00:00:20:02"
+	qosConfigFile  = "qos.conf"
+	qosCtrlInAddr  = "10.101.0.1/24"
+	qosCtrlOutAddr = "10.201.0.1/24"
+	qosInAddr      = "10.100.0.1/24"
+	qosOutAddr     = "10.200.0.1/24"
+	qosCtrlOutPeer = "10.201.0.2"
+	qosOutPeer     = "10.200.0.2"
+)
+
+var (
+	qosVPPInMACBytes  = [6]byte{0x02, 0xfe, 0x00, 0x00, 0x10, 0x01}
+	qosPeerInMACBytes = [6]byte{0x02, 0xfe, 0x00, 0x00, 0x10, 0x02}
+	qosCtrlSrcIP      = [4]byte{10, 101, 0, 2}
+	qosCtrlDstIP      = [4]byte{10, 201, 0, 2}
+	qosReloadSrcIP    = [4]byte{10, 100, 0, 2}
+	qosReloadDstIP    = [4]byte{10, 200, 0, 2}
+)
+
+// vlanQoSControlConfig builds the initial config containing the directly created
+// control pair (v101 with ingress 5->5 and v201 with egress 5->3).
+func vlanQoSControlConfig() string {
 	var text textbuf.Buffer
 	return text.Str(vppBase).Str(`interface {
     backend vpp;
-    dummy qos0 {
-        unit q100 {
-            vlan-id 100;
-            `).Str(mappings).Str(`
+    ethernet in {
+        os-name host-`).Str(qosVethInDev).Str(`;
+        unit v101 {
+            vlan-id 101;
+            ipv4 { address [ `).Str(qosCtrlInAddr).Str(` ]; }
+            ingress-qos-map 5 { priority 5; }
+        }
+    }
+    ethernet out {
+        os-name host-`).Str(qosVethOutDev).Str(`;
+        unit v201 {
+            vlan-id 201;
+            ipv4 { address [ `).Str(qosCtrlOutAddr).Str(` ]; }
+            egress-qos-map 5 { pcp 3; }
         }
     }
 }
 `).String()
 }
 
-// proveVLANQoSReload keeps one daemon alive through every SIGHUP. The VLAN is
-// created with no map, so the maps VPP holds later came from a reload. Only
-// VPP's installed record, row and mark supply the verdict; a successful reload
-// log cannot.
-func (v *vppIface) proveVLANQoSReload(container string, one *vppScenario) (ScenarioResult, error) {
-	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missingDetail}
-	// No earlier scenario creates a QoS map, and this private container has no
-	// other map owner. Only the last stage deletes the map, so the sole first
-	// allocation stays at pool index 0 while a stage reads it
-	// (qos_egress_map_find_or_create in the pinned VPP).
-	maps, ok := v.vppctl(container, "show qos egress map")
+// vlanQoSStageConfig builds the reloadable config carrying in.100 and out.200
+// (with or without QoS maps) while clearing the control pair's QoS maps so VPP's
+// egress map pool stays clean for single-map verification.
+func vlanQoSStageConfig(withMaps bool) string {
+	inMap := ""
+	outMap := ""
+	if withMaps {
+		inMap = "            ingress-qos-map 5 { priority 5; }\n"
+		outMap = "            egress-qos-map 5 { pcp 3; }\n"
+	}
+	var text textbuf.Buffer
+	return text.Str(vppBase).Str(`interface {
+    backend vpp;
+    ethernet in {
+        os-name host-`).Str(qosVethInDev).Str(`;
+        unit v100 {
+            vlan-id 100;
+            ipv4 { address [ `).Str(qosInAddr).Str(` ]; }
+`).Str(inMap).Str(`        }
+        unit v101 {
+            vlan-id 101;
+            ipv4 { address [ `).Str(qosCtrlInAddr).Str(` ]; }
+        }
+    }
+    ethernet out {
+        os-name host-`).Str(qosVethOutDev).Str(`;
+        unit v200 {
+            vlan-id 200;
+            ipv4 { address [ `).Str(qosOutAddr).Str(` ]; }
+`).Str(outMap).Str(`        }
+        unit v201 {
+            vlan-id 201;
+            ipv4 { address [ `).Str(qosCtrlOutAddr).Str(` ]; }
+        }
+    }
+}
+`).String()
+}
+
+// buildVLANQoSFrame builds a raw Ethernet frame carrying an 802.1Q tag
+// (TPID 0x8100, TCI = PCP(3) | DEI(0) | VID(12)) and an IPv4/UDP payload.
+func buildVLANQoSFrame(dst, src [6]byte, vid uint16, pcp uint8, srcIP, dstIP [4]byte, tag []byte) ([]byte, error) {
+	if pcp > vlanPCPMax {
+		return nil, fmt.Errorf("802.1Q PCP %d out of range (0..%d)", pcp, vlanPCPMax)
+	}
+	if vid < vlanIDMin {
+		return nil, fmt.Errorf("802.1Q VID %d out of range (%d..%d)", vid, vlanIDMin, vlanIDMax)
+	}
+	if vid > vlanIDMax {
+		return nil, fmt.Errorf("802.1Q VID %d out of range (%d..%d)", vid, vlanIDMin, vlanIDMax)
+	}
+	udpLen := max(8+len(tag), 22)
+	ipLen := 20 + udpLen
+	frame := make([]byte, 18+ipLen)
+	copy(frame[0:6], dst[:])
+	copy(frame[6:12], src[:])
+	binary.BigEndian.PutUint16(frame[12:14], ethType8021Q)
+	tci := uint16(pcp)<<13 | (vid & 0x0FFF)
+	binary.BigEndian.PutUint16(frame[14:16], tci)
+	binary.BigEndian.PutUint16(frame[16:18], ethTypeIPv4)
+
+	ip := frame[18:38]
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], uint16(ipLen))
+	ip[8] = 64
+	ip[9] = 17
+	copy(ip[12:16], srcIP[:])
+	copy(ip[16:20], dstIP[:])
+	binary.BigEndian.PutUint16(ip[10:12], ipv4HeaderChecksum(ip))
+
+	udp := frame[38:]
+	binary.BigEndian.PutUint16(udp[0:2], 5100)
+	binary.BigEndian.PutUint16(udp[2:4], 5200)
+	binary.BigEndian.PutUint16(udp[4:6], uint16(udpLen))
+	copy(udp[8:], tag)
+	return frame, nil
+}
+
+// decodeVLAN8021Q extracts PCP, DEI, VID, and inner EtherType directly from
+// raw 802.1Q Ethernet bytes without parsing tcpdump text.
+func decodeVLAN8021Q(frame []byte) (pcp, dei uint8, vid, innerEtherType uint16, err error) {
+	if len(frame) < vlanQoSMinFrame {
+		return 0, 0, 0, 0, fmt.Errorf("frame too short for 802.1Q: %d bytes, need %d", len(frame), vlanQoSMinFrame)
+	}
+	tpid := binary.BigEndian.Uint16(frame[12:14])
+	if tpid != ethType8021Q {
+		return 0, 0, 0, 0, fmt.Errorf("not 802.1Q: TPID=0x%04x, want 0x%04x", tpid, ethType8021Q)
+	}
+	tci := binary.BigEndian.Uint16(frame[14:16])
+	pcp = uint8(tci >> 13)
+	dei = uint8((tci >> 12) & 1)
+	vid = tci & 0x0FFF
+	if vid < vlanIDMin {
+		return 0, 0, 0, 0, fmt.Errorf("802.1Q VID %d out of range (%d..%d)", vid, vlanIDMin, vlanIDMax)
+	}
+	if vid > vlanIDMax {
+		return 0, 0, 0, 0, fmt.Errorf("802.1Q VID %d out of range (%d..%d)", vid, vlanIDMin, vlanIDMax)
+	}
+	innerEtherType = binary.BigEndian.Uint16(frame[16:18])
+	return pcp, dei, vid, innerEtherType, nil
+}
+
+// reconstructAuxVLANFrame reinserts an 802.1Q tag stripped by Linux VLAN RX
+// offload (PACKET_AUXDATA) so decodeVLAN8021Q always reads raw wire bytes.
+func reconstructAuxVLANFrame(frame []byte, tpid, tci uint16) []byte {
+	if len(frame) < 14 {
+		return frame
+	}
+	if binary.BigEndian.Uint16(frame[12:14]) == tpid {
+		return frame
+	}
+	out := make([]byte, len(frame)+4)
+	copy(out[0:12], frame[0:12])
+	binary.BigEndian.PutUint16(out[12:14], tpid)
+	binary.BigEndian.PutUint16(out[14:16], tci)
+	copy(out[16:], frame[12:])
+	return out
+}
+
+// proveVLANQoSReload proves AC-2 on real VPP v26.06 with two peer containers
+// connected by veth/AF_PACKET:
+//  1. Control pair (v101/v201) created directly with QoS maps rewrites PCP 5 -> 3.
+//  2. Reload creates in.100/out.200 without QoS maps (clearing control maps),
+//     proving baseline forwarding leaves PCP 0 on the wire.
+//  3. Reload attaches ingress 5->5 on in.100 and egress 5->3 on out.200 on the
+//     unchanged sub-interface indexes; wire capture decodes VID=200, PCP=3.
+//  4. Reload removes both maps; VPP QoS tables are empty and wire capture
+//     decodes VID=200, PCP=0.
+func (l *standaloneLab) proveVLANQoSReload() error {
+	if err := l.createVethToPeer(qosVethInDev, qosPeerInDev, l.peerA); err != nil {
+		return err
+	}
+	if err := l.createVethToPeer(qosVethOutDev, qosPeerOutDev, l.peerB); err != nil {
+		return err
+	}
+	if err := l.startVPP(l.vpp, l.work); err != nil {
+		return err
+	}
+	if _, err := l.createHostInterface(qosVethInDev, qosVPPInMAC); err != nil {
+		return err
+	}
+	if _, err := l.createHostInterface(qosVethOutDev, qosVPPOutMAC); err != nil {
+		return err
+	}
+
+	maps, ok := l.vppctl(l.vpp, "show qos egress map")
 	if !ok {
-		return result, errors.New("VPP QoS map preflight query failed")
+		return errors.New("VPP QoS map preflight query failed")
 	}
 	if strings.TrimSpace(maps) != "" {
-		return result, errors.New("VPP QoS proof requires a fresh empty map pool")
+		return errors.New("VPP QoS proof requires a fresh empty map pool")
 	}
-	if err := v.stageConfig(container, one.file); err != nil {
-		return result, err
-	}
-	daemon, seen, err := v.startReloadable(container, one.file)
-	if err != nil {
-		return result, err
-	}
-	defer v.stopVPPProcess(daemon, seen)
 
-	var expected [256]byte
-	name, index, evidence, err := v.awaitVLANQoS(container, daemon, "", 0, &expected, false)
+	// Sub-phase A: control pair created directly with QoS maps.
+	if err := l.startZe(qosConfigFile, vlanQoSControlConfig()); err != nil {
+		return err
+	}
+	var ctrlExpected [256]byte
+	ctrlExpected[5] = 3
+	ctrlInName, _, ctrlOutName, _, err := l.awaitVLANQoSPair("control created", qosCtrlInSuffix, qosCtrlOutSuffix, qosCtrlInAddr, qosCtrlOutAddr, 0, 0, &ctrlExpected, true)
 	if err != nil {
-		result.LogTail = seen.tailLines()
-		return result, err
+		return err
 	}
-	result.Evidence = append(result.Evidence, "initial: "+evidence)
-	stages := []struct {
-		mappings string
-		pcp3     byte
-		pcp5     byte
-		marked   bool
-	}{
-		{mappings: "egress-qos-map 3 { pcp 3; } egress-qos-map 5 { pcp 5; }", pcp3: 3, pcp5: 5, marked: true},
-		{mappings: "egress-qos-map 3 { pcp 3; }", pcp3: 3, marked: true},
-		{mappings: "", marked: false},
+	if err := l.configure(joined("set ip neighbor ", ctrlOutName, " ", qosCtrlOutPeer, " ", qosPeerOutMAC, " static")); err != nil {
+		return err
 	}
-	for _, stage := range stages {
-		expected[3], expected[5] = stage.pcp3, stage.pcp5
-		if err := v.reloadConfig(container, one.file, vlanQoSConfig(stage.mappings), daemon); err != nil {
-			return result, err
-		}
-		_, _, evidence, err = v.awaitVLANQoS(container, daemon, name, index, &expected, stage.marked)
-		if err != nil {
-			result.LogTail = seen.tailLines()
-			return result, err
-		}
-		result.Evidence = append(result.Evidence, evidence)
+	ctrlPCP, err := l.probeVLANQoSWire("control PCP 5->3", 101, 201, 3, qosCtrlSrcIP, qosCtrlDstIP, "ze-vlan-qos-ctrl-01")
+	if err != nil {
+		return err
 	}
-	result.Outcome = OutcomePass
-	result.Detail = one.provenDetail
-	return result, nil
+	l.pass(joined("control ", ctrlInName, "->", ctrlOutName, " rewrote PCP 5->", textbuf.StringUint32(uint32(ctrlPCP))))
+
+	// Sub-phase B: create in.100 & out.200 without QoS maps (and clear control maps).
+	if err := l.reloadZe(qosConfigFile, vlanQoSStageConfig(false)); err != nil {
+		return err
+	}
+	var emptyExpected [256]byte
+	inName, inIdx, outName, outIdx, err := l.awaitVLANQoSPair("unmapped initial", qosVLANNameSuffix, qosOutVLANSuffix, qosInAddr, qosOutAddr, 0, 0, &emptyExpected, false)
+	if err != nil {
+		return err
+	}
+	if err := l.configure(joined("set ip neighbor ", outName, " ", qosOutPeer, " ", qosPeerOutMAC, " static")); err != nil {
+		return err
+	}
+	if _, err := l.probeVLANQoSWire("unmapped baseline PCP 5->0", 100, 200, 0, qosReloadSrcIP, qosReloadDstIP, "ze-vlan-qos-base-01"); err != nil {
+		return err
+	}
+	l.pass(joined("unmapped ", inName, "(", textbuf.StringUint32(inIdx), ")->", outName, "(", textbuf.StringUint32(outIdx), ") forwarded PCP 0"))
+
+	// Stage 1: reload attaching ingress 5->5 on in.100 and egress 5->3 on out.200.
+	if err := l.reloadZe(qosConfigFile, vlanQoSStageConfig(true)); err != nil {
+		return err
+	}
+	if _, _, _, _, err := l.awaitVLANQoSPair("reload attached QoS maps", qosVLANNameSuffix, qosOutVLANSuffix, qosInAddr, qosOutAddr, inIdx, outIdx, &ctrlExpected, true); err != nil {
+		return err
+	}
+	gotPCP, err := l.probeVLANQoSWire("reloaded PCP 5->3", 100, 200, ctrlPCP, qosReloadSrcIP, qosReloadDstIP, "ze-vlan-qos-reload-01")
+	if err != nil {
+		return err
+	}
+	l.pass(joined("reloaded ", inName, "->", outName, " rewrote PCP 5->", textbuf.StringUint32(uint32(gotPCP)), " matching control"))
+
+	// Stage 2: reload removing both maps.
+	if err := l.reloadZe(qosConfigFile, vlanQoSStageConfig(false)); err != nil {
+		return err
+	}
+	if _, _, _, _, err := l.awaitVLANQoSPair("reload removed QoS maps", qosVLANNameSuffix, qosOutVLANSuffix, qosInAddr, qosOutAddr, inIdx, outIdx, &emptyExpected, false); err != nil {
+		return err
+	}
+	if _, err := l.probeVLANQoSWire("cleared PCP 5->0", 100, 200, 0, qosReloadSrcIP, qosReloadDstIP, "ze-vlan-qos-clear-01"); err != nil {
+		return err
+	}
+	l.pass(joined("cleared ", inName, "->", outName, " returned empty QoS tables and PCP 0"))
+	return nil
 }
 
-// awaitVLANQoS requires the same existing VLAN at every stage, so deleting the
-// interface cannot masquerade as clearing its mark. Every query must succeed.
-func (v *vppIface) awaitVLANQoS(container string, daemon *running, name string, index uint32, expected *[256]byte, marked bool) (string, uint32, string, error) {
-	deadline := time.Now().Add(v.ScenarioWait)
-	last := "VLAN not observed"
-	for {
-		if daemon.exited() {
-			return name, index, last, errors.New("QoS daemon exited during its lifecycle proof")
-		}
-		interfaces, ok := v.vppctl(container, "show interface")
+func (l *standaloneLab) probeVLANQoSWire(step string, inVID, wantVID uint16, wantPCP uint8, srcIP, dstIP [4]byte, tag string) (uint8, error) {
+	frame, err := buildVLANQoSFrame(qosVPPInMACBytes, qosPeerInMACBytes, inVID, qosProbeInPCP, srcIP, dstIP, []byte(tag))
+	if err != nil {
+		return 0, err
+	}
+	captured, err := l.captureAndSendWireFrame(l.peerB, qosPeerOutDev, l.peerA, qosPeerInDev, frame, tag)
+	if err != nil {
+		return 0, err
+	}
+	pcp, _, vid, innerType, err := decodeVLAN8021Q(captured)
+	if err != nil {
+		return 0, &standaloneUnmet{step: step, pending: err.Error()}
+	}
+	if innerType != ethTypeIPv4 {
+		var tb textbuf.Buffer
+		gotBytes := [2]byte{byte(innerType >> 8), byte(innerType)}
+		wantBytes := [2]byte{byte(ethTypeIPv4 >> 8), byte(ethTypeIPv4 & 0xff)}
+		return 0, &standaloneUnmet{step: step, pending: tb.Str("captured inner EtherType 0x").Hex(gotBytes[:]).Str(", want 0x").Hex(wantBytes[:]).String()}
+	}
+	if vid != wantVID {
+		var tb textbuf.Buffer
+		return 0, &standaloneUnmet{step: step, pending: tb.Str("captured VID=").Uint32(uint32(vid)).Str(", want ").Uint32(uint32(wantVID)).String()}
+	}
+	if pcp != wantPCP {
+		var tb textbuf.Buffer
+		return 0, &standaloneUnmet{step: step, pending: tb.Str("captured VID=").Uint32(uint32(vid)).Str(" PCP=").Uint32(uint32(pcp)).Str(", want PCP=").Uint32(uint32(wantPCP)).String()}
+	}
+	return pcp, nil
+}
+
+// awaitVLANQoSPair waits until both VLAN sub-interfaces exist with their
+// expected addresses, unchanged indexes (when wantInIdx/wantOutIdx != 0), and
+// expected VPP QoS record, egress map, and mark state.
+func (l *standaloneLab) awaitVLANQoSPair(step, inSuffix, outSuffix, inAddr, outAddr string, wantInIdx, wantOutIdx uint32, expected *[256]byte, marked bool) (inName string, inIdx uint32, outName string, outIdx uint32, err error) {
+	err = l.awaitCondition(step, func() (string, error) {
+		interfaces, ok := l.vppctl(l.vpp, "show interface")
 		if !ok {
-			return name, index, interfaces, errors.New("VPP interface query failed during QoS proof")
+			return "", errors.New("VPP interface query failed during QoS proof")
 		}
-		found, foundIndex, err := qosVLANInterface(interfaces)
-		if err == nil {
-			if name == "" {
-				name, index = found, foundIndex
-			}
-			if found != name {
-				return name, index, interfaces, errors.New("QoS VLAN name changed during reload")
-			}
-			if foundIndex != index {
-				return name, index, interfaces, errors.New("QoS VLAN index changed during reload")
-			}
-			matches, evidence, queryErr := v.vlanQoSMatches(container, name, index, expected, marked)
-			if queryErr != nil {
-				return name, index, evidence, queryErr
-			}
-			last = evidence
-			if matches && !daemon.exited() {
-				return name, index, evidence, nil
-			}
+		var findErr error
+		if inSuffix == qosVLANNameSuffix {
+			inName, inIdx, findErr = qosVLANInterface(interfaces)
 		} else {
-			last = err.Error()
+			inName, inIdx, findErr = qosVLANInterfaceBySuffix(interfaces, inSuffix)
 		}
-		if !time.Now().Before(deadline) {
-			return name, index, last, fmt.Errorf("VPP QoS state did not reach candidate: %s", last)
+		if findErr != nil {
+			return findErr.Error(), nil //nolint:nilerr // polling helper returns pending text until deadline
 		}
-		select {
-		case <-v.ctx.Done():
-			return name, index, last, v.ctx.Err()
-		case <-time.After(vppQueryPoll):
+		outName, outIdx, findErr = qosVLANInterfaceBySuffix(interfaces, outSuffix)
+		if findErr != nil {
+			return findErr.Error(), nil //nolint:nilerr // polling helper returns pending text until deadline
 		}
-	}
+		if wantInIdx != 0 && inIdx != wantInIdx {
+			return "", fmt.Errorf("QoS ingress VLAN %s index changed from %d to %d during reload", inName, wantInIdx, inIdx)
+		}
+		if wantOutIdx != 0 && outIdx != wantOutIdx {
+			return "", fmt.Errorf("QoS egress VLAN %s index changed from %d to %d during reload", outName, wantOutIdx, outIdx)
+		}
+		addrs, ok := l.vppctl(l.vpp, "show interface addr")
+		if !ok {
+			return "", errors.New("VPP interface addr query failed during QoS proof")
+		}
+		if !vppInterfaceHasAddr(addrs, inName, inAddr) {
+			return joined("VPP has no address ", inAddr, " on ", inName), nil
+		}
+		if !vppInterfaceHasAddr(addrs, outName, outAddr) {
+			return joined("VPP has no address ", outAddr, " on ", outName), nil
+		}
+		return l.vlanQoSPairPending(inName, outName, outIdx, expected, marked)
+	})
+	return inName, inIdx, outName, outIdx, err
 }
 
-func (v *vppIface) vlanQoSMatches(container, name string, index uint32, expected *[256]byte, marked bool) (bool, string, error) {
-	mark, ok := v.vppctl(container, "show qos mark "+name)
+func (l *standaloneLab) vlanQoSPairPending(inName, outName string, outIdx uint32, expected *[256]byte, marked bool) (string, error) {
+	inRecord, ok := l.vppctl(l.vpp, "show qos record "+inName)
 	if !ok {
-		return false, mark, errors.New("VPP QoS mark query failed")
+		return "", errors.New("VPP QoS ingress record query failed")
 	}
-	record, ok := v.vppctl(container, "show qos record "+name)
+	outRecord, ok := l.vppctl(l.vpp, "show qos record "+outName)
 	if !ok {
-		return false, record, errors.New("VPP QoS record query failed")
+		return "", errors.New("VPP QoS egress record query failed")
 	}
-	row, ok := v.vppctl(container, "show qos egress map")
+	inMark, ok := l.vppctl(l.vpp, "show qos mark "+inName)
 	if !ok {
-		return false, row, errors.New("VPP QoS egress map query failed")
+		return "", errors.New("VPP QoS ingress mark query failed")
+	}
+	outMark, ok := l.vppctl(l.vpp, "show qos mark "+outName)
+	if !ok {
+		return "", errors.New("VPP QoS egress mark query failed")
+	}
+	maps, ok := l.vppctl(l.vpp, "show qos egress map")
+	if !ok {
+		return "", errors.New("VPP QoS egress map query failed")
 	}
 	if !marked {
-		return strings.TrimSpace(record+mark+row) == "", "no record, map or mark expected: " + record + mark + row, nil
+		if strings.TrimSpace(inRecord+outRecord+inMark+outMark+maps) != "" {
+			return joined("expected empty QoS state, got: ", strings.TrimSpace(inRecord+outRecord+inMark+outMark+maps)), nil
+		}
+		return "", nil
 	}
-	// A reload is visible before all its requests are done. A mark VPP does not
-	// hold yet is a pending reload, not a bad row.
-	if strings.TrimSpace(mark) == "" {
-		return false, "VLAN exists but has no mark yet", nil
+	if strings.TrimSpace(outMark) == "" {
+		return "egress VLAN exists but has no mark yet", nil
 	}
-	if err := qosOnlyMap(row, index); err != nil {
-		return false, row, err
+	if err := qosOnlyMap(maps, outIdx); err != nil {
+		return err.Error(), nil //nolint:nilerr // polling helper returns pending text until deadline
 	}
-	actual, err := qosVLANRow(row)
+	actual, err := qosVLANRow(maps)
 	if err != nil {
-		return false, row, err
+		return err.Error(), nil //nolint:nilerr // polling helper returns pending text until deadline
 	}
 	if actual != *expected {
-		return false, record + row + mark, nil
+		return joined("egress map row mismatch: ", strings.TrimSpace(maps)), nil
 	}
-	return qosVLANRecorded(record, name) && qosVLANMarked(mark, name), record + row + mark, nil
+	if !qosVLANRecorded(inRecord, inName) {
+		return joined("ingress VLAN record missing on ", inName, ": ", strings.TrimSpace(inRecord)), nil
+	}
+	if !qosVLANRecorded(outRecord, outName) {
+		return joined("egress VLAN record missing on ", outName, ": ", strings.TrimSpace(outRecord)), nil
+	}
+	if !qosVLANMarked(outMark, outName) {
+		return joined("egress VLAN mark mismatch on ", outName, ": ", strings.TrimSpace(outMark)), nil
+	}
+	return "", nil
 }
 
-// qosVLANInterface reads VPP's Name/Idx table, never Ze's config or cache.
+// qosVLANInterface reads VPP's Name/Idx table for the .100 VLAN, never Ze's config or cache.
 func qosVLANInterface(output string) (string, uint32, error) {
+	return qosVLANInterfaceBySuffix(output, qosVLANNameSuffix)
+}
+
+func qosVLANInterfaceBySuffix(output, suffix string) (string, uint32, error) {
 	name := ""
 	var index uint32
 	for line := range strings.SplitSeq(output, "\n") {
@@ -179,7 +434,7 @@ func qosVLANInterface(output string) (string, uint32, error) {
 		if len(fields) < 2 {
 			continue
 		}
-		if !strings.HasSuffix(fields[0], qosVLANNameSuffix) {
+		if !strings.HasSuffix(fields[0], suffix) {
 			continue
 		}
 		if name != "" {

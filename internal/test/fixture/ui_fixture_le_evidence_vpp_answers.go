@@ -154,8 +154,8 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 			"ZE_VPP_DOCKER_PLATFORM": "linux/amd64",
 			"ZE_VPP_DOCKER_GOARCH":   archAMD64,
 			// The Docker stub answers for the scenarios that share one VPP, and
-			// cannot play the containers of a BGP scenario.
-			"ZE_VPP_IFACE_SCENARIO":  strings.Join(testdeployment.VPPInterfaceFeatures(), ","),
+			// cannot play the containers of a standalone or BGP scenario.
+			"ZE_VPP_IFACE_SCENARIO":  strings.Join(testdeployment.VPPSharedInterfaceFeatures(), ","),
 			"ZE_PLUGINS_EXIT":        pluginsExit,
 			"ZE_VPP_HP_KEEP":         "1",
 			"ZE_VPP_HP_SSH_PORT":     "34122",
@@ -227,9 +227,9 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("the proof scenarios have unexpected type %T", iface["scenarios"])
 	}
-	// The expected features come from the scenario table the proof runs, so a
-	// new row is judged here without a second, hand-written copy of the table.
-	wantFeatures := testdeployment.VPPInterfaceFeatures()
+	// The expected features come from the shared scenario table the stub runs,
+	// so a new shared row is judged here without a second, hand-written copy.
+	wantFeatures := testdeployment.VPPSharedInterfaceFeatures()
 	ranFeatures := make([]string, 0, len(ifaceScenarios))
 	for _, raw := range ifaceScenarios {
 		one, ok := raw.(map[string]any)
@@ -685,7 +685,8 @@ func deleteBody() string {
 func deleteInterfaces() string {
     body, out := deleteBody(), ""
     if strings.Contains(body, "dummy gone0") || strings.Contains(body, "dummy added0") { out += "loop5 20 up\ntap5 21 up\n" }
-    if strings.Contains(body, "vlan-id 200") { out += "loop5.200 26 up\n" }
+    if strings.Contains(body, "vlan-id 200") { out += "loop5.200 26 up\ntap5.200 27 up\n" }
+    if strings.Contains(body, "vlan-id 201") { out += "loop5.201 28 up\ntap5.201 29 up\n" }
     if strings.Contains(body, "dummy kept0") { out += "loop6 22 up\ntap6 23 up\nloop7 24 up\ntap7 25 up\n" }
     return out
 }
@@ -693,8 +694,18 @@ func deleteInterfaces() string {
 func deletePairs() string {
     body, out := deleteBody(), ""
     if strings.Contains(body, "dummy gone0") { out += "itf-pair: [1] loop5 tap5 gone0 5 type tap netns host\n" }
+    if strings.Contains(body, "vlan-id 200") { out += "itf-pair: [4] loop5.200 tap5.200 gone0.200 9 type tap netns host\n" }
+    if strings.Contains(body, "vlan-id 201") { out += "itf-pair: [5] loop5.201 tap5.201 gone0.201 10 type tap netns host\n" }
     if strings.Contains(body, "dummy added0") { out += "itf-pair: [1] loop5 tap5 added0 8 type tap netns host\n" }
     if strings.Contains(body, "dummy kept0") { out += "itf-pair: [2] loop6 tap6 kept0 6 type tap netns host\nitf-pair: [3] loop7 tap7 plain0 7 type tap netns host\n" }
+    return out
+}
+
+func deleteAddrs() string {
+    body, out := deleteBody(), "local0 (dn):\n"
+    if strings.Contains(body, "dummy gone0") { out += "loop5 (up):\n  L3 10.97.1.1/24\n" }
+    if strings.Contains(body, "dummy kept0") { out += "loop6 (up):\n  L3 10.97.2.1/24\nloop7 (up):\n  L3 10.97.3.1/24\n" }
+    if strings.Contains(body, "dummy added0") { out += "loop5 (up):\n  L3 10.97.4.1/24\n" }
     return out
 }
 
@@ -916,6 +927,9 @@ func dockerExec(args []string, joined string) {
         record(args)
         words := strings.Fields(joined)
         fmt.Println(restartTag(words[len(words)-1]))
+    case strings.Contains(joined, "show interface addr"):
+        record(args)
+        fmt.Print(deleteAddrs())
     case strings.Contains(joined, "show interface"):
         record(args)
         fmt.Print("loop0 7 up\npg1 8 up\nlocal0 0 down\n")

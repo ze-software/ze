@@ -144,7 +144,7 @@ func sleepingPeer(name, container, image string, host uint8, arguments ...string
 // the scratch directory, so Ze can run in it.
 func (l *bgpLab) inImage(name, container string, host uint8, arguments ...string) interoplab.PeerConfig {
 	peer := sleepingPeer(name, container, l.Image, host,
-		append(arguments, "--platform", l.Platform, "--workdir", srcMount)...)
+		append(arguments, dockerPlatformFlag, l.Platform, "--workdir", srcMount)...)
 	peer.Mounts = []interoplab.Mount{{Source: l.Tree, Target: srcMount}, {Source: l.work, Target: vppMount}}
 	return peer
 }
@@ -297,7 +297,7 @@ func labFault(err error) error { return errors.New(joined("the lab: ", err.Error
 func (l *bgpLab) moveCable(device, container string) error {
 	_, err := l.borrow(joined("move ", device, " to ", container), interoplab.OneShotContainer{
 		Image: l.Image, Network: joined(bgpContainerNetwork, l.vpp),
-		Arguments: []string{"--platform", l.Platform, "--pid", joined(bgpContainerNetwork, container), entrypointFlag, "ip"},
+		Arguments: []string{dockerPlatformFlag, l.Platform, "--pid", joined(bgpContainerNetwork, container), entrypointFlag, "ip"},
 		Command:   []string{ipLink, ipSet, device, ipNetns, "1"},
 	})
 	return err
