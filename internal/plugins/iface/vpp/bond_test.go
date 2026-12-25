@@ -388,26 +388,33 @@ func TestVPPGetLinkReportsAdoptedBondMemberMaster(t *testing.T) {
 		t.Fatalf("populateNameMap: %v", err)
 	}
 
-	link, err := b.GetLink("tap4")
-	if err != nil {
-		t.Fatalf("GetLink(tap4): %v", err)
-	}
-	if link.MasterIndex != 9 {
-		t.Fatalf("GetLink(tap4).MasterIndex = %d, want 9 (BondEthernet0)", link.MasterIndex)
-	}
-	full, err := b.GetInterface("tap4")
-	if err != nil {
-		t.Fatalf("GetInterface(tap4): %v", err)
-	}
-	if full.MasterIndex != 9 {
-		t.Fatalf("GetInterface(tap4).MasterIndex = %d, want 9 (BondEthernet0)", full.MasterIndex)
-	}
+	// Read the bond link BEFORE the member link, matching portInBridge's exact
+	// call order: GetLink("bond0") must not overwrite bondMembers with the
+	// native VPP name "BondEthernet0".
 	bondLink, err := b.GetLink("bond0")
 	if err != nil {
 		t.Fatalf("GetLink(bond0): %v", err)
 	}
 	if bondLink.Index != 9 || bondLink.Bond == nil || bondLink.Bond.Mode != "active-backup" {
 		t.Fatalf("GetLink(bond0) = %+v, want Index 9 with active-backup BondInfo", bondLink)
+	}
+	if owner, ok := b.bondMemberOwner("tap4"); !ok || owner != "bond0" {
+		t.Fatalf("bondMemberOwner(tap4) after GetLink(bond0) = (%q, %v), want (\"bond0\", true)", owner, ok)
+	}
+
+	link, err := b.GetLink("tap4")
+	if err != nil {
+		t.Fatalf("GetLink(tap4): %v", err)
+	}
+	if link.MasterIndex != bondLink.Index {
+		t.Fatalf("GetLink(tap4).MasterIndex = %d, want %d (BondEthernet0)", link.MasterIndex, bondLink.Index)
+	}
+	full, err := b.GetInterface("tap4")
+	if err != nil {
+		t.Fatalf("GetInterface(tap4): %v", err)
+	}
+	if full.MasterIndex != bondLink.Index {
+		t.Fatalf("GetInterface(tap4).MasterIndex = %d, want %d (BondEthernet0)", full.MasterIndex, bondLink.Index)
 	}
 
 	if err := b.BondDelMember("tap4"); err != nil {

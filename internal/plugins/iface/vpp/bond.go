@@ -300,7 +300,11 @@ func (b *vppBackendImpl) fillBondMaster(info *iface.InterfaceInfo) {
 	if !ok {
 		return
 	}
-	if bondIdx, known := b.names.lookupIndex(bondName); known {
+	bondIdx, known := b.names.lookupIndex(bondName)
+	if !known {
+		bondIdx, known = b.names.lookupNativeIndex(bondName)
+	}
+	if known {
 		info.MasterIndex = int(bondIdx)
 	}
 }
@@ -448,9 +452,13 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 			Mode:       vppBondModeString(bd.Mode),
 			HashPolicy: vppBondLBString(bd.Lb),
 		}
+		bondName := infos[rowIdx].Name
+		if zeName, found := b.names.lookupName(uint32(bd.SwIfIndex)); found && zeName != "" {
+			bondName = zeName
+		}
 		members, mErr := b.dumpBondMembers(bd.SwIfIndex)
 		if mErr != nil {
-			logger().Warn("ifacevpp: could not dump bond members", "bond", infos[rowIdx].Name, "err", mErr, "code", iface.CodeDoctorIfaceStateUnread)
+			logger().Warn("ifacevpp: could not dump bond members", "bond", bondName, "err", mErr, "code", iface.CodeDoctorIfaceStateUnread)
 		} else {
 			for j := range members {
 				m := &members[j]
@@ -462,7 +470,7 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 					infos[mRow].MasterIndex = int(bd.SwIfIndex)
 				}
 				if memberName != "" {
-					b.recordBondMember(memberName, infos[rowIdx].Name)
+					b.recordBondMember(memberName, bondName)
 				}
 				mi := iface.BondMemberInfo{
 					Name:  memberName,
