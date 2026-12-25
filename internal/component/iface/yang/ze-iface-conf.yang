@@ -8,10 +8,6 @@ module ze-iface-conf {
 
     description "Network interface configuration for Ze";
 
-    revision 2026-12-24 {
-        description "Add source-address to a WireGuard interface, for the vpp backend.";
-    }
-
     revision 2026-12-22 {
         description "Add the cross-connect list, a pair of connected ports inside the router.";
     }
@@ -1800,7 +1796,7 @@ Ze sends a priority with no entry as PCP 0.";
             key "name";
             ze:listener;
             ze:backend "kernel vpp";
-            description "The interface level carries listen-port, source-address, fwmark and
+            description "The interface level carries listen-port, fwmark and
                          private-key, and a nested peer list. Each peer carries public-key, endpoint, allowed-ips, preshared-key
                          and persistent-keepalive. WireGuard is an L3 kind with no MAC address, so it
                          uses interface-common rather than interface-l2. Ze reconciles each peer in
@@ -1815,17 +1811,6 @@ Ze sends a priority with no entry as PCP 0.";
                 description "When the leaf is unset, the kernel chooses an ephemeral port on the first
                              outbound handshake.";
                 ze:help "UDP port WireGuard binds on 0.0.0.0 and :: for handshake and data traffic.";
-            }
-
-            leaf source-address {
-                type zt:ip-address;
-                ze:backend "vpp";
-                description "Required with backend vpp. VPP sends from the address it is given and
-                             chooses none itself, so there is no auto. It keeps one address for the
-                             interface, so the endpoint of each peer must be of the same family. A
-                             change makes the interface again. The kernel backend refuses the leaf,
-                             because Linux chooses the address by its routes.";
-                ze:help "Address of this router that the encapsulated packets are sent from.";
             }
 
             leaf fwmark {
