@@ -1,0 +1,809 @@
+# Test: Dual-stack OSPFv2 and OSPFv3 inside named network instances (in-process and forked).
+#
+# QUESTION: When Ze runs OSPFv2 and OSPFv3 in named network instances (`red` table 1001
+# and `blue` table 1002, with overlapping addresses, prefixes, and RFC 6549 Instance IDs)
+# alongside the `default` instance, does the single `ospf` plugin process isolate
+# adjacencies, derived Router IDs, LSDBs, per-VRF redistribution with `filter export`,
+# conditional `default-information originate`, kernel routing tables (1001 vs main vs 1002),
+# `show`/`clear`/`request network instance` CLI views, Graceful Restart preparation, and
+# `network_instance` Prometheus metrics; recover automatically via `vrffollow` when VRF
+# device `red` is deleted and recreated with no commit; refuse default-only extensions and
+# foreign interfaces; and install dual-stack routes into table 1001 when `ospf` and `rib`
+# run forked?
+# WHY NOT A UNIT TEST: Linux VRF device creation (`ip link add red type vrf table 1001`),
+# enslavement of `eth0` and `eth1`, raw protocol-89 IPv4 and IPv6 sockets on VRF-enslaved
+# links, `fib-kernel` route installation into table 1001 vs `main` vs 1002, external VRF
+# device deletion/recreation recovery via `vrffollow`, Prometheus `/metrics` scraping, and
+# forked `routeinstall.NewForTable` RPC delivery require a real Linux kernel and daemon.
+#
+# VALIDATES: spec-vrf-4f-ospf-in-an-instance AC-1, AC-2, AC-4, AC-5, AC-6, AC-8 (parent
+#            AC-1, AC-10, AC-21, AC-23, AC-25, AC-28, AC-30, P-5) in both in-process and
+#            forked plugin modes.
+# PREVENTS:  cross-VRF route, export-filter, or conditional default-originate leakage,
+#            Router ID derivation borrowing default-instance addresses, overlapping address
+#            or RFC 6549 Instance ID collisions across VRFs, default-only extensions
+#            (segment-routing, opaque, OSPFv3 ipsec) or foreign interfaces slipping past
+#            validation, stale sockets after VRF device deletion/recreation, missing
+#            `network_instance` metric labels, or forked `ospf` failing to install table
+#            1001 routes.
+#
+# CONTROL:   Before `ze start`, `ip route show table 1001` holds no routes; default-only
+#            features (`segment-routing`, `opaque`, OSPFv3 `ipsec`) and a foreign interface
+#            in `red` are refused by `ze config validate` with the full
+#            `network instance red ospf ...` path; `198.51.101.0/24` is denied by
+#            `red-export` while accepted by `default-export`; `0.0.0.0/0` exists only in
+#            `default` and never triggers `red`'s conditional `default-information originate`.
+#
+# MUTATION:  Bind named-instance SPF in `internal/plugins/ospf/spf_wiring.go` to
+#            `locrib.Default()` / `routeinstall.New` instead of the instance's table: table
+#            1001 stays empty and routes leak into `main`, failing both the in-process and
+#            forked kernel-table checks.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-ospf.ci
+#
+# Topology in one netns:
+#   - `eth0` (in VRF `red`, table 1001, 192.0.2.1/24, 2001:db8:1::1/64, derived Router ID 192.0.2.1)
+#       <-> `peer0` (`default`, table 254, 192.0.2.2/24, 2001:db8:1::2/64, Router ID 10.0.0.2)
+#   - `eth1` (in VRF `blue`, table 1002, 192.0.2.1/24, 2001:db8:1::1/64, derived Router ID 192.0.2.1 —
+#       overlapping addresses and RFC 6549 instance-id [ 0 5 ] with `red`) <-> `peer1` (link carrier)
+#   - `dum0` (`default`: 203.0.113.1/32 and 2001:db8:113::1/128 — higher IPv4 than `eth0`, proving
+#       `red` never borrows a default-instance address for Router ID derivation; also passive in forked mode)
+#
+# daemon=root: raw IPv4/IPv6 proto-89 sockets and VRF link creation/deletion need root.
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=peer0
+option=netns-link:name=eth1:peer=peer1
+option=netns-link:name=dum0
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# AC-5: offline validation refuses default-only OSPF features in named instance `red`.
+tmpfs=refused-sr.conf:refused=config-plugin-verify:terminator=EOF_REFUSED_SR
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			router-id 192.0.2.1;
+			segment-routing {
+				enabled true;
+				srgb {
+					lower-bound 16000;
+					upper-bound 23999;
+				}
+			}
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_SR
+
+tmpfs=refused-opaque.conf:refused=config-plugin-verify:terminator=EOF_REFUSED_OPAQUE
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			router-id 192.0.2.1;
+			opaque true;
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_OPAQUE
+
+tmpfs=refused-ipsec.conf:refused=config-plugin-verify:terminator=EOF_REFUSED_IPSEC
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			router-id 192.0.2.1;
+			address-family {
+				ipv6 {
+					areas {
+						area 0.0.0.0 { }
+					}
+					interfaces {
+						interface eth0 {
+							area 0.0.0.0;
+							ipsec {
+								spi 256;
+								protocol esp;
+								algorithm sha256;
+								# secret-scan: allow (synthetic test fixture key)
+								key "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20";
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_IPSEC
+
+# AC-5: an interface inside `network instance red ospf` outside `red` is refused.
+tmpfs=refused-foreign.conf:refused=config-network-instance:terminator=EOF_REFUSED_FOREIGN
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.9/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			router-id 192.0.2.1;
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth1 {
+					area 0.0.0.0;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_FOREIGN
+
+# Main in-process multi-VRF config: default, red (table 1001, derived router-id 192.0.2.1),
+# and blue (table 1002, overlapping addresses, derived router-id 192.0.2.1, overlapping RFC 6549
+# instance-id [ 0 5 ]). Only `default` holds a 0.0.0.0/0 static route, while `red` configures
+# conditional `default-information { originate true; }` (without `always`).
+tmpfs=ze-bgp.conf:terminator=EOF_FIRST
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::2/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet dum0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/32 ];
+			}
+			ipv6 {
+				address [ 2001:db8:113::1/128 ];
+			}
+		}
+	}
+}
+policy {
+	prefix-list red-allow {
+		entry v4 {
+			prefix 198.51.100.0/24;
+		}
+		entry v6 {
+			prefix 2001:db8:100::/48;
+		}
+	}
+	prefix-list default-allow {
+		entry v4 {
+			prefix 203.0.113.0/24;
+		}
+		entry v6 {
+			prefix 2001:db8:113::/48;
+		}
+		entry shared {
+			prefix 198.51.101.0/24;
+		}
+	}
+	statement red-export {
+		rule allow {
+			when {
+				prefix-list red-allow;
+			}
+			action accept;
+		}
+		default deny;
+	}
+	statement default-export {
+		rule allow {
+			when {
+				prefix-list default-allow;
+			}
+			action accept;
+		}
+		default deny;
+	}
+}
+static {
+	table default {
+		route 0.0.0.0/0 {
+			blackhole { }
+		}
+		route 203.0.113.0/24 {
+			blackhole { }
+		}
+		route 2001:db8:113::/48 {
+			blackhole { }
+		}
+		route 198.51.101.0/24 {
+			blackhole { }
+		}
+	}
+}
+ospf {
+	router-id 10.0.0.2;
+	areas {
+		area 0.0.0.0 { }
+	}
+	interfaces {
+		interface peer0 {
+			area 0.0.0.0;
+			network-type point-to-point;
+			hello-interval 1;
+			dead-interval 4;
+			instance-id [ 0 5 ];
+		}
+	}
+	address-family {
+		ipv6 {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface peer0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 1;
+					dead-interval 4;
+				}
+			}
+		}
+	}
+	filter {
+		export {
+			filters [ default-export ];
+			final deny;
+		}
+	}
+}
+redistribute {
+	destination ospf {
+		import static { }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 198.51.100.0/24 {
+				blackhole { }
+			}
+			route 2001:db8:100::/48 {
+				blackhole { }
+			}
+			route 198.51.101.0/24 {
+				blackhole { }
+			}
+		}
+		ospf {
+			default-information {
+				originate true;
+			}
+			graceful-restart {
+				restarter {
+					support planned;
+				}
+			}
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 1;
+					dead-interval 4;
+					instance-id [ 0 5 ];
+				}
+			}
+			address-family {
+				ipv6 {
+					areas {
+						area 0.0.0.0 { }
+					}
+					interfaces {
+						interface eth0 {
+							area 0.0.0.0;
+							network-type point-to-point;
+							hello-interval 1;
+							dead-interval 4;
+						}
+					}
+				}
+			}
+			filter {
+				export {
+					filters [ red-export ];
+					final deny;
+				}
+			}
+		}
+		redistribute {
+			destination ospf {
+				import static { }
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 ];
+		ospf {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth1 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 1;
+					dead-interval 4;
+					instance-id [ 0 5 ];
+				}
+			}
+			address-family {
+				ipv6 {
+					areas {
+						area 0.0.0.0 { }
+					}
+					interfaces {
+						interface eth1 {
+							area 0.0.0.0;
+							network-type point-to-point;
+							hello-interval 1;
+							dead-interval 4;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+EOF_FIRST
+
+# Forked mode config: both `rib` and `ospf` run as separate OS processes (`process separate`).
+# `default` advertises passive `dum0` prefixes so dual-stack routes reach `red` via `routeinstall.NewForTable`.
+tmpfs=forked.conf:terminator=EOF_FORKED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::2/64 ];
+			}
+		}
+	}
+	ethernet dum0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/32 ];
+			}
+			ipv6 {
+				address [ 2001:db8:113::1/128 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+	}
+	endpoint ospf {
+		internal ospf;
+		process separate;
+	}
+}
+ospf {
+	router-id 10.0.0.2;
+	areas {
+		area 0.0.0.0 { }
+	}
+	interfaces {
+		interface peer0 {
+			area 0.0.0.0;
+			network-type point-to-point;
+			hello-interval 1;
+			dead-interval 4;
+		}
+		interface dum0 {
+			area 0.0.0.0;
+			passive true;
+		}
+	}
+	address-family {
+		ipv6 {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface peer0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 1;
+					dead-interval 4;
+				}
+				interface dum0 {
+					area 0.0.0.0;
+					passive true;
+				}
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 1;
+					dead-interval 4;
+				}
+			}
+			address-family {
+				ipv6 {
+					areas {
+						area 0.0.0.0 { }
+					}
+					interfaces {
+						interface eth0 {
+							area 0.0.0.0;
+							network-type point-to-point;
+							hello-interval 1;
+							dead-interval 4;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+EOF_FORKED
+
+# AC-5: offline validation refuses default-only features and foreign interfaces inside `red`,
+# and accepts both valid multi-VRF configs (including omitted `router-id` in `red` and `blue`).
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout refused-sr.err run ze config validate refused-sr.conf:exit=1
+expect=file:path=refused-sr.err:contains=network instance red ospf segment-routing
+expect=file:path=refused-sr.err:contains=default network instance only
+cmd=foreground:seq=2:exec=le test fixture runner/run-to-file stdout refused-opaque.err run ze config validate refused-opaque.conf:exit=1
+expect=file:path=refused-opaque.err:contains=network instance red ospf opaque
+expect=file:path=refused-opaque.err:contains=default network instance only
+cmd=foreground:seq=3:exec=le test fixture runner/run-to-file stdout refused-ipsec.err run ze config validate refused-ipsec.conf:exit=1
+expect=file:path=refused-ipsec.err:contains=network instance red ospf address-family ipv6 interfaces interface eth0 ipsec
+expect=file:path=refused-ipsec.err:contains=default network instance only
+cmd=foreground:seq=4:exec=le test fixture runner/run-to-file stdout refused-foreign.err run ze config validate refused-foreign.conf:exit=1
+expect=file:path=refused-foreign.err:contains=network instance red ospf interfaces interface eth1
+cmd=foreground:seq=5:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=6:exec=ze config validate forked.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=7:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=8:exec=ip link set dev peer1 up:exit=0
+
+# In-process multi-VRF start: watch kernel routes for red (table 1001) and default (main).
+cmd=background:seq=10:exec=ip monitor route:name=boot-red-v4
+cmd=background:seq=11:exec=ip monitor route:name=boot-red-v6
+cmd=background:seq=12:exec=ip monitor route:name=boot-def-v4
+cmd=background:seq=13:exec=ip monitor route:name=boot-def-v6
+cmd=background:seq=14:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Single `ospf` plugin process serves all three instances (Option B2).
+cmd=foreground:seq=15:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:contains="name":"ospf"
+
+# Wait for dual-stack adjacencies and redistributed routes to settle in kernel tables.
+cmd=stop:seq=16:name=boot-red-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
+cmd=stop:seq=17:name=boot-red-v6:signal=term:await=2001:db8:113::/48
+cmd=stop:seq=18:name=boot-def-v4:signal=term:await=198.51.100.0/24 via 192.0.2.1 dev peer0
+cmd=stop:seq=19:name=boot-def-v6:signal=term:await=2001:db8:100::/48
+
+# AC-1 & AC-4: verify kernel table isolation and per-VRF export filter verdicts.
+# In table 1001, `red`'s own static blackhole for `198.51.101.0/24` (AD 1) wins over OSPF (AD 110);
+# `rib-red.out` below verifies `default-export` advertised `198.51.101.0/24` into `red`'s OSPF RIB.
+cmd=foreground:seq=20:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+expect=stdout:pattern=(?m)^blackhole 198\.51\.101\.0/24 proto 250\b
+cmd=foreground:seq=21:exec=le test fixture runner/run-to-file stdout table1001.v6 run ip -6 route show table 1001:exit=0
+expect=file:path=table1001.v6:contains=2001:db8:113::/48
+expect=file:path=table1001.v6:contains=dev eth0 proto 250
+
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stdout main.v4 run ip -4 route show table main:exit=0
+expect=file:path=main.v4:contains=198.51.100.0/24 via 192.0.2.1 dev peer0 proto 250
+expect=file:path=main.v4:not-contains=via 192.0.2.2 dev eth0
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout table1002.v4 run ip -4 route show table 1002:exit=0
+expect=file:path=table1002.v4:not-contains=203.0.113.0/24
+expect=file:path=table1002.v4:not-contains=198.51.100.0/24
+
+# AC-2: Router ID of `red` and `blue` derives strictly from each instance's own interfaces
+# (`192.0.2.1`), never `203.0.113.1` from `default`'s `dum0`.
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout ospf-red.out run ze cli -c "show network instance red ospf | json compact":exit=0
+expect=file:path=ospf-red.out:contains="router-id":"192.0.2.1"
+expect=file:path=ospf-red.out:not-contains="router-id":"203.0.113.1"
+cmd=foreground:seq=25:exec=le test fixture runner/run-to-file stdout ospf-blue.out run ze cli -c "show network instance blue ospf | json compact":exit=0
+expect=file:path=ospf-blue.out:contains="router-id":"192.0.2.1"
+expect=file:path=ospf-blue.out:not-contains="router-id":"203.0.113.1"
+
+# AC-1: overlapping RFC 6549 Instance IDs (`0` and `5`) run cleanly inside both `red` and `blue`.
+cmd=foreground:seq=26:exec=ze cli -c "show network instance red ospf instance | json compact":exit=0
+expect=stdout:contains="instance-id":0
+expect=stdout:contains="instance-id":5
+cmd=foreground:seq=27:exec=ze cli -c "show network instance blue ospf instance | json compact":exit=0
+expect=stdout:contains="instance-id":0
+expect=stdout:contains="instance-id":5
+
+# Dual-stack neighbor, interface, and database views in `red`, plus AC-4 conditional
+# `default-information originate` proof: `0.0.0.0/0` in `default` must NOT cause `red` to
+# originate a Type 5 0.0.0.0 default LSA.
+cmd=foreground:seq=28:exec=ze cli -c "show network instance red ospf neighbor | json compact":exit=0
+expect=stdout:contains="router-id":"10.0.0.2"
+expect=stdout:contains="state":"full"
+cmd=foreground:seq=29:exec=ze cli -c "show network instance red ospf ipv6 neighbor | json compact":exit=0
+expect=stdout:contains="router-id":"10.0.0.2"
+expect=stdout:contains="state":"full"
+cmd=foreground:seq=30:exec=le test fixture runner/run-to-file stdout db-red.out run ze cli -c "show network instance red ospf database | json compact":exit=0
+expect=file:path=db-red.out:contains="203.0.113.0"
+expect=file:path=db-red.out:contains="198.51.100.0"
+expect=file:path=db-red.out:not-contains="link-state-id":"0.0.0.0"
+cmd=foreground:seq=31:exec=ze cli -c "show network instance red ospf interface | json compact":exit=0
+expect=stdout:contains="name":"eth0"
+cmd=foreground:seq=32:exec=ze cli -c "show network instance red ospf ipv6 database | json compact":exit=0
+expect=stdout:contains="ipv6-unicast"
+
+# Bare `show rib ospf` lists all instances; `show network instance red rib ospf` lists `red` alone;
+# `show rib ospf | limit table default` proves `red-export` blocked `198.51.101.0/24` while accepting `198.51.100.0/24`.
+cmd=foreground:seq=33:exec=le test fixture runner/run-to-file stdout rib-red.out run ze cli -c "show network instance red rib ospf | json compact":exit=0
+expect=file:path=rib-red.out:contains="table":"red"
+expect=file:path=rib-red.out:contains="table-id":1001
+expect=file:path=rib-red.out:contains="203.0.113.0/24"
+expect=file:path=rib-red.out:contains="198.51.101.0/24"
+expect=file:path=rib-red.out:contains="2001:db8:113::/48"
+expect=file:path=rib-red.out:not-contains="table":"default"
+
+cmd=foreground:seq=34:exec=le test fixture runner/run-to-file stdout rib-all.out run ze cli -c "show rib ospf | json compact":exit=0
+expect=file:path=rib-all.out:contains="table":"default"
+expect=file:path=rib-all.out:contains="table":"red"
+
+cmd=foreground:seq=35:exec=le test fixture runner/run-to-file stdout rib-def.out run ze cli -c "show rib ospf | limit table default | json compact":exit=0
+expect=file:path=rib-def.out:contains="198.51.100.0/24"
+expect=file:path=rib-def.out:contains="2001:db8:100::/48"
+expect=file:path=rib-def.out:not-contains="198.51.101.0/24"
+
+# Instance-scoped clear commands act on `red` and adjacencies re-form automatically.
+cmd=foreground:seq=36:exec=ze cli -c "clear network instance red ospf counters | json compact":exit=0
+expect=stdout:contains="action":"clear ospf counters"
+cmd=foreground:seq=37:exec=ze cli -c "clear network instance red ospf neighbor all | json compact":exit=0
+expect=stdout:contains="action":"clear ospf neighbor all"
+cmd=foreground:seq=38:exec=le test fixture daemon/await-answer '"state":"full"' "show network instance red ospf neighbor | json compact":exit=0
+
+# AC-8 (P-5): Prometheus /metrics exposes `network_instance` labels across all instances
+# (3 Full adjacencies per side: OSPFv2 instance 0, OSPFv2 instance 5, and OSPFv3 IPv6).
+cmd=foreground:seq=40:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_adjacencies_full{area="0.0.0.0",network_instance="red"} 3':exit=0
+cmd=foreground:seq=41:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_adjacencies_full{area="0.0.0.0",network_instance="default"} 3':exit=0
+cmd=foreground:seq=42:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_interface_up{area="0.0.0.0",interface="eth0",network_instance="red"} 1':exit=0
+cmd=foreground:seq=43:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_interface_up{area="0.0.0.0",interface="eth1",network_instance="blue"} 1':exit=0
+cmd=foreground:seq=44:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_instances{network_instance="red"} 2':exit=0
+cmd=foreground:seq=45:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_instances{network_instance="blue"} 2':exit=0
+
+# AC-6 / AC-10: external deletion of VRF device `red` is reported by `show doctor`, closes `red`'s
+# sockets, leaves unrelated VRF `blue` open (`peer0` in `default` is `eth0`'s veth peer so its
+# carrier drops when Ze downs orphaned `eth0`), and manual recreation of `red` (new ifindex,
+# NO commit) restores OSPF adjacencies and table 1001 routes via `vrffollow`.
+cmd=foreground:seq=50:exec=ip link del dev red:exit=0
+cmd=foreground:seq=51:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-device "network instance red: its VRF device is missing":exit=0
+cmd=foreground:seq=52:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_sockets_open{network_instance="red"} 0':exit=0
+cmd=foreground:seq=53:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_interface_up{area="0.0.0.0",interface="eth1",network_instance="blue"} 1':exit=0
+
+cmd=background:seq=54:exec=ip monitor route:name=recover-v4
+cmd=background:seq=55:exec=ip monitor route:name=recover-v6
+cmd=foreground:seq=56:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=57:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=58:exec=ip link set dev eth0 master red:exit=0
+cmd=stop:seq=59:name=recover-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
+cmd=stop:seq=60:name=recover-v6:signal=term:await=2001:db8:113::/48
+cmd=foreground:seq=61:exec=le test fixture daemon/await-answer '"state":"full"' "show network instance red ospf neighbor | json compact":exit=0
+cmd=foreground:seq=62:exec=le test fixture daemon/await-answer '"state":"full"' "show network instance red ospf ipv6 neighbor | json compact":exit=0
+cmd=foreground:seq=63:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+
+# AC-8: instance-scoped Graceful Restart request prepares `red` alone without disturbing `default`.
+cmd=foreground:seq=64:exec=ze cli -c "request network instance red ospf graceful-restart | json compact":exit=0
+expect=stdout:contains="prepared":true
+cmd=foreground:seq=65:exec=ze cli -c "show network instance red ospf graceful-restart | json compact":exit=0
+expect=stdout:contains="restarting":true
+cmd=foreground:seq=66:exec=ze cli -c "show ospf graceful-restart | json compact":exit=0
+expect=stdout:contains="restarting":false
+
+cmd=stop:seq=68:name=daemon:signal=term
+
+# AC-1 (forked mode): run both `rib` and `ospf` in separate OS processes and verify dual-stack routes
+# reach Linux kernel table 1001 through `routeinstall.NewForTable` and answer `show network instance red rib ospf`.
+cmd=foreground:seq=70:exec=ip -4 route flush table 1001 proto 250
+cmd=foreground:seq=71:exec=ip -6 route flush table 1001 proto 250
+cmd=background:seq=72:exec=ip monitor route:name=forked-v4
+cmd=background:seq=73:exec=ip monitor route:name=forked-v6
+cmd=background:seq=74:exec=ze start forked.conf:name=forked:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=75:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"ospf"[^}]*"process-mode":"external"
+
+cmd=stop:seq=76:name=forked-v4:signal=term:await=203.0.113.1 via 192.0.2.2 dev eth0
+cmd=stop:seq=77:name=forked-v6:signal=term:await=2001:db8:113::1
+cmd=foreground:seq=78:exec=le test fixture runner/run-to-file stdout forked-rib.out run ze cli -c "show network instance red rib ospf | json compact":exit=0
+expect=file:path=forked-rib.out:contains="table":"red"
+expect=file:path=forked-rib.out:contains="table-id":1001
+expect=file:path=forked-rib.out:contains="203.0.113.1/32"
+expect=file:path=forked-rib.out:contains="2001:db8:113::1/128"
+cmd=foreground:seq=79:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^203\.0\.113\.1 via 192\.0\.2\.2 dev eth0 proto 250\b
+cmd=foreground:seq=80:exec=ip -6 route show table 1001:exit=0
+expect=stdout:contains=2001:db8:113::1
+expect=stdout:contains=dev eth0 proto 250
+
+cmd=stop:seq=90:name=forked:signal=term

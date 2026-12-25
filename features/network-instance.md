@@ -12,9 +12,9 @@
 | Scope gaps | BGP in a named instance, BFD for static routes and services other than SSH in a named instance, DHCP client in a named instance, firewall rules on an interface of a named instance, cross-VRF route leaking, VPP data plane |
 | Level | experimental |
 | Components | internal/core/networkinstance, internal/plugins/networkinstance |
-| Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci, test/plugin/ni-isis.ci |
+| Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci, test/plugin/ni-isis.ci, test/plugin/ni-ospf.ci, test/plugin/ni-bfd-clients.ci |
 | Docs | docs/guide/network-instances.md, docs/guide/policy-routing.md, docs/architecture/cli/command-namespacing.md |
-| Doc review | 2026-12-25: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with `validateNetworkInstanceTree`, `parseInstanceStaticRoutes`, `isisRuntime` (`internal/plugins/isis/instance.go`), `resolveLine`, and `show network instance`. `ni-static.ci`, `ni-cli.ci`, `ni-isis.ci`, and `ni-isis-frr` prove named instances and dual-stack L1/L2 IS-IS on a Linux kernel. |
+| Doc review | 2026-12-25: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with `validateNetworkInstanceTree`, `parseInstanceStaticRoutes`, `isisRuntime` (`internal/plugins/isis/instance.go`), `ospfRuntime` (`internal/plugins/ospf/vrf_runtime.go`), `resolveLine`, and `show network instance`. `ni-static.ci`, `ni-cli.ci`, `ni-isis.ci`, `ni-isis-frr`, `ni-ospf.ci`, `ni-bfd-clients.ci`, and `ni-ospf-frr` prove named instances with static, IS-IS, OSPF, and BFD clients on a Linux kernel. |
 
 ## Description
 

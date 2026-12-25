@@ -1,0 +1,251 @@
+# Test: OSPF single-hop BFD client in a named network instance alongside default.
+#
+# QUESTION: When an OSPF interface in named network instance `red` enables
+# `bfd { enabled true; }` (with no extra instance leaf) while the `default` instance
+# runs an OSPF + BFD session to the exact same neighbor IP address (`192.0.2.2`), does
+# BFD open both single-hop sessions in their respective network instances (`show bfd`
+# listing both `red` and `default` Up), and does a BFD path failure in `red` tear down
+# `red`'s OSPF neighbor well before the 120s OSPF dead interval without disturbing the
+# default instance's BFD session or OSPF adjacency?
+# WHY NOT A UNIT TEST: Linux VRF-bound UDP port 3784 sockets (`SO_BINDTODEVICE`),
+# overlapping IPv4 subnets across `default` and `red`, per-table blackhole injection
+# dropping unicast BFD Control packets while keeping link carrier and OSPF multicast
+# Hellos alive, and live BFD->OSPF neighbor teardown require a real Linux kernel and daemon.
+#
+# VALIDATES: spec-vrf-4f-ospf-in-an-instance AC-3 (parent AC-18) -- OSPF interface BFD
+#            session inherits the instance's VRF, coexists with a default-instance BFD
+#            session to the same peer address, tears down `red`'s OSPF neighbor on path
+#            failure while leaving `default` untouched, and recovers when the path returns.
+# PREVENTS:  OSPF opening BFD sessions in the default instance instead of `red`,
+#            overlapping peer addresses colliding across VRFs in the BFD session table,
+#            or a BFD failure in `red` disturbing the default instance.
+#
+# CONTROL:   Both `red` (`eth0` <-> `peer0` in `peerred`) and `default` (`eth1` <-> `peer1`
+#            in `peerdef`) reach OSPF Full + BFD Up to `192.0.2.2` with a 120s OSPF dead
+#            interval. Blackholing `192.0.2.1/32` in table 1002 (`peerred`) drops only
+#            unicast BFD replies toward `red` while keeping `eth0` carrier Up.
+#
+# MUTATION:  Clear `req.VRF` in `internal/plugins/ospf/bfd_client.go`
+#            (`bfdRequestForNeighbor`): `red`'s OSPF requests a BFD session in `default`
+#            instead of `red`, so `show bfd` never lists `"network-instance":"red"` and
+#            seq 12 fails.
+#
+# RUN: ./le test qemu ci test test/plugin/ni-bfd-clients.ci
+#
+# Topology in one netns (one Ze daemon drives all four VRFs/ends):
+#   - `eth0` (`red`, table 1001, 192.0.2.1/24) <-> `peer0` (`peerred`, table 1002, 192.0.2.2/24)
+#   - `eth1` (`default`, table 254, 192.0.2.1/24) <-> `peer1` (`peerdef`, table 1003, 192.0.2.2/24)
+#
+# daemon=root: raw proto-89 OSPF sockets and VRF link creation need root.
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=peer0
+option=netns-link:name=eth1:peer=peer1
+option=exclusive:group=bfd-ports
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bfd {
+	enabled true;
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet peer1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+		}
+	}
+}
+ospf {
+	router-id 10.0.0.1;
+	areas {
+		area 0.0.0.0 { }
+	}
+	interfaces {
+		interface eth1 {
+			area 0.0.0.0;
+			network-type point-to-point;
+			hello-interval 10;
+			dead-interval 120;
+			bfd {
+				enabled true;
+				min-tx 150;
+				min-rx 150;
+				multiplier 3;
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		ospf {
+			router-id 10.0.1.1;
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 10;
+					dead-interval 120;
+					bfd {
+						enabled true;
+						min-tx 150;
+						min-rx 150;
+						multiplier 3;
+					}
+				}
+			}
+		}
+	}
+	instance peerred {
+		table 1002;
+		interface [ peer0 ];
+		ospf {
+			router-id 10.0.1.2;
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface peer0 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 10;
+					dead-interval 120;
+					bfd {
+						enabled true;
+						min-tx 150;
+						min-rx 150;
+						multiplier 3;
+					}
+				}
+			}
+		}
+	}
+	instance peerdef {
+		table 1003;
+		interface [ peer1 ];
+		ospf {
+			router-id 10.0.0.2;
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface peer1 {
+					area 0.0.0.0;
+					network-type point-to-point;
+					hello-interval 10;
+					dead-interval 120;
+					bfd {
+						enabled true;
+						min-tx 150;
+						min-rx 150;
+						multiplier 3;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=5:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Both OSPF adjacencies (in `red` and in `default`) reach Full with BFD Up to the same
+# neighbor IP address 192.0.2.2.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show network instance red ospf neighbor | json compact" '"state":"full"' '"bfd":"up"':exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show ospf neighbor | json compact" '"state":"full"' '"bfd":"up"':exit=0
+
+# `show bfd` lists both single-hop sessions to 192.0.2.2 with their respective network-instance.
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bfd | limit address 192.0.2.2 | json compact" '"network-instance":"red"' '"network-instance":"default"' '"state":"up"':exit=0
+cmd=foreground:seq=13:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_bfd_sessions{area="0.0.0.0",interface="eth0",network_instance="red"} 1':exit=0
+cmd=foreground:seq=14:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_bfd_sessions{area="0.0.0.0",interface="eth1",network_instance="default"} 1':exit=0
+
+# Inject a BFD path failure in `red` (blackhole unicast 192.0.2.1/32 in peer table 1002
+# while keeping `eth0` link carrier up and OSPF dead-interval at 120s). BFD must tear down
+# `red`'s OSPF neighbor immediately while leaving `default`'s BFD session and OSPF neighbor Up.
+cmd=foreground:seq=20:exec=ip -4 route add blackhole 192.0.2.1/32 table 1002:exit=0
+cmd=foreground:seq=21:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_bfd_session_down_total{interface="eth0",network_instance="red"} 1':exit=0
+
+# Confirm `default`'s OSPF adjacency and BFD session stayed completely undisturbed.
+cmd=foreground:seq=22:exec=ze cli -c "show ospf neighbor | json compact":exit=0
+expect=stdout:contains="state":"full"
+expect=stdout:contains="bfd":"up"
+cmd=foreground:seq=23:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_bfd_sessions{area="0.0.0.0",interface="eth1",network_instance="default"} 1':exit=0
+cmd=foreground:seq=24:exec=le test fixture runner/run-to-file stdout bfd-def.out run ze cli -c "show bfd | limit address 192.0.2.2 | where network-instance == default | json compact":exit=0
+expect=file:path=bfd-def.out:contains="network-instance":"default"
+expect=file:path=bfd-def.out:contains="state":"up"
+expect=file:path=bfd-def.out:not-contains="from":"up"
+
+# Restore the BFD path in `red` and verify `red`'s OSPF adjacency and BFD session recover.
+cmd=foreground:seq=30:exec=ip -4 route del blackhole 192.0.2.1/32 table 1002:exit=0
+cmd=foreground:seq=31:exec=le test fixture daemon/await-answer-all "show network instance red ospf neighbor | json compact" '"state":"full"' '"bfd":"up"':exit=0
+cmd=foreground:seq=32:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_ospf_bfd_sessions{area="0.0.0.0",interface="eth0",network_instance="red"} 1':exit=0
+
+cmd=stop:seq=40:name=daemon:signal=term

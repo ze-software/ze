@@ -12,11 +12,11 @@
 | Scope gaps | RFC 3101 NSSA single ABR default producer and its interop scenarios (plan/post-release/features/spec-ospf-nssa-single-abr-producer.md), RFC 2328 and RFC 5340 obligations the ledger marks Partial |
 | Level | experimental |
 | Components | internal/plugins/ospf |
-| Real-path tests | test/ospf/ospf-config.ci, test/ospf/ospf-neighbor.ci, test/ospf/ospf-flooding.ci, test/ospf/ospf-inter-area.ci, test/ospf/ospf-nssa.ci, test/ospf/ospf-stub.ci, test/ospf/ospf-route-install.ci, test/ospf/ospf-gr-helper.ci, test/ospf/ospf-sr-config.ci, test/ospf/ospf-lfa-compute.ci, test/ospf/ospf-virtual-link-config.ci, test/ospfv3/ospfv3-vlink.ci, test/ospfv3/ospfv3-sr-originate.ci, test/ospfv3/ospfv3-nssa-abr-default.ci |
+| Real-path tests | test/ospf/ospf-config.ci, test/ospf/ospf-neighbor.ci, test/ospf/ospf-flooding.ci, test/ospf/ospf-inter-area.ci, test/ospf/ospf-nssa.ci, test/ospf/ospf-stub.ci, test/ospf/ospf-route-install.ci, test/ospf/ospf-gr-helper.ci, test/ospf/ospf-sr-config.ci, test/ospf/ospf-lfa-compute.ci, test/ospf/ospf-virtual-link-config.ci, test/ospfv3/ospfv3-vlink.ci, test/ospfv3/ospfv3-sr-originate.ci, test/ospfv3/ospfv3-nssa-abr-default.ci, test/plugin/ni-ospf.ci, test/plugin/ni-bfd-clients.ci |
 | Interop | bgp/ospf-p2p-frr, bgp/ospf-broadcast-frr, bgp/ospf-stub-nssa-frr, bgp/ospf-gr-frr, bgp/ospf-sr-frr, bgp/ospf-virtual-link-frr, bgp/ospfv3-frr, bgp/ospfv3-stub-frr, bgp/ni-ospf-frr |
 | RFCs | rfc2328, rfc5340, rfc3101, rfc3630, rfc5187, rfc5250, rfc5709, rfc5838, rfc7684, rfc7770 |
 | Docs | docs/guide/ospf.md |
-| Doc review | 2026-11-28: `applyNSSADefaults` and `wantsType7Default` decide NSSA defaults and `v6OriginateNSSADefault` produces the OSPFv3 default. The OSPF guide distinguishes v2 and v3 origination. |
+| Doc review | 2026-12-25: compared docs/guide/ospf.md against `ospfRuntime` (`internal/plugins/ospf/vrf_runtime.go`), `parseInstanceOSPFSection` / `refuseInstanceDefaultOnlyFeatures` (`internal/plugins/ospf/instance_config.go`), `applyNSSADefaults`, and `v6OriginateNSSADefault`. `ni-ospf.ci`, `ni-bfd-clients.ci`, and `ni-ospf-frr` prove dual-stack named-instance OSPF and BFD client isolation on a Linux kernel. |
 | Defect review | 2026-10-07: spec-ospf-rfc3101-nssa-defaults (closed 2026-10-08) and spec-ospf-accept-lifetime-receive-window (closed 2026-10-08); journal declared-format-contradicts-payload row taken as open |
 
 ## Description
