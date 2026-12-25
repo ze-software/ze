@@ -328,13 +328,14 @@ func (c Config) withFormedChains() Config {
 	return c
 }
 
-// validateKeyChains refuses the first chain validateKeyChain refuses.
-// parseClockFreeConfig MUST call it for every config it admits, a partial one
-// included, so validate, commit, reload and startup agree.
-func validateKeyChains(cfg Config) error {
+// validateKeyChainsWithPrefix refuses the first chain validateKeyChainWithPrefix
+// refuses, naming prefix (`isis` or `network instance <name> isis`) in every
+// refusal and fix. parseClockFreeConfig MUST call it for every config it admits,
+// a partial one included, so validate, commit, reload and startup agree.
+func validateKeyChainsWithPrefix(cfg Config, prefix string) error {
 	ks := newKeyStore(cfg.withFormedChains())
 	for _, kc := range cfg.KeyChains {
-		if err := validateKeyChain(kc, ks.inUse(ks.chains[kc.Name])); err != nil {
+		if err := validateKeyChainWithPrefix(prefix, kc, ks.inUse(ks.chains[kc.Name])); err != nil {
 			return err
 		}
 	}
@@ -345,6 +346,12 @@ func validateKeyChains(cfg Config) error {
 // refuses the first one. The start only logs them: the clock can be wrong then, and the
 // start MUST NOT refuse a configuration that a commit accepted.
 func sendGaps(cfg Config, now time.Time) []*opererr.Error {
+	return sendGapsWithPrefix(cfg, now, configRoot)
+}
+
+// sendGapsWithPrefix is sendGaps with operator config path prefix (`isis` or
+// `network instance <name> isis`) in every refusal and fix.
+func sendGapsWithPrefix(cfg Config, now time.Time, prefix string) []*opererr.Error {
 	ks := newKeyStore(cfg.withFormedChains())
 	var gaps []*opererr.Error
 	for _, kc := range cfg.KeyChains {
@@ -352,22 +359,29 @@ func sendGaps(cfg Config, now time.Time) []*opererr.Error {
 		if !ks.inUse(chain) {
 			continue
 		}
-		if gap := refuseSendGap(chain, now); gap != nil {
+		if gap := refuseSendGapWithPrefix(prefix, chain, now); gap != nil {
 			gaps = append(gaps, gap)
 		}
 	}
 	return gaps
 }
 
-// validateKeyChain refuses a chain that holds a cleartext password no PDU can
-// carry, or a window that cannot be read or does not end after it starts. When used
-// says that a level or a circuit uses the chain, it also refuses a chain with no key and
-// a key refuseUnusableKey refuses. An unfinished chain that nothing uses does not block
-// a commit. The answer does not depend on the clock, so every way a configuration comes
-// in gets the same one.
+// validateKeyChain refuses a default-instance key chain with an invalid key,
+// cleartext password, or lifetime window.
 func validateKeyChain(kc KeyChainConfig, used bool) error {
+	return validateKeyChainWithPrefix(configRoot, kc, used)
+}
+
+// validateKeyChainWithPrefix refuses a chain that holds a cleartext password no
+// PDU can carry, or a window that cannot be read or does not end after it
+// starts. When used says that a level or a circuit uses the chain, it also
+// refuses a chain with no key and a key refuseUnusableKeyWithPrefix refuses. An
+// unfinished chain that nothing uses does not block a commit. The answer does
+// not depend on the clock, so every way a configuration comes in gets the same
+// one.
+func validateKeyChainWithPrefix(prefix string, kc KeyChainConfig, used bool) error {
 	if used && len(kc.Keys) == 0 {
-		path := "isis key-chains " + configtext.QuoteCommandWord(kc.Name)
+		path := prefix + " key-chains " + configtext.QuoteCommandWord(kc.Name)
 		return opererr.New(
 			path+" has no key",
 			"A level or an interface uses the chain, so IS-IS would send and accept no PDU that needs it. Add a key with the secret your neighbors use, under "+path+" key",
@@ -375,17 +389,17 @@ func validateKeyChain(kc KeyChainConfig, used bool) error {
 	}
 	for _, k := range kc.Keys {
 		if used {
-			if err := refuseUnusableKey(kc.Name, k); err != nil {
+			if err := refuseUnusableKeyWithPrefix(prefix, kc.Name, k); err != nil {
 				return err
 			}
 		}
-		if err := refuseLongPassword(kc.Name, k); err != nil {
+		if err := refuseLongPasswordWithPrefix(prefix, kc.Name, k); err != nil {
 			return err
 		}
-		if err := refuseKeyWindow(kc.Name, k.KeyID, sendLifetimeLeaf, k.SendStart, k.SendEnd); err != nil {
+		if err := refuseKeyWindowWithPrefix(prefix, kc.Name, k.KeyID, sendLifetimeLeaf, k.SendStart, k.SendEnd); err != nil {
 			return err
 		}
-		if err := refuseKeyWindow(kc.Name, k.KeyID, acceptLifetimeLeaf, k.AcceptStart, k.AcceptEnd); err != nil {
+		if err := refuseKeyWindowWithPrefix(prefix, kc.Name, k.KeyID, acceptLifetimeLeaf, k.AcceptStart, k.AcceptEnd); err != nil {
 			return err
 		}
 	}
@@ -396,11 +410,11 @@ func validateKeyChain(kc KeyChainConfig, used bool) error {
 // command with a placeholder would store the placeholder as the secret.
 const editConfigFix = "ze config edit"
 
-// refuseUnusableKey refuses a key Ze can never sign or verify with: one whose algorithm
-// it does not know, or whose secret is absent, cannot be decoded or decodes to nothing.
-// It never prints the secret.
-func refuseUnusableKey(chain string, k KeyConfig) error {
-	path := keyPath(chain, k.KeyID)
+// refuseUnusableKeyWithPrefix refuses a key Ze can never sign or verify with:
+// one whose algorithm it does not know, or whose secret is absent, cannot be
+// decoded or decodes to nothing. It never prints the secret.
+func refuseUnusableKeyWithPrefix(prefix, chain string, k KeyConfig) error {
+	path := keyPathWithPrefix(prefix, chain, k.KeyID)
 	if _, known := algoFromString(k.Algorithm); !known {
 		return opererr.New(
 			path+" algorithm "+k.Algorithm+" is not an algorithm Ze knows",
@@ -423,15 +437,16 @@ func refuseUnusableKey(chain string, k KeyConfig) error {
 		"delete "+path+" secret")
 }
 
-// refuseLongPassword refuses a cleartext password longer than one authentication
-// TLV can carry. A secret that cannot be decoded has no length to check.
-func refuseLongPassword(chain string, k KeyConfig) error {
+// refuseLongPasswordWithPrefix refuses a cleartext password longer than one
+// authentication TLV can carry. A secret that cannot be decoded has no length
+// to check.
+func refuseLongPasswordWithPrefix(prefix, chain string, k KeyConfig) error {
 	algo, _ := algoFromString(k.Algorithm)
 	if algo != packet.AuthAlgoCleartext {
 		return nil
 	}
 	plain, ok := decodeSecret(k.Secret)
-	// refuse-by-default: guards validateKeyChain -- the key store drops a key whose secret cannot be decoded, so it never signs or verifies
+	// refuse-by-default: guards validateKeyChainWithPrefix -- the key store drops a key whose secret cannot be decoded, so it never signs or verifies
 	if !ok {
 		return nil
 	}
@@ -439,7 +454,7 @@ func refuseLongPassword(chain string, k KeyConfig) error {
 	if err == nil {
 		return nil
 	}
-	path := keyPath(chain, k.KeyID) + " secret"
+	path := keyPathWithPrefix(prefix, chain, k.KeyID) + " secret"
 	return opererr.Wrap(err,
 		path+" is longer than 254 octets",
 		"An IS-IS PDU cannot carry a longer cleartext password, so Ze can never use the key. Delete that leaf, then set it to a password of 254 octets or fewer",
@@ -453,17 +468,18 @@ const (
 	noStartLeft = "After the delete the key is valid at once, so set a new start if the key must wait"
 )
 
-// refuseKeyWindow refuses a window of a key that cannot be read, or whose end is not
-// after its start. A window that ends when it starts still holds that second
-// (lifetime.contains), but one second is of no use to any rollover.
-func refuseKeyWindow(chain string, keyID uint16, window, start, end string) error {
+// refuseKeyWindowWithPrefix refuses a window of a key that cannot be read, or
+// whose end is not after its start. A window that ends when it starts still
+// holds that second (lifetime.contains), but one second is of no use to any
+// rollover.
+func refuseKeyWindowWithPrefix(prefix, chain string, keyID uint16, window, start, end string) error {
 	l, unread := parseLifetime(start, end)
 	if unread != nil {
 		left := noStartLeft
 		if unread.bound == endLeaf {
 			left = noEndLeft
 		}
-		path := keyLeafPath(chain, keyID, window, unread.bound)
+		path := keyLeafPathWithPrefix(prefix, chain, keyID, window, unread.bound)
 		return opererr.Wrap(unread,
 			path+" is not a date and time in RFC 3339 format",
 			left+". Ze refuses the key now, because it cannot tell when the key is valid",
@@ -478,23 +494,31 @@ func refuseKeyWindow(chain string, keyID uint16, window, start, end string) erro
 	if l.end.After(l.start) {
 		return nil
 	}
-	endPath := keyLeafPath(chain, keyID, window, endLeaf)
+	endPath := keyLeafPathWithPrefix(prefix, chain, keyID, window, endLeaf)
 	return opererr.New(
-		endPath+" "+end+" is not after "+keyLeafPath(chain, keyID, window, startLeaf)+" "+start,
+		endPath+" "+end+" is not after "+keyLeafPathWithPrefix(prefix, chain, keyID, window, startLeaf)+" "+start,
 		"The key would be valid for one second at most, so one of the two dates is wrong. "+noEndLeft,
 		"delete "+endPath)
 }
 
-// refuseSendGap refuses a chain when, between the end of one send window and the
-// start of the next, no key of the chain can sign. Ze sends nothing that needs
-// the chain during such a gap, so its adjacencies go down. An absent bound is
-// open. The time before the first window and after the last one is not a gap: an
-// operator can commit a chain in advance, and can let a chain end. A window holds the
-// whole second it ends in, so a start one second after an end leaves no gap.
-//
-// A gap that is over at now is not refused, because it can never stop a PDU again.
-// chain holds only the keys Ze can use, so a key it dropped never covers a gap.
+// refuseSendGap refuses a default-instance key chain that has a future gap
+// between two send windows.
 func refuseSendGap(chain *keyChain, now time.Time) *opererr.Error {
+	return refuseSendGapWithPrefix(configRoot, chain, now)
+}
+
+// refuseSendGapWithPrefix refuses a chain when, between the end of one send
+// window and the start of the next, no key of the chain can sign. Ze sends
+// nothing that needs the chain during such a gap, so its adjacencies go down.
+// An absent bound is open. The time before the first window and after the last
+// one is not a gap: an operator can commit a chain in advance, and can let a
+// chain end. A window holds the whole second it ends in, so a start one second
+// after an end leaves no gap.
+//
+// A gap that is over at now is not refused, because it can never stop a PDU
+// again. chain holds only the keys Ze can use, so a key it dropped never covers
+// a gap.
+func refuseSendGapWithPrefix(prefix string, chain *keyChain, now time.Time) *opererr.Error {
 	if len(chain.keys) == 0 {
 		return nil
 	}
@@ -511,10 +535,10 @@ func refuseSendGap(chain *keyChain, now time.Time) *opererr.Error {
 		over := latest.send.end.Truncate(time.Second).Add(time.Second)
 		if next.send.start.After(over) && next.send.start.After(now) {
 			end := latest.send.end.Format(time.RFC3339Nano)
-			startPath := keyLeafPath(chain.name, next.key.KeyID, sendLifetimeLeaf, startLeaf)
+			startPath := keyLeafPathWithPrefix(prefix, chain.name, next.key.KeyID, sendLifetimeLeaf, startLeaf)
 			return opererr.New(
 				startPath+" "+next.send.start.Format(time.RFC3339Nano)+" is after "+
-					keyLeafPath(chain.name, latest.key.KeyID, sendLifetimeLeaf, endLeaf)+" "+end,
+					keyLeafPathWithPrefix(prefix, chain.name, latest.key.KeyID, sendLifetimeLeaf, endLeaf)+" "+end,
 				"No key of the chain can sign between those two times, so Ze would send no PDU that needs the chain and its adjacencies would go down",
 				"set "+startPath+" "+end)
 		}
@@ -525,16 +549,22 @@ func refuseSendGap(chain *keyChain, now time.Time) *opererr.Error {
 	return nil
 }
 
-// keyPath names a key as the operator types it on a command line, with the chain name
-// in quotes when the command reader needs them.
+// keyPath names a default-instance key as the operator types it on a command
+// line, with the chain name in quotes when the command reader needs them.
 func keyPath(chain string, keyID uint16) string {
-	var path textbuf.Buffer
-	return path.Str("isis key-chains ").Str(configtext.QuoteCommandWord(chain)).Str(" key ").Uint16(keyID).String()
+	return keyPathWithPrefix(configRoot, chain, keyID)
 }
 
-// keyLeafPath names one bound of one window of a key as the operator types it.
-func keyLeafPath(chain string, keyID uint16, window, bound string) string {
-	return keyPath(chain, keyID) + " " + window + " " + bound
+// keyPathWithPrefix names a key under prefix (`isis` or
+// `network instance <name> isis`) as the operator types it on a command line.
+func keyPathWithPrefix(prefix, chain string, keyID uint16) string {
+	var path textbuf.Buffer
+	return path.Str(prefix).Str(" key-chains ").Str(configtext.QuoteCommandWord(chain)).Str(" key ").Uint16(keyID).String()
+}
+
+// keyLeafPathWithPrefix names one bound of one window of a key under prefix.
+func keyLeafPathWithPrefix(prefix, chain string, keyID uint16, window, bound string) string {
+	return keyPathWithPrefix(prefix, chain, keyID) + " " + window + " " + bound
 }
 
 // ---- per-PDU-class chain resolution ----

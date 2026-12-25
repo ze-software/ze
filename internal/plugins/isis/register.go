@@ -33,6 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 	"github.com/ze-software/ze/internal/core/locatororigin"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -62,6 +63,17 @@ func isisReceives() []rpc.MessageReceiveDecl {
 		{Message: locatororigin.Namespace + ":" + locatororigin.EventSnapshotRequest},
 	}
 }
+
+const (
+	// instanceBlock is the schema path of the `isis` block of a network instance.
+	instanceBlock = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + configRoot
+	// instanceRoot is the `isis` block of a network instance, as a declared
+	// root. The engine makes one section for each instance that has one.
+	instanceRoot = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + registry.AnyEntry + "/" + configRoot
+	// instancePlugin owns the list of network instances. It carries the need
+	// that loads IS-IS when only an instance has an `isis` block.
+	instancePlugin = "network-instance"
+)
 
 type routeInstallTarget struct {
 	ctx    context.Context
@@ -95,6 +107,12 @@ func init() {
 	// `isis filter export filters` declares ze:reference "policy-filter"; this
 	// tells that source the chain compiles at "isis export".
 	policy.MustRegisterRouteChainPath(policy.ExportChainPath(configRoot), exportAttachment)
+	// `network instance <name> isis filter export filters` compiles at the same
+	// "isis export" attachment, scoped to that network instance.
+	policy.MustRegisterRouteChainPath(
+		[]string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRoot, "filter", "export", "filters"},
+		exportAttachment,
+	)
 
 	loggerPtr.Store(slogutil.DiscardLogger())
 }
@@ -235,7 +253,9 @@ func registerISIS() {
 		Description: "Intermediate System to Intermediate System (ISO/IEC 10589, RFC 1195): native link-state IGP",
 		Features:    "yang",
 		YANG:        isisyang.ZeIsisConf,
-		ConfigRoots: []string{configRoot},
+		// The second root is the block of each network instance. A path through a
+		// list loads nothing, so the need added below loads IS-IS for it.
+		ConfigRoots: []string{configRoot, instanceRoot},
 		// The export chain names filter instances under the policy root.
 		ConfigReads: []string{policy.RootName},
 		// policy is a hard dependency of every protocol with a filter attachment:
@@ -289,6 +309,13 @@ func registerISIS() {
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: isis: registration failed: " + err.Error())
+	}
+	if err := registry.AddConfigNeed(instancePlugin, registry.ConfigNeed{
+		Path:      []string{ni.ConfigRoot, ni.InstanceListKey, registry.AnyEntry, configRoot},
+		Value:     registry.AnyValue,
+		Providers: []string{componentName},
+	}); err != nil {
+		panic("BUG: isis: config need of the network instances: " + err.Error())
 	}
 }
 
@@ -625,13 +652,21 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 		return nil
 	})
 
-	// OnExecuteCommand: dispatch the `show isis*` / `clear isis*` surface with
-	// declared pipe operations (show_views.go). Each show command returns a
-	// named JSON object envelope; the clear actions mutate runtime state and
-	// return a status payload. No word typed after a command reaches here: no
-	// IS-IS command declares a leaf, and the daemon judges the words before
-	// it asks this process (executeCommand).
-	p.OnExecuteCommand(func(_, cmd string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+	// OnExecuteInstanceCommand: dispatch the `show isis*` / `clear isis*`
+	// surface with declared pipe operations (show_views.go), scoped to the
+	// requested network instance. Each show command returns a named JSON
+	// object envelope; the clear actions mutate runtime state and return a
+	// status payload. No word typed after a command reaches here: no IS-IS
+	// command declares a leaf, and the daemon judges the words before it asks
+	// this process (executeCommand).
+	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, cmd string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
+		if isNamedInstance(instance) {
+			return rpc.StatusError, "", opererr.New(
+				"IS-IS in network instance "+instance.Name+" is not yet implemented",
+				"Named-instance IS-IS command dispatch is wired for Phase 1 while per-instance engines are built.",
+				defaultInstanceCommandFix(cmd),
+			)
+		}
 		e := currentEngine()
 		if e == nil {
 			return rpc.StatusError, "", opererr.New("IS-IS engine not started",
@@ -641,7 +676,7 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	})
 
 	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:        []string{configRoot, policy.RootName},
+		WantsConfig:        []string{configRoot, instanceRoot, policy.RootName},
 		RoutingDistanceKey: componentName,
 		VerifyBudget:       1,
 		ApplyBudget:        1,
@@ -657,6 +692,26 @@ func runISISPluginWithFactory(ctx context.Context, p *sdk.Plugin, buildEngine fu
 	}
 
 	return 0
+}
+
+// isNamedInstance reports whether instance selects a non-default network
+// instance. Bare commands carry an empty Name, and explicit default-instance
+// commands carry ni.DefaultName; both act on the default engine.
+func isNamedInstance(instance sdk.CommandInstance) bool {
+	if instance.Name == "" {
+		return false
+	}
+	return instance.Name != ni.DefaultName
+}
+
+// defaultInstanceCommandFix answers the executable default-instance command
+// line for cmd, translating the hidden RIB provider command back to the
+// operator-facing `ze show rib isis` form.
+func defaultInstanceCommandFix(cmd string) string {
+	if cmd == cmdShowRIBProvider {
+		return "ze show rib isis"
+	}
+	return "ze " + cmd
 }
 
 // clearResult is the status payload a `clear isis <action>` returns: the action
@@ -678,8 +733,9 @@ type clearResult struct {
 func commandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
-			Name:  cmdShowISIS,
-			Shape: shapeDoc,
+			Name:     cmdShowISIS,
+			Shape:    shapeDoc,
+			Instance: true,
 			Columns: []string{
 				"configured", colSystemID, "hostname", colLevel, "metric-style",
 				"overload", "draining", keyInterfacesTotal, keyInterfacesActive,
@@ -696,6 +752,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:            cmdShowNeighbor,
 			Shape:           shapeTab,
+			Instance:        true,
 			DefaultSelector: colSystemID,
 			Columns: []string{
 				colSystemID, colInterface, colLevel, "state",
@@ -711,6 +768,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:            cmdShowDatabase,
 			Shape:           shapeTab,
+			Instance:        true,
 			DefaultSelector: colLSPID,
 			Columns: []string{
 				colLSPID, colLevel, "sequence", "lifetime", "checksum", "overload", "own",
@@ -725,6 +783,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:            cmdShowInterface,
 			Shape:           shapeTab,
+			Instance:        true,
 			DefaultSelector: colName,
 			Columns: []string{
 				colName, colLevel, "circuit-type", "metric",
@@ -736,18 +795,20 @@ func commandDecls() []sdk.CommandDecl {
 			},
 		},
 		{
-			Name:    cmdShowHostname,
-			Shape:   shapeTab,
-			Columns: []string{colSystemID, "hostname", colLevel},
+			Name:     cmdShowHostname,
+			Shape:    shapeTab,
+			Instance: true,
+			Columns:  []string{colSystemID, "hostname", colLevel},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowHostname, Summary: "Show System ID to hostname mappings"},
 				{Command: cmdShowHostname + " | summary", Summary: "Show dynamic hostname counts"},
 			},
 		},
 		{
-			Name:    cmdShowSPFLog,
-			Shape:   shapeTab,
-			Columns: []string{"time-unix", colLevel, "trigger", "nodes", "duration-seconds"},
+			Name:     cmdShowSPFLog,
+			Shape:    shapeTab,
+			Instance: true,
+			Columns:  []string{"time-unix", colLevel, "trigger", "nodes", "duration-seconds"},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowSPFLog, Summary: "Show recent IS-IS SPF runs"},
 				{Command: cmdShowSPFLog + " | summary", Summary: "Show SPF run totals by level"},
@@ -758,11 +819,12 @@ func commandDecls() []sdk.CommandDecl {
 			// is show rib's routes envelope, so it declares show rib's columns.
 			Name:          cmdShowRIBProvider,
 			Shape:         shapeTab,
+			Instance:      true,
 			Columns:       ribrows.CoreColumns(),
 			AddressFields: []string{ribrows.KeyPrefix, ribrows.KeyNextHop},
 		},
-		{Name: cmdClearAdjacency},
-		{Name: cmdClearCounters},
+		{Name: cmdClearAdjacency, Instance: true},
+		{Name: cmdClearCounters, Instance: true},
 	}
 }
 

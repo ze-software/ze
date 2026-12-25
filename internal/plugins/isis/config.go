@@ -22,7 +22,9 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
@@ -380,17 +382,102 @@ func parseLevel(v any) Level {
 	}
 }
 
+// instanceConfigPath formats the operator configuration path of an IS-IS block:
+// `isis` for the default instance, and `network instance <name> isis` for a
+// named network instance (quoting <name> when the command reader needs it).
+func instanceConfigPath(instance string) string {
+	if instance == "" {
+		return configRoot
+	}
+	if instance == ni.DefaultName {
+		return configRoot
+	}
+	var tb textbuf.Buffer
+	return tb.Str(ni.ConfigRoot).Byte(' ').Str(ni.InstanceListKey).Byte(' ').
+		Str(configtext.QuoteCommandWord(instance)).Byte(' ').Str(configRoot).String()
+}
+
+// isisBlock is the `isis` block of one named network instance in a config map.
+type isisBlock struct {
+	instance string
+	fields   map[string]any
+	// path is the config path of the block, as an operator types it.
+	path string
+}
+
+// instanceISISBlocks answers the `isis` block of each network instance in root,
+// a config in Tree.ToPluginMap form, in the order of the list keys. Both map
+// blocks (`isis { ... }`) and bare presence flags (`isis;`, lowered as "true")
+// are returned, the latter with a nil fields map.
+func instanceISISBlocks(root map[string]any) []isisBlock {
+	var blocks []isisBlock
+	for _, entry := range configvalue.ListEntries(configvalue.Section(ni.ConfigRoot, root)[ni.InstanceListKey]) {
+		raw, held := entry.Fields[configRoot]
+		if !held {
+			continue
+		}
+		var fields map[string]any
+		switch v := raw.(type) {
+		case map[string]any:
+			fields = v
+		case string:
+			if v != "true" {
+				continue
+			}
+		case bool:
+			if !v {
+				continue
+			}
+		default:
+			continue
+		}
+		blocks = append(blocks, isisBlock{
+			instance: entry.Key,
+			fields:   fields,
+			path:     instanceConfigPath(entry.Key),
+		})
+	}
+	return blocks
+}
+
 // parseMetricStyle maps the `metric-style` YANG enum token to an
 // lsdb.MetricStyle. A token the model does not admit is refused, never read as
 // the default.
 func parseMetricStyle(token string) (lsdb.MetricStyle, error) {
+	return parseMetricStyleWithPrefix(token, configRoot)
+}
+
+// parseMetricStyleWithPrefix is parseMetricStyle with the operator config path
+// prefix (`isis` or `network instance <name> isis`) in the refusal.
+func parseMetricStyleWithPrefix(token, prefix string) (lsdb.MetricStyle, error) {
 	for _, style := range []lsdb.MetricStyle{lsdb.MetricStyleNarrow, lsdb.MetricStyleTransition, lsdb.MetricStyleWide} {
 		if style.String() == token {
 			return style, nil
 		}
 	}
-	return lsdb.MetricStyleUnspecified, fmt.Errorf("isis: metric-style %q is not narrow, transition or wide: "+
-		"set \"isis metric-style wide\" (or narrow, or transition)", token)
+	return lsdb.MetricStyleUnspecified, fmt.Errorf("%s: metric-style %q is not narrow, transition or wide: "+
+		"set \"%s metric-style wide\" (or narrow, or transition)", prefix, token, prefix)
+}
+
+// parseISISConfigTree parses one unwrapped `isis` tree into a typed Config with
+// YANG defaults applied and System ID derived from the first NET when unset.
+// prefix is the operator config path (`isis` or `network instance <name> isis`).
+func parseISISConfigTree(tree map[string]any, prefix string) (Config, error) {
+	cfg := Config{
+		Level:              DefaultLevel,
+		LSPLifetime:        DefaultLSPLifetime,
+		LSPRefreshInterval: DefaultLSPRefreshInterval,
+		MetricStyle:        DefaultMetricStyle,
+	}
+	if tree != nil {
+		if err := applyTreeWithPrefix(&cfg, tree, prefix); err != nil {
+			return cfg, err
+		}
+	}
+	if !cfg.systemIDFromConfig && len(cfg.NETs) > 0 {
+		cfg.SystemID = cfg.NETs[0].SystemID()
+	}
+	return cfg, nil
 }
 
 // parseISISConfig parses the delivered `isis` ConfigSection JSON into a typed
@@ -416,7 +503,7 @@ func parseISISConfig(sections []configSection) (Config, error) {
 		if tree == nil {
 			continue
 		}
-		if err := applyTree(&cfg, tree); err != nil {
+		if err := applyTreeWithPrefix(&cfg, tree, configRoot); err != nil {
 			return cfg, err
 		}
 	}
@@ -429,19 +516,25 @@ func parseISISConfig(sections []configSection) (Config, error) {
 	return cfg, nil
 }
 
-// applyTree reads the unwrapped `isis` tree into cfg.
+// applyTree reads the unwrapped top-level `isis` tree into cfg.
 func applyTree(cfg *Config, tree map[string]any) error {
+	return applyTreeWithPrefix(cfg, tree, configRoot)
+}
+
+// applyTreeWithPrefix reads the unwrapped `isis` tree into cfg, naming prefix
+// (`isis` or `network instance <name> isis`) in every refusal and fix.
+func applyTreeWithPrefix(cfg *Config, tree map[string]any, prefix string) error {
 	for _, s := range configvalue.LeafList(tree["net"]) {
 		net, err := types.ParseNET(s)
 		if err != nil {
-			return fmt.Errorf("isis: invalid net %q: %w", s, err)
+			return fmt.Errorf("%s: invalid net %q: %w", prefix, s, err)
 		}
 		cfg.NETs = append(cfg.NETs, net)
 	}
 	if s := configString(tree["system-id"]); s != "" {
 		sid, err := types.ParseSystemID(s)
 		if err != nil {
-			return fmt.Errorf("isis: invalid system-id %q: %w", s, err)
+			return fmt.Errorf("%s: invalid system-id %q: %w", prefix, s, err)
 		}
 		cfg.SystemID = sid
 		cfg.systemIDFromConfig = true
@@ -458,16 +551,18 @@ func applyTree(cfg *Config, tree map[string]any) error {
 		d, ok := configUint32(v)
 		if !ok {
 			var tb textbuf.Buffer
+			what := tb.Str(prefix).Str(" drain-on-shutdown must be a whole number of seconds between 0 and 4294967295").String()
+			fix := tb.Reset().Str("set ").Str(prefix).Str(" drain-on-shutdown ").Int(isisDrainBudgetSeconds).String()
 			return opererr.New(
-				"isis drain-on-shutdown must be a whole number of seconds between 0 and 4294967295",
+				what,
 				"An out-of-range or non-numeric wait cannot bound the shutdown drain.",
-				tb.Str("set isis drain-on-shutdown ").Int(isisDrainBudgetSeconds).String(),
+				fix,
 			)
 		}
 		cfg.DrainOnShutdownSec = d
 	}
 	if v, present := tree["metric-style"]; present {
-		style, err := parseMetricStyle(configString(v))
+		style, err := parseMetricStyleWithPrefix(configString(v), prefix)
 		if err != nil {
 			return err
 		}
@@ -600,40 +695,60 @@ func parseKeyChain(entry listEntry) KeyChainConfig {
 // types.ParseNET / ParseSystemID.
 // Callers MUST validate before EnabledCircuits resolves the active level set.
 func validateConfig(cfg Config) error {
+	return validateConfigWithPrefix(cfg, configRoot)
+}
+
+// validateConfigWithPrefix is validateConfig with operator config path prefix
+// (`isis` or `network instance <name> isis`) in every refusal and fix.
+func validateConfigWithPrefix(cfg Config, prefix string) error {
 	if len(cfg.NETs) == 0 {
-		return ErrNoNET
+		if prefix == configRoot {
+			return ErrNoNET
+		}
+		return opererr.Wrap(ErrNoNET,
+			prefix+" requires at least one net",
+			"IS-IS needs a Network Entity Title (NET) to derive its System ID and originate LSPs.",
+			"set "+prefix+" net 49.0001.0000.0000.0001.00")
 	}
-	if cfg.systemIDFromConfig {
-		if cfg.SystemID != cfg.NETs[0].SystemID() {
+	if cfg.systemIDFromConfig && cfg.SystemID != cfg.NETs[0].SystemID() {
+		if prefix == configRoot {
 			return ErrSystemIDMismatch
 		}
+		var tb textbuf.Buffer
+		problem := tb.Str(prefix).Str(" system-id ").Str(cfg.SystemID.String()).
+			Str(" does not match the system id derived from net (").Str(cfg.NETs[0].SystemID().String()).Byte(')').String()
+		return opererr.Wrap(ErrSystemIDMismatch,
+			problem,
+			"IS-IS requires an explicit system-id to match the 6-byte System ID in the first net.",
+			"delete "+prefix+" system-id")
 	}
-	if err := validateInterfaceLevels(cfg); err != nil {
+	if err := validateInterfaceLevelsWithPrefix(cfg, prefix); err != nil {
 		return err
 	}
-	if err := validateDrainOnShutdown(cfg); err != nil {
+	if err := validateDrainOnShutdownWithPrefix(cfg, prefix); err != nil {
 		return err
 	}
 	// A key-chain leaf naming no key-chains entry needs no check here: the
 	// leaf is a YANG leafref (ze-isis-conf.yang), so config validation refuses
 	// the dangling name before this plugin is handed the section.
-	return validateMetricStyle(cfg)
+	return validateMetricStyleWithPrefix(cfg, prefix)
 }
 
-// validateDrainOnShutdown refuses a configured drain wait above the Stage 1
-// DrainBudget IS-IS declares (isisDrainBudgetSeconds). The YANG leaf admits
-// the full uint32 range; commit verification enforces the plugin budget here
-// without duplicating the daemon ceiling constant in YANG.
-func validateDrainOnShutdown(cfg Config) error {
+// validateDrainOnShutdownWithPrefix refuses a configured drain wait above the
+// Stage 1 DrainBudget IS-IS declares (isisDrainBudgetSeconds), naming prefix
+// (`isis` or `network instance <name> isis`) in every refusal and fix. The YANG
+// leaf admits the full uint32 range; commit verification enforces the plugin
+// budget here without duplicating the daemon ceiling constant in YANG.
+func validateDrainOnShutdownWithPrefix(cfg Config, prefix string) error {
 	if cfg.DrainOnShutdownSec <= uint32(isisDrainBudgetSeconds) {
 		return nil
 	}
 	var tb textbuf.Buffer
-	what := tb.Str("isis drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
+	what := tb.Str(prefix).Str(" drain-on-shutdown ").Uint32(cfg.DrainOnShutdownSec).
 		Str(" exceeds the IS-IS drain budget of ").Int(isisDrainBudgetSeconds).Str(" seconds").String()
 	why := tb.Reset().Str("The daemon bounds the stop drain to ").Int(isisDrainBudgetSeconds).
 		Str(" seconds so the supervisor does not kill Ze before teardown finishes.").String()
-	fix := tb.Reset().Str("set isis drain-on-shutdown ").Int(isisDrainBudgetSeconds).String()
+	fix := tb.Reset().Str("set ").Str(prefix).Str(" drain-on-shutdown ").Int(isisDrainBudgetSeconds).String()
 	return opererr.New(what, why, fix)
 }
 
@@ -641,6 +756,12 @@ func validateDrainOnShutdown(cfg Config) error {
 // cannot operate within the instance. Startup and commit callers MUST apply
 // this check before any circuit or connected-prefix advertisement is activated.
 func validateInterfaceLevels(cfg Config) error {
+	return validateInterfaceLevelsWithPrefix(cfg, configRoot)
+}
+
+// validateInterfaceLevelsWithPrefix is validateInterfaceLevels with operator
+// config path prefix (`isis` or `network instance <name> isis`).
+func validateInterfaceLevelsWithPrefix(cfg Config, prefix string) error {
 	for _, ic := range cfg.Interfaces {
 		if !ic.Enabled {
 			continue
@@ -652,9 +773,17 @@ func validateInterfaceLevels(cfg Config) error {
 			continue
 		}
 		var tb textbuf.Buffer
-		problem := tb.Str("IS-IS interface ").Str(ic.Name).Str(" level ").Str(ic.Level.String()).
-			Str(" has no level in common with instance level ").Str(cfg.Level.String()).String()
-		fix := tb.Str("set isis interfaces interface ").Str(ic.Name).Str(" level l1-l2").String()
+		var problem string
+		if prefix == configRoot {
+			problem = tb.Str("IS-IS interface ").Str(ic.Name).Str(" level ").Str(ic.Level.String()).
+				Str(" has no level in common with instance level ").Str(cfg.Level.String()).String()
+		} else {
+			problem = tb.Str(prefix).Str(" interfaces interface ").Str(configtext.QuoteCommandWord(ic.Name)).
+				Str(" level ").Str(ic.Level.String()).
+				Str(" has no level in common with instance level ").Str(cfg.Level.String()).String()
+		}
+		fix := tb.Reset().Str("set ").Str(prefix).Str(" interfaces interface ").
+			Str(configtext.QuoteCommandWord(ic.Name)).Str(" level l1-l2").String()
 		return opererr.New(
 			problem,
 			"The interface cannot form an adjacency or advertise its prefixes at an enabled instance level.",
@@ -663,46 +792,60 @@ func validateInterfaceLevels(cfg Config) error {
 	return nil
 }
 
-// validateMetricStyle refuses a circuit metric a narrow-metric TLV cannot carry.
-// Under the narrow and transition styles every circuit is advertised in TLV 2
-// and its connected prefixes in TLV 128, whose default metric is six bits. A
-// metric above 63 would be advertised as a different value than the one
-// configured, so the commit is refused instead (exact-or-reject). FRR refuses
-// the same value ("metric %d too large for narrow metric",
+// validateMetricStyleWithPrefix refuses a circuit metric a narrow-metric TLV
+// cannot carry, naming prefix (`isis` or `network instance <name> isis`) in
+// every refusal and fix. Under the narrow and transition styles every circuit
+// is advertised in TLV 2 and its connected prefixes in TLV 128, whose default
+// metric is six bits. A metric above 63 would be advertised as a different value
+// than the one configured, so the commit is refused instead (exact-or-reject).
+// FRR refuses the same value ("metric %d too large for narrow metric",
 // isis_circuit_metric_set).
 //
 // RFC 3787 Section 5: "If not all devices in the IS-IS domain support wide
 // metrics, narrow metrics MUST continue to be used."
-func validateMetricStyle(cfg Config) error {
+func validateMetricStyleWithPrefix(cfg Config, prefix string) error {
 	if !cfg.MetricStyle.OriginatesNarrow() {
 		return nil
 	}
 	for _, ic := range cfg.Interfaces {
-		if err := narrowMetricFits(cfg.MetricStyle, ic.Name, "metric", ic.Metric); err != nil {
+		if err := narrowMetricFitsWithPrefix(cfg.MetricStyle, prefix, ic.Name, "metric", ic.Metric); err != nil {
 			return err
 		}
-		if err := narrowMetricFits(cfg.MetricStyle, ic.Name, "level-1 metric", ic.Level1.Metric); err != nil {
+		if err := narrowMetricFitsWithPrefix(cfg.MetricStyle, prefix, ic.Name, "level-1 metric", ic.Level1.Metric); err != nil {
 			return err
 		}
-		if err := narrowMetricFits(cfg.MetricStyle, ic.Name, "level-2 metric", ic.Level2.Metric); err != nil {
+		if err := narrowMetricFitsWithPrefix(cfg.MetricStyle, prefix, ic.Name, "level-2 metric", ic.Level2.Metric); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// narrowMetricFits refuses one configured circuit metric above MaxNarrowMetric.
-// leaf names the metric leaf as its config path words ("metric",
-// "level-1 metric"), so the message names the exact command. A
+// narrowMetricFitsWithPrefix refuses one configured circuit metric above
+// MaxNarrowMetric. leaf names the metric leaf as its config path words
+// ("metric", "level-1 metric"), so the message names the exact command. A
 // zero per-level override is unset, which inherits the checked circuit metric.
-func narrowMetricFits(style lsdb.MetricStyle, name, leaf string, metric uint32) error {
+func narrowMetricFitsWithPrefix(style lsdb.MetricStyle, prefix, name, leaf string, metric uint32) error {
 	if metric <= MaxNarrowMetric {
 		return nil
 	}
-	return fmt.Errorf("isis: interface %q %s %d does not fit metric-style %s, whose narrow metric is 1 to %d "+
-		"(RFC 3787 section 5): set \"isis interfaces interface %s %s %d\" or lower, or set "+
-		"\"isis metric-style wide\" once every router in the domain supports wide metrics",
-		name, leaf, metric, style, MaxNarrowMetric, name, leaf, MaxNarrowMetric)
+	if prefix == configRoot {
+		return fmt.Errorf("isis: interface %q %s %d does not fit metric-style %s, whose narrow metric is 1 to %d "+
+			"(RFC 3787 section 5): set \"isis interfaces interface %s %s %d\" or lower, or set "+
+			"\"isis metric-style wide\" once every router in the domain supports wide metrics",
+			name, leaf, metric, style, MaxNarrowMetric, name, leaf, MaxNarrowMetric)
+	}
+	var tb textbuf.Buffer
+	problem := tb.Str(prefix).Str(" interfaces interface ").Str(configtext.QuoteCommandWord(name)).
+		Byte(' ').Str(leaf).Byte(' ').Uint32(metric).
+		Str(" does not fit metric-style ").Str(style.String()).
+		Str(", whose narrow metric is 1 to ").Int(MaxNarrowMetric).Str(" (RFC 3787 section 5)").String()
+	why := tb.Reset().Str("Under metric-style ").Str(style.String()).
+		Str(" IS-IS encodes circuit metrics in 6 bits, so a value above ").Int(MaxNarrowMetric).
+		Str(" would be advertised as a different cost.").String()
+	fix := tb.Reset().Str("set ").Str(prefix).Str(" interfaces interface ").
+		Str(configtext.QuoteCommandWord(name)).Byte(' ').Str(leaf).Byte(' ').Int(MaxNarrowMetric).String()
+	return opererr.New(problem, why, fix)
 }
 
 // configSection mirrors sdk.ConfigSection without importing the SDK into the

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/policy"
 	isisredistribute "github.com/ze-software/ze/internal/plugins/isis/redistribute"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // exportAttachment is the filter attachment of `isis filter export`.
@@ -31,9 +32,9 @@ func (c exportChainConfig) install() {
 	isisredistribute.SetExportChain(c.chain)
 }
 
-// parseExportChain compiles the export chain from the isis section against
-// the filter instances of the policy section. A config with no isis section,
-// or no export container, compiles to no chain.
+// parseExportChain compiles the export chain from the default-instance isis
+// section against the filter instances of the policy section. A config with no
+// isis section, or no export container, compiles to no chain.
 func parseExportChain(sections []configSection) (exportChainConfig, error) {
 	var isisCfg, policyCfg map[string]any
 	for _, s := range sections {
@@ -55,10 +56,41 @@ func parseExportChain(sections []configSection) (exportChainConfig, error) {
 		}
 		policyCfg = tree
 	}
-	chain, present, err := policy.CompileExportChain(configRoot, exportAttachment, isisCfg, policyCfg)
+	return parseExportChainTree(configRoot, isisCfg, policyCfg)
+}
+
+// parsePolicyTree extracts the unwrapped policy subtree from the delivered SDK
+// sections, returning nil when no policy section is present.
+func parsePolicyTree(sections []sdk.ConfigSection) (map[string]any, error) {
+	var policyCfg map[string]any
+	for _, s := range sections {
+		if s.Root != policy.RootName {
+			continue
+		}
+		if s.Data == "" {
+			continue
+		}
+		var wrapper map[string]any
+		if err := json.Unmarshal([]byte(s.Data), &wrapper); err != nil {
+			return nil, fmt.Errorf("isis: the delivered %s section is not a JSON object: %w", s.Root, err)
+		}
+		policyCfg, _ = wrapper[policy.RootName].(map[string]any)
+	}
+	return policyCfg, nil
+}
+
+// parseExportChainTree compiles the export chain from an unwrapped IS-IS
+// subtree (default or named-instance) against policyCfg. rootPath names the
+// operator config path (`isis` or `network instance <name> isis`) for refusals.
+func parseExportChainTree(rootPath string, isisCfg, policyCfg map[string]any) (exportChainConfig, error) {
+	if isisCfg == nil {
+		return exportChainConfig{}, nil
+	}
+	chain, present, err := policy.CompileExportChain(rootPath, exportAttachment, isisCfg, policyCfg)
 	if err != nil {
 		return exportChainConfig{}, err
 	}
+	// refuse-by-default: guards parseClockFreeConfig -- an absent export container configures no filter, so every redistributed route passes unchanged
 	if !present {
 		return exportChainConfig{}, nil
 	}

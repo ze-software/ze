@@ -4,22 +4,40 @@ package isis
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// runtimeConfig is the typed protocol config and the compiled export chain that
-// must move together. Its zero is the unconfigured, idle engine with no export
-// chain. An owned root with no NET is also valid and keeps the engine idle.
+// vrfRuntimeConfig is the typed protocol config, routing table ID, member
+// interfaces, and compiled export chain of one named network instance.
+type vrfRuntimeConfig struct {
+	instance   string
+	table      uint32
+	interfaces []string
+	cfg        Config
+	export     exportChainConfig
+}
+
+// runtimeConfig is the typed protocol config and the compiled export chain
+// across the default instance (cfg, export, hasDefault) and every configured
+// named network instance (instances, keyed by instance name). Its zero is the
+// unconfigured, idle state with no export chain and no named instances. An
+// owned root with no NET is also valid and keeps that instance's engine idle.
 type runtimeConfig struct {
-	cfg    Config
-	export exportChainConfig
+	hasDefault bool
+	cfg        Config
+	export     exportChainConfig
+	instances  map[string]vrfRuntimeConfig
 }
 
 // parseRuntimeConfig builds a candidate without changing the running engine or
@@ -32,16 +50,27 @@ func parseRuntimeConfig(sections []sdk.ConfigSection) (runtimeConfig, bool, erro
 
 // parseRuntimeConfigAt is parseRuntimeConfig at the instant now. The time decides
 // one refusal only: a gap between two send windows is refused until it is over
-// (refuseSendGap).
+// (refuseSendGapWithPrefix).
 func parseRuntimeConfigAt(sections []sdk.ConfigSection, now time.Time) (runtimeConfig, bool, error) {
 	next, present, err := parseClockFreeConfig(sections)
 	if err != nil {
 		return runtimeConfig{}, false, err
 	}
-	if gaps := sendGaps(next.cfg, now); len(gaps) > 0 {
+	if gaps := allSendGaps(next, now); len(gaps) > 0 {
 		return runtimeConfig{}, false, gaps[0]
 	}
 	return next, present, nil
+}
+
+// allSendGaps returns every future send-window gap across the default instance
+// and every configured named instance, in deterministic instance-name order.
+func allSendGaps(next runtimeConfig, now time.Time) []*opererr.Error {
+	gaps := sendGapsWithPrefix(next.cfg, now, configRoot)
+	for _, name := range slices.Sorted(maps.Keys(next.instances)) {
+		inst := next.instances[name]
+		gaps = append(gaps, sendGapsWithPrefix(inst.cfg, now, instanceConfigPath(name))...)
+	}
+	return gaps
 }
 
 // configParser is the parse function of the one ConfigTx. A start and a commit refuse the
@@ -73,50 +102,158 @@ func (p *configParser) parse(sections []sdk.ConfigSection) (runtimeConfig, bool,
 	if err != nil {
 		return runtimeConfig{}, false, err
 	}
-	for _, gap := range sendGaps(next.cfg, p.now()) {
+	for _, gap := range allSendGaps(next, p.now()) {
 		logger().LogAttrs(context.Background(), slog.LevelWarn, "isis: "+gap.Problem(),
 			gap.LogAttrs(slog.String("code", codeNoUsableKey))...)
 	}
 	return next, present, nil
 }
 
-// parseClockFreeConfig builds a candidate and refuses every fault whose answer does not
-// depend on the clock: all that a commit refuses, except a gap between two send windows.
+// parseClockFreeConfig builds a candidate across the default instance and every
+// delivered named network instance, refusing every fault whose answer does not
+// depend on the clock: all that a commit refuses, except a gap between two send
+// windows.
 func parseClockFreeConfig(sections []sdk.ConfigSection) (runtimeConfig, bool, error) {
-	present := false
+	hasDefault := false
+	hasInstance := false
 	for _, section := range sections {
-		if section.Root == configRoot {
-			present = true
+		switch section.Root {
+		case configRoot:
+			hasDefault = true
+		case instanceRoot:
+			hasInstance = true
 		}
 	}
-	if !present {
+	if !hasDefault && !hasInstance {
 		return runtimeConfig{}, false, nil
 	}
-	values := toConfigSections(sections)
-	cfg, err := parseISISConfig(values)
+
+	policyCfg, err := parsePolicyTree(sections)
 	if err != nil {
 		return runtimeConfig{}, false, err
 	}
-	if cfg.Present() {
-		if err := validateConfig(cfg); err != nil {
+
+	var next runtimeConfig
+	if hasDefault {
+		values := toConfigSections(sections)
+		cfg, err := parseISISConfig(values)
+		if err != nil {
 			return runtimeConfig{}, false, err
+		}
+		if err := validateClockFreeISIS(cfg, configRoot); err != nil {
+			return runtimeConfig{}, false, err
+		}
+		export, err := parseExportChain(values)
+		if err != nil {
+			return runtimeConfig{}, false, err
+		}
+		next.hasDefault = true
+		next.cfg = cfg
+		next.export = export
+	}
+
+	if hasInstance {
+		instances, err := parseInstanceISISSections(sections, policyCfg)
+		if err != nil {
+			return runtimeConfig{}, false, err
+		}
+		next.instances = instances
+	}
+
+	return next, true, nil
+}
+
+// validateClockFreeISIS runs every clock-independent validation check on cfg,
+// naming prefix (`isis` or `network instance <name> isis`) in every refusal.
+func validateClockFreeISIS(cfg Config, prefix string) error {
+	if cfg.Present() {
+		if err := validateConfigWithPrefix(cfg, prefix); err != nil {
+			return err
 		}
 	} else {
-		if err := validateInterfaceLevels(cfg); err != nil {
-			return runtimeConfig{}, false, err
+		if err := validateInterfaceLevelsWithPrefix(cfg, prefix); err != nil {
+			return err
 		}
-		if err := validateDrainOnShutdown(cfg); err != nil {
-			return runtimeConfig{}, false, err
+		if err := validateDrainOnShutdownWithPrefix(cfg, prefix); err != nil {
+			return err
 		}
 	}
-	if err := validateKeyChains(cfg); err != nil {
-		return runtimeConfig{}, false, err
+	return validateKeyChainsWithPrefix(cfg, prefix)
+}
+
+// parseInstanceISISSections parses and validates every `network/instance/*/isis`
+// section delivered in sections. Each named instance section carries JSON shaped
+// like {"network":{"instance":{"<name>":{"isis":{...}}}}} (or {} when removed).
+func parseInstanceISISSections(sections []sdk.ConfigSection, policyCfg map[string]any) (map[string]vrfRuntimeConfig, error) {
+	instances := make(map[string]vrfRuntimeConfig)
+	for _, section := range sections {
+		if section.Root != instanceRoot {
+			continue
+		}
+		vrfCfg, present, err := parseInstanceISISSection(section, policyCfg)
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			continue
+		}
+		if _, dup := instances[vrfCfg.instance]; dup {
+			return nil, fmt.Errorf("isis: duplicate configuration section for network instance %q", vrfCfg.instance)
+		}
+		instances[vrfCfg.instance] = vrfCfg
 	}
-	export, err := parseExportChain(values)
+	return instances, nil
+}
+
+// parseInstanceISISSection parses and validates one delivered
+// `network/instance/*/isis` ConfigSection. An empty section ("", "{}") or one
+// holding no `isis` block means the block was removed and answers present=false.
+func parseInstanceISISSection(section sdk.ConfigSection, policyCfg map[string]any) (vrfRuntimeConfig, bool, error) {
+	if section.Data == "" {
+		return vrfRuntimeConfig{}, false, nil
+	}
+	if section.Data == "{}" {
+		return vrfRuntimeConfig{}, false, nil
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &data); err != nil {
+		return vrfRuntimeConfig{}, false, fmt.Errorf("isis: invalid config JSON for network instance %q: %w", section.NetworkInstance, err)
+	}
+	blocks := instanceISISBlocks(data)
+	if len(blocks) == 0 {
+		return vrfRuntimeConfig{}, false, nil
+	}
+	if section.NetworkInstance == "" {
+		return vrfRuntimeConfig{}, false, fmt.Errorf("isis: network instance section is missing network-instance name")
+	}
+	if len(blocks) > 1 {
+		return vrfRuntimeConfig{}, false, fmt.Errorf("isis: section for network instance %q holds %d IS-IS blocks", section.NetworkInstance, len(blocks))
+	}
+	block := blocks[0]
+	if block.instance != section.NetworkInstance {
+		return vrfRuntimeConfig{}, false, fmt.Errorf("isis: section of network instance %q holds the IS-IS config of %q", section.NetworkInstance, block.instance)
+	}
+	if err := ni.ValidateTableID(section.NetworkInstance, section.Table); err != nil {
+		return vrfRuntimeConfig{}, false, err
+	}
+	cfg, err := parseISISConfigTree(block.fields, block.path)
 	if err != nil {
-		return runtimeConfig{}, false, err
+		return vrfRuntimeConfig{}, false, err
 	}
-	return runtimeConfig{cfg: cfg, export: export}, true, nil
+	if err := validateClockFreeISIS(cfg, block.path); err != nil {
+		return vrfRuntimeConfig{}, false, err
+	}
+	export, err := parseExportChainTree(block.path, block.fields, policyCfg)
+	if err != nil {
+		return vrfRuntimeConfig{}, false, err
+	}
+	return vrfRuntimeConfig{
+		instance:   block.instance,
+		table:      section.Table,
+		interfaces: slices.Clone(section.Interfaces),
+		cfg:        cfg,
+		export:     export,
+	}, true, nil
 }
 
 // verifyISISConfig is the registry's InProcessConfigVerifier: it runs the parse a

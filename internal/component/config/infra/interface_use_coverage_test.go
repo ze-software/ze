@@ -94,6 +94,7 @@ var interfaceUseExceptions = []struct{ leaf, reason string }{
 	{"rsvp-te/tunnel/explicit-route/address", "a hop in the EXPLICIT_ROUTE object"},
 	{"rsvp-te/bypass/explicit-route/address", "a hop in the EXPLICIT_ROUTE object"},
 	{"isis/hostname", "a name in the LSP"},
+	{"network/instance/isis/hostname", "a name in the LSP"},
 	{"vpn/ipsec/site-to-site/peer/authentication/certificate-url", "a URL the peer fetches"},
 	{"service/as112/hostname", "the content of a DNS answer"},
 	{"service/as112/location", "the content of a DNS answer"},
