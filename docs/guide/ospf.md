@@ -7,9 +7,8 @@ Ze includes an experimental native OSPF engine under the `ospf` config root. The
 <!-- source: internal/plugins/ospf/afstrategy_v6.go -- v6Strategy -->
 <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport -->
 
-OSPF runs in the default instance only. Ze refuses an OSPF interface that a named
-[network instance](network-instances.md) lists, and a `router-address` that only such an
-interface has.
+On Linux with the kernel data plane, OSPF runs in the default instance (`ospf { ... }`) and in named [network instances](network-instances.md) (`network { instance <name> { ospf { ... } } }`), served by one VRF-aware `ospf` process. See [OSPF in a network instance](#ospf-in-a-network-instance) below. Top-level `ospf` still refuses an interface that a named network instance lists, and a `router-address` that only such an interface has.
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
 <!-- source: internal/plugins/ospf/register_interface_use.go -- init -->
 <!-- source: internal/plugins/ospf/register_router_address.go -- init -->
 
@@ -410,11 +409,12 @@ through an NSSA. SPF retains per-area candidates until these checks complete.
 <!-- source: internal/plugins/ospf/spf/external.go -- ComputeExternalWith -->
 <!-- source: internal/plugins/ospf/spf/external.go -- externalCandidateFrom, resolveForwarding -->
 
-**OSPF as a PE/CE protocol (RFC 4577): CE side only.** Ze runs ordinary OSPF,
+**OSPF as a PE/CE protocol (RFC 4577): CE side only.** Ze runs ordinary OSPF
+(including inside named [network instances](#ospf-in-a-network-instance)),
 which is all a CE router needs. Section 1 says: "No special procedures are
 needed in the CE router though; CE routers just run whatever OSPF
 implementations they may have." Ze does not implement the PE side: there is no
-VRF or OSPF-domain association, no Domain Identifier, no VPN-IPv4 import or
+OSPF-domain association, no Domain Identifier, no VPN-IPv4/VPN-IPv6 import or
 export, no DN bit or VPN Route Tag loop prevention, and no sham links. These are
 not built yet; they have not been declined. When deploying Ze as a CE with a
 third-party PE, configure the backbone attachment RFC 4577 §4.1.4 requires,
@@ -977,26 +977,155 @@ show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
 ### Routes
 
 OSPF's routes are the `ospf` scope of the one routing-table command: `show rib ospf`,
-the same answer as `show rib | limit protocol ospf`. It answers the routes every OSPFv2
-instance (RFC 6549 Instance IDs included) and every OSPFv3 address family computed, in
-the `show rib` routes envelope: one row per primary next-hop, with the core keys every
-`show rib` row carries (`prefix`, the canonical `family`, `protocol` `ospf`, `next-hop`,
-`interface`, `metric`, `route-type` in the `rib import` vocabulary, `table` `default`,
+the same answer as `show rib | limit protocol ospf`. Bare `show rib ospf` answers the
+routes every configured network instance's OSPFv2 (RFC 6549 Instance IDs included) and
+OSPFv3 address-family engines computed, while `show network instance <name> rib ospf`
+answers that instance alone. Rows use the `show rib` routes envelope: one row per
+primary next-hop, with the core keys every `show rib` row carries (`prefix`, the
+canonical `family`, `protocol` `ospf`, `next-hop`, `interface`, `metric`, `route-type`
+in the `rib import` vocabulary, `table` naming `default` or the network instance,
 `selected` true; `distance` and `age` null) and OSPF's own fields under `attributes`:
-`area`, `origin`, `version` (2 or 3), `instance-id`, and `tag` on a tagged external
-route. `show rib`'s `| limit` keys narrow it (`family`, `exact`, `longest-match`,
-`covering`, `longer`, `prefix`, `next-hop`, `table`), and `| where attributes.area ==
-0.0.0.0` or `| sort metric` work on its rows.
+`area`, `origin`, `version` (2 or 3), `instance-id`, `table-id` on named instances
+(1000..1999), and `tag` on a tagged external route. `show rib`'s `| limit` keys narrow
+it (`family`, `exact`, `longest-match`, `covering`, `longer`, `prefix`, `next-hop`,
+`table`), and `| where attributes.area == 0.0.0.0` or `| sort metric` work on its rows.
 
 ```text
 show rib ospf
 show rib ospf | limit family ipv6/unicast
 show rib ospf | limit exact 10.0.0.0/24
 show rib ospf | fast-reroute
+show network instance red rib ospf
 ```
-<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, appendRIBRows, addRIBBackup -->
+<!-- source: internal/plugins/ospf/show_rib_provider.go -- ribProvider, ospfRuntime.showRIBProvider, appendRIBRows, addRIBBackup -->
 <!-- source: internal/plugins/ospf/cmd_show.go -- ze-ospf:show-* RPC proxies -->
 <!-- source: internal/plugins/ospf/show_summary.go -- processSummary -->
+
+## OSPF in a network instance
+
+On Linux with the `kernel` interface backend, you can run OSPFv2 and OSPFv3 inside any
+named [network instance](network-instances.md) alongside or without a top-level `ospf`
+block. A single VRF-aware `ospf` plugin process serves the default instance and every
+configured named instance, isolating each instance's OSPFv2 RFC 6549 engines, OSPFv3
+RFC 5838 address-family engines, LSDBs, SPF calculations, Loc-RIB routing table (1000 to
+1999, including forked `route-install` RPC delivery), per-table redistribution with
+`filter export`, conditional `default-information originate` Loc-RIB watcher, single-hop
+BFD sessions, Graceful Restart storage keys, and `vrffollow` VRF-device recovery.
+Overlapping interface addresses, prefixes, areas, and RFC 6549 Instance IDs across
+instances stay isolated.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- grouping ospf-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
+
+```ze
+bfd {
+    enabled true;
+}
+interface {
+    backend kernel;
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 192.0.2.1/24 ];
+            }
+            ipv6 {
+                address [ 2001:db8:1::1/64 ];
+            }
+        }
+    }
+}
+network {
+    instance red {
+        table 1001;
+        interface [ eth1 ];
+        static {
+            route 198.51.100.0/24 {
+                blackhole { }
+            }
+        }
+        ospf {
+            areas {
+                area 0.0.0.0 { }
+            }
+            interfaces {
+                interface eth1 {
+                    area 0.0.0.0;
+                    network-type point-to-point;
+                    bfd {
+                        enabled true;
+                    }
+                }
+            }
+            address-family {
+                ipv6 {
+                    areas {
+                        area 0.0.0.0 { }
+                    }
+                    interfaces {
+                        interface eth1 {
+                            area 0.0.0.0;
+                            network-type point-to-point;
+                            bfd {
+                                enabled true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        redistribute {
+            destination ospf {
+                import static { }
+            }
+        }
+    }
+}
+```
+
+When `router-id` is omitted inside a named instance, OSPF derives it strictly from the
+interfaces belonging to that instance (never from the default instance or another VRF),
+falling back to that instance's candidate configured member addresses during offline
+validation before the kernel VRF exists. Enabling `bfd { enabled true; }` on an OSPF
+interface inside `red` automatically opens the single-hop BFD session in `red` with no
+extra leaf on the OSPF interface (top-level `bfd { enabled true; }` still enables the
+BFD component).
+<!-- source: internal/plugins/ospf/instance_config.go -- instanceRouterIDSource, parseInstanceOSPFSection -->
+<!-- source: internal/plugins/ospf/bfd_client.go -- bfdRequestForNeighbor -->
+<!-- source: internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6 -->
+
+Prefix any OSPF operational command with `network instance <name>` to inspect or reset
+that instance alone:
+
+```text
+show network instance red ospf
+show network instance red ospf neighbor
+show network instance red ospf ipv6 neighbor
+show network instance red ospf database
+show network instance red ospf interface
+show network instance red rib ospf
+clear network instance red ospf neighbor all
+clear network instance red ospf counters
+request network instance red ospf graceful-restart
+```
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime.executeCommand -->
+<!-- source: internal/plugins/ospf/register.go -- commandDecls -->
+
+Every `ze_ospf_*` Prometheus metric carries a `network_instance` label (`default` for
+the default instance, or the named instance verbatim), and retiring a named instance on
+reload deletes its gauge label cells.
+<!-- source: internal/plugins/ospf/instance.go -- metricInstanceLabel, deleteInstanceGauges -->
+<!-- source: internal/plugins/ospf/transport/metrics.go -- newTransportMetrics -->
+<!-- source: internal/plugins/ospf/v3/transport/metrics.go -- newTransportMetrics -->
+
+Inside a named network instance, Ze refuses interfaces that do not belong to the
+instance (or name a VRF master device), schema-omits `filter import` (per-instance
+`filter export` is supported), and refuses default-instance-only extensions at commit,
+reload, and `ze config validate`, naming the full `network instance <name> ospf ...`
+path and exact `delete` fix: `segment-routing` (OSPFv2 and OSPFv3), `fast-reroute { mode
+ti-lfa; }` (base `mode lfa` is accepted), `opaque`, `extended-prefix`, `extended-link`,
+`router-address`, `router-information`, `traffic-engineering`, `ldp-sync` (OSPFv2 and
+OSPFv3), and OSPFv3 `ipsec`.
+<!-- source: internal/plugins/ospf/instance_config.go -- refuseInstanceDefaultOnlyFeatures -->
+<!-- source: internal/plugins/ospf/register_interface_use.go -- instanceInterfaceUseValues -->
 
 The runtime can be reset without reconfiguring via `clear ospf process all` (tear down every adjacency and re-run SPF), `clear ospf neighbor all` (re-form every adjacency; `clear ospf neighbor` and `clear ospf process` alone are refused, because everything is never the default), and `clear ospf counters` (reset the SPF-run log). The neighbor and database views are also available in the web UI at `/ospf` and `/ospf/database`, with live updates over SSE.
 

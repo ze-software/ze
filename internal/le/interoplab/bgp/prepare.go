@@ -77,6 +77,10 @@ var containerRoles = []string{
 	peerIRR, peerPeeringDB,
 }
 
+// kernelCapIfaceVRF names the Ze kernel capability required by scenarios that
+// attach interfaces to Linux VRFs (`CONFIG_NET_VRF`).
+const kernelCapIfaceVRF = "iface-vrf"
+
 // scenarioKernelCapabilities declares the kernel capabilities needed by
 // individual scenarios in the general interop suite that configure kernel
 // dataplane features. Pure control-plane BGP/OSPF/IS-IS/BFD/RPKI/BMP scenarios

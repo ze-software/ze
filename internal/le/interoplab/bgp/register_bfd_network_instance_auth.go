@@ -5,5 +5,5 @@ package bgp
 func init() {
 	specialCheckers[bfdInstanceAuthScenario] = checkBFDNetworkInstanceAuth
 	// ze.conf puts eth0 in a VRF, which the lab's kernel must support.
-	scenarioKernelCapabilities[bfdInstanceAuthScenario] = []string{"iface-vrf"}
+	scenarioKernelCapabilities[bfdInstanceAuthScenario] = []string{kernelCapIfaceVRF}
 }

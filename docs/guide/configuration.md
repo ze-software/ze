@@ -628,12 +628,15 @@ run at the Loc-RIB is refused at load. See
 
 ## OSPF
 
-The top-level `ospf` block enables Ze's native OSPF engine. The root container
-configures OSPFv2 for IPv4; `ospf { address-family ipv6 { ... } }` enables the
-OSPFv3 IPv6 instance on the same engine. Interface and neighbor state, LSDB
-flooding, SPF, inter-area logic, NSSA policy, redistribution, and route
-installation are shared. The wire codec, raw transport, and prefix strategy are
-address-family specific.
+The top-level `ospf` block enables Ze's native OSPF engine in the default
+instance; on Linux with the `kernel` backend, the same `ospf` block can also
+run inside any named network instance (`network { instance <name> { ospf { ... } } }`,
+see [OSPF in a network instance](ospf.md#ospf-in-a-network-instance)). The root
+container configures OSPFv2 for IPv4; `ospf { address-family ipv6 { ... } }`
+enables the OSPFv3 IPv6 instance on the same engine. Interface and neighbor
+state, LSDB flooding, SPF, inter-area logic, NSSA policy, redistribution, and
+route installation are shared. The wire codec, raw transport, and prefix
+strategy are address-family specific.
 
 For IPv4, the engine opens active non-passive broadcast and point-to-point
 interfaces through the raw IPv4 transport. For IPv6, it uses the OSPFv3 raw IPv6
@@ -4684,15 +4687,16 @@ network {
 
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
 this configuration, and can be in one instance only. An instance can hold static routes, IS-IS
-(with per-instance redistribution), policy routing, and BFD sessions, and SSH can also
-[listen in another instance](#network-instance-of-a-listener). An interface that no instance
-lists is in the instance `default`, where BGP, OSPF, firewall rules, and the other services of
-the router run.
+and OSPF (each with per-instance redistribution and `filter export`), policy routing, and BFD
+sessions, and SSH can also [listen in another instance](#network-instance-of-a-listener). An
+interface that no instance lists is in the instance `default`, where BGP, firewall rules, and
+the other services of the router run.
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
 
 ## Storage SMART Management

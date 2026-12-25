@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-24",
+  "reviewed": "2026-12-25",
   "products": {
     "ze": {
       "name": "Ze",
@@ -105,6 +105,7 @@
     "free-ipfwd-java-l222": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/ip/ipFwd.java#L222",
     "ze-ze-network-instance-conf-yang-l43-l90": "https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/networkinstance/yang/ze-network-instance-conf.yang#L43-L90",
     "ze-isis-instance-go": "https://github.com/ze-software/ze/blob/ba5787859c6fc307b772e917b439068afe128ae6/internal/plugins/isis/instance.go",
+    "ze-ospf-vrf-runtime-go": "https://github.com/ze-software/ze/blob/e494c93d326108afb82631444e7bb88b92893d5a/internal/plugins/ospf/vrf_runtime.go",
     "vyos-vrf-xml-in-l3": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/vrf.xml.in#L3",
     "free-cfgifc-java-l6731": "https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgIfc.java#L6731",
     "vyos-bgpd-frr-j2-l372": "https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/bgpd.frr.j2#L372",
@@ -1164,9 +1165,9 @@
         },
         {
           "feature": "VRF / routing instances",
-          "notes": "Ze calls a VRF a network instance. It works on Linux with the kernel data plane. It holds connected and static routes, IS-IS, policy routing and BFD sessions, and SSH can listen in it. BGP, OSPF and the other services of the router run in the default instance only.",
+          "notes": "Ze calls a VRF a network instance. It works on Linux with the kernel data plane. It holds connected and static routes, IS-IS, OSPF, policy routing and BFD sessions, and SSH can listen in it. BGP and the other services of the router run in the default instance only.",
           "cells": {
-            "ze": {"status": "Partial", "source": "ze-ze-network-instance-conf-yang-l43-l90", "references": ["ze-isis-instance-go"], "reviewed": "2026-12-25", "version": "ba5787859c", "qualification": "(Linux only; IS-IS supported, BGP and OSPF default-only)"},
+            "ze": {"status": "Partial", "source": "ze-ze-network-instance-conf-yang-l43-l90", "references": ["ze-isis-instance-go", "ze-ospf-vrf-runtime-go"], "reviewed": "2026-12-25", "version": "e494c93d32", "qualification": "(Linux only; IS-IS and OSPF supported, BGP default-only)"},
             "vyos": {"status": "Yes", "source": "vyos-vrf-xml-in-l3", "reviewed": "2026-12-21"},
             "free": {"status": "Yes", "source": "free-cfgifc-java-l6731", "reviewed": "2026-12-21"}
           }
@@ -3348,9 +3349,9 @@
         {
           "area": "VRF",
           "feature": "VRF/routing instances",
-          "notes": "Ze has a VRF with its own interfaces, routing table, static routes, and IS-IS, while BGP and OSPF run in the default instance only.",
+          "notes": "Ze has a VRF with its own interfaces, routing table, static routes, IS-IS, and OSPF, while BGP runs in the default instance only.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "`network instance <name>` binds interfaces to a routing table of 1000 to 1999, on Linux with the kernel data plane: [internal/plugins/networkinstance/yang/ze-network-instance-conf.yang](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/networkinstance/yang/ze-network-instance-conf.yang). It accepts static routes ([internal/plugins/static/instance.go](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/static/instance.go)) and IS-IS ([internal/plugins/isis/instance.go](https://github.com/ze-software/ze/blob/ba5787859c6fc307b772e917b439068afe128ae6/internal/plugins/isis/instance.go)). BGP, OSPF, and the services other than SSH run in the default instance only.", "source": "ze-ze-network-instance-conf-yang-l43-l90", "references": ["ze-isis-instance-go"], "reviewed": "2026-12-25", "version": "ba5787859c"},
+            "ze": {"status": "Evidence", "qualification": "`network instance <name>` binds interfaces to a routing table of 1000 to 1999, on Linux with the kernel data plane: [internal/plugins/networkinstance/yang/ze-network-instance-conf.yang](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/networkinstance/yang/ze-network-instance-conf.yang). It accepts static routes ([internal/plugins/static/instance.go](https://github.com/ze-software/ze/blob/698ed2bd7c920b3a0a1367ea4539cb7ee2eba2db/internal/plugins/static/instance.go)), IS-IS ([internal/plugins/isis/instance.go](https://github.com/ze-software/ze/blob/ba5787859c6fc307b772e917b439068afe128ae6/internal/plugins/isis/instance.go)), and OSPF ([internal/plugins/ospf/vrf_runtime.go](https://github.com/ze-software/ze/blob/e494c93d326108afb82631444e7bb88b92893d5a/internal/plugins/ospf/vrf_runtime.go)). BGP and the services other than SSH run in the default instance only.", "source": "ze-ze-network-instance-conf-yang-l43-l90", "references": ["ze-isis-instance-go", "ze-ospf-vrf-runtime-go"], "reviewed": "2026-12-25", "version": "e494c93d32"},
             "vyos": {"status": "Evidence", "qualification": "VyOS dependencies and BGP include tree support VRF import/export and route leaking: [data/config-mode-dependencies/vyos-1x.json](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/config-mode-dependencies/vyos-1x.json); [include/bgp/afi-export-import.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-export-import.xml.i); [include/bgp/afi-route-map-vrf.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-route-map-vrf.xml.i); [include/bgp/afi-label.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-label.xml.i); [include/bgp/afi-rd.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/bgp/afi-rd.xml.i).", "source": "vyos-vrf-xml-in-l3", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "freeRtr has global list of VRFs: [src/org/freertr/cfg/cfgAll.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgAll.java), VRF creation in config parser: [src/org/freertr/cfg](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg); `cfgVrf` class: [src/org/freertr/cfg/cfgVrf.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgVrf.java); forwarding core has VRF name/number/RD/RTs: [src/org/freertr/ip/ipFwd.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/ip/ipFwd.java).", "source": "free-cfgifc-java-l6731", "reviewed": "2026-12-21"}
           }

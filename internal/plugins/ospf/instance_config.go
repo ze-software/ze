@@ -76,14 +76,45 @@ func instanceOSPFBlocks(root map[string]any) []instanceOSPFBlock {
 
 // instanceRouterIDSource reads only the VRF device and member interfaces of one
 // named Ze network instance so Router ID derivation never reads addresses from
-// the default instance or another network instance.
+// the default instance or another network instance. When the live kernel VRF
+// does not yet hold an IPv4 address (offline validation or a commit creating
+// the VRF alongside OSPF), it falls back to the candidate interface config for
+// members alone.
 type instanceRouterIDSource struct {
-	instance string
+	instance  string
+	members   []string
+	delivered []configSection
 }
 
 // Interfaces lists the interfaces belonging to s.instance.
 func (s instanceRouterIDSource) Interfaces() ([]iface.InterfaceInfo, error) {
-	return iface.ListInstanceInterfaces(s.instance)
+	infos, err := iface.ListInstanceInterfaces(s.instance)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := deriveRouterIDFromInterfaces(infos); ok {
+		return infos, nil
+	}
+	if len(s.members) == 0 {
+		return infos, nil
+	}
+	ifaceSections := make([]sdk.ConfigSection, 0, 1)
+	for _, sec := range s.delivered {
+		if sec.Root == iface.ConfigRoot {
+			ifaceSections = append(ifaceSections, sdk.ConfigSection{Root: sec.Root, Data: sec.Data})
+		}
+	}
+	if len(ifaceSections) == 0 {
+		return infos, nil
+	}
+	configured, err := iface.ConfiguredInstanceInterfaces(ifaceSections, s.members)
+	if err != nil {
+		return nil, err
+	}
+	if len(configured) > 0 {
+		return configured, nil
+	}
+	return infos, nil
 }
 
 // parseInstanceOSPFSection parses and validates one `network/instance/*/ospf`
@@ -132,7 +163,11 @@ func parseInstanceOSPFSection(
 	if err := refuseInstanceDefaultOnlyFeatures(block); err != nil {
 		return ospfInstanceTxConfig{}, false, err
 	}
-	cfg, err := parseOSPFBlock(block.fields, instanceRouterIDSource{instance: block.instance})
+	cfg, err := parseOSPFBlock(block.fields, instanceRouterIDSource{
+		instance:  block.instance,
+		members:   section.Interfaces,
+		delivered: delivered,
+	})
 	if err != nil {
 		return ospfInstanceTxConfig{}, false, fmt.Errorf("%s: %w", block.path, err)
 	}

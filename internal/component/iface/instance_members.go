@@ -4,10 +4,12 @@
 package iface
 
 import (
+	"net/netip"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrfnet"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // ListDefaultInstanceInterfaces is ListInterfaces without the interfaces of the named
@@ -80,6 +82,64 @@ func ListInstanceInterfaces(name string) ([]InterfaceInfo, error) {
 	for i := range infos {
 		if infos[i].Index == vrfIndex || infos[i].MasterIndex == vrfIndex {
 			out = append(out, infos[i])
+		}
+	}
+	return out, nil
+}
+
+// ConfiguredInstanceInterfaces parses the interface section among sections and
+// returns one InterfaceInfo per enabled configured interface whose OS device
+// name appears in members, carrying its configured IPv4 and IPv6 prefixes.
+// Protocols that derive an instance-scoped address during offline validation or
+// before the kernel VRF device exists (such as OSPF Router ID derivation) use
+// this so candidate member addresses stay strictly isolated to members.
+func ConfiguredInstanceInterfaces(sections []sdk.ConfigSection, members []string) ([]InterfaceInfo, error) {
+	if len(members) == 0 {
+		return nil, nil
+	}
+	cfg, err := parseIfaceSections(sections)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]struct{}, len(members))
+	for _, m := range members {
+		want[m] = struct{}{}
+	}
+	var out []InterfaceInfo
+	for _, e := range allIfaceEntries(cfg) {
+		if e.Disable {
+			continue
+		}
+		device := e.Name
+		if e.OSName != "" {
+			device = e.OSName
+		}
+		for i := range e.Units {
+			u := &e.Units[i]
+			if u.Disable {
+				continue
+			}
+			osName := unitOSName(device, u)
+			if _, ok := want[osName]; !ok {
+				continue
+			}
+			info := InterfaceInfo{Name: osName, Type: linkTypeDevice, AddressesRead: true}
+			for _, cidr := range u.Addresses {
+				p, parseErr := netip.ParsePrefix(cidr)
+				if parseErr != nil {
+					continue
+				}
+				fam := neighborTokenIPv6
+				if p.Addr().Is4() {
+					fam = neighborTokenIPv4
+				}
+				info.Addresses = append(info.Addresses, AddrInfo{
+					Address:      p.Addr().String(),
+					PrefixLength: p.Bits(),
+					Family:       fam,
+				})
+			}
+			out = append(out, info)
 		}
 	}
 	return out, nil

@@ -209,6 +209,27 @@ func TestOSPFRouterIDDerivedFromInstanceOnly(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, types.RouterID{172, 16, 1, 1}, parsedExplicit.instances["red"].cfg.RouterID)
+
+	// Offline validation / pre-boot commit: when the kernel does not have VRF
+	// "offline" yet, Router ID derives strictly from that instance's candidate
+	// member interfaces in the delivered interface section, never from default
+	// or sibling VRFs, and still refuses an IPv6-only member.
+	offlineSec := wrapInstanceOSPF(t, "offline", 1005, noRIDBody())
+	offlineSec.Interfaces = []string{"eth10"}
+	v6OnlySec := wrapInstanceOSPF(t, "offlinev6", 1006, noRIDBody())
+	v6OnlySec.Interfaces = []string{"eth11"}
+	ifaceSec := sdk.ConfigSection{
+		Root: iface.ConfigRoot,
+		Data: `{"interface":{"ethernet":{"eth10":{"unit":{"0":{"ipv4":{"address":["192.0.2.10/24"]}}}},"eth11":{"unit":{"0":{"ipv6":{"address":["2001:db8:11::1/64"]}}}},"dum0":{"unit":{"0":{"ipv4":{"address":["203.0.113.250/32"]}}}}}}}`,
+	}
+	parsedOffline, _, err := parseOSPFTransactionSections([]sdk.ConfigSection{offlineSec, ifaceSec})
+	require.NoError(t, err)
+	assert.Equal(t, types.RouterID{192, 0, 2, 10}, parsedOffline.instances["offline"].cfg.RouterID,
+		"offline derivation must pick red's candidate member IPv4 and ignore default dum0 (203.0.113.250)")
+
+	_, _, err = parseOSPFTransactionSections([]sdk.ConfigSection{v6OnlySec, ifaceSec})
+	require.ErrorIs(t, err, ErrRouterIDRequired,
+		"IPv6-only candidate member must still refuse with ErrRouterIDRequired rather than borrowing dum0")
 }
 
 func makeV6P2PRouterLSA(adv, peer types.RouterID, localID, peerID uint32) packet.LSA {

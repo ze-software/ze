@@ -6338,7 +6338,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 | `show network instance` | read-only | List the network instances (`name`, `table-id`, `state`, `interfaces`) |
 | `show network instance \| limit name <name>` | read-only | Show one instance by name (default selector: `show network instance <name>`) |
 | `show network instance \| limit table <id>` | read-only | Show the instance of a kernel routing table |
-| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static`, `show rib rpf`, `show route`, `show route lookup <ip>` and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
+| `<verb> network instance <name> <command>` | that of the command | Run a command in one instance: `show network instance red rib` is `show rib` for `red`. Today `show rib`, `show rib connected`, `show rib static`, `show rib isis`, `show rib ospf`, `show rib rpf`, `show`/`clear isis ...`, `show`/`clear`/`request ospf ...`, `show route`, `show route lookup <ip>` and `show mtu host <address>` answer in an instance, and any other command is refused with the line to use in place |
 
 The answer has one row for `default`, in kernel table 254, and one for each
 [network instance](network-instances.md) of the config. The `interfaces`

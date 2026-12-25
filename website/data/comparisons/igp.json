@@ -1,5 +1,5 @@
 {
-  "reviewed": "2026-12-22",
+  "reviewed": "2026-12-25",
   "products": {
     "ze": {
       "name": "Ze",
@@ -26,6 +26,7 @@
     "ospf6": "https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/ospf6d.rst",
     "ze-isis": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/isis.md",
     "ze-ospf": "https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/docs/guide/ospf.md",
+    "ze-ospf-vrf-runtime-go": "https://github.com/ze-software/ze/blob/e494c93d326108afb82631444e7bb88b92893d5a/internal/plugins/ospf/vrf_runtime.go",
     "ze-tree": "https://github.com/ze-software/ze/tree/35f84e060",
     "frr-tree": "https://github.com/FRRouting/frr/tree/frr-10.7.1",
     "ze-ospf-md-l330-l338": "https://github.com/ze-software/ze/blob/35f84e0609c3f8d6f67e28013110f716b9f89af2/docs/guide/ospf.md#L330-L338",
@@ -143,7 +144,7 @@
         {
           "feature": "4577 OSPF as PE/CE",
           "cells": {
-            "ze": {"status": "No", "qualification": "No DN-bit originator, no VRF, no sham link", "version": "11481de3ea", "reviewed": "2026-12-21", "source": "ze-spec-ospf-ext-0-umbrella-md-l105-l113"},
+            "ze": {"status": "No", "qualification": "OSPF runs in a named network instance (VRF), but no RFC 4577 DN-bit originator, Domain Identifier, VPN import/export, or sham link", "version": "e494c93d32", "reviewed": "2026-12-25", "source": "ze-spec-ospf-ext-0-umbrella-md-l105-l113", "references": ["ze-ospf-vrf-runtime-go"]},
             "frr": {"status": "No", "qualification": "The Type 3 and Type 5 builders omit the required DN bit.", "source": "frr-ospf-lsa-c-l1266-l1276", "reviewed": "2026-12-21", "explanation": "RFC 4577 requires the DN bit when a PE sends Type 3 or Type 5 LSAs to a CE. The header builders supply only the external-routing bit or zero.", "references": ["frr-ospf-lsa-c-l1788-l1798", "frr-ospfd-h-l687-l688", "frr-rfc4577-html-section-4-2-5-1"]},
             "bird": {"status": "Detail", "qualification": "The `vpn pe` setting enables DN-bit checks and marking on export. Full PE/CE operation remains unclear.", "source": "bird-bird-2-20-1-tar-gz", "reviewed": "2026-12-22"}
           }

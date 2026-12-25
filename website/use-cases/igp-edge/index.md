@@ -56,6 +56,10 @@ Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are i
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- min-tx and min-rx -->
 <!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- desired-min-tx and required-min-rx -->
 
+On Linux with the kernel data plane, the same `ospf {}` block (including single-hop BFD) can also run inside a named network instance (`network { instance <name> { ospf { ... } } }`), isolating adjacencies, link-state databases, BFD sessions, and routing tables per instance.
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- grouping ospf-config, augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
+
 ## Ze configuration: dual-stack IS-IS alternative
 
 For IS-IS networks carrying IPv4 and IPv6 together on point-to-point links (based on `test/interop/scenarios/isis-dualstack-frr/ze.conf`):
@@ -204,7 +208,7 @@ show vrrp | statistics
 
 ## Lab evidence
 
-- **OSPF + BFD against FRR:** `INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop` (also `ospfv3-bfd-frr`, `ospf-multiarea-frr`, `ospf-lfa-frr`, `ospf-gr-frr`)
+- **OSPF + BFD against FRR:** `INTEROP_SCENARIO=ospf-bfd-frr ./le test integration interop` (also `ospfv3-bfd-frr`, `ospf-multiarea-frr`, `ospf-lfa-frr`, `ospf-gr-frr`, and `ni-ospf-frr` inside a Linux VRF)
 - **Dual-stack IS-IS against FRR:** `INTEROP_SCENARIO=isis-dualstack-frr ./le test integration interop` (also `isis-p2p-frr`, `isis-lan-dis-frr`, `isis-auth-frr`, and `ni-isis-frr` inside a Linux VRF)
 - **BFD against FRR and BIRD:** `INTEROP_SCENARIO=bfd-frr ./le test integration interop` and `bfd-simple-password-bird`
 - **VRRPv3 against keepalived:** `INTEROP_SCENARIO=vrrp-mastership-keepalived ./le test integration interop` and QEMU lab `./le test qemu vrrp-keepalived`

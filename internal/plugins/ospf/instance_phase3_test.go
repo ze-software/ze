@@ -108,11 +108,12 @@ func (b *phase3EventBus) fire(eventType, payload string) {
 
 // controllableV4Backend lets tests fail/allow IPv4 socket opens and count open/close cycles.
 type controllableV4Backend struct {
-	mu      sync.Mutex
-	failErr error
-	opens   int
-	closes  int
-	nextIdx int
+	mu          sync.Mutex
+	failErr     error
+	opens       int
+	closes      int
+	nextIdx     int
+	failedOpens atomic.Int64
 }
 
 type controllableV4Handle struct {
@@ -137,6 +138,7 @@ func (b *controllableV4Backend) OpenInterface(_ string, _ transport.DropRecorder
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.failErr != nil {
+		b.failedOpens.Add(1)
 		return nil, b.failErr
 	}
 	b.opens++
@@ -167,12 +169,13 @@ func (b *controllableV4Backend) counts() (opens, closes int) {
 // controllableV6Backend lets tests control the link-local source, fail opens, and
 // count open/close cycles for OSPFv3 transports.
 type controllableV6Backend struct {
-	mu      sync.Mutex
-	failErr error
-	src     netip.Addr
-	opens   int
-	closes  int
-	nextIdx int
+	mu          sync.Mutex
+	failErr     error
+	src         netip.Addr
+	opens       int
+	closes      int
+	nextIdx     int
+	failedOpens atomic.Int64
 }
 
 type controllableV6Handle struct {
@@ -199,6 +202,7 @@ func (b *controllableV6Backend) OpenInterface(_ string, _ ospfv3transport.DropRe
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.failErr != nil {
+		b.failedOpens.Add(1)
 		return nil, b.failErr
 	}
 	b.opens++
@@ -283,9 +287,12 @@ func TestOSPFFollowsAddressesOfItsInstance(t *testing.T) {
 		}
 
 		// Matching table-1001 IPv4 removal takes red's eth1 out of OSPF while default stays open.
+		// Wait for addrWorker's follow-up HandleLinkUp retry to observe the failed open before
+		// clearing failErr, otherwise clearing it races with the removal worker's reopen call.
+		beforeV4Fails := redBackend.failedOpens.Load()
 		bus.fire(ifaceevents.EventInstanceAddrRemoved, `{"name":"eth1","address":"192.0.2.1","prefix-length":24,"family":"ipv4","table-id":1001}`)
-		phase3WaitFor(t, "red OSPFv2 eth1 to close on table-1001 addr removal", func() bool {
-			return !redEng.transport.InterfaceOpen(phase3IfaceRed)
+		phase3WaitFor(t, "red OSPFv2 eth1 to close and finish failed reopen on table-1001 addr removal", func() bool {
+			return !redEng.transport.InterfaceOpen(phase3IfaceRed) && redBackend.failedOpens.Load() > beforeV4Fails
 		})
 		if !defaultEng.transport.InterfaceOpen(phase3IfaceDefault) {
 			t.Fatal("default OSPFv2 eth0 closed on red's table-1001 address removal")
@@ -343,10 +350,13 @@ func TestOSPFFollowsAddressesOfItsInstance(t *testing.T) {
 		}
 
 		// Removing the socket's link-local source closes eth1 when no link-local remains.
+		// Wait for addrWorker's follow-up HandleLinkUp retry to observe ErrNoLinkLocal before
+		// restoring a link-local address so the removal worker cannot race the next step.
+		beforeV6Fails := redBackend.failedOpens.Load()
 		redBackend.setState(netip.Addr{}, ospfv3transport.ErrNoLinkLocal)
 		bus.fire(ifaceevents.EventInstanceAddrRemoved, `{"name":"eth1","address":"fe80::1","prefix-length":64,"family":"ipv6","table-id":1001}`)
-		phase3WaitFor(t, "red OSPFv3 eth1 to close when its link-local is removed", func() bool {
-			return !redEng.transport.InterfaceOpen(phase3IfaceRed)
+		phase3WaitFor(t, "red OSPFv3 eth1 to close and finish failed reopen when its link-local is removed", func() bool {
+			return !redEng.transport.InterfaceOpen(phase3IfaceRed) && redBackend.failedOpens.Load() > beforeV6Fails
 		})
 
 		// Adding a new link-local in table 1001 reopens eth1.

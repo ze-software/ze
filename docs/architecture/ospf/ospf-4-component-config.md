@@ -260,7 +260,10 @@ lifecycle callbacks, transport enrollment and config validation.
   of the default network instance (`iface.ListDefaultInstanceInterfaces`), so no
   address of a named instance becomes the default Router ID; each named
   `vrfOSPF` reads its own instance's interfaces via
-  `iface.ListInstanceInterfaces(name)` (`instanceRouterIDSource`), so no address
+  `iface.ListInstanceInterfaces(name)` (and falls back to the candidate
+  interface config of that instance's own members via
+  `iface.ConfiguredInstanceInterfaces` during offline validation or before the
+  kernel VRF device exists, in `instanceRouterIDSource`), so no address
   outside that instance becomes its Router ID. A list that cannot be read is
   logged at WARN under `doctor-ospf-router-id-missing`, the code of the
   `ospf-config-sanity` finding that the same parse then gives.

@@ -90,6 +90,13 @@ chains for hitless rotation and sequence-number replay protection.
 <!-- source: internal/plugins/ospf/packet/auth_verify.go -- Sign, Verify -->
 <!-- source: internal/plugins/ospf/auth_keystore.go -- signKey -->
 
+On Linux with the kernel data plane, OSPFv2 and OSPFv3 also run inside named
+network instances (`network { instance <name> { ospf { ... } } }`), isolating
+adjacencies, LSDBs, routing tables, redistribution, and single-hop BFD per
+instance.
+<!-- source: internal/plugins/ospf/vrf_runtime.go -- ospfRuntime, vrfOSPF -->
+<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- grouping ospf-config, augment /network-instance:network/network-instance:instance -->
+
 ## IS-IS
 
 The IS-IS entries use Ze at [3451913435](https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/) (2026-12-21).

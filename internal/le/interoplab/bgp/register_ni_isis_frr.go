@@ -8,5 +8,5 @@ func init() {
 	registerPeerPreparation(niISISFRRScenario, prepareNIISISFRRPeers)
 	// Both Ze and FRR put eth0 in Linux VRF `red` (table 1001), which requires
 	// kernel VRF support (`CONFIG_NET_VRF`).
-	scenarioKernelCapabilities[niISISFRRScenario] = []string{"iface-vrf"}
+	scenarioKernelCapabilities[niISISFRRScenario] = []string{kernelCapIfaceVRF}
 }

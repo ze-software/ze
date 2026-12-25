@@ -379,9 +379,11 @@ verification refuses values above the 60 s daemon drain ceiling):
   `ze signal restart`, `request reboot`, and `ze signal reboot`.
 - `ospf drain-on-shutdown <seconds>`: advertises RFC 6987 `MaxLinkMetric`
   (`0xffff`) across OSPFv2/OSPFv3 plus raised external (`0xfffffe` E2,
-  `0x7fffff` E1) and stub (`0xffff`) metrics; on `restart`/`reboot` with the
-  restarter role enabled, originates RFC 3623/5187 Grace-LSAs (reason 1
-  `in-place`, reason 2 `reboot`) and waits for neighbour acknowledgements.
+  `0x7fffff` E1) and stub (`0xffff`) metrics across the default instance and
+  every configured named network instance concurrently within the shared stop
+  deadline; on `restart`/`reboot` with the restarter role enabled, originates
+  RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits
+  for neighbor acknowledgments.
 - `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
   raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
   `stop` and `restart`, draining the default instance and every configured
@@ -405,6 +407,7 @@ and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
 <!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
+<!-- source: internal/plugins/ospf/drain.go -- drainOSPF -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/plugins/isis/drain.go -- engine.drain, drainEngines -->
 
