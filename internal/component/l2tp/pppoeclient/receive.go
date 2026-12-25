@@ -6,6 +6,7 @@ package pppoeclient
 import (
 	"errors"
 	"io"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 )
@@ -14,12 +15,14 @@ import (
 // MUST call received after each delivery and MUST be its sole caller. next does
 // not authorize another read while a previous request is outstanding. Cleanup
 // MUST stop the transport, join the phase consumer, then join done. The zero
-// value is invalid. Only the phase consumer accesses pending.
+// value is invalid. Only the phase consumer accesses pending. The worker sets
+// holding before it delivers a frame, and received clears it.
 type frameReader struct {
 	requests chan struct{}
 	frames   chan readFrame
 	done     chan struct{}
 	pending  bool
+	holding  atomic.Bool
 }
 
 // newFrameReader starts one worker. The caller MUST supply a read operation that
@@ -62,7 +65,14 @@ func (r *frameReader) next() <-chan readFrame {
 	return r.frames
 }
 
-func (r *frameReader) received() { r.pending = false }
+func (r *frameReader) received() {
+	r.pending = false
+	r.holding.Store(false)
+}
+
+// holdsFrame reports whether the worker has read a frame that the consumer has
+// not taken yet. Only the phase consumer calls it.
+func (r *frameReader) holdsFrame() bool { return r.holding.Load() }
 
 // run is the session's only receive worker. The unbuffered result and explicit
 // request prevent read-ahead across phase transitions. Cancellation releases
@@ -90,6 +100,7 @@ func (r *frameReader) run(read func([]byte) (int, error), stop <-chan struct{}) 
 				err = io.EOF
 			}
 		}
+		r.holding.Store(true)
 		select {
 		case r.frames <- readFrame{data: buf[:n], err: err}:
 		case <-stop:

@@ -25,8 +25,10 @@ type negotiatedSession struct {
 	secondaryDNS netip.Addr
 	negMTU       uint16
 	magic        uint32
-	peerMRU      uint16
-	chap         *networkPhaseCHAP
+	// peerMagic is zero when the server negotiated no Magic-Number.
+	peerMagic uint32
+	peerMRU   uint16
+	chap      *networkPhaseCHAP
 }
 
 // negotiatePhases returns only after both directions of IPCP reach Opened.
@@ -76,10 +78,12 @@ func negotiatePhases(transport io.ReadWriteCloser, reader *frameReader,
 		chap := networkPhaseCHAPFor(lcp.authProto, cfg)
 		// RFC 1332 Section 2: run both IPCP directions on the existing sources,
 		// and IPv6CP beside them when it is configured (RFC 1661 Section 3.6).
-		// RFC 1661 Section 5.7: share lcpIdentifier so Protocol-Rejects advance
-		// the session's LCP Identifier sequence.
+		// RFC 1661 Sections 5.6 and 5.7: share lcpIdentifier so Code-Rejects and
+		// Protocol-Rejects advance the session's LCP Identifier sequence.
 		ipcp, err := runIPCP(transport, reader, buf[:], magic, lcp.peerMRU, chap, identifier, stop, logger, codeRejectID,
-			ipcpRun{ipv6: ipv6, lcpIdentifier: lcpIdentifier})
+			ipcpRun{ipv6: ipv6, lcpIdentifier: lcpIdentifier, peerMagic: lcp.peerMagic,
+				echoRejected: cfg.echoRejected, lcpRestartTimer: cfg.lcpRestartTimer, request: cfg.ipcpRequest,
+				mtu: cfg.mtu, closing: cfg.closing})
 		if err != nil {
 			if errors.As(err, &pending) {
 				if ipv6 != nil {
@@ -102,7 +106,7 @@ func negotiatePhases(transport io.ReadWriteCloser, reader *frameReader,
 		return newNegotiatedSession(sessionResult{
 			localIP: ipcp.localIP, peerIP: ipcp.peerIP, negMTU: min(negMTU, cfg.mtu),
 			primaryDNS: ipcp.primaryDNS, secondaryDNS: ipcp.secondaryDNS,
-			magic: magic, peerMRU: lcp.peerMRU, chap: chap,
+			magic: magic, peerMagic: lcp.peerMagic, peerMRU: lcp.peerMRU, chap: chap,
 		}, cfg)
 	}
 	return negotiatedSession{}, errors.New("pppoe-client: LCP restart limit reached before IPCP opened; check the access concentrator's PPP configuration")

@@ -354,7 +354,7 @@ func TestConnectedExchangeRestarts(t *testing.T) {
 				w.quiet(t)
 			}
 			w.send(ppp.ProtoCHAP, 4, 77, nil)
-			w.send(ppp.ProtoLCP, 9, 99, []byte{0, 0, 0, 1})
+			w.send(ppp.ProtoLCP, 9, 99, []byte{0x55, 0x66, 0x77, 0x88}) // exchangePeerOptions' Magic-Number.
 			echo := w.take(t, ppp.ProtoLCP, 10)
 			if binary.BigEndian.Uint32(echo[6:]) != magic {
 				t.Fatal("echo reply used stale magic")

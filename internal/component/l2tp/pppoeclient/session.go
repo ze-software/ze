@@ -1,9 +1,11 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- client-mode PPP session negotiation
 // Related: dialer.go -- discovery phase that precedes this
+// Related: ipcp_request.go -- the outstanding IPCP request and the replies it accepts
 
 package pppoeclient
 
 import (
+	"crypto/md5" //nolint:gosec // CHAP-MD5 per RFC 1994 Section 4; only its digest size is used here.
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -41,6 +44,30 @@ type sessionConfig struct {
 	lcpRestartTimer   time.Duration
 	lcpMaxConfigure   int
 	lcpMaxFailure     int
+	// echoRejected is session state, not configuration: every phase receives
+	// this config, and a Code-Reject met in one phase binds the later ones.
+	// Dial creates it, and newConnectedSession when it is nil.
+	echoRejected *echoRejection
+	// ipcpRequest is session state too: the last IPCP Configure-Request sent,
+	// which a reply is matched with after IPCP opened as well. Dial creates it,
+	// and newConnectedSession when it is nil.
+	ipcpRequest *ipcpRequest
+	// closing withdraws what the connected session still publishes, before a
+	// phase waits after its Terminate-Ack. Only connectedSession.restart sets
+	// it; nil means the session never came up and nothing is published.
+	closing func()
+}
+
+// networkClosing tells the session owner that LCP closes for good.
+//
+// RFC 1661 Section 3.7: "When the link is closing, PPP informs the
+// network-layer protocols so that they may take appropriate action."
+func (cfg *sessionConfig) networkClosing() {
+	// refuse-by-default: guards negotiateSession -- the initial negotiation has published no address to withdraw
+	if cfg.closing == nil {
+		return
+	}
+	cfg.closing()
 }
 
 // sessionResult is Dial's stable initial outcome and receive owner.
@@ -55,9 +82,13 @@ type sessionResult struct {
 	secondaryDNS netip.Addr
 	negMTU       uint16
 	magic        uint32
-	reader       *frameReader // Shared by initial negotiation and the connected owner.
-	// peerMRU bounds the Rejected-Packet of a network-phase Code-Reject, and
-	// ipcpCodeRejectID is the Identifier of the last IPCP Code-Reject sent.
+	// peerMagic is the Magic-Number the server negotiated, zero when it
+	// negotiated none; every received Echo packet is held to it.
+	peerMagic uint32
+	reader    *frameReader // Shared by initial negotiation and the connected owner.
+	// peerMRU bounds every Code-Reject, Protocol-Reject and Echo-Reply of the
+	// network phase, and ipcpCodeRejectID is the Identifier of the last IPCP
+	// Code-Reject sent.
 	peerMRU          uint16
 	ipcpCodeRejectID uint8
 	ipcpIdentifier   uint8
@@ -127,6 +158,9 @@ func negotiateSession(chanFile io.ReadWriteCloser, reader *frameReader, cfg sess
 	// RFC 1661 Sections 3.4-3.6: the same owner drives initial and connected negotiation.
 	state, err := negotiatePhases(chanFile, reader, cfg, 0, nil, &ipcpIdentifier, stopCh, logger, &lcpIdentifier, &papIdentifier, &ipcpCodeRejectID, ipv6)
 	if err != nil {
+		// The caller logs every failed attempt; this names the one the access
+		// concentrator caused, once, and keepaliveLoop does it after this.
+		reportFatalReject(logger, err)
 		return sessionResult{}, err
 	}
 
@@ -166,6 +200,7 @@ func connectedResult(state negotiatedSession, reader *frameReader,
 		secondaryDNS:     state.secondaryDNS,
 		negMTU:           state.negMTU,
 		magic:            state.magic,
+		peerMagic:        state.peerMagic,
 		reader:           reader,
 		peerMRU:          state.peerMRU,
 		ipcpCodeRejectID: ipcpCodeRejectID,
@@ -181,6 +216,28 @@ type lcpResult struct {
 	authProto  uint16
 	authData   []byte
 	localMagic uint32
+	// peerMagic is the Magic-Number of the Configure-Request last Acked, zero
+	// when it carried none.
+	peerMagic uint32
+	// identifier is the session's LCP Identifier sequence, which the packets
+	// sent during authentication continue.
+	identifier *uint8
+}
+
+// peerMagicNumber returns the Magic-Number of an acknowledged option list, or
+// zero when the peer negotiated none. The first instance counts, as in
+// extractServerOptions.
+func peerMagicNumber(opts []ppp.LCPOption) uint32 {
+	for _, opt := range opts {
+		if opt.Type != ppp.LCPOptMagic {
+			continue
+		}
+		if len(opt.Data) != lcpMagicLen {
+			return 0
+		}
+		return binary.BigEndian.Uint32(opt.Data)
+	}
+	return 0
 }
 
 // The caller MUST supply the existing reader so non-LCP traffic consumed in
@@ -269,7 +326,8 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 				code = ppp.LCPConfigureReject
 			}
 		}
-		written, err := sendLCPOptionReply(w, buf, code, id, options, logger)
+		// The MRU the peer has established is that of its last Acked request.
+		written, err := sendLCPOptionReply(w, buf, code, id, options, ppp.TransmitMRU(result.peerMRU, cfg.mtu), logger)
 		if err != nil {
 			return err
 		}
@@ -277,6 +335,12 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 			if code == ppp.LCPConfigureNak {
 				naksSent++
 			}
+		}
+		// RFC 1661 Section 4.1: RCR- in Ack-Sent returns to Req-Sent. A
+		// refused newer proposal invalidates the prior Ack, also when the
+		// refusal was too long to send (replyWithheld).
+		if state == ppp.LCPStateAckSent {
+			state = ppp.LCPStateReqSent
 		}
 		return nil
 	}
@@ -343,9 +407,20 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 		}
 		switch pkt.Code {
 		case ppp.LCPConfigureAck, ppp.LCPConfigureNak, ppp.LCPConfigureReject:
-			if !ppp.ValidateLCPReply(pkt, *identifier, request[6:requestLen]) {
+			// request[3] is the Identifier of the outstanding request. A
+			// Code-Reject sent since then advanced *identifier past it.
+			if !ppp.ValidateLCPReply(pkt, request[3], request[6:requestLen]) {
 				continue
 			}
+		}
+		if lcpCodeUnknown(pkt.Code) {
+			// RFC 1661 Section 5.6: a Code-Reject is owed in every state this
+			// negotiation runs in (Section 4.1, RUC), and changes none of them.
+			opening := newOpenedLCP(localMagic, result.peerMagic, ppp.TransmitMRU(result.peerMRU, cfg.mtu), identifier, cfg.echoRejected)
+			if err := opening.rejectCode(w, buf, pkt); err != nil {
+				return lcpResult{}, err
+			}
+			continue
 		}
 
 		switch pkt.Code {
@@ -366,11 +441,6 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 					"id", pkt.Identifier,
 					"len", len(pkt.Data))
 				continue
-			}
-			// RFC 1661 Section 4.1: RCR- in Ack-Sent returns to
-			// Req-Sent. A newer peer proposal invalidates its prior Ack.
-			if state == ppp.LCPStateAckSent {
-				state = ppp.LCPStateReqSent
 			}
 			if walk.Fault == ppp.LCPOptionsBadLength {
 				// The options are contained in the packet, so the
@@ -393,6 +463,10 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 					logger.Warn("pppoe-client: LCP reply suppressed, no option to carry in it",
 						"id", pkt.Identifier,
 						"len", len(pkt.Data))
+					// RFC 1661 Section 4.1: RCR- in Ack-Sent returns to Req-Sent.
+					if state == ppp.LCPStateAckSent {
+						state = ppp.LCPStateReqSent
+					}
 					continue
 				}
 				if err := sendOptions(walk, code, pkt.Identifier, opts); err != nil {
@@ -463,12 +537,22 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 				}
 				continue
 			}
-			result.peerMRU = mru
-			result.authProto = authProto
-			result.authData = authData
+			// The Ack establishes the MRU this request names, so that MRU
+			// already bounds the Ack.
+			if replyWithheld("LCP", ppp.LCPConfigureAck, lcpHeaderLen+len(pkt.Data), ppp.TransmitMRU(mru, cfg.mtu), logger) {
+				// RFC 1661 Section 4.1: RCR- in Ack-Sent returns to Req-Sent.
+				if state == ppp.LCPStateAckSent {
+					state = ppp.LCPStateReqSent
+				}
+				continue
+			}
 			if err := sendLCPAck(w, buf, pkt); err != nil {
 				return lcpResult{}, err
 			}
+			result.peerMRU = mru
+			result.authProto = authProto
+			result.authData = authData
+			result.peerMagic = peerMagicNumber(walk.Options)
 			// RFC 1661 Section 4.6: "Max-Failure indicates the number of
 			// Configure-Nak packets sent without sending a Configure-Ack
 			// before assuming that configuration is not converging."
@@ -578,13 +662,38 @@ func negotiateLCP(w io.Writer, reader *frameReader, buf []byte, cfg sessionConfi
 			// packets MUST only be sent in the LCP Opened state."
 			continue
 
+		case ppp.LCPCodeReject:
+			// RFC 1661 Section 4.3: "The RXJ- event arises when the rejected
+			// value is catastrophic, such as a Code-Reject of
+			// Configure-Request, or a Protocol-Reject of LCP! This event
+			// communicates an unrecoverable error that terminates the
+			// connection." Section 4.1 gives RXJ- as "tlf/3" in Req-Sent,
+			// Ack-Rcvd and Ack-Sent, so no Terminate-Request is sent here.
+			if err := lcpFatalReject(pkt); err != nil {
+				return lcpResult{}, err
+			}
+			// An Echo-Request of the previous LCP epoch can be rejected late.
+			opening := newOpenedLCP(localMagic, result.peerMagic, ppp.TransmitMRU(result.peerMRU, cfg.mtu), identifier, cfg.echoRejected)
+			opening.stopRejectedCode(pkt, logger)
+
+		case ppp.LCPProtocolReject:
+			// RFC 1661 Section 5.7: "Protocol-Reject packets received in any
+			// state other than the LCP Opened state SHOULD be silently
+			// discarded."
+			continue
+
 		case ppp.LCPTerminateRequest:
-			if err := sendTerminateAck(w, buf, pkt); err != nil {
+			cfg.networkClosing()
+			// RFC 1661 Section 3.7: one Restart time passes before this
+			// client disconnects (acknowledgeTerminate).
+			opening := newOpenedLCP(localMagic, result.peerMagic, ppp.TransmitMRU(result.peerMRU, cfg.mtu), identifier, cfg.echoRejected)
+			if err := opening.acknowledgeTerminate(w, reader, buf, pkt, cfg.lcpRestartTimer, stopCh, logger); err != nil {
 				return lcpResult{}, fmt.Errorf("pppoe-client: server terminated LCP: %w", err)
 			}
 			return lcpResult{}, errors.New("pppoe-client: server terminated LCP")
 		}
 	}
+	result.identifier = identifier
 	result.localMagic = localMagic
 	return result, nil
 }
@@ -599,6 +708,10 @@ func invalidClientLCPMaxFailure(cfg sessionConfig) error {
 // The reader has the same exclusive-consumer contract as negotiateLCP.
 // The caller MUST retain identifier for every PAP request in the session.
 func runClientAuth(w io.ReadWriteCloser, reader *frameReader, buf []byte, lcp lcpResult, cfg sessionConfig, magic uint32, stopCh <-chan struct{}, logger *slog.Logger, identifier *uint8) error {
+	opened := newOpenedLCP(magic, lcp.peerMagic, ppp.TransmitMRU(lcp.peerMRU, cfg.mtu), lcp.identifier, cfg.echoRejected)
+	if err := credentialsTooLong(lcp.authProto, opened.replyMax, cfg); err != nil {
+		return err
+	}
 	deadline := time.NewTimer(authTimeout)
 	defer deadline.Stop()
 
@@ -663,6 +776,11 @@ func runClientAuth(w io.ReadWriteCloser, reader *frameReader, buf []byte, lcp lc
 				if err != nil {
 					continue
 				}
+				// RFC 1661 Section 4.3, RXJ-: no NCP runs yet, so only the
+				// Terminate-Request is owed (openedLCP.terminate).
+				if cause := lcpFatalReject(pkt); cause != nil {
+					return opened.terminate(w, buf, cause)
+				}
 				switch pkt.Code {
 				case ppp.LCPConfigureRequest:
 					// RFC 1661 Sections 3.4 and 6: discard before phase reentry.
@@ -671,17 +789,29 @@ func runClientAuth(w io.ReadWriteCloser, reader *frameReader, buf []byte, lcp lc
 						continue
 					}
 					return reentry
-				case ppp.LCPEchoRequest:
-					if err := sendEchoReply(w, buf, pkt, magic); err != nil {
-						return err
-					}
 				case ppp.LCPTerminateRequest:
+					cfg.networkClosing()
 					// RFC 1334 Section 2.2.1: LCP termination is an
 					// alternative failure indication when a PAP Nak is lost.
-					if err := sendTerminateAck(w, buf, pkt); err != nil {
+					// RFC 1661 Section 3.7: one Restart time passes before this
+					// client disconnects (acknowledgeTerminate).
+					if err := opened.acknowledgeTerminate(w, reader, buf, pkt, cfg.lcpRestartTimer, stopCh, logger); err != nil {
 						return fmt.Errorf("pppoe-client: server terminated during auth: %w", err)
 					}
 					return errors.New("pppoe-client: server terminated during auth")
+				case ppp.LCPProtocolReject:
+					// RFC 1661 Section 5.7: "Upon reception of a
+					// Protocol-Reject, the implementation MUST stop sending
+					// packets of the indicated protocol at the earliest
+					// opportunity." No NCP has started, so the authentication
+					// protocol is the only one in use beside LCP.
+					if rejectsProtocol(pkt, lcp.authProto) {
+						return authProtocolRejected(lcp.authProto)
+					}
+				default:
+					if _, err := opened.receive(w, buf, pkt, logger); err != nil {
+						return err
+					}
 				}
 				continue
 			}
@@ -753,6 +883,60 @@ func runClientAuth(w io.ReadWriteCloser, reader *frameReader, buf []byte, lcp lc
 			}
 		}
 	}
+}
+
+// credentialsTooLong refuses credentials whose PAP Authenticate-Request or
+// CHAP Response is longer than replyMax, or that do not fit the PAP length
+// octets, before any packet of the authentication is sent. RFC 1334 Section
+// 2.2.1 and RFC 1994 Section 4.1 let neither packet be cut. nil means they fit.
+//
+// RFC 1661 Section 5: "The Length MUST NOT exceed the MRU of the link."
+func credentialsTooLong(authProto, replyMax uint16, cfg sessionConfig) error {
+	// setting names what the packet carries, longer the part to shorten.
+	name, setting, longer := "CHAP Response", usernameLeaf, usernameLeaf
+	// RFC 1994 Section 4.1: Code, Identifier, Length, Value-Size, the MD5
+	// digest, then the Name.
+	size := lcpHeaderLen + 1 + md5.Size + len(cfg.username)
+	if authProto == ppp.ProtoPAP {
+		// RFC 1334 Section 2.2.1.
+		if err := papValueTooLong(cfg.name, usernameLeaf, cfg.username); err != nil {
+			return err
+		}
+		if err := papValueTooLong(cfg.name, passwordLeaf, cfg.password); err != nil {
+			return err
+		}
+		name, setting = "PAP Authenticate-Request", "username or password"
+		if len(cfg.password) > len(cfg.username) {
+			longer = passwordLeaf
+		}
+		// RFC 1334 Section 2.2.1: Code, Identifier, Length, then each value
+		// behind its own length octet.
+		size = lcpHeaderLen + 1 + len(cfg.username) + 1 + len(cfg.password)
+	}
+	if size <= int(replyMax) {
+		return nil
+	}
+	why, fix := aboveServerMRU(cfg.name, setting, size), shortenCredential(cfg.name, longer)
+	if replyMax == cfg.mtu {
+		why = "the limit is the mtu of this interface, and the packet cannot be cut"
+		var command textbuf.Buffer
+		command.Str("set interface pppoe-client ").Str(cfg.name).Str(" mtu ").Int(int64(size))
+		fix = command.String()
+	}
+	var problem textbuf.Buffer
+	problem.Str("pppoe-client ").Quoted(cfg.name).Str(" cannot authenticate: its ").Str(name).
+		Str(" is ").Int(int64(size)).Str(" octets and the PPPoE session carries ").Uint16(replyMax)
+	return opererr.New(problem.String(), why, fix)
+}
+
+// authProtocolRejected is the error that ends an authentication whose own
+// protocol the peer Protocol-Rejected. negotiateLCP admits PAP and CHAP only.
+func authProtocolRejected(proto uint16) error {
+	name := "CHAP"
+	if proto == ppp.ProtoPAP {
+		name = "PAP"
+	}
+	return fmt.Errorf("pppoe-client: the access concentrator asked for %s and then rejected it, so the session cannot authenticate; check the PPP authentication protocols of the access concentrator", name)
 }
 
 // writeClientPAPRequest writes the complete PAP request or reports failure.
@@ -875,16 +1059,22 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 	if lcpID == nil {
 		lcpID = new(uint8)
 	}
+	opened := newOpenedLCP(magic, run.peerMagic, ppp.TransmitMRU(peerMRU, run.mtu), lcpID, run.echoRejected)
 	var result ipcpResult
 	requested := ipcpInitialRequest()
+	if run.first != nil {
+		requested = *run.first
+	}
+	last := run.request
+	if last == nil {
+		last = new(ipcpRequest)
+	}
 	// RFC 1332 Section 2 uses the LCP exchange mechanism. A new exchange
 	// advances the session sequence so an interrupted exchange cannot supply
 	// the reply to this request (RFC 1661 Section 5.1).
 	*identifier++
 	state := ppp.LCPStateReqSent
-	var request [ipcpRequestLenMax]byte
-	requestLen, err := sendIPCPRequest(w, request[:], *identifier, requested)
-	if err != nil {
+	if err := last.send(w, *identifier, requested); err != nil {
 		return ipcpResult{}, err
 	}
 	if ipv6 != nil {
@@ -900,7 +1090,7 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 		// have seen this request by then, or it brings the session up IPv4-only.
 		// A connected renegotiation of IPCP alone leaves IPv6CP where it is.
 		if run.applyIPv6 == nil {
-			ipv6.peerMRU = peerMRU
+			ipv6.replyMax = opened.replyMax
 			if err := ipv6.start(w, buf); err != nil {
 				return ipcpResult{}, err
 			}
@@ -926,7 +1116,7 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 			// of Opened or Stopped is answered after this side's scr.
 			pkt := *run.queued
 			run.queued = nil
-			if err := answerIPCPRequest(w, buf, pkt, &result, &state); err != nil {
+			if err := answerIPCPRequest(w, buf, pkt, &result, &state, opened.replyMax, logger); err != nil {
 				return ipcpResult{}, err
 			}
 			continue
@@ -945,10 +1135,9 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 		case <-restart.C:
 			if state == ppp.LCPStateAckRcvd {
 				*identifier++
-				request[3] = *identifier
 				state = ppp.LCPStateReqSent
 			}
-			if err := writeClientPacket(w, request[:requestLen]); err != nil {
+			if err := last.resend(w, *identifier); err != nil {
 				return ipcpResult{}, err
 			}
 			continue
@@ -975,7 +1164,7 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 			// state, then this MUST be reported back to the peer by
 			// transmitting a Protocol-Reject."
 			*lcpID++
-			if err := sendProtocolReject(w, buf, proto, payload, *lcpID, peerMRU); err != nil {
+			if err := sendProtocolReject(w, buf, proto, payload, *lcpID, opened.replyMax); err != nil {
 				return ipcpResult{}, err
 			}
 			continue
@@ -993,6 +1182,11 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 			continue
 		}
 		if proto == ppp.ProtoLCP {
+			if cause := lcpFatalReject(pkt); cause != nil {
+				// RFC 1661 Section 4.1, RXJ- in Opened: tld precedes str. The
+				// request is sent even when IPv6 could not be stopped.
+				return ipcpResult{}, opened.terminate(w, buf, errors.Join(cause, run.linkDown()))
+			}
 			switch pkt.Code {
 			case ppp.LCPConfigureRequest:
 				// RFC 1661 Sections 3.4 and 6: discard before phase reentry.
@@ -1001,20 +1195,36 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 					continue
 				}
 				return ipcpResult{}, reentry
-			case ppp.LCPEchoRequest:
-				if err := sendEchoReply(w, buf, pkt, magic); err != nil {
-					return ipcpResult{}, err
-				}
 			case ppp.LCPTerminateRequest:
-				if err := sendTerminateAck(w, buf, pkt); err != nil {
+				if err := run.linkDown(); err != nil {
+					// RFC 1661 Section 5.5: "Upon reception of a
+					// Terminate-Request, a Terminate-Ack MUST be transmitted."
+					// IPv6 cannot be stopped short of closing the unit, so the
+					// session ends without the wait.
+					return ipcpResult{}, errors.Join(fmt.Errorf("pppoe-client: server terminated during IPCP: %w", err),
+						sendTerminateAck(w, buf, pkt))
+				}
+				// RFC 1661 Section 3.7: one Restart time passes before this
+				// client disconnects (acknowledgeTerminate).
+				if err := opened.acknowledgeTerminate(w, reader, buf, pkt, run.lcpRestartTimer, stopCh, logger); err != nil {
 					return ipcpResult{}, fmt.Errorf("pppoe-client: server terminated during IPCP: %w", err)
 				}
 				return ipcpResult{}, errors.New("pppoe-client: server terminated during IPCP")
 			case ppp.LCPProtocolReject:
+				if rejectsProtocol(pkt, ppp.ProtoIPCP) {
+					// RFC 1661 Section 5.7: "Upon reception of a
+					// Protocol-Reject, the implementation MUST stop sending
+					// packets of the indicated protocol at the earliest
+					// opportunity." A connected session keeps the link and
+					// IPv6CP (renegotiateIPCP). The initial negotiation ends,
+					// because a session is not admitted without an IPv4
+					// address (newNegotiatedSession).
+					return ipcpResult{}, ipcpStoppedError{reason: "pppoe-client: the access concentrator rejected IPCP, so no IPv4 address can be assigned; enable IPv4 for PPPoE sessions on the access concentrator"}
+				}
 				if ipv6 == nil {
 					continue
 				}
-				if !rejectsIPv6CP(pkt) {
+				if !rejectsProtocol(pkt, ppp.ProtoIPv6CP) {
 					continue
 				}
 				// In the initial negotiation the automaton was never applied to
@@ -1023,6 +1233,14 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 				logger.Info("pppoe-client: the access concentrator rejected IPv6CP; IPv4 continues")
 				if err := run.apply(ipv6.protocolRejected()); err != nil {
 					return ipcpResult{}, err
+				}
+			default:
+				alive, err := opened.receive(w, buf, pkt, logger)
+				if err != nil {
+					return ipcpResult{}, err
+				}
+				if alive {
+					run.creditEcho()
 				}
 			}
 			continue
@@ -1063,30 +1281,28 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 			// RFC 1661 Section 5.6: "The Identifier field MUST be changed for
 			// each Code-Reject sent."
 			*codeRejectID++
-			if err := sendNCPCodeReject(w, buf, ppp.ProtoIPCP, pkt, *codeRejectID, peerMRU); err != nil {
+			if err := sendCodeReject(w, buf, ppp.ProtoIPCP, pkt, *codeRejectID, opened.replyMax); err != nil {
 				return ipcpResult{}, err
 			}
 			continue
 		}
 		switch pkt.Code {
-		case ppp.LCPConfigureAck, ppp.LCPConfigureReject:
-			if !ppp.ValidateLCPReply(pkt, *identifier, request[6:requestLen]) {
-				continue
-			}
-		case ppp.LCPConfigureNak:
-			// Nak value widths are IPCP-specific, unlike Ack/Reject.
-			if pkt.Identifier != *identifier {
+		case ppp.LCPConfigureAck, ppp.LCPConfigureNak, ppp.LCPConfigureReject:
+			// RFC 1661 Section 5: "When a packet is received with an invalid
+			// Identifier field, the packet is silently discarded without
+			// affecting the automaton."
+			if !last.answeredBy(pkt) {
 				continue
 			}
 		}
 
 		switch pkt.Code {
 		case ppp.LCPConfigureRequest:
-			if err := answerIPCPRequest(w, buf, pkt, &result, &state); err != nil {
+			if err := answerIPCPRequest(w, buf, pkt, &result, &state, opened.replyMax, logger); err != nil {
 				return ipcpResult{}, err
 			}
 		case ppp.LCPConfigureAck:
-			// ValidateLCPReply matched the Ack to the outstanding request
+			// answeredBy matched the Ack to the outstanding request
 			// byte for byte, so its values are the request's.
 			result.localIP = requested.IPAddress
 			result.primaryDNS = learnedDNS(requested.HasPrimary, requested.PrimaryDNS)
@@ -1098,8 +1314,7 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 				state = ppp.LCPStateOpened
 			case ppp.LCPStateAckRcvd:
 				*identifier++
-				request[3] = *identifier
-				if err := writeClientPacket(w, request[:requestLen]); err != nil {
+				if err := last.resend(w, *identifier); err != nil {
 					return ipcpResult{}, err
 				}
 				state = ppp.LCPStateReqSent
@@ -1109,51 +1324,12 @@ func runIPCP(w io.Writer, reader *frameReader, buf []byte, magic uint32, peerMRU
 			default:
 				panic("BUG: invalid IPCP negotiation state")
 			}
-		case ppp.LCPConfigureNak:
-			options, err := ppp.ParseIPCPOptions(pkt.Data)
-			if err != nil {
-				continue
-			}
-			if options.HasIPAddress {
-				requested.IPAddress = options.IPAddress
-			}
-			// RFC 1877 Section 1.1 and Section 1.3: the server names each DNS
-			// server by NAKing the 0.0.0.0 request.
-			requested.PrimaryDNS = adoptNakDNS(requested.PrimaryDNS, requested.HasPrimary, options.HasPrimary, options.PrimaryDNS)
-			requested.SecondaryDNS = adoptNakDNS(requested.SecondaryDNS, requested.HasSecondary, options.HasSecondary, options.SecondaryDNS)
-			*identifier++
-			requestLen, err = sendIPCPRequest(w, request[:], *identifier, requested)
-			if err != nil {
+		case ppp.LCPConfigureNak, ppp.LCPConfigureReject:
+			if err := absorbIPCPReply(&requested, pkt); err != nil {
 				return ipcpResult{}, err
 			}
-			if state != ppp.LCPStateAckSent {
-				state = ppp.LCPStateReqSent
-			}
-		case ppp.LCPConfigureReject:
-			if len(pkt.Data) == 0 {
-				continue
-			}
-			// ValidateLCPReply proved the Reject an ordered subset of the
-			// outstanding request, so it lists only options this client sent.
-			rejected, err := ppp.ParseIPCPOptions(pkt.Data)
-			if err != nil {
-				continue
-			}
-			if rejected.HasIPAddress {
-				return ipcpResult{}, ipcpStoppedError{reason: "pppoe-client: the access concentrator rejected the IPCP IP-Address option, so no IPv4 address can be assigned; configure an address pool for PPPoE sessions on the access concentrator"}
-			}
-			// RFC 1661 Section 5.4: "Reception of a valid Configure-Reject indicates that when a new Configure-Request is sent, it MUST NOT include any of the Configuration Options listed in the Configure-Reject."
-			// A server with no DNS to offer Rejects 129 and 131; the session
-			// continues without learned servers.
-			if rejected.HasPrimary {
-				requested.HasPrimary = false
-			}
-			if rejected.HasSecondary {
-				requested.HasSecondary = false
-			}
 			*identifier++
-			requestLen, err = sendIPCPRequest(w, request[:], *identifier, requested)
-			if err != nil {
+			if err := last.send(w, *identifier, requested); err != nil {
 				return ipcpResult{}, err
 			}
 			if state != ppp.LCPStateAckSent {
@@ -1280,6 +1456,8 @@ func writeClientPacket(w io.Writer, frame []byte) error {
 	return nil
 }
 
+// sendLCPAck writes the Configure-Ack of req, which repeats all its options.
+// The caller MUST have checked its length with replyWithheld.
 func sendLCPAck(w io.Writer, buf []byte, req ppp.LCPPacket) error {
 	off := ppp.WriteFrame(buf, 0, ppp.ProtoLCP, nil)
 	off += ppp.WriteLCPPacket(buf, off, ppp.LCPConfigureAck, req.Identifier, req.Data)
@@ -1318,7 +1496,11 @@ func clientLCPPolicy(cfg sessionConfig, magic uint32) ppp.LCPNegPolicy {
 // peer, so the negotiation it answers cannot advance.
 // Written is false only for the deliberately withheld oversized answer; its
 // caller MUST NOT spend a Nak budget when no reply was transmitted.
-func sendLCPOptionReply(w io.Writer, buf []byte, code, id uint8, opts []ppp.LCPOption, logger *slog.Logger) (bool, error) {
+//
+// RFC 1661 Section 5: "The Length MUST NOT exceed the MRU of the link." The
+// options are written into no more of buf than replyMax allows.
+func sendLCPOptionReply(w io.Writer, buf []byte, code, id uint8, opts []ppp.LCPOption, replyMax uint16, logger *slog.Logger) (bool, error) {
+	buf = buf[:min(ppp.ProtoFieldLen+int(replyMax), len(buf))]
 	off := ppp.WriteFrame(buf, 0, ppp.ProtoLCP, nil)
 	dataOff := off + 4 // lcpHeaderLen
 	dataLen, fits := ppp.WriteLCPOptions(buf, dataOff, opts)
@@ -1421,14 +1603,10 @@ func clientSupportsProtocol(proto uint16, ipv6Configured bool) bool {
 // the next value.
 //
 // RFC 1661 Section 5.7: "The Rejected-Information MUST be truncated to comply
-// with the peer's established MRU." When peerMRU is zero (peer omitted MRU),
-// the RFC 1661 Section 6.1 default of 1500 octets applies.
-func sendProtocolReject(w io.Writer, buf []byte, proto uint16, info []byte, id uint8, peerMRU uint16) error {
-	mru := int(peerMRU)
-	if mru == 0 {
-		mru = ppp.MaxFrameLen
-	}
-	limit := min(mru+ppp.ProtoFieldLen, len(buf))
+// with the peer's established MRU." replyMax MUST come from ppp.TransmitMRU,
+// which also keeps the packet within this client's own MTU.
+func sendProtocolReject(w io.Writer, buf []byte, proto uint16, info []byte, id uint8, replyMax uint16) error {
+	limit := min(int(replyMax)+ppp.ProtoFieldLen, len(buf))
 	room := limit - ppp.ProtoFieldLen - 4 - 2
 	if room < 0 {
 		return errors.New("pppoe-client: LCP Protocol-Reject: no room for the Rejected-Protocol header")
@@ -1450,7 +1628,10 @@ func sendProtocolReject(w io.Writer, buf []byte, proto uint16, info []byte, id u
 	return nil
 }
 
-// sendEchoReply answers an Echo-Request; a failed or short write is returned.
+// sendEchoReply writes the Echo-Reply to req, returning its whole Data; a
+// failed or short write is returned. A caller answering a received packet MUST
+// go through openedLCP.answerEcho, which checks the Magic-Number and cuts Data
+// to openedLCP.replyMax.
 func sendEchoReply(w io.Writer, buf []byte, req ppp.LCPPacket, magic uint32) error {
 	off := ppp.WriteFrame(buf, 0, ppp.ProtoLCP, nil)
 	off += ppp.BuildLCPEchoReply(buf, off, req.Identifier, magic, req.Data)
@@ -1462,8 +1643,7 @@ func sendEchoReply(w io.Writer, buf []byte, req ppp.LCPPacket, magic uint32) err
 
 // sendIPCPRequest writes the IPCP Configure-Request carrying options into buf
 // and sends it, answering the frame length. buf MUST hold ipcpRequestLenMax
-// octets; the caller keeps it as the outstanding request that
-// ppp.ValidateLCPReply compares an Ack or Reject with.
+// octets; ipcpRequest keeps it as the request a reply is matched with.
 //
 // Wire format (RFC 1661 Section 5.1, RFC 1332 Section 3.3, RFC 1877
 // Sections 1.1 and 1.3), offsets from the start of buf:
@@ -1484,13 +1664,17 @@ func sendIPCPRequest(w io.Writer, buf []byte, id uint8, options ppp.IPCPOptions)
 	return off, nil
 }
 
-// sendNCPCodeReject answers an NCP packet (IPCP or IPv6CP, named by proto)
-// whose Code is not one that NCP uses.
+// sendCodeReject answers a packet of the control protocol proto (LCP, IPCP or
+// IPv6CP) whose Code that protocol does not use.
 //
+// RFC 1661 Section 5.6: "Reception of a LCP packet with an unknown Code
+// indicates that the peer is operating with a different version. This MUST be
+// reported back to the sender of the unknown Code by transmitting a
+// Code-Reject."
 // RFC 1332 Section 2: "Other Codes should be treated as unrecognized and
 // should result in Code-Rejects."
 //
-// Wire format (RFC 1661 Section 5.6), offsets from the start of the IPCP
+// Wire format (RFC 1661 Section 5.6), offsets from the start of the control
 // packet, which itself starts 2 octets into the frame:
 //
 //	 0                   1                   2                   3
@@ -1505,20 +1689,16 @@ func sendIPCPRequest(w io.Writer, buf []byte, id uint8, options ppp.IPCPOptions)
 // Code, Identifier, Length and Data.
 //
 // RFC 1661 Section 5.6: "The Rejected-Packet MUST be truncated to comply with
-// the peer's established MRU." The copy takes the smaller of that MRU (1500,
-// the RFC 1661 Section 6.1 default, when none was negotiated) and buf, less
-// the 2-octet Protocol field and the 4-octet Code-Reject header.
+// the peer's established MRU." The copy takes the smaller of replyMax, which
+// MUST come from ppp.TransmitMRU, and buf, less the 2-octet Protocol field and
+// the 4-octet Code-Reject header.
 //
 // RFC 1661 Section 5.6: "The Identifier field MUST be changed for each
 // Code-Reject sent." The caller owns the counter and passes the next value.
-func sendNCPCodeReject(w io.Writer, buf []byte, proto uint16, rejected ppp.LCPPacket, id uint8, peerMRU uint16) error {
-	mru := int(peerMRU)
-	if mru == 0 {
-		mru = ppp.MaxFrameLen
-	}
-	room := min(mru+ppp.ProtoFieldLen, len(buf)) - ppp.ProtoFieldLen - 4
+func sendCodeReject(w io.Writer, buf []byte, proto uint16, rejected ppp.LCPPacket, id uint8, replyMax uint16) error {
+	room := min(int(replyMax)+ppp.ProtoFieldLen, len(buf)) - ppp.ProtoFieldLen - 4
 	if room < 4 {
-		return errors.New("pppoe-client: NCP Code-Reject: no room for the Rejected-Packet header")
+		return errors.New("pppoe-client: Code-Reject: no room for the Rejected-Packet header")
 	}
 
 	off := ppp.WriteFrame(buf, 0, proto, nil)
@@ -1531,7 +1711,7 @@ func sendNCPCodeReject(w io.Writer, buf []byte, proto uint16, rejected ppp.LCPPa
 	n := 4 + copy(data[4:room], rejected.Data)
 	off += ppp.WriteLCPPacket(buf, off, ppp.LCPCodeReject, id, data[:n])
 	if err := writeClientPacket(w, buf[:off]); err != nil {
-		return fmt.Errorf("pppoe-client: NCP Code-Reject: %w", err)
+		return fmt.Errorf("pppoe-client: Code-Reject: %w", err)
 	}
 	return nil
 }

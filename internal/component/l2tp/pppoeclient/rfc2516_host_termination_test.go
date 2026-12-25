@@ -300,9 +300,9 @@ func TestRFC2516HostStopsUsingTheSessionWhenLCPTerminates(t *testing.T) {
 // Terminate-Request ends that session and closes its native transport.
 func TestRFC2516HostKeepsTheSessionUntilLCPTerminates(t *testing.T) {
 	link, frames, channel, done := networkPhase(t)
-	frames <- serverFrame(ppp.LCPEchoRequest, 7, []byte{0, 0, 0, 1})
+	frames <- serverFrame(ppp.LCPEchoRequest, 7, []byte{0, 0, 0, 0})
 	frames <- serverFrame(ppp.LCPTerminateAck, 8, nil)
-	frames <- serverFrame(ppp.LCPEchoRequest, 9, []byte{0, 0, 0, 1})
+	frames <- serverFrame(ppp.LCPEchoRequest, 9, []byte{0, 0, 0, 0})
 	select {
 	case <-link.stopped:
 		t.Fatal("the session stopped before LCP terminated")

@@ -238,7 +238,7 @@ func TestConnectedRestartReentry(t *testing.T) {
 		if w.modes[1] != pppkernel.NPModePass {
 			t.Fatalf("last mode: %v", w.modes)
 		}
-		w.send(ppp.ProtoLCP, 9, 99, []byte{0, 0, 0, 1})
+		w.send(ppp.ProtoLCP, 9, 99, []byte{0x55, 0x66, 0x77, 0x88}) // exchangePeerOptions' Magic-Number.
 		w.take(t, ppp.ProtoLCP, 10)
 	})
 }

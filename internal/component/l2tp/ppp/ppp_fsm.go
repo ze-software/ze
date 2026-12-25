@@ -5,7 +5,7 @@
 package ppp
 
 // The state machine in this file is the "LCP FSM" defined in RFC 1661
-// §4.1-4.4, but per RFC 1661 §2 the same FSM is reused by every
+// §4.1-4.4, but per RFC 1661 §1 the same FSM is reused by every
 // Network Control Protocol (IPCP, IPv6CP, CCP, ...). Only the option
 // codec and the code/identifier space differ between protocols; the
 // states, events, actions and transition table are identical. NCP code

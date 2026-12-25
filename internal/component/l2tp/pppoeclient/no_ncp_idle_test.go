@@ -61,7 +61,8 @@ func TestClientNoNCPIdleTimerKeepsLCPUpAndClosesOnExpiry(t *testing.T) {
 			if workerEnded(done) {
 				t.Fatal("LCP ended before the no-NCP idle period expired")
 			}
-			w.send(ppp.ProtoLCP, ppp.LCPEchoRequest, 55, []byte{0, 0, 0, 1})
+			// This peer negotiated no Magic-Number, so it sends zero.
+			w.send(ppp.ProtoLCP, ppp.LCPEchoRequest, 55, []byte{0, 0, 0, 0})
 			echo := w.take(t, ppp.ProtoLCP, ppp.LCPEchoReply)
 			if echo[3] != 55 || binary.BigEndian.Uint32(echo[6:10]) != s.current.magic {
 				t.Fatalf("unexpected Echo-Reply while idle: % x", echo)

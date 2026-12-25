@@ -105,7 +105,8 @@ func TestRestartEchoSequence(t *testing.T) {
 		if binary.BigEndian.Uint32(first[6:]) != initial.magic {
 			t.Fatalf("initial Echo magic: %x", first)
 		}
-		w.send(ppp.ProtoLCP, 10, first[3], first[6:])
+		// This peer negotiated no Magic-Number, so its Echo-Reply carries zero.
+		w.send(ppp.ProtoLCP, 10, first[3], []byte{0, 0, 0, 0})
 		magic := w.openLCP(t, 0, initial.magic)
 		w.openIPCP(t, initial.ipcpIdentifier, 0)
 		// The restart completes only once the interface applied its result.

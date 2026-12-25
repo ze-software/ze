@@ -16,10 +16,11 @@ import (
 )
 
 // TestKeepaliveEndsAtConfiguredFailures proves AC-2 at the keepalive loop:
-// with interval 2 s and failures 2, and no Echo-Reply, the session ends on
-// the second unanswered Echo-Request, 4 s in. synctest's clock makes the
-// interval exact. A loop that kept the 10 s interval sends nothing at 2 s, and
-// one that compared with > rather than >= stays up after the second request.
+// with interval 2 s and failures 2, and no Echo-Reply, the session ends one
+// interval after the second unanswered Echo-Request, 6 s in. synctest's clock
+// makes the interval exact. A loop that kept the 10 s interval sends nothing at
+// 2 s, one that compared the count straight after the send ends at 4 s, and one
+// that compared with > rather than >= stays up after the second request.
 func TestKeepaliveEndsAtConfiguredFailures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newConnectedExchange()
@@ -47,10 +48,16 @@ func TestKeepaliveEndsAtConfiguredFailures(t *testing.T) {
 		// sleep(timer): reach the second configured echo deadline.
 		time.Sleep(2 * time.Second)
 		w.take(t, ppp.ProtoLCP, ppp.LCPEchoRequest)
-		synctest.Wait()
-		select {
-		case <-done:
-		default:
+		// sleep(timer): one nanosecond short of the second request's full interval.
+		time.Sleep(2*time.Second - time.Nanosecond)
+		w.quiet(t)
+		if workerEnded(done) {
+			t.Fatal("the session ended before the second Echo-Request had a full interval")
+		}
+		// sleep(timer): the end of that interval, 6 s in.
+		time.Sleep(time.Nanosecond)
+		w.quiet(t)
+		if !workerEnded(done) {
 			t.Fatal("the session stayed up after the second unanswered Echo-Request")
 		}
 	})

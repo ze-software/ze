@@ -42,7 +42,7 @@ type PPPoEClientTiming struct {
 	// KeepaliveInterval is the time between two LCP Echo-Requests.
 	KeepaliveInterval time.Duration
 	// KeepaliveFailures is the count of unanswered Echo-Requests in a row
-	// that ends the session: the session ends on the Nth one, not after it.
+	// that ends the session: the session ends one interval after the Nth one.
 	KeepaliveFailures int
 	// ReconnectDelayMin is the wait before the first redial after a failure.
 	ReconnectDelayMin time.Duration

@@ -367,9 +367,12 @@ func BuildPADO(buf []byte, acMAC [EthALen]byte, padi *Packet, acName string, ser
 	b.AddTagCopy(padi.FindTag(TagHostUniq))
 	b.AddTagCopy(padi.FindTag(TagRelaySessionID))
 
-	if maxPL := padi.FindTag(TagPPPMaxPayload); maxPL != nil && len(maxPL.Value) == 2 {
-		b.AddTagCopy(maxPL)
-	}
+	// A PADI's TagPPPMaxPayload is not echoed, here or in BuildPADS, because
+	// this server never negotiates an MRU above 1492 octets.
+	// RFC 4638 Section 4: "If the PPPoE server can support an MTU/MRU higher
+	// than 1492 octets, it MUST respond with an echo of the clients tag in the
+	// PADO and PADS packets when the PPP-Max-Payload tag is received from the
+	// client."
 
 	return b.Finish()
 }

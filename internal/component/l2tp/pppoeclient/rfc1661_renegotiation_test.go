@@ -86,7 +86,7 @@ func TestClientDiscardsMalformedReentryInNetworkPhase(t *testing.T) {
 		frames <- serverFrame(ppp.LCPEchoRequest, 0x74, []byte{0x55, 0x66, 0x77, 0x88})
 		close(frames)
 		w := &recordingRWC{}
-		result := sessionResult{reader: testFrameReader(t, frames, nil), magic: clientMagic, peerMRU: 1492}
+		result := sessionResult{reader: testFrameReader(t, frames, nil), magic: clientMagic, peerMagic: 0x55667788, peerMRU: 1492}
 		session := newTestConnectedSession(t, w, result, sessionConfig{lcpRestartTimer: lcpRestartInterval, lcpMaxConfigure: lcpConfigureMax, lcpMaxFailure: 5, mtu: 1492})
 		keepaliveLoop(session, make(chan struct{}), make(chan struct{}),
 			slog.New(slog.NewTextHandler(io.Discard, nil)))

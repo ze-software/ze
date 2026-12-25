@@ -62,6 +62,7 @@ func TestConnectedResultCarriesEveryNegotiatedValue(t *testing.T) {
 		secondaryDNS: netip.MustParseAddr("192.0.2.54"),
 		negMTU:       1492,
 		magic:        0x10203040,
+		peerMagic:    0x50607080,
 		peerMRU:      1492,
 		chap:         &networkPhaseCHAP{id: 7},
 	}

@@ -135,22 +135,134 @@ any unsupported PPP protocol (such as CCP, an unknown protocol, or IPv6CP and
 IPv6 when `ipv6 enabled` is false) is answered with an LCP Protocol-Reject
 (`sendProtocolReject`, RFC 1661 Section 5.7) carrying a monotonically advancing
 LCP Identifier, the two-octet Rejected-Protocol, and the Rejected-Information
-truncated to the peer's MRU (1500 when none was negotiated). Supported
+truncated to the reply limit described below. Supported
 protocols (LCP, PAP, CHAP, IPCP, IPv4, and IPv6CP/IPv6 when `ipv6 enabled` is
 true) are never Protocol-Rejected; supported network-layer packets received
 while their NCP is not Opened are silently discarded (RFC 1661 Section 3.6).
 
+LCP packets received once LCP is Opened get one treatment in authentication,
+IPCP and the network phase (`openedLCP`):
+
+- An unknown LCP Code, meaning 0 or above 11, draws a Code-Reject (RFC 1661
+  Section 5.6) with the next LCP Identifier, cut to the reply limit. LCP
+  negotiation sends it too. It correlates replies with the Identifier inside the
+  outstanding Configure-Request, because the Code-Reject has advanced the
+  session's sequence.
+- An Echo packet MUST carry the Magic-Number the peer negotiated, or zero when
+  it negotiated none (Section 6.4). Any other is dropped and reported, and the
+  report says when the number is Ze's own, which means a looped link. An
+  Echo-Request is then not answered, and an Echo-Reply does not clear the
+  failure count, so a looped link ends as a dead one does. Each LCP restart
+  replaces the peer's number with the one it negotiates. An Echo-Reply read
+  during an IPCP renegotiation clears the failure count too.
+- An Echo-Reply is cut to the reply limit (Section 5).
+- A Code-Reject of Echo-Request stops the keepalive and its failure count, and
+  a Code-Reject of Echo-Reply stops the replies (Section 4.3), both for the
+  rest of the session. With the keepalive stopped, only a PADT or a transport
+  failure reports a dead access concentrator, and Ze warns about that once.
+- A Code-Reject of Codes 1 to 8, or a Protocol-Reject of LCP, is fatal (Section
+  4.3, RXJ-). The client stops IPv4 and IPv6, sends one Terminate-Request, and
+  ends the session with an error that names what was rejected. It does not wait
+  for the Terminate-Ack. `ppp.LCPFatalReject` makes this judgment for both PPP
+  roles. During LCP negotiation a fatal Code-Reject ends the attempt with no
+  Terminate-Request, and a Protocol-Reject is ignored (Section 5.7).
+- A Configure-Ack, Configure-Nak, Configure-Reject or Terminate-Ack changes
+  nothing. Section 4.1 has LCP negotiate again there, and this client restarts
+  LCP only on the peer's Configure-Request.
+<!-- source: internal/component/l2tp/pppoeclient/lcp_opened.go -- openedLCP, receive, rejectCode, answerEcho, magicIsPeers, stopRejectedCode, lcpFatalReject, terminate -->
+<!-- source: internal/component/l2tp/pppoeclient/session.go -- negotiateLCP, runClientAuth, runIPCP, sendCodeReject -->
+<!-- source: internal/component/l2tp/ppp/session_run.go -- LCPFatalReject, TransmitMRU -->
+
+The reply limit is `ppp.TransmitMRU`: the smaller of the peer's MRU, 1500 when
+it negotiated none, and the client's own MTU. A Protocol-Reject follows it too.
+A Configure-Ack, Configure-Nak or Configure-Reject of LCP, IPCP or IPv6CP
+cannot be cut, so one above the limit is not sent, and Ze logs it. The request
+was not acknowledged, so a negotiation in Ack-Sent returns to Req-Sent (Section
+4.1, RCR-) and opens only on a later request that fits. Every other state stays:
+an Opened IPCP or IPv6CP stays Opened. LCP is the exception, because its
+Configure-Request restarts LCP before the reply is measured.
+
+The limit binds the authentication too. A PAP Authenticate-Request or a CHAP
+Response above it ends the attempt before any authentication packet is sent,
+with an error that names the size, the limit and the command that changes the
+setting (`credentialsTooLong`). PAP adds a limit of its own: the length of the
+username and of the password is one octet each (RFC 1334 Section 2.2.1), so
+neither can be longer than 255 octets. The YANG leaves allow 255 characters, and
+a character outside ASCII takes two to four octets, so the check runs when LCP
+has selected PAP (`papValueTooLong`). CHAP sends no such length.
+<!-- source: internal/component/l2tp/pppoeclient/session.go -- credentialsTooLong -->
+<!-- source: internal/component/l2tp/pppoeclient/auth.go -- papValueTooLong, buildPAPAuthRequest -->
+<!-- source: internal/component/l2tp/pppoeclient/lcp_opened.go -- replyWithheld -->
+<!-- source: internal/component/l2tp/pppoeclient/ipcp_independent.go -- ipcpReplyWithheld -->
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- requestReplyWithheld -->
+
+A Protocol-Reject of an NCP stops only that NCP (`protocolRejected`, Section
+5.7). A rejected IPCP goes to Stopped with no further IPCP packet: IPv4 is
+discarded and withdrawn, and IPv6CP keeps running. The access concentrator's
+own IPCP Configure-Request starts it again. Before IPCP first opens, and during
+an LCP restart, a Protocol-Reject of IPCP ends the session even when IPv6CP
+runs, because a session is not admitted without an IPv4 address
+(`newNegotiatedSession`). During authentication, a Protocol-Reject of the
+protocol in use, PAP or CHAP, ends the attempt with an error that names it.
+<!-- source: internal/component/l2tp/pppoeclient/ipcp_independent.go -- protocolRejected -->
+<!-- source: internal/component/l2tp/pppoeclient/session.go -- authProtocolRejected -->
+<!-- source: internal/component/l2tp/pppoeclient/connected_session.go -- newNegotiatedSession -->
+
+An LCP Terminate-Request is answered with a Terminate-Ack, and the client then
+waits one `lcp restart-timer` before it disconnects (`acknowledgeTerminate`,
+Section 3.7). In the network phase and during an LCP restart, IPv4 and IPv6 are
+discarded before the Ack, and the IPv4 addresses, default route and DNS servers
+and the IPv6 link-local address are withdrawn (`networkDown`,
+`withdrawForClosing`). DNS servers learned from Router Advertisements stay until
+the session ends (`endSessionLeases`), which is at most this one wait later.
+When the kernel refuses the discard, the Ack is still sent and the session ends
+without the wait. During the wait the client answers a repeated Terminate-Request
+and an unknown Code, sends no Echo-Request and discards everything else. The
+timer runs from the first Ack and is never restarted. A local stop, a PADT or a
+transport failure ends the wait at once.
+<!-- source: internal/component/l2tp/pppoeclient/lcp_opened.go -- acknowledgeTerminate, receiveStopping -->
+<!-- source: internal/component/l2tp/pppoeclient/ipcp_independent.go -- networkDown -->
+<!-- source: internal/component/iface/pppoe_client.go -- endSessionLeases -->
+
+A reject LCP cannot work without ends the session in every phase. The place
+where the session ends reports it once, with a coded warning and an event in
+`ze show errors` (`reportFatalReject`).
+<!-- source: internal/component/l2tp/pppoeclient/lcp_opened.go -- lcpRejectedError, reportFatalReject -->
+
+Three doctor codes separate the faults of an open session by where the operator
+looks. Each is a warning in the log and an event in `ze show errors`, at most one
+event a minute for each kind of fault:
+
+| Code | Fault | Where to look |
+|------|-------|---------------|
+| `doctor-pppoe-client-peer-ppp` | The access concentrator rejected or limited something, IPCP included, stopped answering, or sent an Echo packet with a wrong Magic-Number | The access concentrator, or the loop the event names |
+| `doctor-pppoe-client-lcp-write` | Ze could not write an LCP packet in the network phase | The uplink interface and the reconnect state |
+| `doctor-pppoe-client-traffic-stop` | IPv4 or IPv6 could not be set to discard on the PPP unit when LCP closed or a protocol was rejected | The kernel of this router |
+<!-- source: internal/component/l2tp/pppoeclient/register_peer_diagnostic.go -- reportPeerPPP -->
+<!-- source: internal/component/l2tp/pppoeclient/register_lcp_diagnostic.go -- reportLCPWriteFailure -->
+<!-- source: internal/component/l2tp/pppoeclient/register_traffic_diagnostic.go -- reportTrafficStopFailure -->
+<!-- test: internal/component/l2tp/pppoeclient/network_phase_report_test.go TestClientNetworkPhaseProblemsCarryACode -->
+
 In the network phase, the consumer answers
 an IPCP packet with an unknown Code with a Code-Reject whose Identifier goes on
-from the last one IPCP negotiation sent. Any other IPCP packet takes IPCP out
-of Opened on its own (RFC 7084 WLL-3, RFC 1661 Section 4.1): IPv4 is set to
+from the last one IPCP negotiation sent. A Configure-Request whose options do
+not parse is discarded, whether IPCP is Opened or Stopped (Section 6), and so is
+a Configure-Ack, Configure-Nak or Configure-Reject that does not match the last
+Configure-Request sent (Sections 5.2 to 5.4, `ipcpRequest.answeredBy`). A
+Configure-Request whose reply is above the reply limit leaves IPCP as it is. Any other
+IPCP packet takes IPCP out of Opened on its own (RFC 7084 WLL-3, RFC 1661 Section 4.1): IPv4 is set to
 discard on the unit and the next published result carries no IPv4 address,
 peer or DNS server, while LCP and IPv6CP stay up. A Configure-Request,
 Configure-Ack, Configure-Nak, Configure-Reject or Terminate-Ack starts IPCP
 again at once on the same reader, with IPv6CP events still applied as they
 arrive; a Terminate-Request is answered with a Terminate-Ack, and a
 Code-Reject with a Terminate-Request, and IPCP then waits Stopped until the
-access concentrator sends a Configure-Request. A renegotiation that the peer
+access concentrator sends a Configure-Request. The request that follows a
+repeated Configure-Nak carries its values, and the one that follows a repeated
+Configure-Reject leaves out the rejected options; a rejected IP-Address stops
+IPCP. Repeated replies start at most three renegotiations in a row
+(`ncpRepeatsMax`, Section 4.5): Ze then ignores them and says so, and counts
+again 30 seconds after the last one it acted on. A renegotiation that the peer
 terminates, refuses the address for, or never completes leaves IPCP Stopped.
 Closing the last Opened NCP does not end LCP immediately (RFC 1661 Section
 3.7): the family is withdrawn and a bounded no-NCP idle-period timer (30
@@ -177,7 +289,8 @@ Initial negotiation failures have no phase worker to join.
 <!-- source: internal/component/l2tp/pppoeclient/dialer.go -- Dial, cleanupConnected -->
 <!-- source: internal/component/l2tp/pppoeclient/session.go -- runIPCP, clientSupportsProtocol, sendProtocolReject, sendLCPTerminateRequest -->
 <!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
-<!-- source: internal/component/l2tp/pppoeclient/ipcp_independent.go -- handleIPCP, leaveOpenedIPCP, answerStoppedIPCP, renegotiateIPCP, syncNoNCPIdle, closeIdleLCP -->
+<!-- source: internal/component/l2tp/pppoeclient/ipcp_request.go -- ipcpRequest, answeredBy, next, absorbIPCPReply -->
+<!-- source: internal/component/l2tp/pppoeclient/ipcp_independent.go -- handleIPCP, reopenOnRepeatedReply, leaveOpenedIPCP, answerStoppedIPCP, renegotiateIPCP, syncNoNCPIdle, closeIdleLCP -->
 
 ### IPv6CP
 
@@ -215,15 +328,70 @@ which the iface worker installs as a /64 on the device.
 <!-- source: internal/component/l2tp/ppp/ipv6cp_client.go -- TentativeIPv6CPInterfaceID, IPv6LinkLocal -->
 <!-- source: internal/component/iface/pppoe_client_ipv6.go -- applyPPPoELinkLocal -->
 
+A Configure-Ack, Configure-Nak or Configure-Reject that does not match the last
+Configure-Request is discarded in every IPv6CP state (`answeredBy`, RFC 1661
+Sections 5.2 to 5.4). While LCP is down no reply is valid. In Stopped a valid
+reply draws a Terminate-Ack (Section 4.1). In Opened a valid reply is a repeat,
+and IPv6CP leaves Opened: IPv6 is discarded and the link-local address
+withdrawn, while IPv4 stays. A repeated Ack or Nak is followed by a new request,
+which carries the identifier a Nak suggests. A repeated Reject of the identifier
+stops IPv6CP. The bound is the one IPCP has (`repeatedReplies`), counted for
+each protocol on its own: after three repeats in a row Ze ignores the next one,
+keeps IPv6 up and reports it.
+
+IPv6CP has no convergence deadline, as LCP and IPCP have, because it runs beside
+an IPv4 session that stays up. Two bounds end the packet loops that Section 4.1
+allows (Section 4.5). Neither stops a compliant server, whose own
+Configure-Request opens IPv6CP after both:
+
+- In Ack-Rcvd a second Ack, or a Nak after the Ack, is a repeat and spends the
+  count of three above. The next one is ignored. Ze warns about the first ignored
+  repeat of each count and logs the later ones at Debug. IPv6CP stays in Ack-Rcvd
+  with its Restart timer running, so Ze then sends one request in each Restart
+  period. Ze counts again 30 seconds after the last repeat it acted on, so three
+  more requests can then follow at once, with one more warning. With a
+  `restart-timer` of 30 seconds or more, that happens in every Restart period. A
+  Reject there stops IPv6CP.
+- From the tenth valid Configure-Nak since IPv6CP started or last opened, a Nak
+  no longer draws a request at once and no longer renews the request budget
+  (`receiveNak`). Ze keeps the suggested identifier, and the Restart timer sends
+  it in the next request. Until that next request, a Configure-Ack of the refused
+  one is discarded, and the access concentrator's own Configure-Request is
+  answered. When ten requests are spent, IPv6CP stops. After the stop, the
+  access concentrator's Configure-Request starts IPv6CP again with a new count.
+  An access concentrator that Acks each request and then Naks it renews the
+  budget with each Ack (RFC 1661 Section 4.1, RCA), so that exchange does not
+  end. It stays at one request in each Restart period.
+
+  This departs from the letter of RFC 5072 Section 4.1, which says that a new
+  Configure-Request MUST be sent with the suggested identifier: a Configure-Nak
+  of the tenth and last request gets no new request. The wait for the timer and
+  the budget that is not renewed also differ from the RFC 1661 Section 4.1 table
+  (RCN, `irc,scr`). The reason for all three is RFC 1661 Section 4.5, which says
+  that implementors "SHOULD implement loop detection mechanisms or higher level
+  timeouts": any bound on the exchange leaves its last Nak without a request.
+
+Ze warns once that the access concentrator refuses every identifier, at the tenth
+Configure-Nak (`warnedNaks`). It warns once that IPv6CP did not complete, when
+the request budget is spent with no earlier warning (`warned`). Until IPv6CP
+opens, it logs the later ones at Info. Both warnings are also events in
+`ze show errors`.
+
+IPCP and LCP answer a second Ack in Ack-Rcvd at once each time. The 30-second
+IPCP deadline and the LCP convergence deadline end that exchange.
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- answeredBy, receiveReply, receiveNak, warnNaks, tick -->
+<!-- source: internal/component/l2tp/pppoeclient/ncp_repeated_reply.go -- repeatedReplies, firstRefusal, ncpRepeatsMax -->
+
 A Protocol-Reject of
-IPv6CP, a Configure-Reject of the identifier, ten unanswered requests or a
-Terminate-Request stop IPv6CP only: IPCP and the IPv4 addresses stay. A matching
-valid Configure-Nak in Req-Sent or Ack-Sent renews the ten-request budget.
+IPv6CP, a Configure-Reject of the identifier, a spent budget of ten requests or
+a Terminate-Request stop IPv6CP only: IPCP and the IPv4
+addresses stay. A matching valid Configure-Nak in Req-Sent or Ack-Sent, before
+the tenth, renews the ten-request budget.
 Ack-Rcvd keeps its existing budget, as its RCN transition carries no IRC. A
 Protocol-Reject received while IPCP still negotiates stops IPv6CP the same way.
 An LCP restart takes IPv6CP down with it and starts it again beside IPCP when
 the network phase is reached again.
-<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- clientIPv6CP, enableIPv6CP, applyIPv6CP, rejectsIPv6CP -->
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- clientIPv6CP, enableIPv6CP, applyIPv6CP, protocolRejected -->
 <!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- receiveNak -->
 <!-- source: internal/component/l2tp/pppoeclient/session.go -- negotiateIPCP -->
 <!-- source: internal/component/l2tp/pppoeclient/dialer.go -- Dial -->
@@ -489,14 +657,31 @@ running session: the reconcile hands it to `setTiming`, which stores it under
 `c.mu`. `runSession` snapshots the config under the same lock before each
 `Dial`, and the next redial wait reads the stored timing.
 
+A client also starts again when its network instance changes, or the table of that instance
+(`pppoeNeedsRestart`). A session cannot move: its device joins the instance before it is up.
+So the client stops before the commit moves any device (`stopMovedPPPoEClients`), and starts
+again after the apply, or at the end of a reload that is undone. When its native cleanup is
+pending, the commit is refused, because the session device can still be there.
+At the end of each reload the running session looks at its device (`recheckInstance`). If
+the device is in another instance, the session ends and the next one joins again. If the
+device went away and came back in an undone reload, the session puts its IPv6 link-local
+address and its default route back.
+<!-- source: internal/component/iface/pppoe_instance.go -- pppoeNeedsRestart, stopMovedPPPoEClients, recheckInstance -->
+<!-- test: internal/component/iface/pppoe_instance_test.go TestPPPoEClientRestartsForInstance -->
+<!-- test: internal/component/iface/engine_learned_test.go TestSessionEndsBeforeItsDeviceMoves -->
+
 **Keepalive and reconnect timing come from the config.** The parse applies the
 YANG defaults of the `keepalive` and `reconnect` containers (an interval of
 10 s, 3 failures, and a redial wait of 1 to 60 s), then validates the result.
 `Dial` validates the same `PPPoEClientTiming` again, and `newConnectedSession`
 refuses a zero interval or a zero failure count, so no session can start with
-a ticker of zero or a check that never fires. `keepaliveLoop` ends the session
-on the Nth unanswered Echo-Request in a row, N being the failure count, and
-any Echo-Reply resets the count. After a session ends or a dial fails, the
+a ticker of zero or end at its first tick. `keepaliveLoop` ends the session one
+interval after the Nth unanswered Echo-Request in a row, N being the failure
+count, so each request has a full interval to be answered, and an Echo-Reply
+with the peer's Magic-Number resets the count. When the last interval ends with
+a received frame not yet read, or while the interface applies a renegotiated
+address, the session reads for one more interval first, once for each count
+(`extendEcho`). After a session ends or a dial fails, the
 wait before the next discovery starts at `delay-min` and doubles on each
 further failure up to `delay-max`.
 
@@ -633,6 +818,18 @@ No later native mutation looks up an active backend, device name or unit number.
 <!-- source: internal/component/l2tp/pppoeclient/client_native_owner.go -- clientNativeOwner.setup -->
 <!-- source: internal/component/iface/pppoe_native_write.go -- nativeWrite, addNativePair, addNativeRoute -->
 <!-- source: internal/component/iface/pppoe_client_ipv6.go -- applyPPPoELinkLocal -->
+
+For a client in a named network instance, the worker first joins the session device to the
+VRF device (`joinInstance`), before MTU, admin-up and the address. A failed join ends the
+session, so the uplink of one instance never carries a packet in another. The default route
+goes to the table of the instance through `iface.NativePPPInstanceWriter`, which the native
+writer also offers: the request names the table in RTA_TABLE, placed before the owner
+attribute, because the kernel wants that one last. A writer without it gets no route in the
+main table instead. The servers that IPCP supplied are shown in the status, and are not used
+for the router's own name lookups.
+<!-- source: internal/component/iface/pppoe_instance.go -- joinInstance, instanceWriter -->
+<!-- source: internal/plugins/iface/netlink/native_ppp_request_linux.go -- nativePPPTableRouteRequest -->
+<!-- test: internal/plugins/iface/netlink/native_ppp_table_linux_test.go TestNativePPPRouteNamesTable -->
 
 A settled route failure still warns, keeps retryable ownership and continues.
 An explicitly Pending or Unavailable native result stops before another write

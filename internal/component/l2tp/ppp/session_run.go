@@ -884,16 +884,25 @@ func (s *pppSession) afterLCPOpenIPv6Service() error {
 // Callers MUST hold no session lock; this method takes it for the snapshot.
 func (s *pppSession) transmitMRU() uint16 {
 	s.mu.Lock()
-	mru, cap := s.negotiatedMRU, s.maxMRU
+	mru, limit := s.negotiatedMRU, s.maxMRU
 	s.mu.Unlock()
-	if mru == 0 {
-		mru = MaxFrameLen
+	return TransmitMRU(mru, limit)
+}
+
+// TransmitMRU is the largest PPP Information field one end may send: the
+// smaller of the MRU the peer negotiated and the sender's own limit. A zero of
+// either means none was stated, which is 1500 octets. The server's sessions
+// and the PPPoE client share it.
+//
+// RFC 1661 Section 5: "The Length MUST NOT exceed the MRU of the link."
+func TransmitMRU(peerMRU, localMax uint16) uint16 {
+	if peerMRU == 0 {
+		peerMRU = MaxFrameLen
 	}
-	if cap == 0 {
-		// An unspecified MaxMRU has the same default as driver admission.
-		cap = MaxFrameLen
+	if localMax == 0 {
+		localMax = MaxFrameLen
 	}
-	return min(mru, cap)
+	return min(peerMRU, localMax)
 }
 
 // afterLCPOpen performs the post-Opened work, in this order: check the
@@ -1747,6 +1756,30 @@ func fatalRejectReason(pkt LCPPacket) string {
 	}
 	return tb.Str("LCP terminated: peer Code-Rejected ").
 		Str(LCPCodeName(pkt.Data[rejectedCodeOffset])).String()
+}
+
+// LCPFatalReject reports whether pkt is a Code-Reject or a Protocol-Reject
+// that ends the connection, and names what it rejected. The PPPoE client,
+// which runs its own LCP loops, asks it, so one peer gets one judgment
+// whichever role Ze is in. Any other packet, and a reject LCP can work
+// without, answers false.
+//
+// RFC 1661 Section 4.3: "The RXJ- event arises when the rejected value is
+// catastrophic, such as a Code-Reject of Configure-Request, or a
+// Protocol-Reject of LCP!  This event communicates an unrecoverable error
+// that terminates the connection."
+func LCPFatalReject(pkt LCPPacket) (string, bool) {
+	event := LCPEventRXJPlus
+	switch pkt.Code {
+	case LCPCodeReject:
+		event = lcpCodeRejectEvent(pkt)
+	case LCPProtocolReject:
+		event = protocolRejectEvent(pkt)
+	}
+	if event != LCPEventRXJMinus {
+		return "", false
+	}
+	return fatalRejectReason(pkt), true
 }
 
 // lcpRequestVerdict is what a received LCP Configure-Request earns. A bool

@@ -1,6 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- PPPoE client LCP write failures carry a registered doctor code.
 // Related: ipcp_independent.go -- no-NCP idle LCP Terminate-Request write failure.
-// Related: network_phase.go -- network-phase LCP Protocol-Reject write failure.
+// Related: network_phase.go -- network-phase LCP reply, Protocol-Reject and Terminate-Ack write failures.
 
 package pppoeclient
 
@@ -21,7 +21,7 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codePPPoEClientLCPWrite,
 		Title:       "PPPoE client LCP control frame write failed",
-		Description: lcpWriteWhy + " Recorded when the PPPoE client cannot write an LCP Protocol-Reject or idle-timeout LCP Terminate-Request on the session channel.",
+		Description: lcpWriteWhy + " Recorded when the PPPoE client cannot write an LCP Protocol-Reject, Code-Reject, Echo-Reply, Terminate-Ack or idle-timeout Terminate-Request on the session channel. The session ends and the client reconnects.",
 		Examples:    []string{lcpWriteFix, "ze show diagnostic " + codePPPoEClientLCPWrite},
 	}); err != nil {
 		panic("BUG: pppoe-client: LCP write diagnostic registration failed: " + err.Error())
@@ -31,8 +31,11 @@ func init() {
 	}
 }
 
+// reportLCPWriteFailure warns about an LCP packet Ze could not write, and
+// raises it on the report bus. It is an event and not an active warning: the
+// session ends on it, so nothing would clear a warning after the reconnect.
 func reportLCPWriteFailure(logger *slog.Logger, subject, problem string, err error) {
 	logger.Warn(problem, "code", codePPPoEClientLCPWrite, "error", err)
-	report.RaiseWarningFix("pppoe-client", codePPPoEClientLCPWrite, subject,
-		report.FitMessage(problem+": "+err.Error()), lcpWriteFix)
+	report.RaiseErrorFixOnce(clientReportSource, codePPPoEClientLCPWrite, subject,
+		report.FitMessage(problem+": "+err.Error()), lcpWriteFix, clientReportWindow)
 }

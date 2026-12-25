@@ -25,12 +25,12 @@
     "rid": "RFC2516-7-3",
     "polarity": "negative",
     "unit": "internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostKeepsTheSessionUntilLCPTerminates",
-    "unit-sha": "443b7bd894211862",
+    "unit-sha": "93d4c92a4cfe1c11",
     "claim-sha": "54cb6b10da42e7c3",
     "route": "mutant",
-    "producer": "internal/component/l2tp/pppoeclient/network_phase.go::keepaliveLoop",
-    "producer-sha": "39ba694d4ef253f5",
-    "break": "line 277: \"case ppp.LCPEchoRequest:\" -\u003e \"case ppp.LCPEchoRequest:\\n\\t\\t\\t\\tif link, ok := session.transport.(*sessionLink); ok {\\n\\t\\t\\t\\t\\tlink.closeTransport()\\n\\t\\t\\t\\t}\""
+    "producer": "internal/component/l2tp/pppoeclient/lcp_opened.go::receive",
+    "producer-sha": "36204b2a9cc20810",
+    "break": "line 148: \"case ppp.LCPEchoRequest:\" -\u003e \"case ppp.LCPEchoRequest:\\n\\t\\tif link, ok := w.(*sessionLink); ok {\\n\\t\\t\\t_ = link.closeTransport()\\n\\t\\t}\""
   },
   {
     "rid": "RFC2516-7-3",

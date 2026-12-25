@@ -9,9 +9,9 @@ import (
 	"errors"
 )
 
-// LCP option type values from RFC 1661 Section 6 and RFC 1570.
-// Types 4 (Quality-Protocol), 6 (reserved), 9-13 (FCS, Self-Describing-
-// Padding, Numbered-Mode, etc.) are not implemented in 6a.
+// LCP option type values from RFC 1661 Section 6 and RFC 1662 Section 7.1.
+// Types 4 (Quality-Protocol), 6 (reserved), and the RFC 1570 types 9, 10, 13
+// and 15 are not implemented.
 const (
 	LCPOptMRU       uint8 = 1 // RFC 1661 §6.1
 	LCPOptACCM      uint8 = 2 // RFC 1662 §7.1
@@ -264,7 +264,7 @@ type LCPOptions struct {
 	Magic     uint32 // 0 = do not send; MUST be crypto/rand non-zero per RFC 1661 §6.4
 	AuthProto uint16 // 0 = do not send (no authentication negotiated)
 	AuthData  []byte // optional auth-method-specific extension (e.g. CHAP algorithm = 0x05)
-	ACCM      uint32 // 0 = use default (0xFFFFFFFF per RFC 1661 §6 for "all chars escape")
+	ACCM      uint32 // 0 = use default (0xFFFFFFFF per RFC 1662 §7.1 for "all chars escape")
 	HasACCM   bool
 	PFC       bool
 	ACFC      bool

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // networkPhaseCHAP answers the authenticator's CHAP packets once the
@@ -119,9 +120,8 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 	defer echoTicker.Stop()
 
 	var (
-		echoID    uint8
-		echoFails int
-		frameBuf  [ppp.MaxFrameBufLen]byte
+		echoID   uint8
+		frameBuf [ppp.MaxFrameBufLen]byte
 	)
 
 	// RFC 7084 Section 4.2 WLL-3: IPv6CP runs independently of IPCP. It
@@ -152,14 +152,16 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 		// restart starts IPv6CP again beside IPCP and applies the
 		// state it reached.
 		if err := session.restart(reentry, stopCh, logger); err != nil {
-			logger.Warn("pppoe-client: LCP restart failed; the client will reconnect", "error", err)
+			if !reportFatalReject(logger, err) {
+				logger.Warn("pppoe-client: LCP restart failed; the client will reconnect", "error", err)
+			}
 			return false
 		}
 		// RFC 1661 Section 5.8: "On transmission, the Identifier field MUST
 		// be changed whenever the content of the Data field changes, and
 		// whenever a valid reply has been received for a previous request."
 		// Retain the sequence across restart, including an acknowledged Echo.
-		echoFails = 0
+		session.echoAnswered()
 		echoTicker.Reset(echoInterval)
 		return true
 	}
@@ -169,6 +171,35 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 		case <-stopCh:
 			return
 		case <-echoTicker.C:
+			if session.openedLCP().rejected.request {
+				// RFC 1661 Section 4.3: "The implementation MUST stop sending
+				// the offending packet type." The peer Code-Rejected an
+				// Echo-Request, so the probe stops and nothing is counted as
+				// unanswered. A restart arms the ticker again, and its first
+				// tick stops it here.
+				echoTicker.Stop()
+				session.echoAnswered()
+				continue
+			}
+			// Each request has a full interval to be answered, the last one
+			// included, so the count is judged at the tick after it.
+			if session.echoFails >= session.cfg.keepaliveFailures {
+				if session.reader.holdsFrame() {
+					// The frame in hand can be the Echo-Reply, so it is read
+					// before the count is judged, at the next tick. That
+					// happens once for each count (extendEcho).
+					if session.extendEcho() {
+						echoTicker.Reset(echoInterval)
+						continue
+					}
+				}
+				var problem textbuf.Buffer
+				problem.Str("pppoe-client: echo timeout: the access concentrator answered none of the last ").
+					Int(int64(session.echoFails)).
+					Str(" LCP Echo-Requests, so the session ends and the client reconnects; check the link and the access concentrator")
+				reportPeerPPP(logger, "echo-timeout", problem.String())
+				return
+			}
 			echoID++
 			off := ppp.WriteFrame(frameBuf[:], 0, ppp.ProtoLCP, nil)
 			off += ppp.WriteLCPEcho(frameBuf[:], off, ppp.LCPEchoRequest, echoID, session.current.magic, nil)
@@ -176,12 +207,10 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 				logger.Warn("pppoe-client: echo write failed", "error", err)
 				return
 			}
-			echoFails++
-			// The session ends on the Nth unanswered request, not the one after.
-			if echoFails >= session.cfg.keepaliveFailures {
-				logger.Warn("pppoe-client: echo timeout", "failures", echoFails)
-				return
-			}
+			session.echoFails++
+			// An IPCP renegotiation can delay this tick, and the interval of
+			// this request is counted from its own transmission.
+			echoTicker.Reset(echoInterval)
 		case <-ipv6Restart:
 			if err := session.ipv6.tick(session.transport, frameBuf[:], logger); err != nil {
 				logger.Warn("pppoe-client: IPv6CP write failed", "error", err)
@@ -210,7 +239,7 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 				// state, then this MUST be reported back to the peer by
 				// transmitting a Protocol-Reject."
 				session.lcpIdentifier++
-				if err := sendProtocolReject(session.transport, frameBuf[:], proto, payload, session.lcpIdentifier, session.current.peerMRU); err != nil {
+				if err := sendProtocolReject(session.transport, frameBuf[:], proto, payload, session.lcpIdentifier, session.replyMax()); err != nil {
 					reportLCPWriteFailure(logger, "protocol-reject", "pppoe-client: LCP Protocol-Reject write failed", err)
 					return
 				}
@@ -254,10 +283,28 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 					continue
 				}
 				if err != nil {
-					if !errors.Is(err, errNoNCPIdleExpired) {
+					if errors.Is(err, errNoNCPIdleExpired) {
+						return
+					}
+					if !reportFatalReject(logger, err) {
 						logger.Warn("pppoe-client: IPCP ended the session", "error", err)
 					}
 					return
+				}
+				if session.echoFails < session.cfg.keepaliveFailures {
+					continue
+				}
+				if session.echoExtended {
+					continue
+				}
+				// Nothing is read while the interface applies a renegotiated
+				// address. When the last deadline passed meanwhile, the
+				// Echo-Reply can still wait, so one more interval reads it.
+				select {
+				case <-echoTicker.C:
+					session.extendEcho()
+					echoTicker.Reset(echoInterval)
+				default: // The deadline has not passed.
 				}
 				continue
 			}
@@ -272,6 +319,15 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 				}
 				continue
 			}
+			if cause := lcpFatalReject(pkt); cause != nil {
+				// RFC 1661 Section 4.1, RXJ- in Opened: tld precedes str. The
+				// request is sent even when traffic could not be stopped, and
+				// the end of the session then stops it.
+				cause = errors.Join(cause, session.networkDown(logger))
+				cause = session.openedLCP().terminate(session.transport, frameBuf[:], cause)
+				reportFatalReject(logger, cause)
+				return
+			}
 			switch pkt.Code {
 			case ppp.LCPConfigureRequest:
 				// RFC 1661 Sections 3.4 and 6: discard before phase reentry.
@@ -282,33 +338,43 @@ func keepaliveLoop(session *connectedSession, done chan<- struct{}, stopCh <-cha
 				if !reenter(reentry) {
 					return
 				}
-			case ppp.LCPEchoReply:
-				echoFails = 0
-			case ppp.LCPEchoRequest:
-				if err := sendEchoReply(session.transport, frameBuf[:], pkt, session.current.magic); err != nil {
-					logger.Warn("pppoe-client: echo reply write failed; the client will reconnect", "error", err)
-					return
-				}
 			case ppp.LCPTerminateRequest:
-				if err := sendTerminateAck(session.transport, frameBuf[:], pkt); err != nil {
-					logger.Warn("pppoe-client: server sent LCP Terminate-Request and the Terminate-Ack write failed", "error", err)
+				logger.Info("pppoe-client: server sent LCP Terminate-Request; the session ends after one Restart time",
+					"restart-timer", session.cfg.lcpRestartTimer)
+				// RFC 1661 Section 4.1, RTR in Opened: tld precedes sta.
+				if err := session.networkDown(logger); err != nil {
+					// Traffic cannot be stopped short of closing the unit, so
+					// the Ack is sent and the session ends without the wait.
+					reportTrafficStopFailure(logger, "lcp-terminate",
+						"pppoe-client: IPv4 or IPv6 could not be stopped when the access concentrator closed the session, so the session ends at once and the client reconnects", err)
+					if err := sendTerminateAck(session.transport, frameBuf[:], pkt); err != nil {
+						reportLCPWriteFailure(logger, "terminate-ack", "pppoe-client: LCP Terminate-Ack write failed; the client will reconnect", err)
+					}
 					return
 				}
-				logger.Info("pppoe-client: server sent LCP Terminate-Request")
+				// RFC 1661 Section 3.7: the wait leaves this loop, so no
+				// Echo-Request and no NCP packet is sent during it.
+				if err := session.openedLCP().acknowledgeTerminate(session.transport, session.reader, frameBuf[:], pkt,
+					session.cfg.lcpRestartTimer, stopCh, logger); err != nil {
+					reportLCPWriteFailure(logger, "closing-reply",
+						"pppoe-client: an LCP reply could not be written after the access concentrator closed the session; the client will reconnect", err)
+				}
 				return
 			case ppp.LCPProtocolReject:
-				if session.ipv6 == nil {
-					continue
-				}
-				if !rejectsIPv6CP(pkt) {
-					continue
-				}
-				logger.Info("pppoe-client: the access concentrator rejected IPv6CP; IPv4 continues")
-				if err := session.applyIPv6CP(session.ipv6.protocolRejected(), logger); err != nil {
-					logger.Warn("pppoe-client: IPv6CP state could not be applied; the client will reconnect", "error", err)
+				if err := session.protocolRejected(pkt, logger); err != nil {
+					reportTrafficStopFailure(logger, "protocol-reject",
+						"pppoe-client: the protocol the access concentrator rejected could not be stopped, so the session ends and the client reconnects", err)
 					return
 				}
-				session.syncNoNCPIdle()
+			default:
+				alive, err := session.openedLCP().receive(session.transport, frameBuf[:], pkt, logger)
+				if err != nil {
+					reportLCPWriteFailure(logger, "reply", "pppoe-client: LCP reply write failed; the client will reconnect", err)
+					return
+				}
+				if alive {
+					session.echoAnswered()
+				}
 			}
 		}
 	}

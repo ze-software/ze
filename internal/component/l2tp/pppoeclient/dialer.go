@@ -286,6 +286,8 @@ func (d *Dialer) dialPrepared(cfg iface.PPPoEClientConfig, stopCh <-chan struct{
 		lcpRestartTimer:   cfg.Timing.LCPRestartTimer,
 		lcpMaxConfigure:   cfg.Timing.LCPMaxConfigure,
 		lcpMaxFailure:     cfg.Timing.LCPMaxFailure,
+		echoRejected:      new(echoRejection),
+		ipcpRequest:       new(ipcpRequest),
 	}
 	// ipv6 stays nil, the guard negotiateIPCP and keepaliveLoop read as "no
 	// IPv6CP", when the pppoe-client configures no ipv6.

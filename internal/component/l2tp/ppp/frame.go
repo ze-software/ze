@@ -85,12 +85,11 @@ func ParseFrame(buf []byte) (proto uint16, payload []byte, headerLen int, err er
 // Returns the number of bytes written. The caller MUST ensure
 // buf[off:] has cap >= 2 + len(payload).
 //
-// 6a does NOT emit PFC-compressed frames even when negotiated. PFC
-// support on transmit is a future improvement; receivers handle both
-// forms via ParseFrame.
+// It emits no PFC-compressed frame even when PFC is negotiated, and
+// ParseFrame accepts the two-byte form only.
 //
-// RFC 1661 Section 6.5: LCP packets MUST be sent with the two-byte
-// protocol field; this implementation extends that conservatism to
+// RFC 1661 Section 6.5: "The Protocol field is never compressed when
+// sending any LCP packet." This implementation applies the same form to
 // every protocol it emits.
 func WriteFrame(buf []byte, off int, proto uint16, payload []byte) int {
 	binary.BigEndian.PutUint16(buf[off:], proto)

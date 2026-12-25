@@ -57,11 +57,14 @@ type LCPPacket struct {
 // Length field against the input. Returns the parsed packet with
 // Data sub-slicing into buf.
 //
-// RFC 1661 Section 5:
+// RFC 1661 Section 5: "The Length field is two octets, and indicates the
+// length of the LCP packet, including the Code, Identifier, Length and Data
+// fields." So a Length below the 4 octets of the header is invalid.
 //
-//	Length MUST be greater than or equal to 4.
-//	The Length field is the entire packet length; bytes beyond
-//	Length in the source frame MUST be ignored as padding.
+// RFC 1661 Section 5: "Octets outside the range of the Length field are
+// treated as padding and are ignored on reception.  When a packet is received
+// with an invalid Length field, the packet is silently discarded without
+// affecting the automaton."
 func ParseLCPPacket(buf []byte) (LCPPacket, error) {
 	if len(buf) < lcpHeaderLen {
 		return LCPPacket{}, errLCPTooShort

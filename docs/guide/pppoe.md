@@ -163,6 +163,27 @@ present: VPP selects its plugin set and startup sections when it starts.
 | `enabled true`, or a first `interface` | Starts discovery, even when the daemon booted with PPPoE disabled |
 | `enabled false`, or no `interface` left | Ends every session with a PADT and stops discovery |
 
+If PPPoE cannot start with Ze, for example because one access interface is
+absent, Ze still starts and runs its other services. PPPoE stays down as a
+whole, its other interfaces included, and the log and `ze doctor` say why under
+`doctor-service-not-started`. A commit that corrects the `pppoe` block starts
+PPPoE with no restart. If the block is right and the interface came back, run
+`ze signal reload`. Until PPPoE can start, Ze refuses every commit and reload
+that keeps the block as it is, and says why. When the cause is not in the block,
+for example a discovery socket that does not open, run
+`set pppoe enabled false` and commit: Ze then accepts your other changes.
+
+PPPoE does not hold back the revert of the `commit confirmed` that started it.
+When its time runs out, or on `commit abort`, Ze restores the earlier configuration even when
+PPPoE cannot start on it, stops PPPoE and reports it again. If PPPoE was running
+before the `commit confirmed` and cannot serve the earlier configuration any
+more, Ze refuses the revert, keeps the PPPoE sessions, and tries again. The
+[commit confirmed](config-editor.md#commit-confirmed) section says what to do
+then.
+<!-- source: internal/component/l2tp/pppoe/subsystem_reload.go -- Reload -->
+<!-- source: internal/component/engine/engine.go -- BeginTrialReload -->
+<!-- source: cmd/ze/hub/bng_start_refused.go -- pppoeAvailability, disablePPPoECommand -->
+
 ### Subscriber authentication
 
 `auth-method` is the PPP Auth-Protocol the access concentrator puts in its own
@@ -273,10 +294,12 @@ therefore authenticates against those users, on PPPoE and on L2TP.
 
 ### Redistribute subscriber routes
 
-Use `import pppoe` to advertise PPPoE subscriber routes through a
-redistribution destination, such as BGP. This works on a PPPoE-only BNG.
+After configuring [PPPoE access](#configuration) and BGP, add this rule
+to advertise PPPoE subscriber routes through BGP. A PPPoE-only BNG
+can use this rule without an L2TP tunnel.
+<!-- source: internal/component/l2tp/pppoe/redistribute.go -- ConfigRoot -->
 
-```
+```ze-routing-redist-bgp-pppoe
 redistribute {
     destination bgp {
         import pppoe { final accept; }
@@ -337,19 +360,40 @@ reload behavior as the other LCP settings.
 A `pppoe-client` entry detects a dead access concentrator with LCP
 Echo-Requests. `keepalive interval` sets the seconds between two requests
 (default 10), and `keepalive failures` sets how many unanswered requests in a
-row end the session (default 3), so the default detection time is about 30
-seconds. These play the part of pppd's `lcp-echo-interval` and
-`lcp-echo-failure`, with one difference in counting: Ze ends the session when
-it sends the request that reaches `failures`, while pppd ends it at the next
-tick after its Nth unanswered request. pppd's `lcp-echo-failure 3` therefore
-matches `keepalive failures 4`. After a session ends or a dial fails, the client waits
-before it dials again: the first wait is `reconnect delay-min` (default 1
-second), and each further failure doubles it up to `reconnect delay-max`
-(default 60 seconds). A change to any of these leaves keeps the running
+row end the session (default 3). The session ends one interval after the last
+of them, so by default about 30 seconds after the first unanswered request.
+These play the part of pppd's `lcp-echo-interval` and `lcp-echo-failure`. After
+a session ends or a dial fails, the client waits before it dials again: the
+first wait is `reconnect delay-min` (default 1 second), and each further
+failure doubles it up to `reconnect delay-max` (default 60 seconds). A change to any of these leaves keeps the running
 session up: the next session and the next wait use the new values. Every leaf
 and its range is listed in [Configuration](configuration.md), "PPPoE Client".
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client keepalive, reconnect -->
 <!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
+
+An Echo-Reply counts only when it carries the Magic-Number the access
+concentrator negotiated. On a looped line the client receives its own number,
+logs `Magic-Number is not the access concentrator's`, and ends the session as
+for a dead one. An access concentrator that answers an Echo-Request with a
+Code-Reject does not support the keepalive: the client stops sending it, warns
+about that once, and keeps the session. A dead access concentrator is then noticed
+only through a PADT or a local link failure.
+
+When the access concentrator closes the session with an LCP Terminate-Request,
+the client stops IPv4 and IPv6, answers it, and waits one `lcp restart-timer`
+(default 3 seconds) before it disconnects and dials again.
+<!-- source: internal/component/l2tp/pppoeclient/lcp_opened.go -- magicIsPeers, stopRejectedCode, acknowledgeTerminate -->
+
+A PAP or CHAP packet that is longer than the session carries cannot be sent. The
+limit is the smaller of the access concentrator's MRU and the `mtu` of the
+client. The client then ends the attempt with `cannot authenticate`, the size,
+the limit and the command to type: a larger `mtu`, or a shorter username or
+password. With PAP, the username and the password are also limited to 255 octets
+each. A character outside ASCII takes two to four octets, so a value the
+configuration accepts can still be too long for PAP.
+<!-- source: internal/component/l2tp/pppoeclient/session.go -- credentialsTooLong -->
+<!-- source: internal/component/l2tp/pppoeclient/auth.go -- papValueTooLong -->
+
 The `access-reconnect` topology scenario proves the redial: after the LNS
 drops the session and RADIUS hands out a new address, the CPE comes back with
 it, the IKE SA follows it and masquerade uses it.
@@ -368,7 +412,7 @@ true. For a router on the uplink `eth2`, declared as an `ethernet` entry, that
 learns its default route from the access concentrator's Router Advertisements
 and asks for a delegated /56, the `interface` block holds:
 
-```
+```ze-security-interface
 ethernet eth2 {
 }
 pppoe-client pppoe0 {
@@ -391,7 +435,7 @@ prefix is published as a lease on `pppoe0`.
 A LAN unit takes a /64 from it with `ipv6 delegated-prefix`, named after the
 `pppoe-client`:
 
-```
+```ze-security-lan
 interface ethernet eth1 {
     unit 0 {
         ipv6 {
@@ -440,10 +484,25 @@ access concentrator that rejects IPv6CP (`docs/labs/pppoe-interop.md`).
 `interface pppoe-client <name> ipv6cp restart-timer` sets the IPv6CP retry wait
 in milliseconds, from 100 to 60000, default 3000. It starts after each
 Configure-Request and is independent of IPCP's timer. Ten unanswered requests
-stop IPv6CP while IPv4 can continue. A timing-only reload keeps the established
-session and changes the next session's timing.
+stop IPv6CP while IPv4 can continue.
+
+Two faults of an access concentrator make the client slow down to one request
+for each `restart-timer` period. IPv6 still starts when the access concentrator
+sends its own request and accepts the client's.
+
+- It refuses every identifier (Configure-Nak). From the tenth refusal in one
+  negotiation, the client waits for the timer before it requests the suggested
+  identifier, and IPv6CP stops when ten requests are spent. The client warns
+  once, and logs later failures at Info until IPv6CP opens.
+- It keeps answering one request more than once. After three extra answers, the
+  client ignores the next ones and warns. It counts again 30 seconds after the
+  last extra answer it acted on, so up to three quick requests and one more
+  warning can follow about every 30 seconds.
+
+A timing-only reload keeps the established session and changes the next
+session's timing.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client ipv6cp -->
-<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- newClientIPv6CP, sendRequest, tick -->
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- newClientIPv6CP, sendRequest, tick, receiveReply, receiveNak, warnNaks -->
 <!-- source: internal/component/iface/pppoe_client_ipv6.go -- parsePPPoEClientIPv6, applyPPPoEClientSysctls -->
 <!-- source: internal/component/iface/register.go -- reconcileDHCP, pppoeClientDHCPUnit -->
 <!-- source: internal/component/iface/delegated_consumer.go -- runDelegationWorker, installDelegatedAddress -->

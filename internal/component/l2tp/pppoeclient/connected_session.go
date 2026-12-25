@@ -62,6 +62,34 @@ type connectedSession struct {
 	// repeated no-NCP events never reset a running timer.
 	noNCPIdle      *time.Timer
 	noNCPIdleArmed bool
+	// echoFails counts the Echo-Requests in a row that keepaliveLoop sent and
+	// the peer has not answered. An Echo-Reply clears it, also one that arrives
+	// during an IPCP renegotiation (renegotiateIPCP).
+	echoFails int
+	// echoExtended is true once this count was given its one extra interval to
+	// read an Echo-Reply that waited (extendEcho).
+	echoExtended bool
+	// ipcpRepeated bounds the renegotiations of IPCP that a repeated reply
+	// starts (reopenOnRepeatedReply).
+	ipcpRepeated repeatedReplies
+}
+
+// echoAnswered clears the count of unanswered Echo-Requests: the peer is
+// alive, or the count starts again.
+func (s *connectedSession) echoAnswered() {
+	s.echoFails = 0
+	s.echoExtended = false
+}
+
+// extendEcho reports whether this count may have one more interval, and spends
+// it. One count gets one, so a peer that answers no Echo-Request cannot hold
+// the session up with other packets.
+func (s *connectedSession) extendEcho() bool {
+	if s.echoExtended {
+		return false
+	}
+	s.echoExtended = true
+	return true
 }
 
 // newConnectedSession admits the complete initial result without doing I/O.
@@ -93,7 +121,7 @@ func newConnectedSession(transport io.ReadWriteCloser, initial sessionResult,
 		return nil, errors.New("pppoe-client: missing connected IPv4 mode control")
 	}
 	// A zero interval would panic the echo ticker, and zero failures would
-	// end the session on its first Echo-Request. Dial validates both from
+	// end the session before its first Echo-Request. Dial validates both from
 	// config; this refuses a caller that skipped it.
 	if cfg.keepaliveInterval <= 0 {
 		return nil, errors.New("pppoe-client: missing keepalive interval")
@@ -105,6 +133,12 @@ func newConnectedSession(transport io.ReadWriteCloser, initial sessionResult,
 	if err != nil {
 		return nil, err
 	}
+	if cfg.echoRejected == nil {
+		cfg.echoRejected = new(echoRejection)
+	}
+	if cfg.ipcpRequest == nil {
+		cfg.ipcpRequest = new(ipcpRequest)
+	}
 	return &connectedSession{
 		transport: transport, reader: initial.reader,
 		cfg: cfg, setIPv4Mode: setIPv4Mode, ipcpIdentifier: initial.ipcpIdentifier,
@@ -113,6 +147,27 @@ func newConnectedSession(transport io.ReadWriteCloser, initial sessionResult,
 		changes:          make(chan iface.PPPoEResult, 1), current: current,
 		applied: make(chan uint64, 1),
 	}, nil
+}
+
+// openedLCP is what the network phase needs to treat a received LCP packet.
+// The caller MUST take it again after a restart, which replaces current.
+func (s *connectedSession) openedLCP() openedLCP {
+	return newOpenedLCP(s.current.magic, s.current.peerMagic, s.replyMax(), &s.lcpIdentifier, s.cfg.echoRejected)
+}
+
+// replyMax is the longest reply the network phase sends. The caller MUST take
+// it again after a restart, which replaces current.
+func (s *connectedSession) replyMax() uint16 {
+	return ppp.TransmitMRU(s.current.peerMRU, s.cfg.mtu)
+}
+
+// withdrawForClosing publishes the session without IPv4 because the peer
+// closed LCP during an LCP restart. IPv4 is already discarded and IPv6CP
+// already down (keepaliveLoop, restart), but the interface still carries the
+// addresses, the route and the DNS servers of the previous epoch.
+func (s *connectedSession) withdrawForClosing() {
+	s.ipcpStopped = true
+	s.publish()
 }
 
 // newNegotiatedSession admits a raw result before connection or forwarding.
@@ -151,7 +206,7 @@ func newNegotiatedSession(initial sessionResult, cfg sessionConfig) (negotiatedS
 	result := negotiatedSession{
 		localIP: initial.localIP, peerIP: initial.peerIP, negMTU: initial.negMTU,
 		primaryDNS: initial.primaryDNS, secondaryDNS: initial.secondaryDNS,
-		magic: initial.magic, peerMRU: initial.peerMRU,
+		magic: initial.magic, peerMagic: initial.peerMagic, peerMRU: initial.peerMRU,
 	}
 	if initial.chap != nil {
 		chap := *initial.chap
@@ -163,7 +218,8 @@ func newNegotiatedSession(initial sessionResult, cfg sessionConfig) (negotiatedS
 // restart consumes an admitted request, retaining the same transport and unit.
 // The caller MUST stop echo timing first and MUST end the session on error.
 // No partial result is published: current changes only after IPCP opens, and
-// the result is published then. IPv4, and IPv6 when IPv6CP reached Opened,
+// the result is published then. A peer that terminates LCP meanwhile has IPv4
+// withdrawn at once (withdrawForClosing). IPv4, and IPv6 when IPv6CP reached Opened,
 // pass only once the interface consumer has applied that result
 // (awaitApplied), as pppd's lcp_up sets the MTU before link_established.
 // RFC 1661 Section 3.4: "The receipt of the LCP Configure-Request causes a return
@@ -189,7 +245,9 @@ func (s *connectedSession) restart(pending *lcpReentry, stop <-chan struct{}, lo
 		return fmt.Errorf("pppoe-client: cannot suspend IPv4 for LCP restart: %w", err)
 	}
 	// RFC 1661 Sections 3.4-3.6: reuse the initial phase owner and ordered reader.
-	next, err := negotiatePhases(s.transport, s.reader, s.cfg,
+	cfg := s.cfg
+	cfg.closing = s.withdrawForClosing
+	next, err := negotiatePhases(s.transport, s.reader, cfg,
 		s.current.magic, pending, &s.ipcpIdentifier, stop, logger, &s.lcpIdentifier, &s.papIdentifier, &s.ipcpCodeRejectID, s.ipv6)
 	if err != nil {
 		return err

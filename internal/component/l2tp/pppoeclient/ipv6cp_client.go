@@ -1,8 +1,9 @@
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- IPv6CP in the network phase
 // Related: network_phase.go -- keepaliveLoop feeds IPv6CP frames and restart ticks here
 // Related: connected_session.go -- publishes the link-local address with the session result
+// Related: ncp_repeated_reply.go -- the bound on renegotiations that repeated replies start
 //
-// RFC: standards/rfc/short/rfc5072.md
+// RFC: standards/rfc/short/rfc5072.md, standards/rfc/short/rfc1661.md
 
 package pppoeclient
 
@@ -20,8 +21,10 @@ import (
 )
 
 // ipv6cpConfigureMax bounds the Configure-Requests sent before IPv6CP gives
-// up: the RFC 1661 Section 4.6 Max-Configure default of ten. IPCP is not
-// touched when the count runs out (RFC 7084 WLL-3).
+// up: the RFC 1661 Section 4.6 Max-Configure default of ten. From the same
+// number of Configure-Naks on, a Nak no longer renews that count and the
+// Restart timer sends the next request (receiveNak). IPCP is not touched when
+// the count runs out (RFC 7084 WLL-3).
 const ipv6cpConfigureMax = 10
 
 // ipv6cpEvent says what one IPv6CP input did to the negotiated link. Zero is
@@ -69,9 +72,33 @@ type clientIPv6CP struct {
 	// requests counts Configure-Requests sent since the last restart of the
 	// counter, bounded by ipv6cpConfigureMax.
 	requests int
+	// naks counts the valid Configure-Naks since start or the last Opened. A
+	// Nak renews requests only below ipv6cpConfigureMax Naks (receiveNak), so
+	// a negotiation whose peer Naks every request ends, unless the peer also
+	// Acks them: an Ack renews the count (RFC 1661 Section 4.1, RCA).
+	naks int
+	// deferred is the identifier of the next Configure-Request, valid only
+	// while hasDeferred: a Nak chose it, and the Restart timer sends it. Until
+	// then local still names the request on the wire.
+	deferred    ppp.IPv6CPInterfaceID
+	hasDeferred bool
+	// warned is true once the operator was told that this negotiation does not
+	// converge. Only Opened clears it: a peer that starts IPv6CP again and
+	// again would otherwise draw a warning each time.
+	warned bool
+	// warnedNaks is true once the operator was told that the peer refuses every
+	// identifier (warnNaks, which sets warned too). It is apart from warned,
+	// so a peer that was silent before still draws this warning. Only Opened
+	// clears it.
+	warnedNaks bool
 	// mac seeds the tentative identifier: the source interface's EUI-48.
-	mac     []byte
-	peerMRU uint16
+	mac []byte
+	// replyMax is the longest packet this automaton answers with: runIPCP sets
+	// it from the MRU of the current LCP epoch before start.
+	replyMax uint16
+	// repeated bounds the requests that a repeated reply draws in Ack-Rcvd and
+	// Opened (receiveReply). Like the Identifiers, it survives an LCP restart.
+	repeated repeatedReplies
 }
 
 // newClientIPv6CP builds the automaton for one session. mac is the hardware
@@ -90,7 +117,7 @@ func newClientIPv6CP(mac []byte, peerMRU uint16, restartPeriod time.Duration) (*
 	restart := time.NewTimer(restartPeriod)
 	restart.Stop()
 	return &clientIPv6CP{state: ppp.LCPStateInitial, mac: append([]byte(nil), mac...),
-		peerMRU: peerMRU, restartPeriod: restartPeriod, restart: restart}, nil
+		replyMax: ppp.TransmitMRU(peerMRU, 0), restartPeriod: restartPeriod, restart: restart}, nil
 }
 
 // invalidIPv6CPPeriod refuses unvalidated callers before creating a timer.
@@ -122,7 +149,9 @@ func (c *clientIPv6CP) start(w io.Writer, buf []byte) error {
 	}
 	c.local = id
 	c.hasNakSent = false
+	c.hasDeferred = false
 	c.requests = 0
+	c.naks = 0
 	c.state = ppp.LCPStateReqSent
 	return c.sendRequest(w, buf)
 }
@@ -171,7 +200,11 @@ func (c *clientIPv6CP) protocolRejected() ipv6cpEvent {
 // tick runs the Restart timer. RFC 1661 Section 4.1: TO+ resends the
 // Configure-Request (Ack-Rcvd returns to Req-Sent), and TO- in Req-Sent,
 // Ack-Rcvd or Ack-Sent moves to Stopped with no further request. An ignored
-// IPv6CP therefore stops after ipv6cpConfigureMax requests and IPCP stays.
+// IPv6CP therefore stops after ipv6cpConfigureMax requests and IPCP stays. So
+// does one whose requests are all Naked, because receiveNak stops renewing the
+// count, unless the peer also Acks them, which renews it (RCA). A Nak of the
+// last request then draws none. The operator is warned here only when no
+// warning was given since IPv6CP last opened (warned).
 func (c *clientIPv6CP) tick(w io.Writer, buf []byte, logger *slog.Logger) error {
 	// Only the states this input changes are listed; the rest keep their state.
 	//exhaustive:ignore
@@ -184,8 +217,14 @@ func (c *clientIPv6CP) tick(w io.Writer, buf []byte, logger *slog.Logger) error 
 	if c.requests >= ipv6cpConfigureMax {
 		c.restart.Stop()
 		c.state = ppp.LCPStateStopped
-		logger.Warn("pppoe-client: the access concentrator did not complete IPv6CP, so the session carries IPv4 only; enable IPv6 for PPPoE sessions on the access concentrator",
-			"requests", c.requests)
+		if c.warned {
+			logger.Info("pppoe-client: the access concentrator did not complete IPv6CP, so IPv6CP stops until the access concentrator sends its own Configure-Request; IPv6 stays down",
+				"requests", c.requests)
+			return nil
+		}
+		c.warned = true
+		reportPeerPPP(logger, "ipv6cp-incomplete",
+			"pppoe-client: the access concentrator did not complete IPv6CP, so IPv6 stays down; enable IPv6 for PPPoE sessions on the access concentrator")
 		return nil
 	}
 	if c.state == ppp.LCPStateAckRcvd {
@@ -207,6 +246,13 @@ func (c *clientIPv6CP) sendRequest(w io.Writer, buf []byte) error {
 	// valid reply has been received for a previous request."
 	c.identifier++
 	c.requests++
+	if c.hasDeferred {
+		// RFC 5072 Section 4.1: "In this case, a new Configure-Request MUST be
+		// sent with the identifier value suggested in the last Configure-Nak
+		// from the peer."
+		c.local = c.deferred
+		c.hasDeferred = false
+	}
 	var option [ppp.IPv6CPInterfaceIDOptionLen]byte
 	ppp.WriteIPv6CPInterfaceID(option[:], 0, c.local)
 	off := ppp.WriteFrame(buf, 0, ppp.ProtoIPv6CP, nil)
@@ -237,20 +283,17 @@ func (c *clientIPv6CP) handle(w io.Writer, buf []byte, pkt ppp.LCPPacket, logger
 		// RFC 1661 Section 5.6: "The Identifier field MUST be changed for
 		// each Code-Reject sent."
 		c.codeRejectID++
-		if err := sendNCPCodeReject(w, buf, ppp.ProtoIPv6CP, pkt, c.codeRejectID, c.peerMRU); err != nil {
+		if err := sendCodeReject(w, buf, ppp.ProtoIPv6CP, pkt, c.codeRejectID, c.replyMax); err != nil {
 			return ipv6cpEventUnspecified, err
 		}
 		return ipv6cpUnchanged, nil
 	}
 	switch pkt.Code {
 	case ppp.LCPConfigureRequest:
-		return c.receiveRequest(w, buf, pkt)
-	case ppp.LCPConfigureAck:
-		return c.receiveAck(w, buf, pkt)
-	case ppp.LCPConfigureNak:
-		return c.receiveNak(w, buf, pkt)
-	case ppp.LCPConfigureReject:
-		return c.receiveReject(pkt, logger)
+		return c.receiveRequest(w, buf, pkt, logger)
+	case ppp.LCPConfigureAck, ppp.LCPConfigureNak, ppp.LCPConfigureReject:
+		// RFC 1661 Sections 5.2, 5.3 and 5.4.
+		return c.receiveReply(w, buf, pkt, logger)
 	case ppp.LCPTerminateRequest:
 		// RFC 1661 Section 5.5: "Upon reception of a Terminate-Request, a
 		// Terminate-Ack MUST be transmitted."
@@ -292,15 +335,42 @@ func (c *clientIPv6CP) handle(w io.Writer, buf []byte, pkt ppp.LCPPacket, logger
 	return ipv6cpEventUnspecified, fmt.Errorf("pppoe-client: IPv6CP code %d passed the code check unhandled", pkt.Code)
 }
 
+// requestReplyWithheld reports whether the reply pkt earns is longer than
+// replyMax (replyWithheld), and logs it. The reply is a Configure-Reject of
+// every option but the Interface-Identifier. With no such option it is a
+// Configure-Ack of the request, or a Nak or Reject of the same length. The
+// caller MUST have parsed pkt, which checks each option boundary.
+func (c *clientIPv6CP) requestReplyWithheld(pkt ppp.LCPPacket, logger *slog.Logger) bool {
+	rejected := 0
+	for data := pkt.Data; len(data) != 0; {
+		length := int(data[1])
+		if data[0] != ppp.IPv6CPOptInterfaceID {
+			rejected += length
+		}
+		data = data[length:]
+	}
+	if rejected != 0 {
+		return replyWithheld("IPv6CP", ppp.LCPConfigureReject, lcpHeaderLen+rejected, c.replyMax, logger)
+	}
+	return replyWithheld("IPv6CP", ppp.LCPConfigureAck, lcpHeaderLen+len(pkt.Data), c.replyMax, logger)
+}
+
 // receiveRequest answers the peer's Configure-Request (RFC 1661 Section 4.1
 // RCR+ and RCR-), comparing its identifier with local as RFC 5072 Section 4.1
 // orders.
-func (c *clientIPv6CP) receiveRequest(w io.Writer, buf []byte, pkt ppp.LCPPacket) (ipv6cpEvent, error) {
+func (c *clientIPv6CP) receiveRequest(w io.Writer, buf []byte, pkt ppp.LCPPacket, logger *slog.Logger) (ipv6cpEvent, error) {
 	peerID, present, err := ppp.ParseIPv6CPInterfaceID(pkt.Data)
 	if err != nil {
 		// RFC 1661 Section 6: an option list whose lengths overrun the packet,
 		// or a second Interface-Identifier, is discarded unanswered.
 		return ipv6cpUnchanged, nil //nolint:nilerr // RFC 1661 Section 6: a malformed option list is discarded unanswered.
+	}
+	if c.requestReplyWithheld(pkt, logger) {
+		// RFC 1661 Section 4.1: RCR- in Ack-Sent returns to Req-Sent.
+		if c.state == ppp.LCPStateAckSent {
+			c.state = ppp.LCPStateReqSent
+		}
+		return ipv6cpUnchanged, nil
 	}
 	event := ipv6cpUnchanged
 	// Only the states this input changes are listed; the rest keep their state.
@@ -381,12 +451,21 @@ func (c *clientIPv6CP) ackRequest(w io.Writer, buf []byte, pkt ppp.LCPPacket, pr
 		return ipv6cpEventUnspecified, err
 	}
 	if c.state == ppp.LCPStateAckRcvd {
-		c.state = ppp.LCPStateOpened
-		c.restart.Stop()
-		return ipv6cpOpened, nil
+		return c.reachOpened(), nil
 	}
 	c.state = ppp.LCPStateAckSent
 	return prior, nil
+}
+
+// reachOpened enters Opened (RFC 1661 Section 4.1, tlu). The negotiation
+// converged, so its Naks and its warnings are spent.
+func (c *clientIPv6CP) reachOpened() ipv6cpEvent {
+	c.state = ppp.LCPStateOpened
+	c.naks = 0
+	c.warned = false
+	c.warnedNaks = false
+	c.restart.Stop()
+	return ipv6cpOpened
 }
 
 // nakRequest sends a Configure-Nak suggesting an identifier for the peer
@@ -414,7 +493,8 @@ func (c *clientIPv6CP) nakRequest(w io.Writer, buf []byte, identifier uint8) err
 	return nil
 }
 
-// answerRequest writes one reply to a Configure-Request. data MAY alias buf
+// answerRequest writes one reply to a Configure-Request, or the Terminate-Ack
+// that a Configure-Ack, Nak or Reject earns in Stopped. data MAY alias buf
 // past the 6-octet frame and packet header: WriteLCPPacket copies it onto
 // itself there.
 func (c *clientIPv6CP) answerRequest(w io.Writer, buf []byte, code, identifier uint8, data []byte) error {
@@ -426,13 +506,129 @@ func (c *clientIPv6CP) answerRequest(w io.Writer, buf []byte, code, identifier u
 	return nil
 }
 
-// receiveAck moves the automaton on a Configure-Ack that matches the
-// outstanding request byte for byte (RFC 1661 Section 5.2).
-func (c *clientIPv6CP) receiveAck(w io.Writer, buf []byte, pkt ppp.LCPPacket) (ipv6cpEvent, error) {
+// answeredBy reports whether pkt, a Configure-Ack, Configure-Nak or
+// Configure-Reject, is a valid reply to the last Configure-Request. The caller
+// MUST discard any other reply and leave the automaton as it is.
+//
+// RFC 1661 Section 5.2: "On reception of a Configure-Ack, the Identifier field
+// MUST match that of the last transmitted Configure-Request."
+// RFC 1661 Section 5.3: "On reception of a Configure-Nak, the Identifier field
+// MUST match that of the last transmitted Configure-Request."
+// RFC 1661 Section 5.4: "On reception of a Configure-Reject, the Identifier
+// field MUST match that of the last transmitted Configure-Request."
+//
+// ppp.ValidateLCPReply also compares the options of an Ack and a Reject. The
+// widths it demands of a Nak are those of LCP, so a Nak is parsed as IPv6CP.
+func (c *clientIPv6CP) answeredBy(pkt ppp.LCPPacket) bool {
+	if pkt.Code == ppp.LCPConfigureNak {
+		if pkt.Identifier != c.identifier {
+			return false
+		}
+		_, _, err := ppp.ParseIPv6CPInterfaceID(pkt.Data)
+		return err == nil
+	}
 	options := c.requestOptions()
 	if !ppp.ValidateLCPReply(pkt, c.identifier, options[:]) {
+		return false
+	}
+	if pkt.Code == ppp.LCPConfigureReject {
+		// A Reject that names no option asks for no change.
+		return len(pkt.Data) != 0
+	}
+	return true
+}
+
+// receiveReply treats a Configure-Ack, Configure-Nak or Configure-Reject. A
+// valid one moves the negotiating states. In Ack-Rcvd and Opened it is a
+// repeat. An Ack or a Nak draws a new request there (RFC 1661 Section 4.1, RCA
+// and RCN: "scr/6x" and "tld,scr/6x"), as often as repeatedReplies admits
+// (Section 4.5). From the ipv6cpConfigureMax-th Nak of one negotiation on, the
+// Restart timer sends the request (receiveNak).
+func (c *clientIPv6CP) receiveReply(w io.Writer, buf []byte, pkt ppp.LCPPacket, logger *slog.Logger) (ipv6cpEvent, error) {
+	// RFC 1661 Section 5: "When a packet is received with an invalid
+	// Identifier field, the packet is silently discarded without affecting
+	// the automaton." Sections 5.2 and 5.4 say the same of other options.
+	if !c.answeredBy(pkt) {
+		logger.Debug("pppoe-client: IPv6CP reply discarded, it does not answer the last Configure-Request",
+			"code", ppp.LCPCodeName(pkt.Code), "id", pkt.Identifier)
 		return ipv6cpUnchanged, nil
 	}
+	switch c.state {
+	case ppp.LCPStateReqSent, ppp.LCPStateAckSent:
+		if c.hasDeferred {
+			// A Nak already refused the identifier of the request on the wire,
+			// and the Restart timer owes the next request. An Ack now would open
+			// IPv6CP with that identifier. A later Nak replaces the suggestion,
+			// and a Reject still stops IPv6CP.
+			if pkt.Code == ppp.LCPConfigureAck {
+				logger.Debug("pppoe-client: IPv6CP Configure-Ack discarded, a Configure-Nak answered the same request",
+					"id", pkt.Identifier)
+				return ipv6cpUnchanged, nil
+			}
+		}
+		// The reply moves the negotiation, below.
+	case ppp.LCPStateAckRcvd:
+		// An Ack came before, so this reply is a repeat. A Reject draws no
+		// request: it stops IPv6CP.
+		if pkt.Code == ppp.LCPConfigureReject {
+			return c.receiveReject(pkt, logger)
+		}
+		// RFC 1661 Section 4.1, RCA and RCN in Ack-Rcvd: "scr/6x". The new
+		// request renews the Restart timer and its first Ack the request
+		// count, so neither ends the exchange with a peer that answers twice.
+		// After an ignored repeat the state stays Ack-Rcvd and the timer runs on:
+		// one request follows in each Restart period, and the peer's own
+		// Configure-Request still opens IPv6CP.
+		if !c.repeated.admit() {
+			if c.repeated.firstRefusal() {
+				reportPeerPPP(logger, "ipv6cp-repeated-reply-negotiating",
+					"pppoe-client: the access concentrator answers each IPv6CP Configure-Request more than once, so Ze ignores the repeated answers and IPv6 stays down until the access concentrator sends its own Configure-Request; check the PPP configuration of the access concentrator")
+				return ipv6cpUnchanged, nil
+			}
+			// RFC 1661 Section 4.3 (RCA): "At the very least, this occurance
+			// SHOULD be logged."
+			logger.Debug("pppoe-client: a repeated answer to an IPv6CP request is ignored",
+				"code", ppp.LCPCodeName(pkt.Code), "id", pkt.Identifier)
+			return ipv6cpUnchanged, nil
+		}
+		// RFC 1661 Section 4.3 (RCA): a second valid reply is more likely an
+		// implementation error, and SHOULD be logged.
+		logger.Info("pppoe-client: the access concentrator answered an IPv6CP request again; a new one follows",
+			"code", ppp.LCPCodeName(pkt.Code), "id", pkt.Identifier)
+	case ppp.LCPStateOpened:
+		if !c.repeated.admit() {
+			reportPeerPPP(logger, "ipv6cp-repeated-reply",
+				"pppoe-client: the access concentrator answers each IPv6CP Configure-Request more than once, so Ze ignores the repeated answers and IPv6 stays up; check the PPP configuration of the access concentrator")
+			return ipv6cpUnchanged, nil
+		}
+		logger.Info("pppoe-client: the access concentrator answered an IPv6CP request again; IPv6 stops while IPv6CP leaves Opened",
+			"code", ppp.LCPCodeName(pkt.Code), "id", pkt.Identifier)
+	case ppp.LCPStateStopped:
+		// RFC 1661 Section 4.1, RCA and RCN in Stopped: "sta/3".
+		return ipv6cpUnchanged, c.answerRequest(w, buf, ppp.LCPTerminateAck, pkt.Identifier, nil)
+	case ppp.LCPStateInitial, ppp.LCPStateStarting, ppp.LCPStateClosed, ppp.LCPStateClosing, ppp.LCPStateStopping:
+		// LCP took IPv6CP down (lowerDown), so the request it answers belongs
+		// to a negotiation that ended. This automaton enters only Initial of
+		// these states.
+		return ipv6cpUnchanged, nil
+	}
+	if pkt.Code == ppp.LCPConfigureAck {
+		return c.receiveAck(w, buf)
+	}
+	if pkt.Code == ppp.LCPConfigureNak {
+		c.naks++
+		if c.naks == ipv6cpConfigureMax {
+			c.warnNaks(logger)
+		}
+		// RFC 5072 Section 4.1.
+		return c.receiveNak(w, buf, pkt)
+	}
+	return c.receiveReject(pkt, logger)
+}
+
+// receiveAck moves the automaton on a Configure-Ack that receiveReply
+// admitted (RFC 1661 Section 4.1 RCA).
+func (c *clientIPv6CP) receiveAck(w io.Writer, buf []byte) (ipv6cpEvent, error) {
 	// Only the states this input changes are listed; the rest keep their state.
 	//exhaustive:ignore
 	switch c.state {
@@ -441,9 +637,7 @@ func (c *clientIPv6CP) receiveAck(w io.Writer, buf []byte, pkt ppp.LCPPacket) (i
 		c.state = ppp.LCPStateAckRcvd
 	case ppp.LCPStateAckSent:
 		c.requests = 0
-		c.state = ppp.LCPStateOpened
-		c.restart.Stop()
-		return ipv6cpOpened, nil
+		return c.reachOpened(), nil
 	case ppp.LCPStateAckRcvd:
 		// RFC 1661 Section 4.1 RCA in Ack-Rcvd: scr, Req-Sent (crossed).
 		c.state = ppp.LCPStateReqSent
@@ -457,23 +651,17 @@ func (c *clientIPv6CP) receiveAck(w io.Writer, buf []byte, pkt ppp.LCPPacket) (i
 }
 
 // receiveNak adopts the identifier the peer suggests and sends a new request
-// (RFC 1661 Section 4.1 RCN).
+// (RFC 1661 Section 4.1 RCN). From the ipv6cpConfigureMax-th Nak on, the
+// Restart timer sends that request instead, and the Nak renews no count: a
+// peer that Naks every request would otherwise draw requests at the speed of
+// the link, without end. The caller MUST be receiveReply, which counts the Nak
+// and admits only a valid one in Req-Sent, Ack-Rcvd, Ack-Sent or Opened.
 func (c *clientIPv6CP) receiveNak(w io.Writer, buf []byte, pkt ppp.LCPPacket) (ipv6cpEvent, error) {
-	if pkt.Identifier != c.identifier {
-		return ipv6cpUnchanged, nil
-	}
-	// Only the states this input changes are listed; the rest keep their state.
-	//exhaustive:ignore
-	switch c.state {
-	case ppp.LCPStateReqSent, ppp.LCPStateAckRcvd, ppp.LCPStateAckSent, ppp.LCPStateOpened:
-	default:
-		// No request is outstanding in the other states.
-		return ipv6cpUnchanged, nil
-	}
 	suggested, present, err := ppp.ParseIPv6CPInterfaceID(pkt.Data)
 	if err != nil {
-		return ipv6cpUnchanged, nil //nolint:nilerr // RFC 1661 Section 6: a malformed option list is discarded unanswered.
+		return ipv6cpEventUnspecified, fmt.Errorf("pppoe-client: the IPv6CP Configure-Nak cannot be read: %w", err)
 	}
+	next := c.local
 	if present && ppp.ValidIPv6CPInterfaceID(suggested) {
 		if c.hasNakSent && suggested == c.nakSent {
 			// RFC 5072 Section 4.1: "But if the received interface identifier
@@ -483,14 +671,36 @@ func (c *clientIPv6CP) receiveNak(w io.Writer, buf []byte, pkt ppp.LCPPacket) (i
 			if err != nil {
 				return ipv6cpEventUnspecified, fmt.Errorf("pppoe-client: IPv6CP interface identifier: %w", err)
 			}
-			c.local = fresh
+			next = fresh
 		} else {
 			// RFC 5072 Section 4.1: "In this case, a new Configure-Request
 			// MUST be sent with the identifier value suggested in the last
 			// Configure-Nak from the peer."
-			c.local = suggested
+			next = suggested
 		}
 	}
+	if c.naks >= ipv6cpConfigureMax {
+		// RFC 1661 Section 4.5: "Implementors should keep this in mind and
+		// SHOULD implement loop detection mechanisms or higher level
+		// timeouts." The Restart timer runs in each of the three negotiating
+		// states, and Opened never holds this many Naks (reachOpened). So the
+		// timer sends the request, and the count that is not renewed ends the
+		// negotiation (tick). Ack-Rcvd goes to Req-Sent as for any Nak: the
+		// peer's next request would otherwise open IPv6CP with an identifier
+		// that the peer refused.
+		//
+		// This departs from two rules, for the reason Section 4.5 gives. A Nak
+		// of the last request gets no new request, against the letter of the
+		// RFC 5072 Section 4.1 MUST quoted above. The wait and the count that is
+		// not renewed differ from RFC 1661 Section 4.1 (RCN: "irc,scr").
+		c.deferred = next
+		c.hasDeferred = true
+		if c.state == ppp.LCPStateAckRcvd {
+			c.state = ppp.LCPStateReqSent
+		}
+		return ipv6cpUnchanged, nil
+	}
+	c.local = next
 	// RFC 1661 Section 4.1: RCN in Req-Sent and Ack-Sent carries irc,scr;
 	// Ack-Rcvd carries scr alone. Section 4.4: "This action sets the Restart
 	// counter to the appropriate value (Max-Terminate or Max-Configure)."
@@ -508,6 +718,22 @@ func (c *clientIPv6CP) receiveNak(w io.Writer, buf []byte, pkt ppp.LCPPacket) (i
 		c.state = ppp.LCPStateReqSent
 	}
 	return event, c.sendRequest(w, buf)
+}
+
+// warnNaks tells the operator that the peer refused ipv6cpConfigureMax
+// identifiers with no Opened in between. It warns once until IPv6CP opens
+// (warnedNaks), and logs a later negotiation that ends the same way at Info.
+// It sets warned too, so the stop that follows (tick) draws no second warning.
+func (c *clientIPv6CP) warnNaks(logger *slog.Logger) {
+	if c.warnedNaks {
+		logger.Info("pppoe-client: the access concentrator still refuses every IPv6 interface identifier that Ze requests; IPv6 stays down",
+			"naks", c.naks)
+		return
+	}
+	c.warned = true
+	c.warnedNaks = true
+	reportPeerPPP(logger, "ipv6cp-naks",
+		"pppoe-client: the access concentrator refuses every IPv6 interface identifier that Ze requests, so IPv6 stays down; Ze now sends one request in each ipv6cp restart-timer period, and after ten requests without a Configure-Ack it stops until the access concentrator sends its own Configure-Request; check the IPv6 settings of PPPoE sessions on the access concentrator")
 }
 
 // errIPv6CPIdentifierRejected is logged when the peer Configure-Rejects the
@@ -539,15 +765,6 @@ func (c *clientIPv6CP) receiveReject(pkt ppp.LCPPacket, logger *slog.Logger) (ip
 		return ipv6cpClosed, nil
 	}
 	return ipv6cpUnchanged, nil
-}
-
-// rejectsIPv6CP reports whether an LCP Protocol-Reject names IPv6CP.
-// RFC 1661 Section 5.7: the Rejected-Protocol field is octets 0..1 of Data.
-func rejectsIPv6CP(pkt ppp.LCPPacket) bool {
-	if len(pkt.Data) < 2 {
-		return false
-	}
-	return uint16(pkt.Data[0])<<8|uint16(pkt.Data[1]) == ppp.ProtoIPv6CP
 }
 
 // enableIPv6CP attaches the IPv6CP automaton that negotiation started (it ran
