@@ -1,14 +1,14 @@
 {
-  "note": "Independent re-audit at HEAD against RFC 4659 Section 3.2.1.1: \"When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv6 tunneling (e.g., IPv6 MPLS LSPs, IPsec-protected IPv6 tunnels), the BGP speaker SHALL advertise a Next Hop Network Address field containing a VPN-IPv6 address - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is set to the global IPv6 address of the advertising BGP speaker.\" In cd39d131ae, TestRFC4659ConfiguredIPv6TransportNextHopWire only logged the teardown error from done via t.Logf to satisfy errcheck; all configured IPv6 transport wire assertions (24-octet zero-RD + speaker global IPv6) are unchanged. TestUpdateBuilder_BuildVPN_IPv6_NextHop and TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair remain intact, and {single-polarity: positive} remains valid. Verdict remains enforced.",
+  "note": "Independent re-audit against RFC 4659 Section 3.2.1.1: \"When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv6 tunneling (e.g., IPv6 MPLS LSPs, IPsec-protected IPv6 tunnels), the BGP speaker SHALL advertise a Next Hop Network Address field containing a VPN-IPv6 address - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is set to the global IPv6 address of the advertising BGP speaker.\" In 4cbd584a8a, TestRFC4659ConfiguredIPv6TransportNextHopWire added reactor.HaveEveryLocalAddress(t), which overrides only Peer.run's pre-start askLocalAddress dormancy probe (needed because speaker and selected live in the isolated senderNS namespace while Peer.run runs in the parent namespace) and touches no next-hop encoding, ownership check, or wire assertion; independent net.Interfaces() ownership checks in senderNS/receiverNS, real veth TCP6 peering, YANG config origination under both grouping modes and self/explicit selection, and exact 24-octet zero-RD + speaker global IPv6 wire assertions are unchanged. TestUpdateBuilder_BuildVPN_IPv6_NextHop and TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair remain intact, and {single-polarity: positive} remains valid. Verdict remains enforced.",
   "requirement_sha": "b431818a1417e12c",
   "tests": {
-    "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "327dbf9208782dce",
-    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "96e4e534905e52d9",
+    "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "8f35ae18e2984140",
+    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "cf174738799d856e",
     "internal/component/bgp/reactor/rfc4659_link_local_peering_test.go::TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair": "1b999d1700837f7e"
   },
   "units": {
     "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6_NextHop": "52de945e3731d8fa",
-    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "41f2266438daaff2",
+    "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire": "8da5bc895d758f7a",
     "internal/component/bgp/reactor/rfc4659_link_local_peering_test.go::TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair": "b6757ae5c0a1efb5"
   },
   "verdict": "enforced"
